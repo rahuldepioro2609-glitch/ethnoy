@@ -3,8 +3,7 @@ import React, { useState } from 'react';
 import { Award, BadgeCheck, CalendarDays, CheckCircle2, Circle, Download, Landmark, Pencil, ShieldCheck } from 'lucide-react';
 import { COMPLIANCE_CATEGORIES, COMPLIANCE_STATUS_LABEL, DOCUMENT_STATUS_LABEL, OVERALL_COMPLIANCE_LABEL } from '../../../utils/instituteSettings';
 import {
-  COMPLIANCE_TONE, DOCUMENT_TONE, VERIFICATION_LABEL, VERIFICATION_TONE, certificateHtml, dateText, dateTimeText, identityBody, identityIssues,
-  verifyUrlFor, type IdentityForm,
+  COMPLIANCE_TONE, DOCUMENT_TONE, VERIFICATION_LABEL, VERIFICATION_TONE, certificateHtml, dateText, dateTimeText, verifyUrlFor,
 } from '../../../utils/settingsView';
 import { apiRequest } from '../../../api';
 import { Badge, Empty, Panel } from '../finance/parts';
@@ -23,19 +22,6 @@ const VerificationBanner: React.FC<{ data: SettingsOverview }> = ({ data }) => (
     <div className="text-xs text-slate-600"><p className="font-bold text-slate-800">Last updated</p><p>{dateTimeText(data.verification.decidedAt)}</p></div>
     <div className="text-xs text-slate-600"><p className="font-bold text-slate-800">Verification ID</p><p>{data.verification.verificationId ?? 'Not issued'}</p></div>
   </section>
-);
-
-export const DocumentsTab: React.FC<{ data: SettingsOverview; onChanged: (text: string) => void; notify: Notify }> = ({ data, onChanged, notify }) => (
-  <div className="space-y-4">
-    <VerificationBanner data={data} />
-    <Panel title="Institution Documents" description="Upload and manage the mandatory documents for your institute. Each re-upload is kept as a new version; ELTNOY verifies the latest one.">
-      {!data.uploads.enabled && <p role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Uploading is switched off on this server until ELTNOY enables private document storage. Documents already uploaded can still be viewed.</p>}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {data.documents.map((doc) => <DocumentCard key={doc.category} doc={doc} uploadsEnabled={data.uploads.enabled} replacementEnabled={data.uploads.replacementEnabled} onChanged={onChanged} onError={notify.fail} />)}
-      </div>
-      <p className="mt-3 text-xs text-slate-500">PDF, JPG or PNG{data.uploads.maxBytes ? `, up to ${Math.round(data.uploads.maxBytes / (1024 * 1024))} MB` : ''}. The server checks the real file type and size.</p>
-    </Panel>
-  </div>
 );
 
 export const VerificationTab: React.FC<{ data: SettingsOverview; notify: Notify }> = ({ data, notify }) => {
@@ -104,99 +90,6 @@ export const VerificationTab: React.FC<{ data: SettingsOverview; notify: Notify 
             <button type="button" disabled={busy} onClick={() => void download()} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"><Download className="h-4 w-4" aria-hidden="true" />Download Certificate</button>
           </> : <p className="mt-3 text-xs text-slate-600">No certificate has been issued. ELTNOY issues it after verifying your institute and documents.</p>}
         </section>
-      </div>
-    </div>
-  );
-};
-
-const emptyForm = (data: SettingsOverview): IdentityForm => ({
-  displayName: data.institute.name, contactEmail: data.institute.contactEmail, registrationNumber: data.institute.registrationNumber,
-  registeredAddress: data.institute.registeredAddress, website: data.institute.website, instituteType: data.institute.instituteType,
-  recognitionAuthority: data.institute.recognitionAuthority, registrationDate: data.institute.registrationDate ?? '',
-  authorizedPersonName: data.institute.authorizedPersonName, authorizedPersonDesignation: data.institute.authorizedPersonDesignation,
-});
-const inputClass = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
-const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="grid grid-cols-1 gap-0.5 py-1.5 sm:grid-cols-[11rem_1fr]"><dt className="text-xs font-semibold text-slate-500">{label}</dt><dd className="break-words text-sm text-slate-900">{children || <span className="text-slate-400">Not provided</span>}</dd></div>
-);
-
-export const IdentityTab: React.FC<{ data: SettingsOverview; onChanged: (text: string) => void; notify: Notify }> = ({ data, onChanged, notify }) => {
-  const [form, setForm] = useState<IdentityForm | null>(null);
-  const [saving, setSaving] = useState(false);
-  const pending = data.latestChange?.status === 'pending';
-  const issues = form ? identityIssues(form, data.today) : [];
-  const set = (key: keyof IdentityForm) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => (f ? { ...f, [key]: event.target.value } : f));
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!form || issues.length) return;
-    setSaving(true);
-    try {
-      await apiRequest('/api/center/profile-changes', { method: 'POST', body: JSON.stringify(identityBody(form)) });
-      setForm(null);
-      onChanged('Change request sent. ELTNOY reviews it; your current verified details stay in place until it is approved.');
-    } catch (error) {
-      notify.fail(error instanceof Error ? error.message : 'The change request could not be sent.');
-    } finally {
-      setSaving(false);
-    }
-  };
-  const field = (key: keyof IdentityForm, label: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
-    <label className="text-xs font-bold text-slate-700">{label}<input className={inputClass} value={form![key]} onChange={set(key)} {...extra} /></label>
-  );
-  const mobile = data.contacts.mobile; const email = data.contacts.email;
-  return (
-    <div className="space-y-4">
-      <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <span className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-50 text-emerald-700" aria-hidden="true"><ShieldCheck className="h-6 w-6" /></span>
-        <div className="min-w-0 flex-1"><p className="text-base font-extrabold text-eltnoy-navy-800">Institute Identity &amp; Registration</p><p className="text-xs text-slate-600">Manage your institute's identity details, registration information and official IDs. Changes are reviewed by ELTNOY before they replace verified details.</p></div>
-        <button type="button" disabled={pending || form !== null} onClick={() => setForm(emptyForm(data))} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"><Pencil className="h-4 w-4" aria-hidden="true" />Edit Details</button>
-      </section>
-      {pending && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">A change request sent on {dateTimeText(data.latestChange!.createdAt)} is waiting for ELTNOY review. You can send another after it is decided.</p>}
-      {data.latestChange && data.latestChange.status === 'rejected' && <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">Your last change request was not approved ({dateTimeText(data.latestChange.reviewedAt)}). Your details are unchanged.</p>}
-      {form && (
-        <form onSubmit={(event) => void submit(event)} className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm" aria-label="Request identity change">
-          <h3 className="text-base font-extrabold text-eltnoy-navy-800">Request a change</h3>
-          <p className="text-xs text-slate-500">All fields are sent for review together. Verified mobile and e-mail are changed through sign-in verification, not here.</p>
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            {field('displayName', 'Institute name *')}{field('registrationNumber', 'Registration number *')}
-            {field('instituteType', 'Institute type', { placeholder: 'e.g. Govt. Recognized / Registered' })}{field('recognitionAuthority', 'Recognition authority')}
-            {field('registrationDate', 'Registration date', { type: 'date', max: data.today })}{field('contactEmail', 'Contact e-mail *', { type: 'email' })}
-            {field('authorizedPersonName', 'Authorized person name')}{field('authorizedPersonDesignation', 'Designation')}
-            {field('website', 'Website', { type: 'url', placeholder: 'https://' })}
-            <label className="text-xs font-bold text-slate-700 md:col-span-2">Registered address *<textarea className={inputClass} rows={2} value={form.registeredAddress} onChange={set('registeredAddress')} /></label>
-          </div>
-          {issues.length > 0 && <ul className="mt-3 list-disc space-y-0.5 pl-5 text-xs text-rose-800">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="submit" disabled={saving || issues.length > 0} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Sending…' : 'Send for review'}</button>
-            <button type="button" onClick={() => setForm(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700">Cancel</button>
-          </div>
-        </form>
-      )}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Panel title="Institute Registration Details">
-          <dl className="divide-y divide-slate-100">
-            <Row label="Institute ID">{data.institute.loginId}</Row><Row label="Institute name">{data.institute.name}</Row>
-            <Row label="Type">{data.institute.instituteType}</Row><Row label="Registration no.">{data.institute.registrationNumber}</Row>
-            <Row label="Recognition authority">{data.institute.recognitionAuthority}</Row><Row label="Registration date">{data.institute.registrationDate ? dateText(data.institute.registrationDate) : ''}</Row>
-            <Row label="Status"><Badge tone={VERIFICATION_TONE[data.verification.status] ?? 'slate'}>{VERIFICATION_LABEL[data.verification.status] ?? data.verification.status}</Badge></Row>
-            <Row label="Last updated">{dateTimeText(data.institute.identityUpdatedAt ?? data.verification.decidedAt)}</Row>
-          </dl>
-        </Panel>
-        <div className="space-y-4">
-          <Panel title="Authorized Person Details">
-            <dl className="divide-y divide-slate-100">
-              <Row label="Name">{data.institute.authorizedPersonName}</Row><Row label="Designation">{data.institute.authorizedPersonDesignation}</Row>
-              <Row label="Mobile">{mobile.destination ? <>{mobile.destination} <Badge tone={mobile.verified ? 'green' : 'amber'}>{mobile.verified ? 'Verified' : 'Not verified'}</Badge></> : ''}</Row>
-              <Row label="E-mail">{email.destination ? <>{email.destination} <Badge tone={email.verified ? 'green' : 'amber'}>{email.verified ? 'Verified' : 'Not verified'}</Badge></> : ''}</Row>
-              <Row label="ID proof">{(() => { const proof = data.documents.find((d) => d.category === 'Authorized Person’s ID Proof'); return proof ? <Badge tone={DOCUMENT_TONE[proof.status]}>{DOCUMENT_STATUS_LABEL[proof.status]}</Badge> : ''; })()}</Row>
-            </dl>
-          </Panel>
-          <Panel title="Institute Identity Assets" description="Logo, seal / stamp and digital signature (PNG or JPG). ELTNOY reviews them like other documents.">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-1 2xl:grid-cols-3">
-              {data.identityAssets.map((doc) => <DocumentCard key={doc.category} doc={doc} imagesOnly uploadsEnabled={data.uploads.enabled} replacementEnabled={data.uploads.replacementEnabled} onChanged={onChanged} onError={notify.fail} />)}
-            </div>
-          </Panel>
-        </div>
       </div>
     </div>
   );

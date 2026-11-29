@@ -85,7 +85,9 @@ import { createAuditRouter } from './auditRoutes.js';
 import { createMeritListRouter } from './meritListRoutes.js';
 import { createInstituteWorkspaceRouter } from './instituteWorkspace.js';
 import { createInstituteWorkspaceAdminRouter } from './instituteWorkspaceAdmin.js';
-import { APPLY_IDENTITY_CHANGE_SQL, PROFILE_IDENTITY_FIELDS, createInstituteSettingsRouter } from './instituteSettings.js';
+import { createInstituteSettingsRouter } from './instituteSettings.js';
+import { createInstituteProfileRouter } from './instituteProfile.js';
+import { createInstituteWebsiteRouter } from './instituteWebsite.js';
 import {
   createInstitutionSubmissionRouter,
   createSubmissionCycle,
@@ -1490,61 +1492,8 @@ app.post('/api/center/forms', requireAuth, requireRoles('center'), asyncRoute(as
   response.status(201).json({ form: rows[0] });
 }));
 
-app.post('/api/center/profile-changes', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
-  const parsed = z.object({
-    displayName: z.string().trim().min(2).max(150),
-    contactEmail: z.string().trim().email().max(254),
-    registrationNumber: z.string().trim().min(3).max(100),
-    registeredAddress: z.string().trim().min(10).max(500),
-    website: z.union([
-      z.string().trim().url().max(200).refine((value) => ['http:', 'https:'].includes(new URL(value).protocol)),
-      z.literal(''),
-    ]).optional(),
-    // Settings & Support → Identity & Registration (2026-11-29): optional, reviewed with the rest of the change.
-    instituteType: z.string().trim().min(2).max(80).optional(),
-    recognitionAuthority: z.string().trim().min(2).max(150).optional(),
-    registrationDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && value <= new Date().toISOString().slice(0, 10), 'Not a past date.').optional(),
-    authorizedPersonName: z.string().trim().min(2).max(120).optional(),
-    authorizedPersonDesignation: z.string().trim().min(2).max(120).optional(),
-  }).safeParse(request.body);
-  if (!parsed.success) {
-    sendValidationError(response, parsed.error);
-    return;
-  }
-  const user = getUser(request);
-  const identityFields = PROFILE_IDENTITY_FIELDS.filter(([key]) => parsed.data[key] !== undefined).map(([, column]) => column);
-  try {
-    const rows = await inAuditedTransaction(async (client) => {
-      const inserted = await client.query(
-      `INSERT INTO institute_profile_changes
-       (id, institute_id, display_name, contact_email, registration_number, registered_address, website,
-        institute_type, recognition_authority, registration_date, authorized_person_name, authorized_person_designation)
-       VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, $9, $10, $11, $12)
-       RETURNING id, display_name, contact_email, registration_number, registered_address,
-                 website, institute_type, recognition_authority, registration_date, authorized_person_name,
-                 authorized_person_designation, status, created_at`,
-      [randomUUID(), user?.id, parsed.data.displayName, parsed.data.contactEmail.toLowerCase(),
-        parsed.data.registrationNumber, parsed.data.registeredAddress, parsed.data.website || '',
-        parsed.data.instituteType ?? null, parsed.data.recognitionAuthority ?? null, parsed.data.registrationDate ?? null,
-        parsed.data.authorizedPersonName ?? null, parsed.data.authorizedPersonDesignation ?? null],
-      );
-      // Field names only: the requested values stay in institute_profile_changes.
-      await recordAuditEvent(client, {
-        action: 'institution.profile_change_requested', actor: auditActor(request), organizationId: user?.id ?? null,
-        resourceId: String(inserted.rows[0].id),
-        metadata: { changed_fields: ['display_name', 'contact_email', 'registration_number', 'registered_address', 'website', ...identityFields] },
-      });
-      return inserted.rows;
-    });
-    response.status(201).json({ profileChange: rows[0] });
-  } catch (error) {
-    if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
-      response.status(409).json({ error: 'You already have a profile change awaiting review.' });
-      return;
-    }
-    throw error;
-  }
-}));
+// Profile change requests moved to server/instituteProfile.ts (My Institute, 2026-11-29): field-level requests,
+// Super Admin-only decisions, stale-approval refusal and in-app notifications.
 
 app.post('/api/center/withdrawals', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
   const parsed = z.object({
@@ -1664,59 +1613,6 @@ app.patch('/api/admin/institute-forms/:id', requireAuth, requireRoles('official'
   response.json({ form: rows[0] });
 }));
 
-app.patch('/api/admin/institute-profile-changes/:id', requireAuth, requireRoles('official'), asyncRoute(async (request, response) => {
-  const parsed = z.object({ status: z.enum(['approved', 'rejected']) }).safeParse(request.body);
-  if (!parsed.success) {
-    sendValidationError(response, parsed.error);
-    return;
-  }
-  const user = getUser(request);
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const { rows } = await client.query(
-      `SELECT * FROM institute_profile_changes WHERE id = $1 AND status = 'pending' FOR UPDATE`,
-      [request.params.id],
-    );
-    const change = rows[0];
-    if (!change) {
-      await client.query('ROLLBACK');
-      response.status(404).json({ error: 'Pending institute profile change not found.' });
-      return;
-    }
-    if (parsed.data.status === 'approved') {
-      await client.query(
-        `UPDATE users SET display_name = $2, contact_email = $3, registration_number = $4,
-                          registered_address = $5, website = $6
-         WHERE id = $1 AND role = 'center'`,
-        [change.institute_id, change.display_name, change.contact_email, change.registration_number,
-          change.registered_address, change.website],
-      );
-      if (PROFILE_IDENTITY_FIELDS.some(([, column]) => change[column] !== null && change[column] !== undefined)) {
-        await client.query(APPLY_IDENTITY_CHANGE_SQL, [change.institute_id, change.institute_type ?? null, change.recognition_authority ?? null,
-          change.registration_date ?? null, change.authorized_person_name ?? null, change.authorized_person_designation ?? null, change.id]);
-      }
-    }
-    await client.query(
-      `UPDATE institute_profile_changes SET status = $2, reviewed_by = $3, reviewed_at = now()
-       WHERE id = $1`,
-      [change.id, parsed.data.status, user?.id],
-    );
-    await recordAuditEvent(client, {
-      action: 'institution.profile_change_decided', actor: auditActor(request), organizationId: String(change.institute_id),
-      resourceId: String(change.id),
-      metadata: { decision: parsed.data.status, changed_fields: ['display_name', 'contact_email', 'registration_number', 'registered_address', 'website',
-        ...PROFILE_IDENTITY_FIELDS.filter(([, column]) => change[column] !== null && change[column] !== undefined).map(([, column]) => column)] },
-    });
-    await client.query('COMMIT');
-    response.json({ profileChange: { id: change.id, status: parsed.data.status } });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}));
 
 // P0-3 (A-02): wallet credits are Super Admin-only.
 /** Read-only: whether a payment reference is already in the ledger (explains a refused credit). */
@@ -3240,6 +3136,10 @@ app.use('/api', createInstituteWorkspaceRouter());
 app.use('/api', createInstituteWorkspaceAdminRouter());
 // Settings & Support: documents overview, certificates, compliance, support queue and public certificate check.
 app.use('/api', createInstituteSettingsRouter());
+// My Institute: approved profile, field-level update requests, Super Admin approval queue and in-app notifications.
+app.use('/api', createInstituteProfileRouter());
+// My Website: one shared public template per Institute (eltnoy.com/i/<username>), Super Admin approval.
+app.use('/api', createInstituteWebsiteRouter());
 if (existsSync(builtClient)) {
   app.use(express.static(builtClient));
   app.get('*', (request, response, next) => {

@@ -4,7 +4,7 @@ import test from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SettingsSupportSection } from './SettingsSupportSection.tsx';
-import { ComplianceTab, DocumentsTab, IdentityTab, VerificationTab } from './SettingsTabs.tsx';
+import { ComplianceTab, VerificationTab } from './SettingsTabs.tsx';
 import { Conversation, SupportTab } from './SupportTab.tsx';
 import type { DocumentCardData, SettingsOverview } from './settingsApi.ts';
 import { COMPLIANCE_CATEGORIES, WORKSPACE_DOCUMENT_CATEGORIES, IDENTITY_ASSET_CATEGORIES } from '../../../utils/instituteSettings.ts';
@@ -22,21 +22,12 @@ const base: SettingsOverview = {
   uploads: { enabled: false, replacementEnabled: false, maxBytes: null, allowedMediaTypes: [], attachmentsEnabled: false },
 };
 
-test('the section has the five tabs and no figures before the server answers', () => {
-  const html = renderToStaticMarkup(<SettingsSupportSection />);
-  for (const text of ['Institute Documents', 'Verification &amp; Certificates', 'Identity &amp; Registration', 'Compliance &amp; Approvals', 'Support &amp; Help', 'Loading settings']) assert.ok(html.includes(text), text);
+test('the section has three tabs, points to My Institute and shows no figures before the server answers', () => {
+  const html = renderToStaticMarkup(<SettingsSupportSection onOpenMyInstitute={() => undefined} />);
+  assert.match(html, /are in My Institute/);
+  assert.doesNotMatch(html, />Institute Documents<|>Identity &amp; Registration</);
+  for (const text of ['Verification &amp; Certificates', 'Compliance &amp; Approvals', 'Support &amp; Help', 'Loading settings']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, /Institute Workspace ›|<h2[^>]*>Settings/, 'the page heading comes from the portal');
-});
-
-test('documents: six cards, real statuses, no upload button while the switch is off', () => {
-  const html = renderToStaticMarkup(<DocumentsTab data={base} onChanged={() => undefined} notify={notify} />);
-  for (const category of WORKSPACE_DOCUMENT_CATEGORIES) assert.ok(html.includes(category.replace('’', '’')), category);
-  assert.match(html, /Uploading is switched off/);
-  assert.doesNotMatch(html, />Upload</);
-  assert.match(html, /Pending verification/);
-  const on = { ...base, uploads: { ...base.uploads, enabled: true, replacementEnabled: true, maxBytes: 10485760 }, documents: [card('PAN Card', { documentId: 'd1', status: 'rejected', versionCount: 2, rejectionReason: 'Synthetic: unreadable', current: { versionId: 'v2', version: 2, mediaType: 'application/pdf', sizeBytes: 2048, uploadedAt: '2026-11-10T06:00:00Z' } })] };
-  const enabled = renderToStaticMarkup(<DocumentsTab data={on} onChanged={() => undefined} notify={notify} />);
-  for (const text of ['Re-upload', 'View', 'Download', 'History (2)', 'Rejected: </span>Synthetic: unreadable', 'up to 10 MB']) assert.ok(enabled.includes(text), text);
 });
 
 test('verification: no certificate or verification ID is shown without a real certificate', () => {
@@ -47,10 +38,7 @@ test('verification: no certificate or verification ID is shown without a real ce
   for (const text of ['Download Certificate', 'ELT-CERT-2026-ABCDEF0123', 'Valid till: 19 Nov 2027', 'Verification Timeline']) assert.ok(issued.includes(text), text);
 });
 
-test('identity: details, masked contacts, review notice, identity images; compliance: not assessed, never invented', () => {
-  const html = renderToStaticMarkup(<IdentityTab data={{ ...base, latestChange: { id: 'p1', status: 'pending', createdAt: '2026-11-28T06:00:00Z', reviewedAt: null, fields: {} } }} onChanged={() => undefined} notify={notify} />);
-  for (const text of ['Institute Registration Details', 'Authorized Person Details', '98******10', 'waiting for ELTNOY review', 'Institute Logo', 'Seal / Stamp', 'Digital Signature', 'Edit Details']) assert.ok(html.includes(text), text);
-  assert.ok(!html.includes('9876543210'));
+test('compliance: not assessed, never invented', () => {
   const compliance = renderToStaticMarkup(<ComplianceTab data={base} notify={notify} />);
   for (const c of COMPLIANCE_CATEGORIES) assert.ok(compliance.includes(c.label.replace('&', '&amp;')), c.label);
   assert.match(compliance, /has not recorded any compliance assessment/);

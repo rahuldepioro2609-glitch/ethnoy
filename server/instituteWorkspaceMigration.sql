@@ -1035,3 +1035,228 @@ CREATE TABLE IF NOT EXISTS platform_support_settings (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO platform_support_settings (id, support_email) VALUES (1, 'support@eltnoy.com') ON CONFLICT (id) DO NOTHING;
+
+-- My Institute profile management (2026-11-29). Builds on the existing institute_profile_changes review (no second
+-- approval table). Requests now carry only the changed fields: requested_values (new) and current_values (the approved
+-- values when submitted, used to refuse a stale approval). The approved profile changes only on Super Admin approval.
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS affiliation_details text NOT NULL DEFAULT '' CHECK (char_length(affiliation_details) <= 300);
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS state text NOT NULL DEFAULT '' CHECK (char_length(state) <= 60);
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS district text NOT NULL DEFAULT '' CHECK (char_length(district) <= 60);
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS pin_code text NOT NULL DEFAULT '' CHECK (pin_code = '' OR pin_code ~ '^[1-9][0-9]{5}$');
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS official_phone text NOT NULL DEFAULT '' CHECK (official_phone = '' OR official_phone ~ '^\+?[0-9][0-9 -]{6,19}$');
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS head_name text NOT NULL DEFAULT '' CHECK (char_length(head_name) <= 120);
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS head_designation text NOT NULL DEFAULT '' CHECK (char_length(head_designation) <= 120);
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS authorized_person_email text NOT NULL DEFAULT '' CHECK (char_length(authorized_person_email) <= 254);
+ALTER TABLE institute_identity_profiles ADD COLUMN IF NOT EXISTS authorized_person_phone text NOT NULL DEFAULT '' CHECK (authorized_person_phone = '' OR authorized_person_phone ~ '^\+?[0-9][0-9 -]{6,19}$');
+
+-- Field-level requests: the legacy full-profile columns stay for earlier rows; new rows leave them empty.
+ALTER TABLE institute_profile_changes ALTER COLUMN display_name DROP NOT NULL;
+ALTER TABLE institute_profile_changes ALTER COLUMN contact_email DROP NOT NULL;
+ALTER TABLE institute_profile_changes ALTER COLUMN registration_number DROP NOT NULL;
+ALTER TABLE institute_profile_changes ALTER COLUMN registered_address DROP NOT NULL;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS request_number text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS fields text[];
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS current_values jsonb;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS requested_values jsonb;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS reason text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS submitted_by text REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS rejection_reason text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS clarification_message text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS clarification_response text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE institute_profile_changes DROP CONSTRAINT IF EXISTS institute_profile_changes_status_check;
+ALTER TABLE institute_profile_changes ADD CONSTRAINT institute_profile_changes_status_check
+  CHECK (status IN ('pending', 'under_review', 'clarification_required', 'approved', 'rejected', 'withdrawn'));
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'institute_profile_changes_request_shape_check') THEN
+    ALTER TABLE institute_profile_changes ADD CONSTRAINT institute_profile_changes_request_shape_check CHECK (
+      request_number IS NULL
+      OR (request_number ~ '^PRQ-[0-9]{4}-[0-9A-F]{8}$'
+          AND cardinality(fields) BETWEEN 1 AND 30
+          AND jsonb_typeof(requested_values) = 'object' AND jsonb_typeof(current_values) = 'object'
+          AND char_length(btrim(reason)) BETWEEN 10 AND 1000
+          AND (rejection_reason IS NULL OR char_length(btrim(rejection_reason)) BETWEEN 10 AND 1000)
+          AND (clarification_message IS NULL OR char_length(btrim(clarification_message)) BETWEEN 10 AND 1000)
+          AND (clarification_response IS NULL OR char_length(btrim(clarification_response)) BETWEEN 10 AND 1000)
+          AND (status <> 'rejected' OR rejection_reason IS NOT NULL)));
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS institute_profile_changes_number_idx ON institute_profile_changes(request_number) WHERE request_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS institute_profile_changes_owner_idx ON institute_profile_changes(id, institute_id);
+-- One open request per Institute (pending, under review or waiting for clarification) instead of one pending one.
+DROP INDEX IF EXISTS institute_profile_changes_pending_idx;
+CREATE UNIQUE INDEX IF NOT EXISTS institute_profile_changes_open_idx ON institute_profile_changes(institute_id)
+  WHERE status IN ('pending', 'under_review', 'clarification_required');
+
+-- Append-only timeline of every request (submission, review steps, clarification, decision).
+CREATE TABLE IF NOT EXISTS institute_profile_change_events (
+  id text PRIMARY KEY,
+  change_id text NOT NULL,
+  institute_id text NOT NULL,
+  action text NOT NULL CHECK (action IN ('submitted', 'under_review', 'clarification_requested', 'clarification_responded',
+    'document_added', 'approved', 'rejected', 'withdrawn')),
+  actor_side text NOT NULL CHECK (actor_side IN ('institute', 'eltnoy')),
+  actor_id text REFERENCES users(id) ON DELETE SET NULL,
+  message text NOT NULL DEFAULT '' CHECK (char_length(message) <= 1000),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (change_id, institute_id) REFERENCES institute_profile_changes(id, institute_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS institute_profile_change_events_idx ON institute_profile_change_events(change_id, created_at);
+
+-- Supporting documents of a request: same private store and upload switch as institution documents.
+CREATE TABLE IF NOT EXISTS institute_profile_change_documents (
+  id text PRIMARY KEY,
+  change_id text NOT NULL,
+  institute_id text NOT NULL,
+  uploaded_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  storage_key text NOT NULL UNIQUE CHECK (storage_key ~ '^[0-9a-f-]{36}$'),
+  detected_media_type text NOT NULL CHECK (detected_media_type IN ('application/pdf', 'image/jpeg', 'image/png')),
+  file_size_bytes bigint NOT NULL CHECK (file_size_bytes > 0 AND file_size_bytes <= 10485760),
+  content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (change_id, institute_id) REFERENCES institute_profile_changes(id, institute_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS institute_profile_change_documents_idx ON institute_profile_change_documents(change_id, created_at);
+
+-- In-app notifications (approved channel; no SMS or e-mail). One row per recipient; only read_at changes.
+-- Titles and bodies hold request numbers and statuses, never contacts or document contents.
+CREATE TABLE IF NOT EXISTS portal_notifications (
+  id text PRIMARY KEY,
+  recipient_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind ~ '^[a-z][a-z0-9_.]{2,60}$'),
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 160),
+  body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 500),
+  section text NOT NULL DEFAULT '' CHECK (char_length(section) <= 60),
+  resource_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  read_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS portal_notifications_recipient_idx ON portal_notifications(recipient_id, created_at DESC);
+
+-- Earlier open requests held a whole-profile snapshot. Convert each still-pending one to a field-level request that
+-- contains only the fields that differ from the approved profile (re-runnable: only rows without a request number).
+-- A snapshot that changes nothing is closed as withdrawn (it could not change the profile).
+WITH legacy AS (
+  SELECT c.id, c.created_at,
+    jsonb_strip_nulls(jsonb_build_object(
+      'instituteName', CASE WHEN c.display_name IS DISTINCT FROM u.display_name THEN c.display_name END,
+      'contactEmail', CASE WHEN lower(c.contact_email) IS DISTINCT FROM lower(u.contact_email) THEN c.contact_email END,
+      'registrationNumber', CASE WHEN c.registration_number IS DISTINCT FROM u.registration_number THEN c.registration_number END,
+      'registeredAddress', CASE WHEN c.registered_address IS DISTINCT FROM u.registered_address THEN c.registered_address END,
+      'website', CASE WHEN COALESCE(c.website, '') IS DISTINCT FROM COALESCE(u.website, '') THEN COALESCE(c.website, '') END,
+      'instituteType', CASE WHEN c.institute_type IS NOT NULL AND c.institute_type IS DISTINCT FROM p.institute_type THEN c.institute_type END,
+      'recognitionAuthority', CASE WHEN c.recognition_authority IS NOT NULL AND c.recognition_authority IS DISTINCT FROM p.recognition_authority THEN c.recognition_authority END,
+      'registrationDate', CASE WHEN c.registration_date IS NOT NULL AND c.registration_date IS DISTINCT FROM p.registration_date THEN to_char(c.registration_date, 'YYYY-MM-DD') END,
+      'authorizedPersonName', CASE WHEN c.authorized_person_name IS NOT NULL AND c.authorized_person_name IS DISTINCT FROM p.authorized_person_name THEN c.authorized_person_name END,
+      'authorizedPersonDesignation', CASE WHEN c.authorized_person_designation IS NOT NULL AND c.authorized_person_designation IS DISTINCT FROM p.authorized_person_designation THEN c.authorized_person_designation END
+    )) AS requested,
+    jsonb_build_object(
+      'instituteName', COALESCE(u.display_name, ''), 'contactEmail', COALESCE(u.contact_email, ''), 'registrationNumber', COALESCE(u.registration_number, ''),
+      'registeredAddress', COALESCE(u.registered_address, ''), 'website', COALESCE(u.website, ''), 'instituteType', COALESCE(p.institute_type, ''),
+      'recognitionAuthority', COALESCE(p.recognition_authority, ''), 'registrationDate', COALESCE(to_char(p.registration_date, 'YYYY-MM-DD'), ''),
+      'authorizedPersonName', COALESCE(p.authorized_person_name, ''), 'authorizedPersonDesignation', COALESCE(p.authorized_person_designation, '')
+    ) AS approved
+  FROM institute_profile_changes c
+  JOIN users u ON u.id = c.institute_id
+  LEFT JOIN institute_identity_profiles p ON p.institute_id = c.institute_id
+  WHERE c.status = 'pending' AND c.request_number IS NULL
+)
+UPDATE institute_profile_changes c SET
+  request_number = CASE WHEN l.requested = '{}'::jsonb THEN NULL ELSE 'PRQ-' || to_char(l.created_at, 'YYYY') || '-' || upper(substr(md5(c.id), 1, 8)) END,
+  fields = CASE WHEN l.requested = '{}'::jsonb THEN NULL ELSE ARRAY(SELECT jsonb_object_keys(l.requested)) END,
+  requested_values = CASE WHEN l.requested = '{}'::jsonb THEN NULL ELSE l.requested END,
+  current_values = CASE WHEN l.requested = '{}'::jsonb THEN NULL ELSE (SELECT jsonb_object_agg(k, l.approved -> k) FROM jsonb_object_keys(l.requested) AS k) END,
+  reason = CASE WHEN l.requested = '{}'::jsonb THEN NULL ELSE 'Submitted before field-level profile requests; converted automatically.' END,
+  status = CASE WHEN l.requested = '{}'::jsonb THEN 'withdrawn' ELSE c.status END,
+  updated_at = now()
+FROM legacy l WHERE l.id = c.id;
+
+-- My Website (2026-11-30): one public website per Institute, rendered by ONE shared template at eltnoy.com/i/<slug>
+-- (subdomains need wildcard DNS, TLS and an nginx block; not configured). A Super Admin approves activation and every
+-- username change, and may suspend a site. Profile facts (name, address, contacts) come from the approved profile;
+-- the site stores only presentation (title, tagline, about, links, images) and the Institute's own notices.
+CREATE TABLE IF NOT EXISTS institute_websites (
+  institute_id text PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT,
+  slug text CHECK (slug IS NULL OR (slug ~ '^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$' AND slug !~ '--')),
+  requested_slug text CHECK (requested_slug IS NULL OR (requested_slug ~ '^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$' AND requested_slug !~ '--')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'pending_approval', 'active', 'rejected', 'suspended')),
+  title text NOT NULL DEFAULT '' CHECK (char_length(title) <= 120),
+  tagline text NOT NULL DEFAULT '' CHECK (char_length(tagline) <= 200),
+  about text NOT NULL DEFAULT '' CHECK (char_length(about) <= 5000),
+  social_links jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(social_links) = 'object'),
+  important_links jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(important_links) = 'array' AND jsonb_array_length(important_links) <= 10),
+  show_sections jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(show_sections) = 'object'),
+  status_reason text NOT NULL DEFAULT '' CHECK (char_length(status_reason) <= 500),
+  reviewed_by text REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at timestamptz,
+  activated_at timestamptz,
+  version integer NOT NULL DEFAULT 1 CHECK (version > 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (status <> 'active' OR slug IS NOT NULL),
+  CHECK (slug IS NULL OR requested_slug IS NULL OR slug <> requested_slug)
+);
+-- A username is unique across live and requested usernames of every Institute (a trigger checks the cross pair).
+CREATE UNIQUE INDEX IF NOT EXISTS institute_websites_slug_idx ON institute_websites(slug) WHERE slug IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS institute_websites_requested_slug_idx ON institute_websites(requested_slug) WHERE requested_slug IS NOT NULL;
+CREATE OR REPLACE FUNCTION institute_websites_unique_username()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.slug IS NOT NULL AND EXISTS (SELECT 1 FROM institute_websites w WHERE w.institute_id <> NEW.institute_id AND w.requested_slug = NEW.slug) THEN
+    RAISE EXCEPTION 'website username % is already requested by another institute', NEW.slug USING ERRCODE = 'unique_violation';
+  END IF;
+  IF NEW.requested_slug IS NOT NULL AND EXISTS (SELECT 1 FROM institute_websites w WHERE w.institute_id <> NEW.institute_id AND w.slug = NEW.requested_slug) THEN
+    RAISE EXCEPTION 'website username % is already in use', NEW.requested_slug USING ERRCODE = 'unique_violation';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS institute_websites_unique_username ON institute_websites;
+CREATE TRIGGER institute_websites_unique_username BEFORE INSERT OR UPDATE OF slug, requested_slug ON institute_websites
+  FOR EACH ROW EXECUTE FUNCTION institute_websites_unique_username();
+
+-- Website images (logo, banner, gallery): the same private store and upload switch; served publicly only while the
+-- site is active. Removal is a soft flag so history stays.
+CREATE TABLE IF NOT EXISTS institute_website_media (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES institute_websites(institute_id) ON DELETE RESTRICT,
+  kind text NOT NULL CHECK (kind IN ('logo', 'banner', 'gallery')),
+  storage_key text NOT NULL UNIQUE CHECK (storage_key ~ '^[0-9a-f-]{36}$'),
+  detected_media_type text NOT NULL CHECK (detected_media_type IN ('image/jpeg', 'image/png')),
+  file_size_bytes bigint NOT NULL CHECK (file_size_bytes > 0 AND file_size_bytes <= 5242880),
+  content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
+  uploaded_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  removed_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS institute_website_media_idx ON institute_website_media(institute_id, kind, created_at DESC) WHERE removed_at IS NULL;
+
+-- The Institute's own website notices. Shown publicly only while published and while the site is active.
+CREATE TABLE IF NOT EXISTS institute_website_notices (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES institute_websites(institute_id) ON DELETE RESTRICT,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 4 AND 160),
+  body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 3000),
+  link_url text NOT NULL DEFAULT '' CHECK (link_url = '' OR (char_length(link_url) <= 300 AND link_url ~ '^https://')),
+  is_published boolean NOT NULL DEFAULT false,
+  published_at timestamptz,
+  removed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (NOT is_published OR published_at IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS institute_website_notices_idx ON institute_website_notices(institute_id, created_at DESC);
+
+-- Append-only website history (username requests, Super Admin decisions, suspensions).
+CREATE TABLE IF NOT EXISTS institute_website_events (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES institute_websites(institute_id) ON DELETE RESTRICT,
+  action text NOT NULL CHECK (action IN ('username_requested', 'activation_requested', 'approved', 'rejected', 'suspended', 'restored', 'unpublished')),
+  actor_side text NOT NULL CHECK (actor_side IN ('institute', 'eltnoy')),
+  actor_id text REFERENCES users(id) ON DELETE SET NULL,
+  slug text,
+  message text NOT NULL DEFAULT '' CHECK (char_length(message) <= 500),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS institute_website_events_idx ON institute_website_events(institute_id, created_at DESC);

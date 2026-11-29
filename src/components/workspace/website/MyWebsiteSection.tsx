@@ -1,0 +1,278 @@
+// Institute Workspace → My Website. Manages the Institute's public website (eltnoy.com/i/<username>), rendered by the
+// shared template. Every action calls the real API; the website goes live only after ELTNOY approval.
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Plus, RefreshCw, Settings as SettingsIcon, Trash2, Upload, XCircle } from 'lucide-react';
+import { apiRequest } from '../../../api';
+import {
+  SECTION_KEYS, SECTION_LABEL, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, type WebsiteStatus,
+} from '../../../utils/instituteWebsite';
+import { dateText, dateTimeText } from '../../../utils/settingsView';
+import { Badge, ErrorBox, Panel, Skeleton } from '../finance/parts';
+import { useWorkspaceResource } from '../useWorkspaceResource';
+import { uploadFile } from '../settings/settingsApi';
+import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../../site/InstituteSite';
+
+interface Website { username: string | null; requestedUsername: string | null; status: WebsiteStatus; statusReason: string; title: string; tagline: string; about: string; socialLinks: Record<string, string>; importantLinks: Array<{ label: string; url: string }>; showSections: Record<string, boolean>; version: number; activatedAt: string | null; updatedAt: string | null }
+interface Payload {
+  website: Website; media: Array<{ id: string; kind: string; sizeBytes: number; uploadedAt: string | null }>;
+  notices: Array<{ id: string; title: string; body: string; linkUrl: string; published: boolean; publishedAt: string | null; updatedAt: string | null }>;
+  events: Array<{ id: string; action: string; side: string; username: string | null; message: string; at: string | null }>;
+  facts: SiteData['institute']; uploads: { enabled: boolean; maxBytes: number }; examinations: SiteExam[]; listings: SiteListing[];
+}
+type Tab = 'setup' | 'content' | 'appearance' | 'preview' | 'settings';
+const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
+const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requested', activation_requested: 'Sent for ELTNOY approval', approved: 'Approved by ELTNOY', rejected: 'Not approved by ELTNOY', suspended: 'Suspended by ELTNOY', restored: 'Restored by ELTNOY', unpublished: 'Taken offline by the institute' };
+const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
+const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
+
+export const MyWebsiteSection: React.FC = () => {
+  const resource = useWorkspaceResource<Payload>('/api/center/website');
+  const [tab, setTab] = useState<Tab>('setup');
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [host, setHost] = useState('eltnoy.com');
+  useEffect(() => { apiRequest<{ hostnames: Record<string, string> }>('/api/surface-hostnames').then((r) => r.hostnames.marketing && setHost(r.hostnames.marketing)).catch(() => undefined); }, []);
+  const data = resource.state.status === 'success' ? resource.state.data : null;
+  const done = (text: string) => { setNotice({ ok: true, text }); resource.reload(); };
+  const fail = (error: unknown) => setNotice({ ok: false, text: errorText(error) });
+  const tabs: Array<[Tab, string, React.ReactNode]> = [['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />], ['content', 'Manage Content', <Layout key="c" className="h-4 w-4" />], ['appearance', 'Appearance', <ImageIcon key="a" className="h-4 w-4" />], ['preview', 'Preview', <Eye key="p" className="h-4 w-4" />], ['settings', 'Settings', <SettingsIcon key="t" className="h-4 w-4" />]];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="text-sm text-slate-600">Your institute's public website: one ELTNOY template filled with your approved details, images, notices and published examinations.</p>
+        <button type="button" onClick={() => { setNotice(null); resource.reload(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</button>
+      </div>
+      <div role="tablist" aria-label="Website sections" className="flex gap-1 overflow-x-auto border-b border-slate-200">
+        {tabs.map(([key, label, icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setNotice(null); }} className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{icon}{label}</button>)}
+      </div>
+      {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-sm ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
+      {resource.state.status === 'loading' && <Skeleton rows={6} label="Loading website" />}
+      {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={resource.reload} />}
+      {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
+      {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
+      {data && tab === 'appearance' && <AppearanceTab data={data} done={done} fail={fail} />}
+      {data && tab === 'preview' && <PreviewTab data={data} host={host} />}
+      {data && tab === 'settings' && <SettingsTab data={data} done={done} fail={fail} />}
+    </div>
+  );
+};
+
+type TabProps = { data: Payload; done: (text: string) => void; fail: (error: unknown) => void };
+
+const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fail }) => {
+  const site = data.website;
+  const [value, setValue] = useState(site.requestedUsername ?? site.username ?? '');
+  const [check, setCheck] = useState<{ state: 'idle' | 'checking' | 'ok' | 'bad'; text: string }>({ state: 'idle', text: '' });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const local = checkUsername(value);
+    if (!value.trim()) { setCheck({ state: 'idle', text: '' }); return; }
+    if (!local.ok) { setCheck({ state: 'bad', text: local.reason }); return; }
+    if (local.username === site.username || local.username === site.requestedUsername) { setCheck({ state: 'ok', text: local.username === site.username ? 'This is your current username.' : 'Already requested.' }); return; }
+    setCheck({ state: 'checking', text: 'Checking…' });
+    const timer = window.setTimeout(() => {
+      apiRequest<{ available: boolean; reason?: string }>(`/api/center/website/username-check?username=${encodeURIComponent(local.username)}`)
+        .then((r) => setCheck(r.available ? { state: 'ok', text: 'Username available' } : { state: 'bad', text: r.reason ?? 'Not available.' }))
+        .catch(() => setCheck({ state: 'bad', text: 'Could not check the username.' }));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [value, site.username, site.requestedUsername]);
+  const normalised = checkUsername(value);
+  const shown = normalised.ok ? normalised.username : site.username;
+  const act = async (work: () => Promise<unknown>, text: string) => { setBusy(true); try { await work(); done(text); } catch (e) { fail(e); } finally { setBusy(false); } };
+  const canSave = check.state === 'ok' && normalised.ok && normalised.username !== site.username && normalised.username !== site.requestedUsername && site.status !== 'pending_approval' && site.status !== 'suspended';
+
+  return (
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <Panel title="Website URL Setup" description="Choose a unique username for your institute website.">
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">Status:</span><Badge tone={STATUS_TONE[site.status]}>{WEBSITE_STATUS_LABEL[site.status]}</Badge>{site.activatedAt && <span className="text-xs text-slate-500">Live since {dateText(site.activatedAt)}</span>}</div>
+        {site.statusReason && (site.status === 'rejected' || site.status === 'suspended') && <p className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-900"><span className="font-bold">ELTNOY: </span>{site.statusReason}</p>}
+        <label className="block text-xs font-bold text-slate-700">Website username *
+          <input className={input} value={value} maxLength={40} autoComplete="off" spellCheck={false} onChange={(event) => setValue(event.target.value)} aria-describedby="username-check" />
+        </label>
+        <p id="username-check" aria-live="polite" className={`mt-1 flex items-center gap-1 text-xs font-semibold ${check.state === 'ok' ? 'text-emerald-700' : check.state === 'bad' ? 'text-rose-700' : 'text-slate-500'}`}>{check.state === 'ok' && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}{check.state === 'bad' && <XCircle className="h-3.5 w-3.5" aria-hidden="true" />}{check.text}</p>
+        {shown && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-brand-100 bg-brand-50/50 p-3">
+            <div className="min-w-0"><p className="text-xs font-semibold text-slate-600">Your institute website URL</p><p className="break-all text-sm font-bold text-brand-800">{siteUrl(shown, host)}</p></div>
+            <button type="button" aria-label="Copy website address" onClick={() => void navigator.clipboard?.writeText(siteUrl(shown, host)).then(() => done('Address copied.')).catch(() => undefined)} className="rounded-lg border border-brand-200 p-2 text-brand-700"><Copy className="h-4 w-4" aria-hidden="true" /></button>
+          </div>
+        )}
+        <ul className="mt-3 space-y-1 text-xs text-slate-600">
+          {['Lowercase letters, numbers and hyphens', 'Between 3 and 30 characters', 'Unique across ELTNOY', 'Reserved names (admin, eltnoy, login and others) cannot be used'].map((rule) => <li key={rule} className="flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />{rule}</li>)}
+        </ul>
+        <p className="mt-3 text-xs text-slate-500">Subdomain addresses (such as {shown ?? 'yourname'}.eltnoy.com) need ELTNOY DNS and certificate set-up; until then your site is served at {host}{sitePath(shown ?? 'yourname')}.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" disabled={!canSave || busy} onClick={() => void act(() => apiRequest('/api/center/website/username', { method: 'POST', body: JSON.stringify({ username: value }) }), site.status === 'active' ? 'Username change sent to ELTNOY. Your current address stays live until it is approved.' : 'Username saved.')} className="rounded-lg border border-brand-700 px-4 py-2 text-sm font-bold text-brand-800 disabled:opacity-50">{site.status === 'active' ? 'Request username change' : 'Save username'}</button>
+          {(site.status === 'draft' || site.status === 'rejected') && <button type="button" disabled={busy || !(site.requestedUsername || site.username)} onClick={() => void act(() => apiRequest('/api/center/website/activate', { method: 'POST', body: '{}' }), 'Website sent to ELTNOY for approval. You will be notified of the decision.')} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Save &amp; Activate Website</button>}
+        </div>
+        {site.status === 'pending_approval' && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Waiting for ELTNOY approval of <span className="font-bold">{site.requestedUsername ?? site.username}</span>.</p>}
+        {site.status === 'active' && site.requestedUsername && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Username change to <span className="font-bold">{site.requestedUsername}</span> is waiting for ELTNOY approval.</p>}
+      </Panel>
+      <div className="space-y-4">
+        <Panel title="Website content" description="Filled automatically from your approved profile and published records.">
+          <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+            {([['Institute details', Boolean(data.facts?.name)], ['About', Boolean(site.about)], ['Notices', data.notices.some((n) => n.published)], ['Examinations', data.examinations.length > 0], ['Listings', data.listings.length > 0], ['Logo & banner', data.media.some((m) => m.kind !== 'gallery')]] as const).map(([label, ok]) => (
+              <li key={label} className="flex items-center gap-1.5 rounded-xl border border-brand-100 bg-white px-3 py-2"><span className={ok ? 'text-emerald-600' : 'text-slate-300'} aria-hidden="true"><CheckCircle2 className="h-4 w-4" /></span>{label}<span className="sr-only">{ok ? ' (filled)' : ' (empty)'}</span></li>
+            ))}
+          </ul>
+        </Panel>
+        <Panel title="History">
+          {data.events.length ? <ol className="space-y-2 text-sm">{data.events.map((e) => <li key={e.id}><span className="font-semibold text-slate-800">{EVENT_LABEL[e.action] ?? e.action}</span>{e.username && <span className="text-slate-500"> · {e.username}</span>}<span className="block text-xs text-slate-500">{dateTimeText(e.at)}{e.message ? ` — ${e.message}` : ''}</span></li>)}</ol> : <p className="text-sm text-slate-500">No website activity yet.</p>}
+        </Panel>
+      </div>
+    </div>
+  );
+};
+
+const ContentTab: React.FC<TabProps> = ({ data, done, fail }) => {
+  const site = data.website;
+  const [form, setForm] = useState({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: { ...site.socialLinks } as Record<string, string>, importantLinks: [...site.importantLinks] });
+  const [saving, setSaving] = useState(false);
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault(); setSaving(true);
+    try {
+      await apiRequest('/api/center/website/content', { method: 'PUT', body: JSON.stringify({ ...form, socialLinks: Object.fromEntries(SOCIAL_KEYS.map((k) => [k, (form.socialLinks[k] ?? '').trim()])), showSections: site.showSections, version: site.version }) });
+      done('Website content saved.');
+    } catch (e) { fail(e); } finally { setSaving(false); }
+  };
+  return (
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <Panel title="Website information" description="Name, address and contacts come from your approved profile (change them in My Institute → Request Update).">
+        <form onSubmit={(event) => void save(event)} className="space-y-3" aria-label="Website information">
+          <label className="block text-xs font-bold text-slate-700">Website title<input className={input} maxLength={120} value={form.title} placeholder={data.facts?.name ?? ''} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+          <label className="block text-xs font-bold text-slate-700">Tagline<input className={input} maxLength={200} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} /></label>
+          <label className="block text-xs font-bold text-slate-700">About the institute<textarea className={input} rows={5} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} /></label>
+          <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2"><legend className="text-xs font-bold text-slate-700">Social media (https:// links)</legend>
+            {SOCIAL_KEYS.map((key) => <label key={key} className="text-xs font-semibold capitalize text-slate-600">{key === 'x' ? 'X' : key}<input className={input} type="url" value={form.socialLinks[key] ?? ''} placeholder="https://" onChange={(e) => setForm({ ...form, socialLinks: { ...form.socialLinks, [key]: e.target.value } })} /></label>)}
+          </fieldset>
+          <fieldset className="space-y-2"><legend className="text-xs font-bold text-slate-700">Important links (up to 10)</legend>
+            {form.importantLinks.map((link, index) => (
+              <div key={index} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                <input aria-label={`Link ${index + 1} label`} className={input} value={link.label} maxLength={80} placeholder="Label" onChange={(e) => setForm({ ...form, importantLinks: form.importantLinks.map((l, i) => (i === index ? { ...l, label: e.target.value } : l)) })} />
+                <input aria-label={`Link ${index + 1} address`} className={input} type="url" value={link.url} placeholder="https://" onChange={(e) => setForm({ ...form, importantLinks: form.importantLinks.map((l, i) => (i === index ? { ...l, url: e.target.value } : l)) })} />
+                <button type="button" aria-label={`Remove link ${index + 1}`} onClick={() => setForm({ ...form, importantLinks: form.importantLinks.filter((_, i) => i !== index) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+              </div>
+            ))}
+            {form.importantLinks.length < 10 && <button type="button" onClick={() => setForm({ ...form, importantLinks: [...form.importantLinks, { label: '', url: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"><Plus className="h-3.5 w-3.5" aria-hidden="true" />Add link</button>}
+          </fieldset>
+          <button type="submit" disabled={saving} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save website information'}</button>
+        </form>
+      </Panel>
+      <NoticesPanel data={data} done={done} fail={fail} />
+    </div>
+  );
+};
+
+const NoticesPanel: React.FC<TabProps> = ({ data, done, fail }) => {
+  const empty = { id: '', title: '', body: '', linkUrl: '', publish: true };
+  const [form, setForm] = useState(empty);
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    try {
+      const payload = JSON.stringify({ title: form.title, body: form.body, linkUrl: form.linkUrl.trim(), publish: form.publish });
+      if (form.id) await apiRequest(`/api/center/website/notices/${encodeURIComponent(form.id)}`, { method: 'PUT', body: payload });
+      else await apiRequest('/api/center/website/notices', { method: 'POST', body: payload });
+      setForm(empty); done(form.publish ? 'Notice saved and published on your website.' : 'Notice saved as a draft.');
+    } catch (e) { fail(e); }
+  };
+  return (
+    <Panel title="Notices" description="Published notices appear on your website while it is live.">
+      <form onSubmit={(event) => void save(event)} className="space-y-2 rounded-xl bg-slate-50 p-3" aria-label={form.id ? 'Edit notice' : 'New notice'}>
+        <label className="block text-xs font-bold text-slate-700">Title *<input className={input} required minLength={4} maxLength={160} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+        <label className="block text-xs font-bold text-slate-700">Details<textarea className={input} rows={3} maxLength={3000} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></label>
+        <label className="block text-xs font-bold text-slate-700">Link (optional, https://)<input className={input} type="url" value={form.linkUrl} onChange={(e) => setForm({ ...form, linkUrl: e.target.value })} /></label>
+        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700"><input type="checkbox" checked={form.publish} onChange={(e) => setForm({ ...form, publish: e.target.checked })} />Publish on the website</label>
+        <div className="flex gap-2"><button type="submit" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">{form.id ? 'Save notice' : 'Add notice'}</button>{form.id && <button type="button" onClick={() => setForm(empty)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold">Cancel</button>}</div>
+      </form>
+      {data.notices.length ? <ul className="mt-3 divide-y divide-slate-100">{data.notices.map((n) => (
+        <li key={n.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-900">{n.title}</p><p className="text-xs text-slate-500">{n.published ? `Published ${dateText(n.publishedAt)}` : 'Draft'}</p></div>
+          <div className="flex gap-2 text-xs font-bold">
+            <button type="button" onClick={() => setForm({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publish: n.published })} className="text-brand-700">Edit</button>
+            <button type="button" onClick={() => void apiRequest(`/api/center/website/notices/${encodeURIComponent(n.id)}`, { method: 'PUT', body: JSON.stringify({ title: n.title, body: n.body, linkUrl: n.linkUrl, publish: !n.published }) }).then(() => done(n.published ? 'Notice unpublished.' : 'Notice published.')).catch(fail)} className="text-slate-700">{n.published ? 'Unpublish' : 'Publish'}</button>
+            <button type="button" onClick={() => void apiRequest(`/api/center/website/notices/${encodeURIComponent(n.id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Notice removed.')).catch(fail)} className="text-rose-700">Remove</button>
+          </div>
+        </li>
+      ))}</ul> : <p className="mt-3 text-sm text-slate-500">No notices yet.</p>}
+    </Panel>
+  );
+};
+
+const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
+  const refs = { logo: useRef<HTMLInputElement>(null), banner: useRef<HTMLInputElement>(null), gallery: useRef<HTMLInputElement>(null) };
+  const [busy, setBusy] = useState<string | null>(null);
+  const upload = async (kind: 'logo' | 'banner' | 'gallery', file: File | undefined) => {
+    if (!file) return;
+    if (file.size > data.uploads.maxBytes) { fail(new Error('The image is larger than 5 MB.')); return; }
+    setBusy(kind);
+    try { await uploadFile(`/api/center/website/media?kind=${kind}`, 'POST', file); done(kind === 'gallery' ? 'Image added to the gallery.' : `${kind === 'logo' ? 'Logo' : 'Banner'} updated.`); } catch (e) { fail(e); } finally { setBusy(null); }
+  };
+  const remove = (id: string) => void apiRequest(`/api/center/website/media/${encodeURIComponent(id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Image removed.')).catch(fail);
+  const current = (kind: string) => data.media.filter((m) => m.kind === kind);
+  return (
+    <div className="space-y-4">
+      {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image uploads are switched off on this server until ELTNOY enables private file storage. Your website shows your initials and the ELTNOY gradient meanwhile.</p>}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {(['logo', 'banner', 'gallery'] as const).map((kind) => (
+          <Panel key={kind} title={kind === 'logo' ? 'Institute logo' : kind === 'banner' ? 'Hero banner / photo' : 'Gallery (up to 12)'} description="PNG or JPG, up to 5 MB.">
+            <ul className="grid grid-cols-2 gap-2">{current(kind).map((m) => (
+              <li key={m.id} className="relative"><img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={`${kind} image`} className={`w-full rounded-lg border border-slate-200 object-cover ${kind === 'logo' ? 'aspect-square object-contain' : 'aspect-video'}`} />
+                <button type="button" aria-label={`Remove ${kind} image`} onClick={() => remove(m.id)} className="absolute right-1 top-1 rounded-md bg-white/90 p-1 text-rose-700 shadow"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button></li>
+            ))}</ul>
+            {!current(kind).length && <p className="text-sm text-slate-500">No image yet.</p>}
+            {data.uploads.enabled && <>
+              <button type="button" disabled={busy !== null} onClick={() => refs[kind].current?.click()} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-brand-300 px-3 py-1.5 text-xs font-bold text-brand-800 disabled:opacity-50"><Upload className="h-3.5 w-3.5" aria-hidden="true" />{busy === kind ? 'Uploading…' : kind === 'gallery' ? 'Add image' : 'Upload'}</button>
+              <input ref={refs[kind]} type="file" className="sr-only" tabIndex={-1} aria-label={`Choose ${kind} image`} accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void upload(kind, f); }} />
+            </>}
+          </Panel>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+function previewData(data: Payload): SiteData {
+  const site = data.website;
+  const media = (kind: string) => data.media.filter((m) => m.kind === kind);
+  return {
+    site: { username: site.username ?? site.requestedUsername ?? 'preview', title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])) },
+    institute: data.facts, media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id) },
+    notices: data.notices.filter((n) => n.published).map((n) => ({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publishedAt: n.publishedAt })),
+    examinations: data.examinations, listings: data.listings,
+  };
+}
+
+const PreviewTab: React.FC<{ data: Payload; host: string }> = ({ data, host }) => {
+  const site = data.website;
+  const live = site.status === 'active' && site.username;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-100 bg-white p-3 text-sm">
+        <span className="flex items-center gap-2"><Link2 className="h-4 w-4 text-brand-600" aria-hidden="true" />{live ? siteUrl(site.username!, host) : 'Not live yet — preview only'}</span>
+        {live && <a href={sitePath(site.username!)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-brand-200 shadow-sm">
+        <InstituteSite preview data={previewData(data)} candidatePortal="/login/candidate" mediaUrl={(id) => `/api/center/website/media/${encodeURIComponent(id)}/content`} />
+      </div>
+    </div>
+  );
+};
+
+const SettingsTab: React.FC<TabProps> = ({ data, done, fail }) => {
+  const site = data.website;
+  const [show, setShow] = useState<Record<string, boolean>>(Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])));
+  const save = () => void apiRequest('/api/center/website/content', { method: 'PUT', body: JSON.stringify({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: show, version: site.version }) }).then(() => done('Section visibility saved.')).catch(fail);
+  return (
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <Panel title="Website sections" description="Choose which sections appear on your website.">
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">{SECTION_KEYS.map((key) => <li key={key}><label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={show[key]} onChange={(e) => setShow({ ...show, [key]: e.target.checked })} />{SECTION_LABEL[key]}</label></li>)}</ul>
+        <button type="button" onClick={save} className="mt-3 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Save visibility</button>
+      </Panel>
+      <Panel title="Website visibility" description="Take the website offline at any time. Publishing again needs ELTNOY approval.">
+        <p className="mb-3 text-sm"><Badge tone={STATUS_TONE[site.status]}>{WEBSITE_STATUS_LABEL[site.status]}</Badge></p>
+        {(site.status === 'active' || site.status === 'pending_approval') ? <button type="button" onClick={() => { if (window.confirm('Take your website offline? Publishing it again needs ELTNOY approval.')) void apiRequest('/api/center/website/unpublish', { method: 'POST', body: '{}' }).then(() => done('Website taken offline.')).catch(fail); }} className="rounded-lg border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700">Take website offline</button>
+          : <p className="text-sm text-slate-500">{site.status === 'suspended' ? 'Your website is suspended by ELTNOY. Contact support.' : 'Your website is not published. Use Website Setup to send it for activation.'}</p>}
+      </Panel>
+    </div>
+  );
+};
