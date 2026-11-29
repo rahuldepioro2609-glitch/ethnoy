@@ -1,0 +1,42 @@
+// Public route eltnoy.com/i/<username>: resolves the Institute by username and renders the shared template.
+import React, { useEffect, useState } from 'react';
+import { checkUsername } from '../../utils/instituteWebsite';
+import { InstituteSite, type SiteData } from './InstituteSite';
+
+type State = { kind: 'loading' } | { kind: 'found'; data: SiteData } | { kind: 'not_found' } | { kind: 'error'; message: string };
+
+export const InstituteSitePage: React.FC<{ username: string; onHome: () => void }> = ({ username, onHome }) => {
+  const [state, setState] = useState<State>({ kind: 'loading' });
+  const check = checkUsername(username);
+  useEffect(() => {
+    if (!check.ok) { setState({ kind: 'not_found' }); return; }
+    let active = true;
+    setState({ kind: 'loading' });
+    fetch(`/api/public/sites/${encodeURIComponent(check.username)}`, { credentials: 'omit' })
+      .then(async (response) => {
+        if (!active) return;
+        if (response.status === 404) { setState({ kind: 'not_found' }); return; }
+        if (!response.ok) throw new Error(response.status === 429 ? 'Too many requests. Try again in a minute.' : 'The website could not be loaded.');
+        const data = (await response.json()) as SiteData;
+        document.title = `${data.site.title || data.institute?.name || 'Institute'} | ELTNOY`;
+        setState({ kind: 'found', data });
+      })
+      .catch((error: unknown) => { if (active) setState({ kind: 'error', message: error instanceof Error ? error.message : 'The website could not be loaded.' }); });
+    return () => { active = false; };
+  }, [check.ok ? check.username : '']);
+
+  if (state.kind === 'found') {
+    return <InstituteSite data={state.data} candidatePortal="/login/candidate" mediaUrl={(id) => `/api/public/sites/${encodeURIComponent(state.data.site.username)}/media/${encodeURIComponent(id)}`} />;
+  }
+  return (
+    <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted px-4">
+      <div className="max-w-md rounded-2xl border border-brand-100 bg-white p-6 text-center shadow-sm" role={state.kind === 'error' ? 'alert' : 'status'}>
+        {state.kind === 'loading' ? <p className="text-sm text-slate-600">Loading the institute website…</p> : <>
+          <h1 className="text-xl font-black text-eltnoy-navy-800">{state.kind === 'not_found' ? 'Website not found' : 'Something went wrong'}</h1>
+          <p className="mt-2 text-sm text-slate-600">{state.kind === 'not_found' ? 'No live institute website has this address. It may not be published yet.' : state.message}</p>
+          <button type="button" onClick={onHome} className="mt-4 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Go to ELTNOY home</button>
+        </>}
+      </div>
+    </main>
+  );
+};

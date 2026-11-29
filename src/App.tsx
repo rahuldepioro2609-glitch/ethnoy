@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { InstituteSitePage } from './components/site/InstituteSitePage';
 import { PublicHome } from './components/PublicHome';
 import { CertificateCheckPage } from './components/CertificateCheckPage';
 import React, { useState, useEffect } from 'react';
@@ -439,6 +440,11 @@ export default function App() {
 
   if (platformStaffPage) {
     return <PlatformStaffPortal pathname={pathname} navigate={navigate} onHome={() => navigate('/')} />;
+  }
+
+  const sitePath = pathname.match(/^\/i\/([^/]+)\/?$/);
+  if (sitePath) {
+    return <InstituteSitePage username={decodeURIComponent(sitePath[1])} onHome={() => navigate('/')} />;
   }
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {

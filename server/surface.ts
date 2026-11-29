@@ -520,6 +520,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Settings & Support: public check of an institute verification certificate by its code (owner decision
   // 2026-11-29). Name, status and dates only.
   entry('GET', '/api/public/certificates/:code', 'public_content', only('marketing', allow('anonymous'))),
+  // Institute public websites (one template, eltnoy.com/i/<username>): live sites only; approved facts and published content.
+  entry('GET', '/api/public/sites/:username', 'public_content', only('marketing', allow('anonymous'))),
+  entry('GET', '/api/public/sites/:username/media/:mediaId', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/institute-forms', 'public_content', Object.freeze({
     marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY,
   })),
@@ -572,7 +575,31 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Institution (Institution surface).
   institution('GET', '/api/center/workspace'),
   institution('POST', '/api/center/forms'),
-  institution('POST', '/api/center/profile-changes'),
+  // My Institute (server/instituteProfile.ts): own profile and own requests only.
+  institution('GET', '/api/center/profile'),
+  institution('GET', '/api/center/profile/requests'),
+  institution('POST', '/api/center/profile/requests'),
+  institution('GET', '/api/center/profile/requests/:requestId'),
+  institution('POST', '/api/center/profile/requests/:requestId/withdraw'),
+  institution('POST', '/api/center/profile/requests/:requestId/respond'),
+  institution('POST', '/api/center/profile/requests/:requestId/documents'),
+  institution('GET', '/api/center/profile/documents/:documentId/content'),
+  // My Website (server/instituteWebsite.ts): own site only.
+  institution('GET', '/api/center/website'),
+  institution('GET', '/api/center/website/username-check'),
+  institution('POST', '/api/center/website/username'),
+  institution('POST', '/api/center/website/activate'),
+  institution('POST', '/api/center/website/unpublish'),
+  institution('PUT', '/api/center/website/content'),
+  institution('POST', '/api/center/website/media'),
+  institution('POST', '/api/center/website/media/:mediaId/remove'),
+  institution('GET', '/api/center/website/media/:mediaId/content'),
+  institution('POST', '/api/center/website/notices'),
+  institution('PUT', '/api/center/website/notices/:noticeId'),
+  institution('POST', '/api/center/website/notices/:noticeId/remove'),
+  // In-app notifications: each account reads and marks only its own.
+  entry('GET', '/api/notifications', 'institution', Object.freeze({ marketing: DENY, exam: DENY, institution: allow('center'), admin: allow('official') }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/notifications/read', 'institution', Object.freeze({ marketing: DENY, exam: DENY, institution: allow('center'), admin: allow('official') }), { authenticationVariesBySurface: true }),
   institution('POST', '/api/center/withdrawals'),
   institution('GET', '/api/center/checkins'),
   institution('POST', '/api/center/checkins'),
@@ -735,7 +762,22 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   official('PATCH', '/api/admin/institutes/:id'),
   official('GET', '/api/admin/institute-management'),
   official('PATCH', '/api/admin/institute-forms/:id'),
-  official('PATCH', '/api/admin/institute-profile-changes/:id'),
+  // Institute profile update requests: Super Admin only (replaces the Official-wide profile-change route).
+  superAdmin('GET', '/api/admin/profile-requests'),
+  superAdmin('GET', '/api/admin/profile-requests/:requestId'),
+  superAdmin('POST', '/api/admin/profile-requests/:requestId/review'),
+  superAdmin('POST', '/api/admin/profile-requests/:requestId/clarify'),
+  superAdmin('POST', '/api/admin/profile-requests/:requestId/approve'),
+  superAdmin('POST', '/api/admin/profile-requests/:requestId/reject'),
+  superAdmin('GET', '/api/admin/profile-requests/documents/:documentId/content'),
+  // Institute websites: Super Admin approves activation and username changes, suspends and restores.
+  superAdmin('GET', '/api/admin/websites'),
+  superAdmin('GET', '/api/admin/websites/:institutionId'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/approve'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/reject'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/suspend'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/restore'),
+  superAdmin('GET', '/api/admin/websites/:institutionId/media/:mediaId/content'),
   official('GET', '/api/admin/applications'),
   official('PATCH', '/api/admin/applications/:id'),
   official('POST', '/api/admin/results'),

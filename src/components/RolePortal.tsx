@@ -14,6 +14,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
+  Globe,
   ClipboardList,
   CreditCard,
   Download,
@@ -68,6 +69,11 @@ import { InstituteDashboardOverview } from './InstituteDashboardOverview';
 import { QuestionReviewPanel } from './admin/QuestionReviewPanel';
 import { RecordReviewPanel } from './admin/RecordReviewPanel';
 import { ExamManagementPanel } from './workspace/ExamManagementPanel';
+import { MyInstituteSection } from './workspace/profile/MyInstituteSection';
+import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
+import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
+import { WebsiteQueue } from './admin/WebsiteQueue';
+import { NotificationBell } from './NotificationBell';
 import { SettingsSupportSection } from './workspace/settings/SettingsSupportSection';
 import { InstituteSupportQueue } from './admin/InstituteSupportQueue';
 import { PaymentsFeesPanel } from './workspace/PaymentsFeesPanel';
@@ -728,7 +734,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -764,20 +770,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const [examDraft, setExamDraft] = useState<ExamDraft>(emptyExamDraft);
   const [noticeDraft, setNoticeDraft] = useState<NoticeDraft>(emptyNoticeDraft);
   const [instituteFormDraft, setInstituteFormDraft] = useState<InstituteFormDraft>(emptyInstituteFormDraft);
-  const [instituteProfileDraft, setInstituteProfileDraft] = useState({
-    displayName: '',
-    contactEmail: '',
-    registrationNumber: '',
-    registeredAddress: '',
-    website: '',
-  });
   const [institutionDecisionReasons, setInstitutionDecisionReasons] = useState<Record<string, string>>({});
   const [savingInstitutionDecisionId, setSavingInstitutionDecisionId] = useState<string | null>(null);
   const [transferReferences, setTransferReferences] = useState<Record<string, string>>({});
   const [isSavingExam, setIsSavingExam] = useState(false);
   const [isSavingNotice, setIsSavingNotice] = useState(false);
   const [isSavingInstituteForm, setIsSavingInstituteForm] = useState(false);
-  const [isSavingInstituteProfile, setIsSavingInstituteProfile] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const [activeOnlineExam, setActiveOnlineExam] = useState<{ code: string; name: string } | null>(null);
   const activeRoleRef = useRef(user.role);
@@ -1007,23 +1005,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     }
   };
 
-  const submitInstituteProfile = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setError(null);
-    setIsSavingInstituteProfile(true);
-    try {
-      await apiRequest('/api/center/profile-changes', {
-        method: 'POST',
-        body: JSON.stringify(instituteProfileDraft),
-      });
-      setNotice('Profile change submitted for Super Admin approval.');
-      await refresh();
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Could not submit profile change.');
-    } finally {
-      setIsSavingInstituteProfile(false);
-    }
-  };
 
   const reviewInstituteRecord = async (
     endpoint: string,
@@ -1184,6 +1165,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-attendance', label: 'Exam Attendance Management', icon: CalendarDays },
     { id: 'institute-interviews', label: 'Online Interview', icon: UserRound },
     { id: 'institute-training', label: 'Online Training', icon: Award },
+    { id: 'institute-website', label: 'My Website', icon: Globe },
     { id: 'institute-settings', label: 'Settings & Support', icon: LockKeyhole },
   ];
   const selectedInstituteSection = instituteNavItems.find((item) => item.id === activeInstituteSection) ?? instituteNavItems[0];
@@ -1224,7 +1206,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const selectedCandidateSection = candidateNavItems.find((item) => item.id === activeCandidateSection) ?? candidateNavItems[0];
   const instituteSectionDescriptions: Record<string, string> = {
     'institute-overview': 'Manage examinations, applicants and institute activity in one place.',
-    'institute-profile': 'Manage your institute profile and view institutional verification details.',
+    'institute-profile': 'Manage your institute profile, documents and request changes with Super Admin approval.',
+    'institute-website': 'Manage your institute public website, content and appearance.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-exam-management': 'Create examinations, track their ELTNOY review and manage public listings.',
@@ -1476,18 +1459,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     </>
   );
 
-  useEffect(() => {
-    const profile = record('profile');
-    if (!instituteProfileDraft.displayName && typeof profile.display_name === 'string') {
-      setInstituteProfileDraft({
-        displayName: profile.display_name,
-        contactEmail: String(profile.contact_email || ''),
-        registrationNumber: String(profile.registration_number || ''),
-        registeredAddress: String(profile.registered_address || ''),
-        website: String(profile.website || ''),
-      });
-    }
-  }, [data.profile]);
 
   // Display-only hint for the public site ("signed in as <Institute>, back to the dashboard"). It holds
   // only the display name; the real session stays host-only on the Institute site (utils/portalHint.ts).
@@ -1545,7 +1516,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   };
   const instituteSectionsByData: Record<string, string[]> = {
     'institute-overview': ['center:workspace', 'center:checkins'],
-    'institute-profile': ['center:workspace'],
+    // My Institute loads its own data (/api/center/profile), not the portal workspace payload.
     'institute-forms': ['center:workspace'],
     'institute-exam-management': ['center:workspace'],
     'institute-applications': ['center:workspace'],
@@ -1615,6 +1586,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           {user.role === 'center' ? (
             <div className="flex shrink-0 items-center gap-2">
               <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 md:inline-flex">{t('Public website')}</button>
+              <NotificationBell onOpenSection={(section) => jumpToInstituteSection(section === 'institute-website' ? 'institute-website' : 'institute-profile')} />
               <button type="button" aria-label={t('Open institute profile')} onClick={() => jumpToInstituteSection('institute-profile')} className="hidden h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 sm:grid"><UserRound className="h-5 w-5" /></button>
               {/* Below 320px the logo and these two buttons do not fit on one row: they move into the
                   menu ("Payments & fees" and the Sign out item at the bottom of the menu). */}
@@ -1634,6 +1606,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           ) : (
             <div className="flex items-center gap-2">
               <button onClick={onHome} className="rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/10">{t('Public website')}</button>
+              {user.role === 'official' && user.isSuperAdmin && <NotificationBell onOpenSection={() => setTab('institutes')} />}
               {user.role === 'official' && (
                 <button onClick={openWallet} className="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-sm font-bold text-white hover:bg-white/20">
                   <Wallet className="h-4 w-4" /> {t('Wallet')}
@@ -2134,10 +2107,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 {list('instituteForms').length ? <div className="mt-3 space-y-3">{list('instituteForms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">{String(form.title)}</h3><p className="text-xs text-slate-500">{String(form.institute_name)} · {String(form.login_id)} · {form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</p></div><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-2 text-sm text-slate-700">{String(form.description)}</p><p className="mt-1 text-xs text-slate-500">Eligibility: {String(form.eligibility)}{form.application_deadline ? ` · Deadline: ${String(form.application_deadline).slice(0, 10)}` : ''}</p>{typeof form.external_url === 'string' && <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-blue-800 underline">Application link</a>}{form.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'approved', 'Institute form approved and published.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white">Approve and publish</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'rejected', 'Institute form rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted.</p>}
               </section>
 
-              <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Profile change approvals</h2>
-                {list('profileChanges').length ? <div className="mt-3 space-y-3">{list('profileChanges').map((change) => <article key={String(change.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-3"><div><h3 className="font-bold">{String(change.display_name)}</h3><p className="text-xs text-slate-500">{String(change.login_id)} · Current name: {String(change.current_name)}</p></div><span className="text-xs font-bold capitalize">{String(change.status)}</span></div><p className="mt-2 text-sm text-slate-600">{String(change.contact_email)} · Registration: {String(change.registration_number)}</p><p className="text-sm text-slate-600">{String(change.registered_address)}</p>{[['Type', change.institute_type], ['Recognition authority', change.recognition_authority], ['Registration date', change.registration_date ? String(change.registration_date).slice(0, 10) : null], ['Authorized person', change.authorized_person_name], ['Designation', change.authorized_person_designation]].filter(([, value]) => value).map(([label, value]) => <p key={String(label)} className="text-sm text-slate-600">{String(label)}: {String(value)}</p>)}{typeof change.website === 'string' && change.website && <p className="text-sm text-slate-600">{change.website}</p>}{change.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-profile-changes/${encodeURIComponent(String(change.id))}`, 'approved', 'Institute profile updated after approval.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white">Approve changes</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-profile-changes/${encodeURIComponent(String(change.id))}`, 'rejected', 'Institute profile change rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No profile change requests.</p>}
-              </section>
+              {/* Institute profile update requests and websites: Super Admin only (server-enforced). */}
+              {user.isSuperAdmin ? <><ProfileRequestQueue /><WebsiteQueue /></> : <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Institute profile update requests and institute websites are reviewed by Super Admins.</p>}
 
               <section id="admin-institute-wallet" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Wallet className="h-5 w-5" /> Institute wallet management</h2>
@@ -2330,9 +2301,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </div>
             )}
 
-            {user.role === 'center' && ['institute-forms', 'institute-profile', 'institute-wallet'].includes(activeInstituteSection) && (
+            {user.role === 'center' && ['institute-forms', 'institute-wallet'].includes(activeInstituteSection) && (
               <div className="mt-5 space-y-5">
-                {['institute-forms', 'institute-profile'].includes(activeInstituteSection) && <div className="grid gap-5 lg:grid-cols-2">
+                {activeInstituteSection === 'institute-forms' && <div className="grid gap-5 lg:grid-cols-2">
                   {activeInstituteSection === 'institute-forms' && (
                   <form onSubmit={(event) => void submitInstituteForm(event)} id="institute-forms" className="scroll-mt-28 space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                     <div>
@@ -2367,24 +2338,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   </form>
                   )}
 
-                  {activeInstituteSection === 'institute-profile' && <div className="space-y-5">
-                    <form onSubmit={(event) => void submitInstituteProfile(event)} id="institute-profile" className="scroll-mt-28 space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <div>
-                        <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Request profile update</h2>
-                        <p className="mt-1 text-sm text-slate-500">Your currently approved profile stays unchanged until Super Admin approves the request.</p>
-                      </div>
-                      <label className="block text-sm font-semibold text-slate-700">Institute name<input required minLength={2} maxLength={150} value={instituteProfileDraft.displayName} onChange={(event) => setInstituteProfileDraft((draft) => ({ ...draft, displayName: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-                      <label className="block text-sm font-semibold text-slate-700">Contact email<input required type="email" maxLength={254} value={instituteProfileDraft.contactEmail} onChange={(event) => setInstituteProfileDraft((draft) => ({ ...draft, contactEmail: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-                      <label className="block text-sm font-semibold text-slate-700">Registration / recognition no.<input required minLength={3} maxLength={100} value={instituteProfileDraft.registrationNumber} onChange={(event) => setInstituteProfileDraft((draft) => ({ ...draft, registrationNumber: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-                      <label className="block text-sm font-semibold text-slate-700">Registered address<textarea required minLength={10} maxLength={500} rows={2} value={instituteProfileDraft.registeredAddress} onChange={(event) => setInstituteProfileDraft((draft) => ({ ...draft, registeredAddress: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-                      <label className="block text-sm font-semibold text-slate-700">Website (optional)<input type="url" maxLength={200} value={instituteProfileDraft.website} onChange={(event) => setInstituteProfileDraft((draft) => ({ ...draft, website: event.target.value }))} placeholder="https://…" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
-                      <button disabled={isSavingInstituteProfile || list('profileChanges').some((change) => change.status === 'pending')} type="submit" className="rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">{isSavingInstituteProfile ? 'Submitting…' : 'Request profile review'}</button>
-                    </form>
-                    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Profile requests</h2>
-                      {list('profileChanges').length ? <div className="mt-3 space-y-2">{list('profileChanges').map((change) => <article key={String(change.id)} className="rounded-lg bg-slate-50 p-3"><div className="flex justify-between gap-2"><strong className="text-sm">{String(change.display_name)}</strong><span className="text-xs font-bold capitalize text-slate-600">{String(change.status)}</span></div><p className="mt-1 text-xs text-slate-500">Submitted {new Date(String(change.created_at)).toLocaleDateString()}</p></article>)}</div> : <p className="mt-3 text-sm text-slate-500">No profile change requests.</p>}
-                    </section>
-                  </div>}
                 </div>}
 
                 {activeInstituteSection === 'institute-wallet' && <div id="institute-wallet" className="scroll-mt-24"><PaymentsFeesPanel /></div>}
@@ -2399,11 +2352,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
             {user.role === 'center' && activeInstituteSection === 'institute-staff' && <div id="institute-staff" className="scroll-mt-28"><StaffRolesSection /></div>}
 
+            {user.role === 'center' && activeInstituteSection === 'institute-profile' && <div id="institute-profile" className="scroll-mt-28"><MyInstituteSection /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection /></div>}
+
             {user.role === 'center' && activeInstituteSection === 'institute-create-exam' && (
               <ExamManagementPanel key={createExamVisit} startWizard onWizardExit={(message) => { jumpToInstituteSection('institute-exam-management'); if (message) setNotice(message); }} />
             )}
 
-            {user.role === 'center' && activeInstituteSection === 'institute-settings' && <div id="institute-settings" className="scroll-mt-28"><SettingsSupportSection /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-settings' && <div id="institute-settings" className="scroll-mt-28"><SettingsSupportSection onOpenMyInstitute={() => jumpToInstituteSection('institute-profile')} /></div>}
 
             {user.role === 'center' && [
               'institute-exam-management', 'institute-applications', 'institute-admit-cards',

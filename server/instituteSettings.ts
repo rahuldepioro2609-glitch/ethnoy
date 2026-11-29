@@ -90,24 +90,6 @@ const day = (value: unknown) => {
   return String(value).slice(0, 10);
 };
 
-// Identity changes are requested and decided through institute_profile_changes in server/index.ts.
-/** Identity & Registration fields carried by a profile change (request key → column). */
-export const PROFILE_IDENTITY_FIELDS = [
-  ['instituteType', 'institute_type'], ['recognitionAuthority', 'recognition_authority'], ['registrationDate', 'registration_date'],
-  ['authorizedPersonName', 'authorized_person_name'], ['authorizedPersonDesignation', 'authorized_person_designation'],
-] as const;
-/** On approval, identity fields present in the change replace the current ones; absent fields stay as they are. */
-export const APPLY_IDENTITY_CHANGE_SQL = `INSERT INTO institute_identity_profiles
-   (institute_id, institute_type, recognition_authority, registration_date, authorized_person_name, authorized_person_designation, source_change_id, updated_at)
-   VALUES ($1, COALESCE($2, ''), COALESCE($3, ''), $4, COALESCE($5, ''), COALESCE($6, ''), $7, now())
-   ON CONFLICT (institute_id) DO UPDATE SET
-     institute_type = COALESCE($2, institute_identity_profiles.institute_type),
-     recognition_authority = COALESCE($3, institute_identity_profiles.recognition_authority),
-     registration_date = COALESCE($4, institute_identity_profiles.registration_date),
-     authorized_person_name = COALESCE($5, institute_identity_profiles.authorized_person_name),
-     authorized_person_designation = COALESCE($6, institute_identity_profiles.authorized_person_designation),
-     source_change_id = $7, updated_at = now()`;
-
 export const SETTINGS_SQL = Object.freeze({
   institute: `SELECT u.id, u.login_id, u.display_name, u.registration_number, u.registered_address, u.website, u.contact_email,
          u.account_status, u.created_at, iv.institutional_status, iv.institutional_decided_at, iv.suspended_at,

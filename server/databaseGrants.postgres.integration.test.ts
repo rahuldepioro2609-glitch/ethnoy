@@ -284,6 +284,10 @@ const WORKSPACE_TABLES = [
   // Settings & Support (2026-11-29)
   'institute_compliance_records', 'institute_identity_profiles', 'institute_support_attachments', 'institute_support_messages',
   'institute_verification_certificates', 'platform_support_settings',
+  // My Institute (2026-11-29)
+  'institute_profile_change_documents', 'institute_profile_change_events', 'portal_notifications',
+  // My Website (2026-11-30)
+  'institute_website_events', 'institute_website_media', 'institute_website_notices', 'institute_websites',
 ];
 
 test('catalog privileges for eltnoy_app equal the manifest exactly', { skip }, async () => {
@@ -3044,7 +3048,8 @@ test('ATTENDANCE: marks are append-only; current status is the latest mark per e
 });
 
 test('SETTINGS & SUPPORT: certificates revoke-only and final, compliance and support history append-only, document decisions checked, everything Institute-scoped (eltnoy_app)', { skip }, async () => {
-  const { SETTINGS_SQL, loadSettingsOverview, APPLY_IDENTITY_CHANGE_SQL } = await import('./instituteSettings.js');
+  const { SETTINGS_SQL, loadSettingsOverview } = await import('./instituteSettings.js');
+  const { applyApprovedChanges } = await import('./instituteProfile.js');
   const { DOCUMENT_DECISION_SQL } = await import('./institutionDocuments.js');
   const { db, end } = appDatabase();
   const suffix = randomUUID().slice(0, 8);
@@ -3111,8 +3116,8 @@ test('SETTINGS & SUPPORT: certificates revoke-only and final, compliance and sup
 
     // Identity: applied through the approval upsert; COALESCE keeps absent fields.
     {
-      await db.query(APPLY_IDENTITY_CHANGE_SQL, [mine, 'IT Govt. Recognized', 'IT Board', '2021-01-10', null, null, 'change-it-1']);
-      await db.query(APPLY_IDENTITY_CHANGE_SQL, [mine, null, null, null, 'IT Principal', null, 'change-it-2']);
+      await applyApprovedChanges(db, mine, 'change-it-1', { instituteType: 'IT Govt. Recognized', recognitionAuthority: 'IT Board', registrationDate: '2021-01-10' });
+      await applyApprovedChanges(db, mine, 'change-it-2', { authorizedPersonName: 'IT Principal' });
       const profile = (await db.query('SELECT institute_type, recognition_authority, authorized_person_name, source_change_id FROM institute_identity_profiles WHERE institute_id = $1', [mine])).rows[0];
       assert.deepEqual([profile.institute_type, profile.recognition_authority, profile.authorized_person_name, profile.source_change_id], ['IT Govt. Recognized', 'IT Board', 'IT Principal', 'change-it-2']);
     }
@@ -3137,6 +3142,72 @@ test('SETTINGS & SUPPORT: certificates revoke-only and final, compliance and sup
       'DELETE FROM institute_identity_profiles WHERE institute_id = ANY($1)', 'DELETE FROM institution_document_review_history WHERE institution_id = ANY($1)',
       'DELETE FROM institution_document_versions WHERE institution_id = ANY($1)', 'DELETE FROM institution_documents WHERE institution_id = ANY($1)', 'DELETE FROM institution_submission_cycles WHERE institution_id = ANY($1)', 'DELETE FROM users WHERE id = ANY($1)']) {
       await q(sql, [[mine, other, admin]]);
+    }
+    await q('COMMIT');
+    await end();
+  }
+});
+
+test('MY INSTITUTE & MY WEBSITE: one open request, approval writes only requested fields, usernames unique across live and requested, public queries scoped (eltnoy_app)', { skip }, async () => {
+  const { PROFILE_SQL, applyApprovedChanges, approvedValues } = await import('./instituteProfile.js');
+  const { WEBSITE_SQL } = await import('./instituteWebsite.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-mi-a-${suffix}`, `it-mi-b-${suffix}`];
+  await q("INSERT INTO users (id, login_id, display_name, role, password_hash, account_status, registration_number, registered_address, contact_email) VALUES ($1, upper($1), 'IT College A', 'center', '!synthetic', 'approved', 'REG/1', 'IT Road, Bhopal', 'a@synthetic.test'), ($2, upper($2), 'IT College B', 'center', '!synthetic', 'approved', 'REG/2', 'IT Road, Indore', 'b@synthetic.test')", [mine, other]);
+  try {
+    // Requests: one open request per institute; legal statuses only; timeline is append-only.
+    const first = randomUUID();
+    await db.query(PROFILE_SQL.insert, [first, mine, `PRQ-2026-${suffix.toUpperCase().replace(/[^0-9A-F]/g, 'A')}`, ['instituteName'], JSON.stringify({ instituteName: 'IT College A' }), JSON.stringify({ instituteName: 'IT PG College A' }), 'IT: renamed by notification']);
+    await assert.rejects(db.query(PROFILE_SQL.insert, [randomUUID(), mine, 'PRQ-2026-0000FFFF', ['website'], '{}', JSON.stringify({ website: 'https://a.test' }), 'IT: second open request']), /duplicate key|open_idx/);
+    await assert.rejects(db.query(PROFILE_SQL.insert, [randomUUID(), other, 'PRQ-2026-0000EEEE', ['instituteName'], '{}', '{}', 'short']), /check/i, 'reason of at least 10 characters');
+    await db.query(PROFILE_SQL.insertEvent, [randomUUID(), first, mine, 'submitted', 'institute', mine, '']);
+    await assert.rejects(db.query(PROFILE_SQL.insertEvent, [randomUUID(), first, other, 'submitted', 'institute', other, '']), /foreign key/i, 'an event stays with its request\'s institute');
+    await assert.rejects(db.query("UPDATE institute_profile_change_events SET message = 'x' WHERE change_id = $1", [first]), /permission denied/);
+    await assert.rejects(db.query("UPDATE institute_profile_changes SET status = 'approved', rejection_reason = NULL WHERE id = $1 AND status = 'nonsense'", [first]).then(() => db.query("UPDATE institute_profile_changes SET status = 'rejected' WHERE id = $1", [first])), /check/i, 'a rejection needs its reason');
+    // Approval write: only requested fields; the profile read back.
+    await db.query('BEGIN');
+    await db.query(PROFILE_SQL.lockUser, [mine]);
+    await applyApprovedChanges(db, mine, first, { instituteName: 'IT PG College A', pinCode: '462001' });
+    await db.query(PROFILE_SQL.setStatus, [first, 'pending', 'approved', null, null, null]);
+    await db.query('COMMIT');
+    const values = approvedValues((await db.query(PROFILE_SQL.profile, [mine])).rows[0]);
+    assert.deepEqual([values.instituteName, values.pinCode, values.registeredAddress, values.contactEmail], ['IT PG College A', '462001', 'IT Road, Bhopal', 'a@synthetic.test']);
+    assert.equal(approvedValues((await db.query(PROFILE_SQL.profile, [other])).rows[0]).instituteName, 'IT College B', 'isolation');
+    await assert.rejects(db.query("INSERT INTO institute_identity_profiles (institute_id, pin_code) VALUES ($1, '12345') ON CONFLICT (institute_id) DO UPDATE SET pin_code = '12345'", [mine]), /check/i);
+    // Notifications: own rows; only read_at changes.
+    await db.query(PROFILE_SQL.notifyUser, [randomUUID(), mine, 'profile_request.approved', 'IT request approved', '', 'institute-profile', first]);
+    assert.equal((await db.query(PROFILE_SQL.unread, [mine])).rows[0].n, 1);
+    await db.query(PROFILE_SQL.markRead, [mine, null]);
+    assert.equal((await db.query(PROFILE_SQL.unread, [mine])).rows[0].n, 0);
+    await assert.rejects(db.query("UPDATE portal_notifications SET title = 'x' WHERE recipient_id = $1", [mine]), /permission denied/);
+
+    // Websites: usernames unique across live and requested names of different institutes.
+    for (const id of [mine, other]) await db.query(WEBSITE_SQL.ensure, [id]);
+    await db.query(WEBSITE_SQL.requestUsername, [mine, `it-${suffix}`]);
+    await assert.rejects(db.query(WEBSITE_SQL.requestUsername, [other, `it-${suffix}`]), /duplicate key|already/);
+    await assert.rejects(db.query(WEBSITE_SQL.requestUsername, [other, 'Bad Name']), /check/i);
+    await db.query(WEBSITE_SQL.setStatus, [mine, 'draft', 'pending_approval', '', null]);
+    await db.query(WEBSITE_SQL.approve, [mine, null]);
+    await assert.rejects(db.query(WEBSITE_SQL.requestUsername, [other, `it-${suffix}`]), /already in use|duplicate/, 'a live username cannot be requested by another institute');
+    await assert.rejects(db.query("UPDATE institute_websites SET status = 'active', slug = NULL WHERE institute_id = $1", [other]), /check/i, 'a live site has a username');
+    // Public: the live site resolves; every content query is scoped to its institute.
+    await db.query(WEBSITE_SQL.insertNotice, [randomUUID(), mine, 'IT published notice', '', '', true]);
+    await db.query(WEBSITE_SQL.insertNotice, [randomUUID(), mine, 'IT draft notice', '', '', false]);
+    await db.query(WEBSITE_SQL.insertNotice, [randomUUID(), other, 'IT other institute notice', '', '', true]);
+    const resolved = (await db.query(WEBSITE_SQL.publicSite, [`it-${suffix}`])).rows;
+    assert.deepEqual(resolved.map((r: { institute_id: string }) => r.institute_id), [mine]);
+    assert.deepEqual((await db.query(WEBSITE_SQL.publicNotices, [mine])).rows.map((r: { title: string }) => r.title), ['IT published notice']);
+    await db.query(WEBSITE_SQL.setStatus, [mine, 'active', 'suspended', 'IT: suspended for test', null]);
+    assert.equal((await db.query(WEBSITE_SQL.publicSite, [`it-${suffix}`])).rows.length, 0, 'a suspended site is not public');
+    await assert.rejects(db.query('DELETE FROM institute_website_notices WHERE institute_id = $1', [mine]), /permission denied/);
+  } finally {
+    await q('BEGIN');
+    await q("SET LOCAL session_replication_role = 'replica'");
+    for (const sql of ['DELETE FROM portal_notifications WHERE recipient_id = ANY($1)', 'DELETE FROM institute_website_notices WHERE institute_id = ANY($1)', 'DELETE FROM institute_website_events WHERE institute_id = ANY($1)',
+      'DELETE FROM institute_websites WHERE institute_id = ANY($1)', 'DELETE FROM institute_profile_change_events WHERE institute_id = ANY($1)', 'DELETE FROM institute_profile_changes WHERE institute_id = ANY($1)',
+      'DELETE FROM institute_identity_profiles WHERE institute_id = ANY($1)', 'DELETE FROM users WHERE id = ANY($1)']) {
+      await q(sql, [[mine, other]]);
     }
     await q('COMMIT');
     await end();

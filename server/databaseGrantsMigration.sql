@@ -124,7 +124,7 @@ BEGIN
     ('exams',                                'SELECT, INSERT',         ARRAY['is_published', 'updated_at']),
     ('feedback',                             'SELECT, INSERT',         ARRAY['status', 'resolution_note']),
     ('institute_forms',                      'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at']),
-    ('institute_profile_changes',            'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at']),
+    ('institute_profile_changes',            'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at', 'fields', 'current_values', 'requested_values', 'reason', 'rejection_reason', 'clarification_message', 'clarification_response', 'updated_at']),
     ('institute_resubmissions',              'SELECT, INSERT',         NULL),
     ('institute_status_history',             'SELECT, INSERT',         NULL),
     ('institute_wallet_entries',             'SELECT, INSERT',         NULL),
@@ -234,7 +234,14 @@ BEGIN
     ('institute_support_attachments',      'SELECT, INSERT',         NULL),
     ('institute_verification_certificates', 'SELECT, INSERT',        ARRAY['status', 'revoked_at', 'revoked_by', 'revoke_reason']),  -- revoke only (trigger)
     ('institute_compliance_records',       'SELECT, INSERT',         NULL),  -- append-only
-    ('institute_identity_profiles',        'SELECT, INSERT',         ARRAY['institute_type', 'recognition_authority', 'registration_date', 'authorized_person_name', 'authorized_person_designation', 'source_change_id', 'updated_at']),
+    ('institute_identity_profiles',        'SELECT, INSERT',         ARRAY['institute_type', 'recognition_authority', 'registration_date', 'authorized_person_name', 'authorized_person_designation', 'source_change_id', 'updated_at', 'affiliation_details', 'state', 'district', 'pin_code', 'official_phone', 'head_name', 'head_designation', 'authorized_person_email', 'authorized_person_phone']),
+    ('institute_profile_change_events',    'SELECT, INSERT',         NULL),  -- append-only request timeline
+    ('institute_profile_change_documents', 'SELECT, INSERT',         NULL),
+    ('portal_notifications',               'SELECT, INSERT',         ARRAY['read_at']),
+    ('institute_websites',                 'SELECT, INSERT',         ARRAY['slug', 'requested_slug', 'status', 'title', 'tagline', 'about', 'social_links', 'important_links', 'show_sections', 'status_reason', 'reviewed_by', 'reviewed_at', 'activated_at', 'version', 'updated_at']),
+    ('institute_website_media',            'SELECT, INSERT',         ARRAY['removed_at']),  -- soft removal only
+    ('institute_website_notices',          'SELECT, INSERT',         ARRAY['title', 'body', 'link_url', 'is_published', 'published_at', 'removed_at', 'updated_at']),
+    ('institute_website_events',           'SELECT, INSERT',         NULL),  -- append-only history
     ('platform_support_settings',          'SELECT, INSERT',         ARRAY['support_email', 'support_phone', 'faq_url', 'guides_url', 'videos_url', 'updated_by', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),

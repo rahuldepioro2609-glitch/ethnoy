@@ -64,37 +64,6 @@ export function verifyUrlFor(marketingHost: string | undefined, code: string): s
   return `https://${host}/verify-certificate?code=${encodeURIComponent(code)}`;
 }
 
-export interface IdentityForm {
-  displayName: string; contactEmail: string; registrationNumber: string; registeredAddress: string; website: string;
-  instituteType: string; recognitionAuthority: string; registrationDate: string; authorizedPersonName: string; authorizedPersonDesignation: string;
-}
-export function identityIssues(f: IdentityForm, today: string): string[] {
-  const issues: string[] = [];
-  const len = (v: string, min: number, max: number) => v.trim().length >= min && v.trim().length <= max;
-  if (!len(f.displayName, 2, 150)) issues.push('Institute name: 2 to 150 characters.');
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.contactEmail.trim())) issues.push('Give a valid contact e-mail.');
-  if (!len(f.registrationNumber, 3, 100)) issues.push('Registration number: 3 to 100 characters.');
-  if (!len(f.registeredAddress, 10, 500)) issues.push('Registered address: 10 to 500 characters.');
-  if (f.website.trim() && !/^https?:\/\/\S+$/.test(f.website.trim())) issues.push('Website must start with http:// or https://.');
-  if (f.instituteType.trim() && !len(f.instituteType, 2, 80)) issues.push('Institute type: 2 to 80 characters.');
-  if (f.recognitionAuthority.trim() && !len(f.recognitionAuthority, 2, 150)) issues.push('Recognition authority: 2 to 150 characters.');
-  if (f.registrationDate && (!/^\d{4}-\d{2}-\d{2}$/.test(f.registrationDate) || f.registrationDate > today)) issues.push('Registration date must be a past date.');
-  if (f.authorizedPersonName.trim() && !len(f.authorizedPersonName, 2, 120)) issues.push('Authorized person: 2 to 120 characters.');
-  if (f.authorizedPersonDesignation.trim() && !len(f.authorizedPersonDesignation, 2, 120)) issues.push('Designation: 2 to 120 characters.');
-  return issues;
-}
-/** Request body for POST /api/center/profile-changes: optional identity fields are sent only when filled. */
-export function identityBody(f: IdentityForm): Record<string, string> {
-  const out: Record<string, string> = {
-    displayName: f.displayName.trim(), contactEmail: f.contactEmail.trim(), registrationNumber: f.registrationNumber.trim(),
-    registeredAddress: f.registeredAddress.trim(), website: f.website.trim(),
-  };
-  for (const key of ['instituteType', 'recognitionAuthority', 'registrationDate', 'authorizedPersonName', 'authorizedPersonDesignation'] as const) {
-    if (f[key].trim()) out[key] = f[key].trim();
-  }
-  return out;
-}
-
 export interface TicketForm { category: string; subject: string; description: string; priority: string }
 export function ticketIssues(f: TicketForm): string[] {
   const issues: string[] = [];

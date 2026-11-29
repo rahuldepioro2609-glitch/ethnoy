@@ -412,8 +412,21 @@ const MATRIX: MatrixEntry[] = [
   { method: 'get', path: '/api/admin/applications', policy: 'official', ref: 'P3-D6 (A-08 excluded from this batch)' },
   { method: 'patch', path: '/api/admin/applications/:id', policy: 'official', ref: 'A-08 status workflow (preserved)', params: { id: 'app-1' } },
   { method: 'patch', path: '/api/admin/institute-forms/:id', policy: 'official', ref: 'not covered by P0-3 (PERM gap)', params: { id: 'form-1' } },
-  { method: 'patch', path: '/api/admin/institute-profile-changes/:id', policy: 'official', ref: 'not covered by P0-3 (PERM gap)', params: { id: 'change-1' } },
-  { method: 'get', path: '/api/admin/notices', policy: 'official', ref: 'read-only' },
+  // My Institute and My Website (2026-11-30): Super Admin only (replaces the Official-wide profile-change route).
+  { method: 'get', path: '/api/admin/profile-requests', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'get', path: '/api/admin/profile-requests/:requestId', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/review', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/clarify', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/approve', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'post', path: '/api/admin/profile-requests/:requestId/reject', policy: 'super_admin', ref: 'Institute profile update requests' },
+  { method: 'get', path: '/api/admin/profile-requests/documents/:documentId/content', policy: 'super_admin', ref: 'Profile request supporting documents' },
+  { method: 'get', path: '/api/admin/websites', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'get', path: '/api/admin/websites/:institutionId', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/approve', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/reject', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/suspend', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'post', path: '/api/admin/websites/:institutionId/restore', policy: 'super_admin', ref: 'Institute websites' },
+  { method: 'get', path: '/api/admin/websites/:institutionId/media/:mediaId/content', policy: 'super_admin', ref: 'Institute website images' },  { method: 'get', path: '/api/admin/notices', policy: 'official', ref: 'read-only' },
   { method: 'get', path: '/api/admin/workbook-template', policy: 'official', ref: 'read-only (blank templates)' },
   { method: 'get', path: '/api/admin/answer-keys', policy: 'official', ref: 'read-only' },
   { method: 'get', path: '/api/admin/online-exams', policy: 'official', ref: 'read-only' },
@@ -1327,35 +1340,4 @@ test('withdrawals: a duplicate transfer reference answers 409, writes no debit a
   });
 });
 
-// Settings & Support → Identity & Registration (2026-11-29): identity changes go through the existing
-// profile-change review; nothing replaces verified details until an approval, which then writes them.
-test('identity changes: requested as a profile change (field names audited, values not); applied only on approval', async () => {
-  const body = {
-    displayName: 'Synthetic Institute A', contactEmail: 'office@synthetic.test', registrationNumber: 'REG/2021/001', registeredAddress: 'Synthetic Road, Synthetic City',
-    instituteType: 'Govt. Recognized / Registered', recognitionAuthority: 'Synthetic Board', registrationDate: '2021-01-10', authorizedPersonName: 'Synthetic Principal',
-  };
-  const requested = await withDatabase((text, values) => (text.includes('INSERT INTO institute_profile_changes')
-    ? { rows: [{ id: values[0], status: 'pending' }], rowCount: 1 } : undefined), async (db) => ({ outcome: await invoke('post', '/api/center/profile-changes', { account: 'center', body }), db }));
-  assert.equal(requested.outcome.status, 201);
-  const insert = requested.db.calls.find((c) => c.text.includes('INSERT INTO institute_profile_changes'))!;
-  assert.deepEqual(insert.values.slice(7), ['Govt. Recognized / Registered', 'Synthetic Board', '2021-01-10', 'Synthetic Principal', null]);
-  assert.ok(!requested.db.calls.some((c) => /UPDATE users|institute_identity_profiles/.test(c.text)), 'nothing is replaced at request time');
-  const audit = requested.db.audits()[0];
-  assert.deepEqual(audit.metadata.changed_fields, ['display_name', 'contact_email', 'registration_number', 'registered_address', 'website', 'institute_type', 'recognition_authority', 'registration_date', 'authorized_person_name']);
-  assert.ok(!JSON.stringify(audit.metadata).includes('Synthetic Board'));
-  for (const bad of [{ ...body, registrationDate: '2999-01-01' }, { ...body, instituteType: 'x' }]) {
-    assert.equal((await withDatabase(undefined, () => invoke('post', '/api/center/profile-changes', { account: 'center', body: bad }))).status, 400);
-  }
-
-  const change = { id: 'change-1', institute_id: 'synthetic-center', display_name: 'Synthetic Institute A', contact_email: 'office@synthetic.test', registration_number: 'REG/2021/001',
-    registered_address: 'Synthetic Road, Synthetic City', website: null, institute_type: 'Govt. Recognized / Registered', recognition_authority: null, registration_date: null,
-    authorized_person_name: 'Synthetic Principal', authorized_person_designation: null };
-  const approved = await withDatabase((text) => (text.includes('FROM institute_profile_changes WHERE id = $1') ? { rows: [change], rowCount: 1 } : undefined),
-    async (db) => ({ outcome: await invoke('patch', '/api/admin/institute-profile-changes/:id', { account: 'superA', params: { id: 'change-1' }, body: { status: 'approved' } }), db }));
-  assert.equal(approved.outcome.status, 200);
-  const apply = approved.db.calls.find((c) => c.text.includes('INSERT INTO institute_identity_profiles'))!;
-  assert.deepEqual(apply.values, ['synthetic-center', 'Govt. Recognized / Registered', null, null, 'Synthetic Principal', null, 'change-1'], 'absent fields keep their current values (COALESCE)');
-  const rejected = await withDatabase((text) => (text.includes('FROM institute_profile_changes WHERE id = $1') ? { rows: [change], rowCount: 1 } : undefined),
-    async (db) => ({ outcome: await invoke('patch', '/api/admin/institute-profile-changes/:id', { account: 'superA', params: { id: 'change-1' }, body: { status: 'rejected' } }), db }));
-  assert.ok(!rejected.db.calls.some((c) => /institute_identity_profiles|UPDATE users/.test(c.text)), 'a rejection changes nothing');
-});
+// Profile change requests: see server/instituteProfileRoutes.test.ts (field-level requests, Super Admin decisions).
