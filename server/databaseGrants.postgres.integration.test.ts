@@ -3213,3 +3213,84 @@ test('MY INSTITUTE & MY WEBSITE: one open request, approval writes only requeste
     await end();
   }
 });
+
+test('MY WEBSITE pages load on a real database for every institute state: none, incomplete, pending profile request, live (eltnoy_app)', { skip }, async () => {
+  const { createInstituteWebsiteRouter } = await import('./instituteWebsite.js');
+  const { PROFILE_SQL, createInstituteProfileRouter } = await import('./instituteProfile.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [fresh, partial, pendingProfile, live] = ['none', 'part', 'pend', 'live'].map((k) => `it-mw-${k}-${suffix}`);
+  const all: string[] = [fresh, partial, pendingProfile, live];
+  for (const id of all) {
+    await q("INSERT INTO users (id, login_id, display_name, role, password_hash, account_status) VALUES ($1, upper($1), 'IT Website College', 'center', '!synthetic', 'approved')", [id]);
+  }
+  await q("INSERT INTO users (id, login_id, display_name, role, password_hash, account_status, is_super_admin) VALUES ($1, upper($1), 'IT Super Admin', 'official', '!synthetic', 'approved', true)", [`it-mw-sa-${suffix}`]);
+  all.push(`it-mw-sa-${suffix}`);
+  const call = async (method: 'get' | 'post', path: string, user: { id: string; role: string; isSuperAdmin?: boolean } | null, params: Record<string, string> = {}, body: unknown = {}, which: 'website' | 'profile' = 'website') => {
+    const router = which === 'website' ? createInstituteWebsiteRouter(db as never) : createInstituteProfileRouter(db as never);
+    const layer = (router.stack as Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: (req: unknown, res: unknown, next: (e?: unknown) => void) => unknown }> } }>)
+      .find((item) => item.route?.path === path && item.route.methods[method])!;
+    return new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
+      let status = 200;
+      const res = { status(c: number) { status = c; return res; }, json(b: Record<string, unknown>) { resolve({ status, body: b }); return res; }, set() { return res; }, setHeader() { return res; } };
+      const req = { params, query: {}, body, headers: {}, user: user ?? undefined };
+      Promise.resolve(layer.route!.stack.at(-1)!.handle(req, res, (e?: unknown) => (e ? reject(e) : resolve({ status: 500, body: {} })))).catch(reject);
+    });
+  };
+  try {
+    // An approved listing and a published examination exist for the live institute (the queries that read them must run).
+    await q(`INSERT INTO institute_forms (id, institute_id, form_type, title, description, eligibility, external_url, status)
+      VALUES ($1, $2, 'teacher_recruitment', 'IT teacher vacancy', 'IT description of the vacancy', 'B.Ed', 'https://apply.example/it', 'approved')`, [randomUUID(), live]);
+    await q(`INSERT INTO institute_exams (id, institute_id, exam_code, title, category, mode, eligibility, app_open_date, app_close_date, exam_date, duration_minutes, lifecycle_status)
+      VALUES ($1, $2, $3, 'IT Admission Test', 'Admission', 'Offline', 'IT', '2027-01-01', '2027-01-31', '2027-02-15', 60, 'registration_open')`, [randomUUID(), live, `IT-MW-${suffix}`]);
+    await db.query(PROFILE_SQL.insert, [randomUUID(), pendingProfile, 'PRQ-2026-0000ABCD', ['instituteName'], JSON.stringify({ instituteName: 'IT Website College' }), JSON.stringify({ instituteName: 'IT Website PG College' }), 'IT: pending profile change']);
+
+    const none = await call('get', '/center/website', { id: fresh, role: 'center' });
+    assert.equal(none.status, 200, JSON.stringify(none.body));
+    assert.equal((none.body.website as { status: string }).status, 'draft', 'a first visit creates an empty draft, no demo content');
+    assert.deepEqual([(none.body.notices as unknown[]).length, (none.body.listings as unknown[]).length], [0, 0]);
+
+    assert.equal((await call('post', '/center/website/username', { id: partial, role: 'center' }, {}, { username: `it-part-${suffix}` })).status, 200);
+    const incomplete = await call('get', '/center/website', { id: partial, role: 'center' });
+    assert.deepEqual([incomplete.status, (incomplete.body.website as { requestedUsername: string }).requestedUsername], [200, `it-part-${suffix}`]);
+
+    const pending = await call('get', '/center/website', { id: pendingProfile, role: 'center' });
+    assert.equal(pending.status, 200);
+    assert.equal((pending.body.facts as { name: string }).name, 'IT Website College', 'the site shows approved values, not the pending request');
+
+    assert.equal((await call('post', '/center/website/username', { id: live, role: 'center' }, {}, { username: `it-live-${suffix}` })).status, 200);
+    assert.equal((await call('post', '/center/website/activate', { id: live, role: 'center' })).status, 200);
+    const approved = await call('post', '/admin/websites/:institutionId/approve', { id: `it-mw-sa-${suffix}`, role: 'official', isSuperAdmin: true }, { institutionId: live });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    const dashboard = await call('get', '/center/website', { id: live, role: 'center' });
+    assert.equal(dashboard.status, 200, JSON.stringify(dashboard.body));
+    assert.deepEqual([(dashboard.body.listings as unknown[]).length, (dashboard.body.examinations as unknown[]).length], [1, 1]);
+    const site = await call('get', '/public/sites/:username', null, { username: `it-live-${suffix}` });
+    assert.equal(site.status, 200, JSON.stringify(site.body));
+    assert.deepEqual((site.body.listings as Array<{ applyUrl: string }>).map((l) => l.applyUrl), ['https://apply.example/it']);
+    assert.equal((await call('get', '/public/sites/:username', null, { username: `it-part-${suffix}` })).status, 404, 'an incomplete site is not public');
+
+    // Every My Institute read route runs on the real schema too (so no query names a column that does not exist).
+    const superAdmin = { id: `it-mw-sa-${suffix}`, role: 'official', isSuperAdmin: true };
+    const changeId = String((await db.query(PROFILE_SQL.openRequest, [pendingProfile])).rows[0].id);
+    for (const [path, user, params] of [
+      ['/center/profile', { id: pendingProfile, role: 'center' }, {}], ['/center/profile', { id: fresh, role: 'center' }, {}],
+      ['/center/profile/requests', { id: pendingProfile, role: 'center' }, {}], ['/center/profile/requests/:requestId', { id: pendingProfile, role: 'center' }, { requestId: changeId }],
+      ['/admin/profile-requests', superAdmin, {}], ['/admin/profile-requests/:requestId', superAdmin, { requestId: changeId }], ['/notifications', { id: live, role: 'center' }, {}],
+    ] as const) {
+      const result = await call('get', path, user, params, {}, 'profile');
+      assert.equal(result.status, 200, `${path}: ${JSON.stringify(result.body)}`);
+    }
+    assert.equal(((await call('get', '/center/profile', { id: pendingProfile, role: 'center' }, {}, {}, 'profile')).body.profile as { badge: string }).badge, 'update_pending');
+  } finally {
+    await q('BEGIN');
+    await q("SET LOCAL session_replication_role = 'replica'");
+    for (const sql of ['DELETE FROM audit_events WHERE organization_id = ANY($1)', 'DELETE FROM portal_notifications WHERE recipient_id = ANY($1)', 'DELETE FROM institute_website_events WHERE institute_id = ANY($1)', 'DELETE FROM institute_websites WHERE institute_id = ANY($1)',
+      'DELETE FROM institute_profile_change_events WHERE institute_id = ANY($1)', 'DELETE FROM institute_profile_changes WHERE institute_id = ANY($1)', 'DELETE FROM institute_forms WHERE institute_id = ANY($1)', 'DELETE FROM institute_exams WHERE institute_id = ANY($1)',
+      'DELETE FROM users WHERE id = ANY($1)']) {
+      await q(sql, [all]);
+    }
+    await q('COMMIT');
+    await end();
+  }
+});

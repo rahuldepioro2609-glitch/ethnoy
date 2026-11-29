@@ -38,6 +38,10 @@ function route(handler: (request: Request, response: Response) => Promise<void>)
         && String((error as { constraint?: string }).constraint ?? '').includes('open_idx')) {
         response.status(409).json({ error: 'You already have a profile update request in progress. Wait for its decision or withdraw it first.', code: 'OPEN_REQUEST_EXISTS' }); return;
       }
+      if (typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code))) {
+        console.error('My Institute: database schema is missing an object; run the migrations.', (error as { message?: string }).message);
+        response.status(503).json({ error: 'This section is not available yet: the database update for it has not been applied on this server.', code: 'SCHEMA_NOT_INSTALLED' }); return;
+      }
       next(error);
     });
   };
