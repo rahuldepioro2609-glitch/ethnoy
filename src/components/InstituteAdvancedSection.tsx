@@ -20,7 +20,7 @@ import { ApplicationsPanel } from './workspace/ApplicationsPanel';
 import { AttendancePanel } from './workspace/AttendancePanel';
 import { ExamManagementPanel } from './workspace/ExamManagementPanel';
 import { InterviewsPanel } from './workspace/InterviewsPanel';
-import { QuestionBankPanel } from './workspace/QuestionBankPanel';
+import { QuestionBankSection } from './workspace/QuestionBankSection';
 import { ReportsPanel } from './workspace/ReportsPanel';
 import { ResultsPanel } from './workspace/ResultsPanel';
 import { TrainingPanel } from './workspace/TrainingPanel';
@@ -119,7 +119,7 @@ export const InstituteAdvancedSection: React.FC<InstituteAdvancedSectionProps> =
   // D-02: Institutes prepare drafts here; ELTNOY approves and publishes.
   if (sectionId === 'institute-admit-cards') return <AdmitCardsPanel />;
   if (sectionId === 'institute-results') return <ResultsPanel />;
-  if (sectionId === 'institute-question-bank') return <QuestionBankPanel />;
+  if (sectionId === 'institute-question-bank') return <QuestionBankSection />;
   if (sectionId === 'institute-interviews') return <InterviewsPanel />;
   if (sectionId === 'institute-training') return <TrainingPanel />;
 
@@ -154,14 +154,14 @@ export const InstituteAdvancedSection: React.FC<InstituteAdvancedSectionProps> =
     const publishedForms = forms.filter((row) => text(row.status, '').toLowerCase() === 'approved');
     return (
       <div className="space-y-5">
+        <ApplicationsPanel />
         <Card>
-          <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700"><ExternalLink className="h-5 w-5" /></span><div><h2 className="text-lg font-extrabold text-[#0B2E59]">Published application links</h2><p className="mt-1 text-sm leading-6 text-slate-600">ELTNOY displays your approved listing. Candidates apply on the external link or through the contact process your institute provides; record the applications you receive below to review them.</p></div></div>
+          <div className="flex items-start gap-3"><span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700"><ExternalLink className="h-5 w-5" /></span><div><h2 className="text-lg font-extrabold text-[#0B2E59]">Published application links</h2><p className="mt-1 text-sm leading-6 text-slate-600">ELTNOY displays your approved listing. Candidates apply on the external link or through the contact process your institute provides; record the applications you receive above to review them.</p></div></div>
         </Card>
         {workspaceState === 'loading' ? <p role="status" className="rounded-xl bg-white p-5 text-sm text-slate-600">Loading published listings…</p>
           : workspaceState === 'error' ? <p role="alert" className="rounded-xl bg-rose-50 p-5 text-sm text-rose-800">Published listings could not be loaded. Use Refresh and try again.</p>
             : publishedForms.length ? <div className="grid gap-4 xl:grid-cols-2">{publishedForms.map((row) => <Card key={text(row.id, `${text(row.title)}-${text(row.created_at)}`)} className="p-5"><div className="flex items-start justify-between gap-3"><div><StatusPill>Public</StatusPill><h3 className="mt-3 text-base font-extrabold text-[#0B2E59]">{text(row.title)}</h3><p className="mt-1 text-xs text-slate-500">{row.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'} · Deadline {dateLabel(row.application_deadline)}</p></div><ExternalLink className="mt-1 h-4 w-4 shrink-0 text-blue-700" /></div><p className="mt-3 line-clamp-3 text-sm leading-6 text-slate-600">{text(row.description, 'No listing description provided.')}</p>{typeof row.external_url === 'string' && row.external_url ? <a href={row.external_url} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-blue-800 hover:underline">Open application link <ArrowRight className="h-4 w-4" /></a> : <p className="mt-4 text-xs text-amber-800">No external application link was supplied for this listing.</p>}</Card>)}</div>
               : <Card><p className="text-sm text-slate-600">No approved application listings are currently available.</p></Card>}
-        <ApplicationsPanel />
       </div>
     );
   }

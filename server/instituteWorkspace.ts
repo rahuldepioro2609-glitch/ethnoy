@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import ExcelJS from 'exceljs';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
@@ -6,7 +7,11 @@ import { pool } from './db.js';
 import { auditActor, recordAuditEvent, recordRefusedAuditEvent, type AuditAction } from './audit.js';
 import { providerStatus } from './verificationProviders.js';
 import { questionShapeError } from '../src/utils/workspaceQuestions.js';
+import { IMPORT_COLUMN_HELP, IMPORT_COLUMNS, IMPORT_MAX_ROWS, IMPORT_SHEET, checkImportTable, normalizeQuestionText, parseCsv, type ImportIssue } from '../src/utils/questionImport.js';
+import { WORKBOOK_MIME_TYPE, addWorkbookSheet, readWorkbookTable } from './adminWorkbook.js';
 import { isValidTimeZone } from '../src/utils/examSchedule.js';
+import { isInstituteEditableExam } from '../src/utils/workspaceExams.js';
+import { examCategoryFor, examConfigDateIssues, examDbModeFor, examConfigSchema, examConfigTooLarge } from '../src/utils/examConfig.js';
 
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): express.RequestHandler {
   return (request, response, next: NextFunction) => {
@@ -27,6 +32,15 @@ function sendValidationError(response: Response, error: z.ZodError): void {
 
 function isUndefinedTableError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '42P01';
+}
+
+/** JSON text with object keys sorted at every level, for comparing a request with a jsonb column. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -78,11 +92,39 @@ export function isInstituteExamTransition(fromStatus: string, toStatus: string):
  */
 export const QUESTION_MODERATION_TRANSITIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   draft: ['in_review', 'archived'],
-  in_review: ['approved', 'rejected', 'archived'],
+  in_review: ['draft', 'approved', 'rejected'],
   approved: ['archived'],
-  rejected: ['archived'],
+  rejected: ['draft', 'archived'],
   archived: [],
 });
+
+/**
+ * Product Owner decision (2026-11-29): ELTNOY Super Admins approve, reject or return questions for correction;
+ * an Institute only prepares them. Institute moves: submit, withdraw from review, reopen a rejected question to
+ * correct it, archive. ELTNOY moves: approve, reject, return (back to draft with a reason).
+ */
+export const INSTITUTE_QUESTION_TRANSITIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  draft: ['in_review', 'archived'],
+  in_review: ['draft'],
+  approved: ['archived'],
+  rejected: ['draft', 'archived'],
+  archived: [],
+});
+export const ELTNOY_QUESTION_DECISIONS = Object.freeze({ approve: 'approved', reject: 'rejected', return: 'draft' } as const);
+
+export function isInstituteQuestionTransition(fromStatus: string, toStatus: string): boolean {
+  return INSTITUTE_QUESTION_TRANSITIONS[fromStatus]?.includes(toStatus) ?? false;
+}
+
+/** The history action for an Institute move between two statuses. */
+export function instituteQuestionAction(fromStatus: string, toStatus: string): 'submitted' | 'withdrawn' | 'edited' | 'archived' {
+  if (toStatus === 'in_review') return 'submitted';
+  if (toStatus === 'archived') return 'archived';
+  if (fromStatus === 'in_review') return 'withdrawn';
+  return 'edited';
+}
+
+export const QUESTION_EVENT_SQL = 'INSERT INTO institute_question_events (id, institute_id, question_id, action, actor_role, from_status, to_status, reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)';
 
 export function isQuestionModerationTransition(fromStatus: string, toStatus: string): boolean {
   return QUESTION_MODERATION_TRANSITIONS[fromStatus]?.includes(toStatus) ?? false;
@@ -206,6 +248,717 @@ export const APPLICATION_SQL = Object.freeze({
     VALUES ($1,$2,$3,$2,$4,$5,$6)`,
 });
 
+/** Escapes LIKE wildcards so a search for "50%" or "A_1" matches those characters literally. */
+export function likeEscape(value: string): string {
+  return value.replace(/[\\%_]/g, (match) => `\\${match}`);
+}
+
+export const APPLICATION_REVIEW_STATUSES = ['pending', 'verified', 'correction_requested', 'flagged', 'rejected'] as const;
+
+export const applicationSearchSchema = z.object({
+  // 'all' = every examination; 'none' = applications recorded without an examination.
+  examId: z.union([z.literal('all'), z.literal('none'), z.string().uuid()]).default('all'),
+  status: z.enum(['all', ...APPLICATION_REVIEW_STATUSES]).default('all'),
+  payment: z.enum(['all', 'unpaid', 'waived', 'paid']).default('all'),
+  search: z.string().trim().max(100).default(''),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+}).strict();
+
+// $1 institute, $2 exam scope ('all' | 'none' | exam id). Filters: $3 status, $4 payment, $5 text pattern,
+// $6 digits pattern for the mobile number. The exam join repeats the Institute (no cross-tenant title).
+const APPLICATION_SCOPE = `a.institute_id = $1
+         AND ($2 = 'all' OR ($2 = 'none' AND a.exam_id IS NULL) OR a.exam_id = $2)`;
+const APPLICATION_FILTERS = `AND ($3::text IS NULL OR a.review_status = $3)
+         AND ($4::text IS NULL OR a.payment_status = $4)
+         AND ($5::text IS NULL OR a.candidate_name ILIKE $5 OR a.application_number ILIKE $5 OR a.candidate_email ILIKE $5
+              OR ($6::text IS NOT NULL AND regexp_replace(a.candidate_mobile, '[^0-9]', '', 'g') LIKE $6))`;
+
+export const APPLICATION_SEARCH_SQL = Object.freeze({
+  page: `SELECT a.id, a.application_number, a.candidate_name, a.candidate_mobile, a.exam_id, e.exam_code, e.title AS exam_title,
+         a.stage, a.payment_status, a.review_status, a.review_reason, a.created_at, a.updated_at
+       FROM institute_candidate_applications a
+       LEFT JOIN institute_exams e ON e.id = a.exam_id AND e.institute_id = a.institute_id
+       WHERE ${APPLICATION_SCOPE}
+         ${APPLICATION_FILTERS}
+       ORDER BY a.created_at DESC, a.id`,
+  total: `SELECT count(*)::int AS total FROM institute_candidate_applications a
+       WHERE ${APPLICATION_SCOPE}
+         ${APPLICATION_FILTERS}`,
+  counts: `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE a.review_status = 'pending')::int AS pending,
+         count(*) FILTER (WHERE a.review_status = 'verified')::int AS verified,
+         count(*) FILTER (WHERE a.review_status = 'rejected')::int AS rejected,
+         count(*) FILTER (WHERE a.review_status = 'correction_requested')::int AS correction_requested,
+         count(*) FILTER (WHERE a.review_status = 'flagged')::int AS flagged
+       FROM institute_candidate_applications a
+       WHERE ${APPLICATION_SCOPE}`,
+  detail: `SELECT a.id, a.application_number, a.candidate_name, a.candidate_email, a.candidate_mobile, a.exam_id, e.exam_code,
+         e.title AS exam_title, a.form_id, a.form_data_json, a.documents_json, a.stage, a.payment_status, a.review_status,
+         a.review_reason, a.created_at, a.updated_at
+       FROM institute_candidate_applications a
+       LEFT JOIN institute_exams e ON e.id = a.exam_id AND e.institute_id = a.institute_id
+       WHERE a.id = $1 AND a.institute_id = $2`,
+});
+
+// --- Question Bank (search, detail, edit, bulk, activity) ----------------------------------------------------
+
+/** "QN-1A2B3C4D": a readable question ID from the first 8 hex digits of its id. */
+const QUESTION_NUMBER = `'QN-' || upper(left(replace(q.id, '-', ''), 8))`;
+export const questionSearchSchema = z.object({
+  search: z.string().trim().max(100).default(''),
+  subject: z.string().trim().max(80).default(''),
+  topic: z.string().trim().max(120).default(''),
+  type: z.enum(['all', 'mcq', 'multi_select', 'true_false', 'descriptive']).default('all'),
+  difficulty: z.enum(['all', 'easy', 'medium', 'hard']).default('all'),
+  status: z.enum(['all', 'draft', 'in_review', 'approved', 'rejected', 'archived']).default('all'),
+  examId: z.union([z.literal('all'), z.string().uuid()]).default('all'),
+  source: z.enum(['all', 'bank', 'tender', 'import']).default('all'),
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+}).strict();
+
+/** $1 institute, $2 text pattern, $3 id pattern, $4 subject, $5 topic, $6 type, $7 difficulty, $8 status, $9 exam, $10 source, $11 from, $12 to. */
+export function questionSearchValues(instituteId: string, q: z.infer<typeof questionSearchSchema>): unknown[] {
+  const idMatch = /^QN-?([0-9A-F]{4,32})$/i.exec(q.search);
+  return [
+    instituteId, q.search && !idMatch ? `%${likeEscape(q.search)}%` : null, idMatch ? `${idMatch[1].toLowerCase()}%` : null,
+    q.subject || null, q.topic ? `%${likeEscape(q.topic)}%` : null, q.type, q.difficulty, q.status, q.examId, q.source, q.from ?? null, q.to ?? null,
+  ];
+}
+
+const QUESTION_FILTERS = `q.institute_id = $1
+         AND ($2::text IS NULL OR q.question_text ILIKE $2 OR q.tags ILIKE $2 OR q.topic ILIKE $2)
+         AND ($3::text IS NULL OR replace(q.id, '-', '') LIKE $3)
+         AND ($4::text IS NULL OR q.subject = $4)
+         AND ($5::text IS NULL OR q.topic ILIKE $5)
+         AND ($6 = 'all' OR q.question_type = $6)
+         AND ($7 = 'all' OR q.difficulty = $7)
+         AND ($8 = 'all' OR q.moderation_status = $8)
+         AND ($9 = 'all' OR EXISTS (SELECT 1 FROM institute_tenders t WHERE t.id = q.tender_id AND t.institute_id = q.institute_id AND t.exam_id = $9))
+         AND ($10 = 'all' OR ($10 = 'import' AND q.import_id IS NOT NULL) OR ($10 IN ('bank', 'tender') AND ($10 = 'tender') = (q.tender_id IS NOT NULL)))
+         AND ($11::date IS NULL OR q.created_at >= ($11::date::timestamp AT TIME ZONE 'Asia/Kolkata'))
+         AND ($12::date IS NULL OR q.created_at < (($12::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'))`;
+
+export const QUESTION_SQL = Object.freeze({
+  insert: `INSERT INTO institute_questions
+       (id, institute_id, subject, topic, difficulty, question_type, question_text, options_json, correct_answer, explanation, marks, negative_marks, tags, moderation_status, authored_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$2) RETURNING *`,
+  // An Institute move; submitting clears the last ELTNOY reason (a new review starts).
+  move: `UPDATE institute_questions SET moderation_status = $3, moderation_reason = CASE WHEN $3 = 'in_review' THEN '' ELSE moderation_reason END, updated_at = now()
+       WHERE id = $1 AND institute_id = $2 AND moderation_status = $4 RETURNING *`,
+  bulkMove: `UPDATE institute_questions q SET moderation_status = $3, moderation_reason = CASE WHEN $3 = 'in_review' THEN '' ELSE q.moderation_reason END, updated_at = now()
+       FROM (SELECT id, moderation_status AS previous_status FROM institute_questions WHERE institute_id = $1 AND id = ANY($2::text[]) AND moderation_status = ANY($4::text[]) FOR UPDATE) p
+       WHERE q.id = p.id RETURNING q.id, p.previous_status`,
+  edit: `UPDATE institute_questions SET subject = $5, topic = $6, difficulty = $7, question_type = $8, question_text = $9, options_json = $10::jsonb, correct_answer = $11,
+         explanation = $12, marks = $13, negative_marks = $14, tags = $15, moderation_status = 'draft', version = version + 1, updated_at = now()
+       WHERE id = $1 AND institute_id = $2 AND moderation_status = $3 AND version = $4 RETURNING *`,
+  page: `SELECT q.id, ${QUESTION_NUMBER} AS question_number, q.subject, q.topic, q.difficulty, q.question_type, left(q.question_text, 240) AS preview,
+         q.marks::text AS marks, q.negative_marks::text AS negative_marks, q.moderation_status, q.moderation_reason, q.tender_id, q.language, q.version, q.created_at, q.updated_at
+       FROM institute_questions q WHERE ${QUESTION_FILTERS}
+       ORDER BY q.created_at DESC, q.id`,
+  total: `SELECT count(*)::int AS total FROM institute_questions q WHERE ${QUESTION_FILTERS}`,
+  counts: `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE moderation_status = 'draft')::int AS draft,
+         count(*) FILTER (WHERE moderation_status = 'in_review')::int AS in_review,
+         count(*) FILTER (WHERE moderation_status = 'approved')::int AS approved,
+         count(*) FILTER (WHERE moderation_status = 'rejected')::int AS rejected,
+         count(*) FILTER (WHERE moderation_status = 'archived')::int AS archived,
+         (SELECT count(*) FROM institute_paper_blueprints b WHERE b.institute_id = $1)::int
+           + (SELECT count(*) FROM institute_paper_versions v WHERE v.institute_id = $1)::int
+           + (SELECT count(*) FROM institute_section_papers sp WHERE sp.institute_id = $1)::int AS papers,
+         (SELECT count(*) FROM institute_question_sets st WHERE st.institute_id = $1 AND st.status = 'active')::int AS sets
+       FROM institute_questions WHERE institute_id = $1`,
+  subjects: 'SELECT DISTINCT subject FROM institute_questions WHERE institute_id = $1 ORDER BY subject LIMIT 200',
+  detail: `SELECT q.*, ${QUESTION_NUMBER} AS question_number, q.marks::text AS marks, q.negative_marks::text AS negative_marks, t.tender_code
+       FROM institute_questions q LEFT JOIN institute_tenders t ON t.id = q.tender_id AND t.institute_id = q.institute_id
+       WHERE q.id = $1 AND q.institute_id = $2`,
+  events: 'SELECT id, action, actor_role, from_status, to_status, reason, created_at FROM institute_question_events WHERE institute_id = $1 AND question_id = $2 ORDER BY created_at DESC, id LIMIT 100',
+  inBlueprints: `SELECT id, 'blueprint' AS kind, title, version, is_locked AS locked, created_at FROM institute_paper_blueprints
+       WHERE institute_id = $1 AND question_ids_json ? $2 ORDER BY created_at DESC LIMIT 20`,
+  inSectionBuilds: `SELECT b.id, 'section_paper' AS kind, p.title, b.build_number AS version, (b.status = 'final') AS locked, b.created_at
+       FROM institute_section_paper_builds b JOIN institute_section_papers p ON p.id = b.paper_id AND p.institute_id = b.institute_id
+       WHERE b.institute_id = $1 AND b.questions_json @> jsonb_build_array(jsonb_build_object('questionId', $2::text)) ORDER BY b.created_at DESC LIMIT 20`,
+  inSets: `SELECT s.id, 'QS-' || upper(left(replace(s.id, '-', ''), 8)) AS set_code, s.name, s.status FROM institute_question_set_items i
+       JOIN institute_question_sets s ON s.id = i.set_id AND s.institute_id = i.institute_id
+       WHERE i.institute_id = $1 AND i.question_id = $2 AND i.removed_at IS NULL ORDER BY s.name LIMIT 50`,
+  inPaperVersions: `SELECT id, 'tender_paper' AS kind, title, version, (status = 'final') AS locked, created_at FROM institute_paper_versions
+       WHERE institute_id = $1 AND questions_json @> jsonb_build_array(jsonb_build_object('questionId', $2::text)) ORDER BY created_at DESC LIMIT 20`,
+  // Recent activity from the Institute's own history tables (the audit trail is Super Admin only, A-12).
+  activity: `SELECT * FROM (
+         SELECT e.id, 'question' AS kind, e.action, e.actor_role, e.reason AS detail, e.created_at, 'QN-' || upper(left(replace(e.question_id, '-', ''), 8)) AS subject
+           FROM institute_question_events e WHERE e.institute_id = $1
+         UNION ALL
+         SELECT e.id, 'tender' AS kind, e.action, 'institute' AS actor_role, e.detail, e.created_at, t.tender_code AS subject
+           FROM institute_tender_events e JOIN institute_tenders t ON t.id = e.tender_id AND t.institute_id = e.institute_id WHERE e.institute_id = $1
+       ) activity ORDER BY created_at DESC, id LIMIT 12`,
+});
+
+export const editQuestionSchema = z.object({
+  subject: z.string().trim().min(2).max(80),
+  topic: z.string().trim().max(120).default(''),
+  difficulty: z.enum(['easy', 'medium', 'hard']),
+  questionType: z.enum(['mcq', 'multi_select', 'true_false', 'descriptive']),
+  questionText: z.string().trim().min(3).max(4000),
+  options: z.record(z.string().trim().min(1).max(10), z.string().trim().min(1).max(1000)).default({}),
+  correctAnswer: z.string().trim().max(500).default(''),
+  explanation: z.string().trim().max(2000).default(''),
+  marks: z.coerce.number().positive().max(100),
+  negativeMarks: z.coerce.number().min(0).max(100).default(0),
+  tags: z.string().trim().max(200).default(''),
+  expectedVersion: z.number().int().positive(),
+}).strict();
+
+/** Bulk Institute moves and the statuses each may start from. */
+/** Question Bank stage 2: imports and bulk add (all or nothing; history kept in institute_question_imports). */
+export const questionImportQuerySchema = z.object({
+  mode: z.enum(['check', 'save']),
+  source: z.enum(['csv', 'xlsx', 'bulk_add']),
+  fileName: z.string().trim().max(120).regex(/^[^\\/<>:"|?*\u0000-\u001f]*$/, 'The file name has characters that are not allowed.').default(''),
+  submit: z.enum(['0', '1']).default('0'),
+}).strict();
+
+export const IMPORT_SQL = Object.freeze({
+  // Same normalisation as normalizeQuestionText (ASCII white space collapsed, ends trimmed, lower case).
+  duplicates: `SELECT DISTINCT lower(btrim(regexp_replace(question_text, '[ \\t\\n\\r\\f\\v]+', ' ', 'g'))) AS norm FROM institute_questions
+       WHERE institute_id = $1 AND moderation_status <> 'archived' AND lower(btrim(regexp_replace(question_text, '[ \\t\\n\\r\\f\\v]+', ' ', 'g'))) = ANY($2::text[])`,
+  lock: `SELECT pg_advisory_xact_lock(hashtext('question-import:' || $1))`,
+  record: `INSERT INTO institute_question_imports (id, institute_id, source, file_name, status, total_rows, imported_rows, error_count, errors_json, submitted)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10) RETURNING id, status, total_rows, imported_rows, error_count, submitted, created_at`,
+  insertQuestion: `INSERT INTO institute_questions
+       (id, institute_id, subject, topic, difficulty, question_type, question_text, options_json, correct_answer, explanation, marks, negative_marks, tags, moderation_status, authored_by, import_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$2,$15) RETURNING id`,
+  page: `SELECT i.id, i.source, i.file_name, i.status, i.total_rows, i.imported_rows, i.error_count, i.submitted, i.created_at,
+              COALESCE(c.draft, 0)::int AS draft, COALESCE(c.in_review, 0)::int AS in_review, COALESCE(c.approved, 0)::int AS approved,
+              COALESCE(c.rejected, 0)::int AS rejected, COALESCE(c.archived, 0)::int AS archived
+       FROM institute_question_imports i
+       LEFT JOIN LATERAL (
+         SELECT count(*) FILTER (WHERE q.moderation_status = 'draft') AS draft, count(*) FILTER (WHERE q.moderation_status = 'in_review') AS in_review,
+                count(*) FILTER (WHERE q.moderation_status = 'approved') AS approved, count(*) FILTER (WHERE q.moderation_status = 'rejected') AS rejected,
+                count(*) FILTER (WHERE q.moderation_status = 'archived') AS archived
+         FROM institute_questions q WHERE q.import_id = i.id AND q.institute_id = i.institute_id
+       ) c ON true
+       WHERE i.institute_id = $1 ORDER BY i.created_at DESC, i.id LIMIT $2 OFFSET $3`,
+  total: `SELECT count(*)::int AS total FROM institute_question_imports WHERE institute_id = $1`,
+  detail: `SELECT id, source, file_name, status, total_rows, imported_rows, error_count, errors_json, submitted, created_at
+       FROM institute_question_imports WHERE id = $1 AND institute_id = $2`,
+});
+
+/** Rows whose text is already in the Institute's bank (not archived) get a problem and no question. */
+export function markBankDuplicates(rows: Array<{ row: number; question: { questionText: string } | null }>, existing: ReadonlySet<string>, issues: ImportIssue[]): void {
+  for (const entry of rows) {
+    if (entry.question && existing.has(normalizeQuestionText(entry.question.questionText))) {
+      issues.push({ row: entry.row, column: 'question_text', message: 'This question is already in your question bank.' });
+      entry.question = null;
+    }
+  }
+  issues.sort((a, b) => a.row - b.row);
+}
+
+/** Question Bank stage 3: question sets (groups of ELTNOY-approved questions; at most 500 per set). */
+export const QUESTION_SET_MAX = 500;
+const SET_CODE = `'QS-' || upper(left(replace(s.id, '-', ''), 8))`;
+const SET_COLUMNS = `s.id, ${SET_CODE} AS set_code, s.name, s.description, s.status, s.version, s.created_at, s.updated_at`;
+export const questionSetListSchema = z.object({
+  search: z.string().trim().max(100).default(''),
+  status: z.enum(['all', 'active', 'archived']).default('active'),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 50].includes(value), 'Page size must be 10 or 50.').default(10),
+}).strict();
+export const questionSetBodySchema = z.object({
+  name: z.string().trim().min(3).max(120),
+  description: z.string().trim().max(500).default(''),
+}).strict();
+const questionIdList = z.array(z.string().uuid()).min(1).max(200).refine((ids) => new Set(ids).size === ids.length, 'A question is listed twice.');
+
+export const SET_SQL = Object.freeze({
+  page: `SELECT ${SET_COLUMNS}, COALESCE(c.questions, 0)::int AS questions, COALESCE(c.usable, 0)::int AS usable, COALESCE(c.total_marks, 0)::text AS total_marks,
+              COALESCE(c.easy, 0)::int AS easy, COALESCE(c.medium, 0)::int AS medium, COALESCE(c.hard, 0)::int AS hard, COALESCE(c.subjects, '{}') AS subjects
+       FROM institute_question_sets s
+       LEFT JOIN LATERAL (
+         SELECT count(*) AS questions, count(*) FILTER (WHERE q.moderation_status = 'approved') AS usable,
+                sum(q.marks) FILTER (WHERE q.moderation_status = 'approved') AS total_marks,
+                count(*) FILTER (WHERE q.moderation_status = 'approved' AND q.difficulty = 'easy') AS easy,
+                count(*) FILTER (WHERE q.moderation_status = 'approved' AND q.difficulty = 'medium') AS medium,
+                count(*) FILTER (WHERE q.moderation_status = 'approved' AND q.difficulty = 'hard') AS hard,
+                array_agg(DISTINCT q.subject ORDER BY q.subject) AS subjects
+         FROM institute_question_set_items i JOIN institute_questions q ON q.id = i.question_id AND q.institute_id = i.institute_id
+         WHERE i.set_id = s.id AND i.institute_id = s.institute_id AND i.removed_at IS NULL
+       ) c ON true
+       WHERE s.institute_id = $1 AND ($2::text IS NULL OR s.name ILIKE $2 OR s.description ILIKE $2) AND ($3 = 'all' OR s.status = $3)
+       ORDER BY s.updated_at DESC, s.id LIMIT $4 OFFSET $5`,
+  total: `SELECT count(*)::int AS total FROM institute_question_sets s
+       WHERE s.institute_id = $1 AND ($2::text IS NULL OR s.name ILIKE $2 OR s.description ILIKE $2) AND ($3 = 'all' OR s.status = $3)`,
+  counts: `SELECT count(*) FILTER (WHERE status = 'active')::int AS active, count(*) FILTER (WHERE status = 'archived')::int AS archived
+       FROM institute_question_sets WHERE institute_id = $1`,
+  insert: `INSERT INTO institute_question_sets (id, institute_id, name, description) VALUES ($1, $2, $3, $4)
+       RETURNING id, 'QS-' || upper(left(replace(id, '-', ''), 8)) AS set_code, name, description, status, version, created_at, updated_at`,
+  one: `SELECT ${SET_COLUMNS} FROM institute_question_sets s WHERE s.id = $1 AND s.institute_id = $2`,
+  lock: `SELECT ${SET_COLUMNS} FROM institute_question_sets s WHERE s.id = $1 AND s.institute_id = $2 FOR UPDATE`,
+  items: `SELECT q.id, ${QUESTION_NUMBER} AS question_number, q.subject, q.topic, q.difficulty, q.question_type, left(q.question_text, 240) AS preview,
+              q.marks::text AS marks, q.negative_marks::text AS negative_marks, q.moderation_status, i.position, i.added_at
+       FROM institute_question_set_items i JOIN institute_questions q ON q.id = i.question_id AND q.institute_id = i.institute_id
+       WHERE i.set_id = $1 AND i.institute_id = $2 AND i.removed_at IS NULL ORDER BY i.position, q.id`,
+  update: `UPDATE institute_question_sets s SET name = $4, description = $5, version = version + 1, updated_at = now()
+       WHERE s.id = $1 AND s.institute_id = $2 AND s.version = $3 AND s.status = 'active' RETURNING ${SET_COLUMNS}`,
+  status: `UPDATE institute_question_sets s SET status = $4, version = version + 1, updated_at = now()
+       WHERE s.id = $1 AND s.institute_id = $2 AND s.version = $3 AND s.status = $5 RETURNING ${SET_COLUMNS}`,
+  bump: `UPDATE institute_question_sets s SET version = version + 1, updated_at = now() WHERE s.id = $1 AND s.institute_id = $2 RETURNING ${SET_COLUMNS}`,
+  // Locks the chosen questions so none can be archived while it is being added.
+  candidates: `SELECT q.id, ${QUESTION_NUMBER} AS question_number, q.moderation_status FROM institute_questions q
+       WHERE q.institute_id = $1 AND q.id = ANY($2::text[]) FOR SHARE`,
+  members: 'SELECT question_id FROM institute_question_set_items WHERE set_id = $1 AND institute_id = $2 AND removed_at IS NULL',
+  nextPosition: 'SELECT COALESCE(max(position), 0)::int AS last FROM institute_question_set_items WHERE set_id = $1 AND institute_id = $2',
+  add: `INSERT INTO institute_question_set_items (set_id, question_id, institute_id, position)
+       SELECT $1, x.question_id, $2, $3 + x.ord::int FROM unnest($4::text[]) WITH ORDINALITY AS x(question_id, ord)
+       ON CONFLICT (set_id, question_id) DO UPDATE SET removed_at = NULL, position = EXCLUDED.position, added_at = now()
+         WHERE institute_question_set_items.removed_at IS NOT NULL
+       RETURNING question_id`,
+  remove: `UPDATE institute_question_set_items SET removed_at = now()
+       WHERE set_id = $1 AND institute_id = $2 AND question_id = ANY($3::text[]) AND removed_at IS NULL RETURNING question_id`,
+});
+
+/** Question Bank stage 4: section-based papers. Each section draws from one of the Institute's question sets. */
+const quarterMarks = (value: number) => Math.abs(value * 4 - Math.round(value * 4)) < 1e-9;
+export const paperSectionSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  setId: z.string().uuid(),
+  mode: z.enum(['random', 'all']).default('random'),
+  count: z.number().int().min(1).max(500).optional(),
+  difficulty: z.enum(['any', 'easy', 'medium', 'hard']).default('any'),
+  marksEach: z.number().positive().max(100).refine(quarterMarks, 'Marks must be in steps of 0.25.').optional(),
+  negativeEach: z.number().min(0).max(100).refine(quarterMarks, 'Negative marks must be in steps of 0.25.').optional(),
+}).strict().superRefine((section, ctx) => {
+  if (section.mode === 'random' && section.count === undefined) ctx.addIssue({ code: 'custom', path: ['count'], message: 'Say how many questions this section takes.' });
+  if (section.mode === 'all' && section.count !== undefined) ctx.addIssue({ code: 'custom', path: ['count'], message: 'A section that takes all questions has no count.' });
+  if (section.negativeEach !== undefined && (section.marksEach === undefined || section.negativeEach > section.marksEach)) ctx.addIssue({ code: 'custom', path: ['negativeEach'], message: 'Negative marks need marks per question and cannot be more than them.' });
+});
+export const sectionPaperSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  examId: z.string().uuid().nullable().default(null),
+  durationMinutes: z.number().int().min(10).max(600),
+  instructions: z.string().trim().max(4000).default(''),
+  sections: z.array(paperSectionSchema).min(1).max(10)
+    .refine((sections) => new Set(sections.map((section) => section.name.toLowerCase())).size === sections.length, 'Each section needs its own name.')
+    .refine((sections) => sections.reduce((sum, section) => sum + (section.count ?? 0), 0) <= 500, 'A paper can hold at most 500 questions.'),
+}).strict();
+export const paperBuildSchema = z.object({
+  seed: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).optional(),
+  expectedTotalMarks: z.number().positive().max(100_000).optional(),
+  expectedVersion: z.number().int().min(1),
+}).strict();
+export type PaperSection = z.infer<typeof paperSectionSchema>;
+
+export interface SetPoolQuestion { id: string; setId: string; difficulty: string }
+/**
+ * Picks each section's questions from its own set, in a reproducible order for the seed, never using a question
+ * twice in one paper (a question can sit in several sets). "all" takes every eligible question left in the set.
+ */
+export function selectSectionQuestions(pool: readonly SetPoolQuestion[], sections: readonly PaperSection[], seed: string):
+  { ok: true; picks: Array<{ section: number; id: string }> } | { ok: false; error: string } {
+  const used = new Set<string>();
+  const picks: Array<{ section: number; id: string }> = [];
+  for (const [index, section] of sections.entries()) {
+    const own = pool.filter((question) => question.setId === section.setId && (section.difficulty === 'any' || question.difficulty === section.difficulty));
+    const order = seededOrder([...new Set(own.map((question) => question.id))], `${seed}:${index + 1}`).filter((id) => !used.has(id));
+    const take = section.mode === 'all' ? order.length : section.count!;
+    const level = section.difficulty === 'any' ? '' : ` ${section.difficulty}`;
+    if (take === 0 || order.length < take) {
+      return { ok: false, error: `Section "${section.name}" needs ${section.mode === 'all' ? 'at least 1' : take}${level} approved question${take === 1 ? '' : 's'} from its set; ${order.length} ${order.length === 1 ? 'is' : 'are'} available${pool.some((q) => q.setId === section.setId && used.has(q.id)) ? ' after earlier sections' : ''}.` };
+    }
+    for (const id of order.slice(0, take)) { used.add(id); picks.push({ section: index, id }); }
+  }
+  return { ok: true, picks };
+}
+
+const PAPER_CODE = `'QP-' || upper(left(replace(p.id, '-', ''), 8))`;
+const PAPER_COLUMNS = `p.id, ${PAPER_CODE} AS paper_code, p.exam_id, p.title, p.duration_minutes, p.instructions, p.sections_json, p.status, p.version, p.finalized_at, p.created_at, p.updated_at`;
+export const PAPER_SQL = Object.freeze({
+  page: `SELECT ${PAPER_COLUMNS}, e.exam_code, e.title AS exam_title,
+              (SELECT count(*) FROM institute_section_paper_builds b WHERE b.paper_id = p.id AND b.institute_id = p.institute_id)::int AS builds,
+              (SELECT b.question_count FROM institute_section_paper_builds b WHERE b.paper_id = p.id AND b.institute_id = p.institute_id ORDER BY b.build_number DESC LIMIT 1) AS last_question_count,
+              (SELECT b.total_marks::text FROM institute_section_paper_builds b WHERE b.paper_id = p.id AND b.institute_id = p.institute_id ORDER BY b.build_number DESC LIMIT 1) AS last_total_marks
+       FROM institute_section_papers p LEFT JOIN institute_exams e ON e.id = p.exam_id AND e.institute_id = p.institute_id
+       WHERE p.institute_id = $1 AND ($2::text IS NULL OR p.title ILIKE $2) AND ($3 = 'all' OR p.status = $3)
+       ORDER BY p.updated_at DESC, p.id LIMIT $4 OFFSET $5`,
+  total: `SELECT count(*)::int AS total FROM institute_section_papers p WHERE p.institute_id = $1 AND ($2::text IS NULL OR p.title ILIKE $2) AND ($3 = 'all' OR p.status = $3)`,
+  counts: `SELECT count(*) FILTER (WHERE status = 'draft')::int AS draft, count(*) FILTER (WHERE status = 'final')::int AS final FROM institute_section_papers WHERE institute_id = $1`,
+  one: `SELECT ${PAPER_COLUMNS}, e.exam_code, e.title AS exam_title FROM institute_section_papers p
+       LEFT JOIN institute_exams e ON e.id = p.exam_id AND e.institute_id = p.institute_id WHERE p.id = $1 AND p.institute_id = $2`,
+  lock: `SELECT ${PAPER_COLUMNS} FROM institute_section_papers p WHERE p.id = $1 AND p.institute_id = $2 FOR UPDATE`,
+  insert: `INSERT INTO institute_section_papers AS p (id, institute_id, exam_id, title, duration_minutes, instructions, sections_json)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING ${PAPER_COLUMNS}`,
+  update: `UPDATE institute_section_papers p SET exam_id = $4, title = $5, duration_minutes = $6, instructions = $7, sections_json = $8::jsonb, version = version + 1, updated_at = now()
+       WHERE p.id = $1 AND p.institute_id = $2 AND p.version = $3 AND p.status = 'draft' RETURNING ${PAPER_COLUMNS}`,
+  // Active sets of this Institute among the ids named by the plan.
+  ownSets: `SELECT id, name, status FROM institute_question_sets WHERE institute_id = $1 AND id = ANY($2::text[])`,
+  // Approved questions currently in the plan's active sets, with what a snapshot needs.
+  pool: `SELECT i.set_id, q.id, q.difficulty, q.topic, q.question_type, q.question_text, q.options_json, q.correct_answer, q.explanation,
+              q.marks::text AS marks, q.negative_marks::text AS negative_marks, q.language, q.version
+       FROM institute_question_set_items i
+       JOIN institute_question_sets s ON s.id = i.set_id AND s.institute_id = i.institute_id AND s.status = 'active'
+       JOIN institute_questions q ON q.id = i.question_id AND q.institute_id = i.institute_id AND q.moderation_status = 'approved'
+       WHERE i.institute_id = $1 AND i.set_id = ANY($2::text[]) AND i.removed_at IS NULL`,
+  nextBuild: 'SELECT COALESCE(max(build_number), 0)::int + 1 AS next FROM institute_section_paper_builds WHERE paper_id = $1 AND institute_id = $2',
+  insertBuild: `INSERT INTO institute_section_paper_builds (id, institute_id, paper_id, build_number, plan_version, seed, rules_json, questions_json, answer_key_json, question_count, total_marks, duration_minutes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12) RETURNING id, build_number, plan_version, seed, question_count, total_marks::text AS total_marks, status, created_at`,
+  builds: `SELECT id, build_number, plan_version, seed, question_count, total_marks::text AS total_marks, duration_minutes, status, finalized_at, created_at
+       FROM institute_section_paper_builds WHERE paper_id = $1 AND institute_id = $2 ORDER BY build_number DESC`,
+  build: `SELECT id, build_number, plan_version, seed, rules_json, questions_json, question_count, total_marks::text AS total_marks, duration_minutes, status, finalized_at, created_at
+       FROM institute_section_paper_builds WHERE id = $1 AND paper_id = $2 AND institute_id = $3`,
+  answerKey: 'SELECT build_number, answer_key_json FROM institute_section_paper_builds WHERE id = $1 AND paper_id = $2 AND institute_id = $3',
+  finalizeBuild: `UPDATE institute_section_paper_builds SET status = 'final', finalized_at = now()
+       WHERE id = $1 AND paper_id = $2 AND institute_id = $3 AND status = 'draft' RETURNING id, build_number`,
+  finalizePaper: `UPDATE institute_section_papers p SET status = 'final', finalized_at = now(), version = version + 1, updated_at = now()
+       WHERE p.id = $1 AND p.institute_id = $2 AND p.status = 'draft' RETURNING ${PAPER_COLUMNS}`,
+});
+
+export const BULK_QUESTION_MOVES = Object.freeze({
+  submit: { to: 'in_review', from: ['draft'] },
+  withdraw: { to: 'draft', from: ['in_review'] },
+  archive: { to: 'archived', from: ['draft', 'approved', 'rejected'] },
+} as const);
+
+class ReviewConflict extends Error {}
+
+// --- Tender to Question Paper -----------------------------------------------------------------------------
+
+export const TENDER_LANGUAGES = ['English', 'Hindi', 'Assamese', 'Bengali', 'Gujarati', 'Kannada', 'Malayalam', 'Marathi', 'Odia', 'Punjabi', 'Tamil', 'Telugu', 'Urdu'] as const;
+export const TENDER_STATUSES = ['draft', 'open', 'closed', 'cancelled'] as const;
+/** Draft → open (collecting questions) → closed; any of them → cancelled (with a reason). Nothing reopens. */
+export const TENDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  draft: ['open', 'cancelled'], open: ['closed', 'cancelled'], closed: ['cancelled'], cancelled: [],
+});
+
+const tenderShape = {
+  subject: z.string().trim().min(2).max(80),
+  questionType: z.enum(['mcq', 'multi_select', 'true_false', 'descriptive']),
+  requiredCount: z.number().int().min(1).max(1000),
+  easyCount: z.number().int().min(0).max(1000),
+  mediumCount: z.number().int().min(0).max(1000),
+  hardCount: z.number().int().min(0).max(1000),
+  marksPerQuestion: z.number().positive().max(100).multipleOf(0.25),
+  negativeMarks: z.number().min(0).max(100).multipleOf(0.25),
+  deadline: z.string().datetime({ offset: true }),
+  topics: z.string().trim().max(2000).default(''),
+  instructions: z.string().trim().max(4000).default(''),
+  languages: z.array(z.enum(TENDER_LANGUAGES)).min(1).max(10),
+  setterRequirements: z.string().trim().max(1000).default(''),
+};
+export const createTenderSchema = z.object({ examId: z.string().uuid(), ...tenderShape }).strict();
+export const updateTenderSchema = z.object({ ...tenderShape, expectedUpdatedAt: z.string().datetime({ offset: true }) }).strict();
+
+/** Specification rules shared by create and edit; returns the first problem, or null. */
+export function tenderProblem(d: z.infer<typeof updateTenderSchema> | z.infer<typeof createTenderSchema>, now = Date.now()): string | null {
+  if (d.easyCount + d.mediumCount + d.hardCount !== d.requiredCount) return 'The easy, medium and hard counts must add up to the number of questions required.';
+  if (d.negativeMarks > d.marksPerQuestion) return 'Negative marks cannot be more than the marks per question.';
+  if (new Set(d.languages).size !== d.languages.length) return 'Each language can be listed once.';
+  if (Date.parse(d.deadline) <= now) return 'The submission deadline must be in the future.';
+  return null;
+}
+
+export const tenderQuestionSchema = z.object({
+  questionText: z.string().trim().min(3).max(4000),
+  options: z.record(z.string().trim().min(1).max(10), z.string().trim().min(1).max(1000)).default({}),
+  correctAnswer: z.string().trim().max(500).default(''),
+  explanation: z.string().trim().max(2000).default(''),
+  topic: z.string().trim().max(120).default(''),
+  difficulty: z.enum(['easy', 'medium', 'hard']),
+  language: z.enum(TENDER_LANGUAGES),
+}).strict();
+
+export const paperRulesSchema = z.object({
+  title: z.string().trim().min(3).max(160),
+  durationMinutes: z.number().int().min(10).max(600),
+  instructions: z.string().trim().max(4000).default(''),
+  seed: z.string().regex(/^[A-Za-z0-9-]{1,40}$/).optional(),
+  sections: z.array(z.object({
+    name: z.string().trim().min(1).max(80),
+    count: z.number().int().min(1).max(500),
+    difficulty: z.enum(['any', 'easy', 'medium', 'hard']).default('any'),
+    topic: z.string().trim().max(120).default(''),
+  }).strict()).min(1).max(10),
+  expectedTotalMarks: z.number().positive().max(100_000),
+}).strict();
+
+/** A reproducible order of question ids for a seed: ids are sorted first, so the database order never matters. */
+export function seededOrder(ids: readonly string[], seed: string): string[] {
+  const digest = createHash('sha256').update(seed).digest();
+  let state = digest.readUInt32BE(0) || 1;
+  const next = () => { // mulberry32
+    state = (state + 0x6D2B79F5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const order = [...ids].sort();
+  for (let index = order.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(next() * (index + 1));
+    [order[index], order[swap]] = [order[swap], order[index]];
+  }
+  return order;
+}
+
+export interface PoolQuestion { id: string; difficulty: string; topic: string }
+/** Picks each section's questions from the approved pool, never the same question twice. */
+export function selectPaperQuestions(pool: readonly PoolQuestion[], sections: ReadonlyArray<{ name: string; count: number; difficulty: string; topic: string }>, seed: string):
+  { ok: true; picks: Array<{ section: string; id: string }> } | { ok: false; error: string } {
+  const byId = new Map(pool.map((question) => [question.id, question]));
+  const order = seededOrder(pool.map((question) => question.id), seed);
+  const used = new Set<string>();
+  const picks: Array<{ section: string; id: string }> = [];
+  for (const section of sections) {
+    const topic = section.topic.toLowerCase();
+    const eligible = order.filter((id) => {
+      const question = byId.get(id)!;
+      return !used.has(id) && (section.difficulty === 'any' || question.difficulty === section.difficulty) && (!topic || question.topic.toLowerCase() === topic);
+    });
+    if (eligible.length < section.count) {
+      return { ok: false, error: `Section "${section.name}" needs ${section.count} approved question${section.count === 1 ? '' : 's'}${section.difficulty === 'any' ? '' : ` of ${section.difficulty} difficulty`}${topic ? ` on ${section.topic}` : ''}; only ${eligible.length} are available.` };
+    }
+    for (const id of eligible.slice(0, section.count)) {
+      used.add(id);
+      picks.push({ section: section.name, id });
+    }
+  }
+  return { ok: true, picks };
+}
+
+export const TENDER_SQL = Object.freeze({
+  // $1 institute, $2 exam ('all' or id), $3 status ('all' or a status), $4 search pattern.
+  list: `SELECT t.id, t.tender_code, t.exam_id, e.exam_code, e.title AS exam_title, t.subject, t.question_type, t.required_count,
+         t.marks_per_question::text AS marks_per_question, t.deadline, t.status, t.created_at, t.updated_at,
+         (SELECT count(*) FROM institute_questions q WHERE q.tender_id = t.id AND q.institute_id = t.institute_id)::int AS submitted,
+         (SELECT count(*) FROM institute_questions q WHERE q.tender_id = t.id AND q.institute_id = t.institute_id AND q.moderation_status = 'approved')::int AS approved,
+         (SELECT count(*) FROM institute_questions q WHERE q.tender_id = t.id AND q.institute_id = t.institute_id AND q.moderation_status = 'in_review')::int AS in_review,
+         (SELECT count(*) FROM institute_paper_versions p WHERE p.tender_id = t.id AND p.institute_id = t.institute_id)::int AS paper_versions,
+         EXISTS (SELECT 1 FROM institute_paper_versions p WHERE p.tender_id = t.id AND p.institute_id = t.institute_id AND p.status = 'final') AS finalized
+       FROM institute_tenders t JOIN institute_exams e ON e.id = t.exam_id AND e.institute_id = t.institute_id
+       WHERE t.institute_id = $1 AND ($2 = 'all' OR t.exam_id = $2) AND ($3 = 'all' OR t.status = $3)
+         AND ($4::text IS NULL OR t.tender_code ILIKE $4 OR t.subject ILIKE $4)
+       ORDER BY t.created_at DESC, t.id`,
+  listTotal: `SELECT count(*)::int AS total FROM institute_tenders t
+       WHERE t.institute_id = $1 AND ($2 = 'all' OR t.exam_id = $2) AND ($3 = 'all' OR t.status = $3)
+         AND ($4::text IS NULL OR t.tender_code ILIKE $4 OR t.subject ILIKE $4)`,
+  counts: `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE status = 'draft')::int AS draft, count(*) FILTER (WHERE status = 'open')::int AS open,
+         count(*) FILTER (WHERE status = 'closed')::int AS closed, count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+         count(*) FILTER (WHERE EXISTS (SELECT 1 FROM institute_paper_versions p WHERE p.tender_id = t.id AND p.institute_id = t.institute_id)) ::int AS with_paper,
+         count(*) FILTER (WHERE EXISTS (SELECT 1 FROM institute_paper_versions p WHERE p.tender_id = t.id AND p.institute_id = t.institute_id AND p.status = 'final'))::int AS finalized,
+         (SELECT count(*) FROM institute_questions q WHERE q.institute_id = $1 AND q.tender_id IS NOT NULL)::int AS questions
+       FROM institute_tenders t WHERE t.institute_id = $1 AND ($2 = 'all' OR t.exam_id = $2)`,
+  one: `SELECT t.*, t.marks_per_question::text AS marks_per_question, t.negative_marks::text AS negative_marks,
+         to_char(t.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at,
+         e.exam_code, e.title AS exam_title, e.lifecycle_status AS exam_status, e.duration_minutes AS exam_duration
+       FROM institute_tenders t JOIN institute_exams e ON e.id = t.exam_id AND e.institute_id = t.institute_id
+       WHERE t.id = $1 AND t.institute_id = $2`,
+  events: 'SELECT id, action, from_status, to_status, detail, created_at FROM institute_tender_events WHERE institute_id = $1 AND tender_id = $2 ORDER BY created_at DESC, id LIMIT 100',
+  event: 'INSERT INTO institute_tender_events (id, institute_id, tender_id, action, from_status, to_status, detail) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+  questionCounts: `SELECT count(*)::int AS submitted,
+         count(*) FILTER (WHERE moderation_status = 'in_review')::int AS in_review,
+         count(*) FILTER (WHERE moderation_status = 'approved')::int AS approved,
+         count(*) FILTER (WHERE moderation_status = 'rejected')::int AS rejected,
+         count(*) FILTER (WHERE moderation_status = 'approved' AND difficulty = 'easy')::int AS approved_easy,
+         count(*) FILTER (WHERE moderation_status = 'approved' AND difficulty = 'medium')::int AS approved_medium,
+         count(*) FILTER (WHERE moderation_status = 'approved' AND difficulty = 'hard')::int AS approved_hard
+       FROM institute_questions WHERE institute_id = $1 AND tender_id = $2`,
+  papers: `SELECT id, version, title, question_count, total_marks::text AS total_marks, duration_minutes, status, finalized_at, created_at, rules_json
+       FROM institute_paper_versions WHERE institute_id = $1 AND tender_id = $2 ORDER BY version DESC`,
+  // $3 status filter ('all' or a moderation status).
+  questions: `SELECT id, subject, topic, difficulty, question_type, question_text, options_json, correct_answer, explanation, marks::text AS marks,
+         negative_marks::text AS negative_marks, language, moderation_status, moderation_reason, created_at, updated_at
+       FROM institute_questions WHERE institute_id = $1 AND tender_id = $2 AND ($3 = 'all' OR moderation_status = $3)
+       ORDER BY created_at DESC, id`,
+  questionsTotal: `SELECT count(*)::int AS total FROM institute_questions WHERE institute_id = $1 AND tender_id = $2 AND ($3 = 'all' OR moderation_status = $3)`,
+  insertTender: `INSERT INTO institute_tenders (id, institute_id, exam_id, tender_code, subject, question_type, required_count, easy_count, medium_count, hard_count,
+         marks_per_question, negative_marks, deadline, topics, instructions, languages, setter_requirements, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::text[],$17,$2) RETURNING id, tender_code, status`,
+  updateTender: `UPDATE institute_tenders SET subject = $4, question_type = $5, required_count = $6, easy_count = $7, medium_count = $8, hard_count = $9,
+         marks_per_question = $10, negative_marks = $11, deadline = $12, topics = $13, instructions = $14, languages = $15::text[], setter_requirements = $16, updated_at = now()
+       WHERE id = $1 AND institute_id = $2 AND status = 'draft' AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $3::timestamptz)
+       RETURNING id`,
+  transition: `UPDATE institute_tenders SET status = $4, status_reason = CASE WHEN $5 <> '' THEN $5 ELSE status_reason END, updated_at = now()
+       WHERE id = $1 AND institute_id = $2 AND status = $3 RETURNING id`,
+  insertQuestion: `INSERT INTO institute_questions (id, institute_id, subject, topic, difficulty, question_type, question_text, options_json, correct_answer, explanation,
+         marks, negative_marks, moderation_status, authored_by, tender_id, language)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,'in_review',$2,$13,$14) RETURNING id`,
+  approvedPool: `SELECT id, difficulty, topic, question_type, question_text, options_json, correct_answer, explanation, marks::text AS marks,
+         negative_marks::text AS negative_marks, language, version
+       FROM institute_questions WHERE institute_id = $1 AND tender_id = $2 AND moderation_status = 'approved'`,
+  nextVersion: 'SELECT COALESCE(MAX(version), 0)::int + 1 AS next, bool_or(status = \'final\') AS has_final FROM institute_paper_versions WHERE institute_id = $1 AND tender_id = $2',
+  insertPaper: `INSERT INTO institute_paper_versions (id, institute_id, tender_id, version, title, rules_json, questions_json, answer_key_json, question_count, total_marks, duration_minutes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9,$10,$11,$2) RETURNING id, version, status`,
+  paper: `SELECT id, version, title, rules_json, questions_json, question_count, total_marks::text AS total_marks, duration_minutes, status, finalized_at, created_at
+       FROM institute_paper_versions WHERE id = $1 AND institute_id = $2 AND tender_id = $3`,
+  answerKey: 'SELECT version, answer_key_json FROM institute_paper_versions WHERE id = $1 AND institute_id = $2 AND tender_id = $3',
+  finalize: `UPDATE institute_paper_versions SET status = 'final', finalized_at = now()
+       WHERE id = $1 AND institute_id = $2 AND tender_id = $3 AND status = 'draft' RETURNING id, version`,
+});
+
+/** Snapshot of a question for a paper version (no answer) and its answer-key entry, kept apart. */
+export function snapshotQuestion(row: Record<string, unknown>, number: number, section: string) {
+  return {
+    question: {
+      number, section, questionId: String(row.id), sourceVersion: Number(row.version), type: String(row.question_type), difficulty: String(row.difficulty),
+      topic: String(row.topic ?? ''), language: String(row.language ?? ''), text: String(row.question_text), options: row.options_json ?? {},
+      marks: Number(row.marks), negativeMarks: Number(row.negative_marks),
+    },
+    answer: { number, questionId: String(row.id), correctAnswer: String(row.correct_answer ?? ''), explanation: String(row.explanation ?? '') },
+  };
+}
+
+// --- Admit Cards (per-examination view) --------------------------------------------------------------------
+
+export const ADMIT_CARD_TABS = ['all', 'eligible', 'unverified', 'draft', 'held', 'released', 'revoked', 'rejected'] as const;
+export const admitCardSearchSchema = z.object({
+  examId: z.string().uuid(),
+  tab: z.enum(ADMIT_CARD_TABS).default('all'),
+  search: z.string().trim().max(100).default(''),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+}).strict();
+
+// The card joined to an application belongs to the same Institute and examination. $3 tab, $4 text pattern.
+const ADMIT_CARD_FROM = `FROM institute_candidate_applications a
+       LEFT JOIN institute_hall_tickets h ON h.application_id = a.id AND h.institute_id = a.institute_id AND h.exam_id = a.exam_id
+       WHERE a.institute_id = $1 AND a.exam_id = $2
+         AND CASE $3
+           WHEN 'eligible' THEN a.review_status = 'verified' AND h.id IS NULL
+           WHEN 'unverified' THEN a.review_status IN ('pending', 'correction_requested', 'flagged') AND h.id IS NULL
+           WHEN 'rejected' THEN a.review_status = 'rejected' AND h.id IS NULL
+           WHEN 'draft' THEN h.release_status = 'generated' AND a.review_status = 'verified'
+           WHEN 'held' THEN h.release_status = 'generated' AND a.review_status <> 'verified'
+           WHEN 'released' THEN h.release_status = 'released'
+           WHEN 'revoked' THEN h.release_status = 'revoked'
+           ELSE true END
+         AND ($4::text IS NULL OR a.candidate_name ILIKE $4 OR a.application_number ILIKE $4 OR h.roll_number ILIKE $4)`;
+
+export const ADMIT_CARD_SQL = Object.freeze({
+  exam: `SELECT e.id, e.exam_code, e.title, to_char(e.exam_date, 'YYYY-MM-DD') AS exam_date, e.exam_time, e.duration_minutes, e.lifecycle_status,
+         e.instructions, e.exam_config_json -> 'basics' ->> 'conductingUnit' AS conducting_unit, u.display_name AS institute_name
+       FROM institute_exams e JOIN users u ON u.id = e.institute_id
+       WHERE e.id = $1 AND e.institute_id = $2`,
+  page: `SELECT a.id AS application_id, a.application_number, a.candidate_name, a.review_status, a.payment_status, a.created_at AS applied_at,
+         h.id AS card_id, h.roll_number, h.center_code, h.center_name, h.seat_number, to_char(h.exam_date, 'YYYY-MM-DD') AS card_exam_date,
+         h.exam_time AS card_exam_time, h.release_status, h.generated_at, h.released_at
+       ${ADMIT_CARD_FROM}
+       ORDER BY a.created_at DESC, a.id`,
+  total: `SELECT count(*)::int AS total ${ADMIT_CARD_FROM}`,
+  counts: `SELECT count(*)::int AS applications,
+         count(*) FILTER (WHERE a.review_status = 'verified')::int AS verified,
+         count(*) FILTER (WHERE a.review_status = 'verified' AND h.id IS NULL)::int AS eligible,
+         count(*) FILTER (WHERE a.review_status IN ('pending', 'correction_requested', 'flagged') AND h.id IS NULL)::int AS unverified,
+         count(*) FILTER (WHERE a.review_status = 'rejected' AND h.id IS NULL)::int AS rejected,
+         count(h.id) FILTER (WHERE h.release_status = 'generated' AND a.review_status = 'verified')::int AS drafts,
+         count(h.id) FILTER (WHERE h.release_status = 'generated' AND a.review_status <> 'verified')::int AS held,
+         count(h.id) FILTER (WHERE h.release_status = 'released')::int AS released,
+         count(h.id) FILTER (WHERE h.release_status = 'revoked')::int AS revoked
+       FROM institute_candidate_applications a
+       LEFT JOIN institute_hall_tickets h ON h.application_id = a.id AND h.institute_id = a.institute_id AND h.exam_id = a.exam_id
+       WHERE a.institute_id = $1 AND a.exam_id = $2`,
+  // The most recent card template for this examination (header and instructions), if the Institute made one.
+  template: `SELECT header_title, instructions, show_photo FROM institute_admit_card_templates
+       WHERE institute_id = $1 AND exam_id = $2 ORDER BY updated_at DESC LIMIT 1`,
+});
+
+// --- Payments & Fees (read-only finance views) ------------------------------------------------------------
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+export const financeRangeSchema = z.object({
+  from: z.string().regex(ISO_DAY).refine((value) => !Number.isNaN(Date.parse(value)), 'Enter a valid start date.').optional(),
+  to: z.string().regex(ISO_DAY).refine((value) => !Number.isNaN(Date.parse(value)), 'Enter a valid end date.').optional(),
+}).strict();
+
+/** India-time date (YYYY-MM-DD) for a moment. */
+function istDay(time: number): string {
+  return new Date(time + 5.5 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/** The requested period (India dates, inclusive); by default the last 30 days. At most 366 days. */
+export function financeRange(query: { from?: string; to?: string }, now = Date.now()): { from: string; to: string } | { error: string } {
+  const to = query.to ?? istDay(now);
+  const from = query.from ?? istDay(Date.parse(`${to}T00:00:00Z`) - 29 * 86_400_000);
+  if (from > to) return { error: 'The start date must be on or before the end date.' };
+  if ((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 > 365) return { error: 'Choose a period of at most one year.' };
+  return { from, to };
+}
+
+// $1 institute; $2, $3 India dates (inclusive) or NULL for no limit.
+const IN_RANGE = `($2::date IS NULL OR created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Kolkata'))
+         AND ($3::date IS NULL OR created_at < (($3::date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'))`;
+
+export const FINANCE_SQL = Object.freeze({
+  // All-time wallet position. Balance = credits − debits (debits exist only for paid withdrawals); reserved =
+  // requests still pending or approved but not yet paid (the same rule the withdrawal request route applies).
+  wallet: `SELECT
+         COALESCE((SELECT SUM(CASE WHEN entry_type = 'credit' THEN amount_paise ELSE -amount_paise END) FROM institute_wallet_entries WHERE institute_id = $1), 0)::text AS balance_paise,
+         COALESCE((SELECT SUM(amount_paise) FROM institute_withdrawals WHERE institute_id = $1 AND status IN ('pending', 'approved')), 0)::text AS reserved_paise,
+         COALESCE((SELECT SUM(amount_paise) FROM institute_withdrawals WHERE institute_id = $1 AND status = 'pending'), 0)::text AS requested_paise,
+         COALESCE((SELECT SUM(amount_paise) FROM institute_withdrawals WHERE institute_id = $1 AND status = 'approved'), 0)::text AS approved_unpaid_paise,
+         COALESCE((SELECT SUM(amount_paise) FROM institute_wallet_entries WHERE institute_id = $1 AND entry_type = 'credit'), 0)::text AS total_credits_paise,
+         COALESCE((SELECT SUM(amount_paise) FROM institute_wallet_entries WHERE institute_id = $1 AND entry_type = 'debit'), 0)::text AS total_withdrawn_paise`,
+  period: `SELECT
+         COALESCE(SUM(amount_paise) FILTER (WHERE entry_type = 'credit'), 0)::text AS credits_paise,
+         COALESCE(SUM(amount_paise) FILTER (WHERE entry_type = 'debit'), 0)::text AS withdrawn_paise,
+         count(*) FILTER (WHERE entry_type = 'credit')::int AS credit_count,
+         count(*) FILTER (WHERE entry_type = 'debit')::int AS debit_count
+       FROM institute_wallet_entries WHERE institute_id = $1 AND ${IN_RANGE}`,
+  // One row per India day in the period, zero when nothing was credited.
+  trend: `SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
+         COALESCE(SUM(e.amount_paise) FILTER (WHERE e.entry_type = 'credit'), 0)::text AS credits_paise,
+         COALESCE(SUM(e.amount_paise) FILTER (WHERE e.entry_type = 'debit'), 0)::text AS withdrawn_paise
+       FROM generate_series($2::date, $3::date, interval '1 day') AS d(day)
+       LEFT JOIN institute_wallet_entries e ON e.institute_id = $1 AND (e.created_at AT TIME ZONE 'Asia/Kolkata')::date = d.day::date
+       GROUP BY d.day ORDER BY d.day`,
+  // Fee transactions: nothing records them yet (no gateway, F-6). Read so the screen shows the real (empty) state.
+  feeTransactions: `SELECT count(*)::int AS total,
+         COALESCE(SUM(amount_paise) FILTER (WHERE status = 'successful'), 0)::text AS successful_paise,
+         count(*) FILTER (WHERE status = 'successful')::int AS successful,
+         count(*) FILTER (WHERE status IN ('initiated', 'pending'))::int AS pending,
+         count(*) FILTER (WHERE status = 'failed')::int AS failed,
+         count(*) FILTER (WHERE status = 'refunded')::int AS refunded
+       FROM institute_fee_transactions WHERE institute_id = $1`,
+  // Fee status the Institute recorded on applications (unpaid or waived; "paid" is never set by an Institute).
+  applicationFees: `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE payment_status = 'unpaid')::int AS unpaid,
+         count(*) FILTER (WHERE payment_status = 'waived')::int AS waived,
+         count(*) FILTER (WHERE payment_status = 'paid')::int AS paid
+       FROM institute_candidate_applications WHERE institute_id = $1`,
+  // Each examination's fee structure (from its configuration) and its applications by fee status.
+  examFees: `SELECT e.id, e.exam_code, e.title, e.academic_year, e.lifecycle_status, e.fee_paise::text AS fee_paise,
+         e.exam_config_json -> 'fees' AS fees, e.exam_config_json -> 'dates' -> 'lateDeadline' AS late_deadline,
+         count(a.id)::int AS applications,
+         count(a.id) FILTER (WHERE a.payment_status = 'unpaid')::int AS unpaid,
+         count(a.id) FILTER (WHERE a.payment_status = 'waived')::int AS waived,
+         count(a.id) FILTER (WHERE a.payment_status = 'paid')::int AS paid
+       FROM institute_exams e
+       LEFT JOIN institute_candidate_applications a ON a.exam_id = e.id AND a.institute_id = e.institute_id
+       WHERE e.institute_id = $1
+       GROUP BY e.id ORDER BY e.created_at DESC LIMIT 200`,
+  // $4: 'all' | 'credit' | 'debit'. The payment and transfer references are the Institute's own records.
+  ledger: `SELECT id, entry_type, amount_paise::text AS amount_paise, description, payment_reference, transfer_reference, withdrawal_id, created_at
+       FROM institute_wallet_entries
+       WHERE institute_id = $1 AND ${IN_RANGE} AND ($4 = 'all' OR entry_type = $4)
+       ORDER BY created_at DESC, id`,
+  ledgerTotal: `SELECT count(*)::int AS total FROM institute_wallet_entries
+       WHERE institute_id = $1 AND ${IN_RANGE} AND ($4 = 'all' OR entry_type = $4)`,
+  // reviewed_by is not sent: which Super Admin reviewed is ELTNOY's internal record.
+  withdrawals: `SELECT id, amount_paise::text AS amount_paise, status, transfer_reference, reviewed_at, created_at
+       FROM institute_withdrawals
+       WHERE institute_id = $1 AND ($2 = 'all' OR status = $2)
+       ORDER BY created_at DESC, id`,
+  withdrawalsTotal: `SELECT count(*)::int AS total FROM institute_withdrawals WHERE institute_id = $1 AND ($2 = 'all' OR status = $2)`,
+  withdrawalCounts: `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE status = 'pending')::int AS pending,
+         count(*) FILTER (WHERE status = 'approved')::int AS approved,
+         count(*) FILTER (WHERE status = 'paid')::int AS paid,
+         count(*) FILTER (WHERE status = 'rejected')::int AS rejected
+       FROM institute_withdrawals WHERE institute_id = $1`,
+});
+
 type InterviewRow = { id: string; status: string; scheduled_date: string; start_time: string; end_time: string; panel_name: string; panelist_names: string; candidate_name: string };
 type InterviewSlot = { scheduledDate: string; startTime: string; endTime: string; panelName: string; panelistNames: string };
 type InterviewConflict = { panel_name: string; panelist_names: string; candidate_name: string; start_time: string; end_time: string; shared: string[] };
@@ -274,7 +1027,7 @@ async function auditedQuery(request: Request, sql: string, values: unknown[], de
 }
 
 /** D-02: an Institute's attempt to approve, publish or release, recorded as denied on its own transaction. */
-async function auditPublicationRefused(request: Request, target: 'exam' | 'result' | 'admit_card', requestedStatus: string, resourceId: string | null): Promise<void> {
+async function auditPublicationRefused(request: Request, target: 'exam' | 'result' | 'admit_card' | 'question', requestedStatus: string, resourceId: string | null): Promise<void> {
   await recordRefusedAuditEvent(pool, {
     action: 'workspace_publication.refused', actor: auditActor(request), outcome: 'denied', reasonCode: 'publication_requires_super_admin',
     organizationId: instituteIdOf(request), resourceId, metadata: { target, requested_status: requestedStatus },
@@ -566,11 +1319,14 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ exams: listRes.rows, summary: countsRes.rows[0] });
   }));
 
-  const createExamSchema = z.object({
-    examCode: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
+  // Fields an Institute prepares for an examination. With a wizard configuration (`config`, validated by the
+  // shared strict schema in src/utils/examConfig.ts), the existing category, mode and fee columns are derived
+  // from it: the nearest existing category for the examination type, the nearest existing mode for the exact
+  // mode, and the General / UR fee. The exact type and mode stay in the configuration. Unknown fields are refused.
+  const examDetailsShape = {
     title: z.string().trim().min(3).max(160),
-    category: z.enum(['Scholarship', 'Recruitment', 'Admission', 'Mock', 'Certification', 'Other']),
-    mode: z.enum(['Online CBT', 'Offline', 'Hybrid']),
+    category: z.enum(['Scholarship', 'Recruitment', 'Admission', 'Mock', 'Certification', 'Other']).optional(),
+    mode: z.enum(['Online CBT', 'Offline', 'Hybrid']).optional(),
     eligibility: z.string().trim().min(2).max(300),
     academicYear: z.string().trim().min(4).max(20).default('2026-27'),
     appOpenDate: z.string().date(),
@@ -579,14 +1335,47 @@ export function createInstituteWorkspaceRouter(): Router {
     // Admit cards copy the exam time, so it must be a real 24-hour time; the time zone must be a real IANA zone.
     examTime: z.string().regex(CLOCK_TIME).default('10:00'),
     durationMinutes: z.coerce.number().int().min(10).max(600),
+    feePaise: z.coerce.number().int().min(0).max(100_000_000).default(0),
+    instructions: z.string().trim().max(4000).default(''),
+    config: examConfigSchema.optional(),
+    submitForApproval: z.boolean().optional(),
+  };
+  const createExamSchema = z.object({
+    ...examDetailsShape,
+    examCode: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
     timezone: z.string().trim().min(2).max(64).refine(isValidTimeZone, 'Choose a valid time zone, for example Asia/Kolkata.').default('Asia/Kolkata'),
     sessionsInfo: z.string().trim().max(300).default(''),
-    feePaise: z.coerce.number().int().min(0).max(100_000_000).default(0),
     refundPolicy: z.string().trim().max(500).default(''),
-    instructions: z.string().trim().max(4000).default(''),
     approvalMode: z.enum(['single', 'dual']).default('single'),
-    submitForApproval: z.boolean().optional(),
-  });
+  }).strict();
+  // The exam code is fixed once created (admit cards, results and the audit trail refer to it).
+  const updateExamSchema = z.object({
+    ...examDetailsShape,
+    expectedUpdatedAt: z.string().datetime({ offset: true }),
+  }).strict();
+
+  type ExamDetails = z.infer<typeof updateExamSchema> | z.infer<typeof createExamSchema>;
+
+  /** Category, mode and fee stored in the exam columns: derived from the configuration when there is one. */
+  function examColumns(d: ExamDetails): { category: string; mode: string; feePaise: number } | null {
+    if (d.config) {
+      return { category: examCategoryFor(d.config.basics.examType), mode: examDbModeFor(d.config.basics.mode), feePaise: d.config.fees.categories.general.fee };
+    }
+    return d.category && d.mode ? { category: d.category, mode: d.mode, feePaise: d.feePaise } : null;
+  }
+
+  /** Date and size rules shared by create and edit; returns the first problem, or null. */
+  function examDetailsProblem(d: ExamDetails): string | null {
+    if (d.appCloseDate < d.appOpenDate) return 'Application closing date must be on or after the opening date.';
+    if (d.examDate < d.appCloseDate) return 'Exam date must be on or after the application closing date.';
+    if (!examColumns(d)) return 'Choose a category and a mode for the examination.';
+    if (d.config) {
+      if (examConfigTooLarge(d.config)) return 'The examination configuration is too large. Remove some text or entries.';
+      const [issue] = examConfigDateIssues(d.config, { appOpenDate: d.appOpenDate, appCloseDate: d.appCloseDate, examDate: d.examDate });
+      if (issue) return issue;
+    }
+    return null;
+  }
 
   router.post('/center/exams', ...guards, asyncRoute(async (request, response) => {
     const parsed = createExamSchema.safeParse(request.body);
@@ -595,14 +1384,12 @@ export function createInstituteWorkspaceRouter(): Router {
       return;
     }
     const d = parsed.data;
-    if (d.appCloseDate < d.appOpenDate) {
-      response.status(400).json({ error: 'Application closing date must be on or after the opening date.' });
+    const problem = examDetailsProblem(d);
+    if (problem) {
+      response.status(400).json({ error: problem });
       return;
     }
-    if (d.examDate < d.appCloseDate) {
-      response.status(400).json({ error: 'Exam date must be on or after the application closing date.' });
-      return;
-    }
+    const { category, mode, feePaise } = examColumns(d)!;
     const instituteId = instituteIdOf(request);
     const initialStatus = d.submitForApproval ? 'pending_approval' : 'draft';
     try {
@@ -610,13 +1397,14 @@ export function createInstituteWorkspaceRouter(): Router {
         `INSERT INTO institute_exams
          (id, institute_id, exam_code, title, category, mode, eligibility, academic_year,
           app_open_date, app_close_date, exam_date, exam_time, duration_minutes, timezone,
-          sessions_info, fee_paise, refund_policy, instructions, approval_mode, lifecycle_status, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$2)
+          sessions_info, fee_paise, refund_policy, instructions, approval_mode, lifecycle_status, created_by, exam_config_json)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$2,$21::jsonb)
          RETURNING *`,
-        [randomUUID(), instituteId, d.examCode.toUpperCase(), d.title, d.category, d.mode, d.eligibility,
+        [randomUUID(), instituteId, d.examCode.toUpperCase(), d.title, category, mode, d.eligibility,
           d.academicYear, d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes,
-          d.timezone, d.sessionsInfo, d.feePaise, d.refundPolicy, d.instructions, d.approvalMode, initialStatus],
-        (row) => ({ action: 'workspace_exam.created', resourceId: String(row.id), metadata: { exam_code: String(row.exam_code), new_status: initialStatus } }),
+          d.timezone, d.sessionsInfo, feePaise, d.refundPolicy, d.instructions, d.approvalMode, initialStatus,
+          JSON.stringify(d.config ?? {})],
+        (row) => ({ action: 'workspace_exam.created', resourceId: String(row.id), metadata: { exam_code: String(row.exam_code), new_status: initialStatus, exam_type: d.config?.basics.examType } }),
       );
       response.status(201).json({ exam: rows[0] });
     } catch (error) {
@@ -626,6 +1414,92 @@ export function createInstituteWorkspaceRouter(): Router {
       }
       throw error;
     }
+  }));
+
+  // One examination with plain dates (YYYY-MM-DD) and its configuration, for editing in the wizard.
+  const EXAM_FOR_EDIT_SQL = `SELECT id, exam_code, title, category, mode, eligibility, academic_year,
+         to_char(app_open_date, 'YYYY-MM-DD') AS app_open_date, to_char(app_close_date, 'YYYY-MM-DD') AS app_close_date,
+         to_char(exam_date, 'YYYY-MM-DD') AS exam_date, exam_time, duration_minutes, fee_paise::text AS fee_paise,
+         instructions, lifecycle_status, status_reason, exam_config_json,
+         to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
+       FROM institute_exams WHERE id = $1 AND institute_id = $2`;
+
+  router.get('/center/exams/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
+    const { rows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteIdOf(request)]);
+    if (!rows[0]) { sendNotFound(response, 'Examination'); return; }
+    response.json({ exam: rows[0] });
+  }));
+
+  // Edit an examination while it is still the Institute's to change: a draft, or one ELTNOY returned for
+  // changes. Saving can also submit it for review (D-02: never approval or publication). Compare-and-set on the
+  // status and on the version the Institute loaded, so a concurrent edit or Super Admin decision is never
+  // overwritten.
+  router.patch('/center/exams/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
+    const parsed = updateExamSchema.safeParse(request.body);
+    if (!parsed.success) {
+      sendValidationError(response, parsed.error);
+      return;
+    }
+    const d = parsed.data;
+    const problem = examDetailsProblem(d);
+    if (problem) {
+      response.status(400).json({ error: problem });
+      return;
+    }
+    const instituteId = instituteIdOf(request);
+    const { rows: currentRows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
+    const current = currentRows[0];
+    if (!current) { sendNotFound(response, 'Examination'); return; }
+    const currentStatus = String(current.lifecycle_status);
+    if (!isInstituteEditableExam(currentStatus)) {
+      response.status(409).json({ error: 'Only a draft, or an examination ELTNOY returned for changes, can be edited.', code: 'EXAM_NOT_EDITABLE' });
+      return;
+    }
+    const { category, mode, feePaise } = examColumns(d)!;
+    const next: Record<string, unknown> = {
+      title: d.title, category, mode, eligibility: d.eligibility, academic_year: d.academicYear,
+      app_open_date: d.appOpenDate, app_close_date: d.appCloseDate, exam_date: d.examDate, exam_time: d.examTime,
+      duration_minutes: d.durationMinutes, fee_paise: String(feePaise), instructions: d.instructions,
+    };
+    const changedFields = Object.keys(next).filter((key) => String(current[key] ?? '') !== String(next[key]));
+    const nextConfig = d.config ?? (current.exam_config_json as Record<string, unknown>);
+    // jsonb returns object keys in its own order, so compare with sorted keys.
+    if (canonicalJson(nextConfig) !== canonicalJson(current.exam_config_json)) changedFields.push('exam_config');
+    const newStatus = d.submitForApproval ? 'pending_approval' : currentStatus;
+    // D-02: submitting is the only status change an edit can make, through the same rule as the transition route.
+    if (newStatus !== currentStatus && !isInstituteExamTransition(currentStatus, newStatus)) {
+      await auditPublicationRefused(request, 'exam', newStatus, String(current.id));
+      sendPublicationForbidden(response, 'examination approval and');
+      return;
+    }
+    if (changedFields.length === 0 && newStatus === currentStatus) {
+      response.json({ exam: current, unchanged: true });
+      return;
+    }
+    const rows = await auditedQuery(request,
+      `UPDATE institute_exams
+       SET title = $5, category = $6, mode = $7, eligibility = $8, academic_year = $9, app_open_date = $10,
+           app_close_date = $11, exam_date = $12, exam_time = $13, duration_minutes = $14, fee_paise = $15,
+           instructions = $16, exam_config_json = $17::jsonb, lifecycle_status = $18, updated_at = now()
+       WHERE id = $1 AND institute_id = $2 AND lifecycle_status = $3
+         AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $4::timestamptz)
+       RETURNING id, exam_code, lifecycle_status`,
+      [current.id, instituteId, currentStatus, d.expectedUpdatedAt, d.title, category, mode, d.eligibility, d.academicYear,
+        d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes, feePaise, d.instructions,
+        JSON.stringify(nextConfig), newStatus],
+      () => ({
+        action: 'workspace_exam.updated', resourceId: String(current.id),
+        metadata: { exam_code: String(current.exam_code), changed_fields: changedFields, previous_status: currentStatus, new_status: newStatus, exam_type: d.config?.basics.examType },
+      }),
+    );
+    if (!rows[0]) {
+      response.status(409).json({ error: 'The examination changed since you opened it. Reload it and make your changes again.', code: 'EXAM_CHANGED' });
+      return;
+    }
+    const { rows: fresh } = await pool.query(EXAM_FOR_EDIT_SQL, [current.id, instituteId]);
+    response.json({ exam: fresh[0] ?? rows[0] });
   }));
 
   router.post('/center/exams/:id/transition', ...guards, asyncRoute(async (request, response) => {
@@ -869,6 +1743,43 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ application: outcome.application });
   }));
 
+  // Applicants & Verification: one page of applications with the counts for the chosen examination. Search,
+  // filters and paging run in the database; every query is scoped to the session Institute. Unknown query
+  // parameters are refused.
+  router.get('/center/applications/search', ...guards, asyncRoute(async (request, response) => {
+    const parsed = applicationSearchSchema.safeParse(request.query);
+    if (!parsed.success) {
+      sendValidationError(response, parsed.error);
+      return;
+    }
+    const instituteId = instituteIdOf(request);
+    const q = parsed.data;
+    if (q.examId !== 'all' && q.examId !== 'none' && !(await ownsRow('exam', q.examId, instituteId))) { sendNotFound(response, 'Examination'); return; }
+    const scope = [instituteId, q.examId];
+    const textPattern = q.search ? `%${likeEscape(q.search)}%` : null;
+    // A mobile search matches the digits only, so "98765 43210" finds "+91 9876543210".
+    const digits = q.search ? q.search.replace(/\D/g, '') : '';
+    const mobilePattern = digits.length >= 4 ? `%${digits}%` : null;
+    const filters = [...scope, q.status === 'all' ? null : q.status, q.payment === 'all' ? null : q.payment, textPattern, mobilePattern];
+    const offset = (q.page - 1) * q.pageSize;
+    const [pageRes, totalRes, countsRes] = await Promise.all([
+      pool.query(`${APPLICATION_SEARCH_SQL.page} LIMIT ${q.pageSize} OFFSET ${offset}`, filters),
+      pool.query(APPLICATION_SEARCH_SQL.total, filters),
+      pool.query(APPLICATION_SEARCH_SQL.counts, scope),
+    ]);
+    response.json({
+      applications: pageRes.rows, total: totalRes.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: countsRes.rows[0],
+    });
+  }));
+
+  // One application, for the details panel. Only what the Institute recorded; no document files exist.
+  router.get('/center/applications/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Application'); return; }
+    const { rows } = await pool.query(APPLICATION_SEARCH_SQL.detail, [request.params.id, instituteIdOf(request)]);
+    if (!rows[0]) { sendNotFound(response, 'Application'); return; }
+    response.json({ application: rows[0] });
+  }));
+
   router.get('/center/applications/:id/logs', ...guards, asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(
@@ -913,6 +1824,69 @@ export function createInstituteWorkspaceRouter(): Router {
       refunds: refundsRes.rows,
       summary: summaryRes.rows[0],
     });
+  }));
+
+  // Payments & Fees (2026-11-29): read-only finance views for the session Institute. They only read what
+  // exists: the wallet ledger (credits added by a Super Admin against a payment reference, debits recorded
+  // when a Super Admin pays a withdrawal), withdrawal requests, fee transactions (nothing records them yet:
+  // payments F-6 are not connected) and the fee status recorded on applications. Nothing here writes.
+  router.get('/center/finance/overview', ...guards, asyncRoute(async (request, response) => {
+    const parsed = financeRangeSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const range = financeRange(parsed.data);
+    if ('error' in range) { response.status(400).json({ error: range.error }); return; }
+    const instituteId = instituteIdOf(request);
+    const [wallet, period, trend, fees, applications, exams, recent] = await Promise.all([
+      pool.query(FINANCE_SQL.wallet, [instituteId]),
+      pool.query(FINANCE_SQL.period, [instituteId, range.from, range.to]),
+      pool.query(FINANCE_SQL.trend, [instituteId, range.from, range.to]),
+      pool.query(FINANCE_SQL.feeTransactions, [instituteId]),
+      pool.query(FINANCE_SQL.applicationFees, [instituteId]),
+      pool.query(FINANCE_SQL.examFees, [instituteId]),
+      pool.query(`${FINANCE_SQL.ledger} LIMIT 5 OFFSET 0`, [instituteId, null, null, 'all']),
+    ]);
+    const w = wallet.rows[0];
+    response.json({
+      range,
+      wallet: { ...w, available_paise: (BigInt(w.balance_paise) - BigInt(w.reserved_paise)).toString() },
+      period: period.rows[0], trend: trend.rows, feeTransactions: fees.rows[0], applicationFees: applications.rows[0],
+      exams: exams.rows, recentEntries: recent.rows,
+    });
+  }));
+
+  router.get('/center/finance/ledger', ...guards, asyncRoute(async (request, response) => {
+    const parsed = financeRangeSchema.extend({
+      type: z.enum(['all', 'credit', 'debit']).default('all'),
+      page: z.coerce.number().int().min(1).max(100_000).default(1),
+      pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+    }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const range = financeRange(parsed.data);
+    if ('error' in range) { response.status(400).json({ error: range.error }); return; }
+    const instituteId = instituteIdOf(request);
+    const values = [instituteId, range.from, range.to, parsed.data.type];
+    const [rows, total] = await Promise.all([
+      pool.query(`${FINANCE_SQL.ledger} LIMIT ${parsed.data.pageSize} OFFSET ${(parsed.data.page - 1) * parsed.data.pageSize}`, values),
+      pool.query(FINANCE_SQL.ledgerTotal, values),
+    ]);
+    response.json({ entries: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: parsed.data.pageSize, range });
+  }));
+
+  router.get('/center/finance/withdrawals', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({
+      status: z.enum(['all', 'pending', 'approved', 'paid', 'rejected']).default('all'),
+      page: z.coerce.number().int().min(1).max(100_000).default(1),
+      pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+    }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const values = [instituteId, parsed.data.status];
+    const [rows, total, counts] = await Promise.all([
+      pool.query(`${FINANCE_SQL.withdrawals} LIMIT ${parsed.data.pageSize} OFFSET ${(parsed.data.page - 1) * parsed.data.pageSize}`, values),
+      pool.query(FINANCE_SQL.withdrawalsTotal, values),
+      pool.query(FINANCE_SQL.withdrawalCounts, [instituteId]),
+    ]);
+    response.json({ withdrawals: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: parsed.data.pageSize, counts: counts.rows[0] });
   }));
 
   router.post('/center/payments/refunds', ...guards, asyncRoute(async (request, response) => {
@@ -996,6 +1970,30 @@ export function createInstituteWorkspaceRouter(): Router {
       templates: templatesRes.rows,
       tickets: ticketsRes.rows,
       eligibleCount: eligibleRes.rows[0]?.eligible_count ?? 0,
+    });
+  }));
+
+  // Admit Cards (2026-11-29): one examination's applications with their admit cards, counts per workflow state,
+  // search and paging in the database, scoped to the session Institute. Read-only; generation stays
+  // POST /center/admit-cards/generate and release stays with the Super Admin (D-02 / A-06).
+  router.get('/center/admit-cards/search', ...guards, asyncRoute(async (request, response) => {
+    const parsed = admitCardSearchSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const q = parsed.data;
+    const { rows: examRows } = await pool.query(ADMIT_CARD_SQL.exam, [q.examId, instituteId]);
+    if (!examRows[0]) { sendNotFound(response, 'Examination'); return; }
+    const textPattern = q.search ? `%${likeEscape(q.search)}%` : null;
+    const values = [instituteId, q.examId, q.tab, textPattern];
+    const [pageRes, totalRes, countsRes, templateRes] = await Promise.all([
+      pool.query(`${ADMIT_CARD_SQL.page} LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`, values),
+      pool.query(ADMIT_CARD_SQL.total, values),
+      pool.query(ADMIT_CARD_SQL.counts, [instituteId, q.examId]),
+      pool.query(ADMIT_CARD_SQL.template, [instituteId, q.examId]),
+    ]);
+    response.json({
+      exam: examRows[0], template: templateRes.rows[0] ?? null, counts: countsRes.rows[0],
+      rows: pageRes.rows, total: totalRes.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize,
     });
   }));
 
@@ -1131,18 +2129,19 @@ export function createInstituteWorkspaceRouter(): Router {
       return;
     }
     const instituteId = instituteIdOf(request);
-    const rows = await auditedQuery(request,
-      `INSERT INTO institute_questions
-       (id, institute_id, subject, topic, difficulty, question_type, question_text, options_json, correct_answer, explanation, marks, negative_marks, tags, moderation_status, authored_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$2) RETURNING *`,
-      [randomUUID(), instituteId, d.subject, d.topic, d.difficulty, d.questionType, d.questionText, JSON.stringify(d.options), d.correctAnswer, d.explanation, d.marks, d.negativeMarks, d.tags, d.submitForReview ? 'in_review' : 'draft'],
-      (row) => ({ action: 'workspace_question.created', resourceId: String(row.id), metadata: { question_type: String(row.question_type), new_status: String(row.moderation_status) } }),
-    );
-    response.status(201).json({ question: rows[0] });
+    const status = d.submitForReview ? 'in_review' : 'draft';
+    const row = await withTransaction(async (client) => {
+      const { rows } = await client.query(QUESTION_SQL.insert, [randomUUID(), instituteId, d.subject, d.topic, d.difficulty, d.questionType, d.questionText, JSON.stringify(d.options), d.correctAnswer, d.explanation, d.marks, d.negativeMarks, d.tags, status]);
+      await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, rows[0].id, 'created', 'institute', '', 'draft', '']);
+      if (status === 'in_review') await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, rows[0].id, 'submitted', 'institute', 'draft', 'in_review', '']);
+      await auditWorkspace(client, request, { action: 'workspace_question.created', resourceId: String(rows[0].id), metadata: { question_type: String(rows[0].question_type), new_status: status } });
+      return rows[0];
+    });
+    response.status(201).json({ question: row });
   }));
 
   router.patch('/center/questions/:id/moderate', ...guards, asyncRoute(async (request, response) => {
-    const parsed = z.object({ status: z.enum(['in_review', 'approved', 'rejected', 'archived']) }).strict().safeParse(request.body);
+    const parsed = z.object({ status: z.enum(['draft', 'in_review', 'approved', 'rejected', 'archived']) }).strict().safeParse(request.body);
     const id = z.string().uuid().safeParse(request.params.id);
     if (!parsed.success || !id.success) {
       if (!parsed.success) sendValidationError(response, parsed.error);
@@ -1150,26 +2149,509 @@ export function createInstituteWorkspaceRouter(): Router {
       return;
     }
     const instituteId = instituteIdOf(request);
+    const to = parsed.data.status;
+    // Approving and rejecting are ELTNOY decisions (Product Owner decision 2026-11-29); refused and recorded.
+    if (to === 'approved' || to === 'rejected') {
+      await auditPublicationRefused(request, 'question', to, id.data);
+      sendPublicationForbidden(response, 'question approval and');
+      return;
+    }
     const current = await pool.query('SELECT moderation_status FROM institute_questions WHERE id = $1 AND institute_id = $2', [id.data, instituteId]);
     if (!current.rows[0]) { sendNotFound(response, 'Question'); return; }
     const from = String(current.rows[0].moderation_status);
-    if (!isQuestionModerationTransition(from, parsed.data.status)) {
-      response.status(409).json({ error: `A question that is ${from.replace('_', ' ')} cannot be moved to ${parsed.data.status.replace('_', ' ')}.`, code: 'INVALID_TRANSITION' });
+    if (!isInstituteQuestionTransition(from, to)) {
+      response.status(409).json({ error: `A question that is ${from.replace('_', ' ')} cannot be moved to ${to.replace('_', ' ')}.`, code: 'INVALID_TRANSITION' });
       return;
     }
-    // Compare-and-set: a concurrent change between the read and this write is reported, not overwritten.
-    const rows = await auditedQuery(request,
-      `UPDATE institute_questions
-       SET moderation_status = $3, reviewed_by = $2, updated_at = now()
-       WHERE id = $1 AND institute_id = $2 AND moderation_status = $4 RETURNING *`,
-      [id.data, instituteId, parsed.data.status, from],
-      (row) => ({ action: 'workspace_question.moderated', resourceId: String(row.id), metadata: { previous_status: from, new_status: parsed.data.status } }),
-    );
-    if (!rows[0]) {
+    // Compare-and-set: a concurrent change (for example an ELTNOY decision) is reported, not overwritten.
+    const row = await withTransaction(async (client) => {
+      const { rows } = await client.query(QUESTION_SQL.move, [id.data, instituteId, to, from]);
+      if (!rows[0]) return null;
+      await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, id.data, instituteQuestionAction(from, to), 'institute', from, to, '']);
+      await auditWorkspace(client, request, { action: 'workspace_question.moderated', resourceId: id.data, metadata: { previous_status: from, new_status: to } });
+      return rows[0];
+    });
+    if (!row) {
       response.status(409).json({ error: 'This question changed while you were working. Reload and try again.', code: 'QUESTION_CHANGED' });
       return;
     }
-    response.json({ question: rows[0] });
+    response.json({ question: row });
+  }));
+
+  // Question Bank (2026-11-29): server-side search and paging, one question with its history, editing a draft
+  // or rejected question, bulk Institute moves, and recent activity. All scoped to the session Institute.
+  router.get('/center/questions/search', ...guards, asyncRoute(async (request, response) => {
+    const parsed = questionSearchSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    if (q.from && q.to && q.from > q.to) { response.status(400).json({ error: 'The start date must be on or before the end date.' }); return; }
+    const instituteId = instituteIdOf(request);
+    const values = questionSearchValues(instituteId, q);
+    const [rows, total, counts, subjects] = await Promise.all([
+      pool.query(`${QUESTION_SQL.page} LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`, values),
+      pool.query(QUESTION_SQL.total, values),
+      pool.query(QUESTION_SQL.counts, [instituteId]),
+      pool.query(QUESTION_SQL.subjects, [instituteId]),
+    ]);
+    response.json({ questions: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: counts.rows[0], subjects: subjects.rows.map((row) => row.subject) });
+  }));
+
+  router.get('/center/questions/activity', ...guards, asyncRoute(async (request, response) => {
+    const { rows } = await pool.query(QUESTION_SQL.activity, [instituteIdOf(request)]);
+    response.json({ activity: rows });
+  }));
+
+  // Institute moves on many questions at once: all or nothing, only from the allowed statuses.
+  router.post('/center/questions/bulk', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ questionIds: z.array(z.string().uuid()).min(1).max(200), action: z.enum(['submit', 'withdraw', 'archive']) }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    if (new Set(d.questionIds).size !== d.questionIds.length) { response.status(400).json({ error: 'Each question can be listed once.' }); return; }
+    const plan = BULK_QUESTION_MOVES[d.action];
+    const instituteId = instituteIdOf(request);
+    const moved = await withTransaction(async (client) => {
+      const { rows } = await client.query(QUESTION_SQL.bulkMove, [instituteId, d.questionIds, plan.to, plan.from]);
+      if (rows.length !== d.questionIds.length) throw new ReviewConflict();
+      for (const row of rows) await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, row.id, instituteQuestionAction(String(row.previous_status), plan.to), 'institute', String(row.previous_status), plan.to, '']);
+      await auditWorkspace(client, request, { action: 'workspace_question.bulk_moderated', resourceId: null, metadata: { new_status: plan.to, row_count: rows.length } });
+      return rows.length;
+    }).catch((error: unknown) => { if (error instanceof ReviewConflict) return null; throw error; });
+    if (moved === null) {
+      response.status(409).json({ error: `Some selected questions cannot be ${d.action === 'submit' ? 'submitted' : d.action === 'withdraw' ? 'withdrawn' : 'archived'} in their current status. Nothing was changed.`, code: 'QUESTIONS_NOT_ELIGIBLE' });
+      return;
+    }
+    response.json({ moved });
+  }));
+
+  // Question Bank stage 2. Bulk add sends its rows as CSV, so all three sources share one check and one history.
+  // "check" never writes; "save" imports every row or none, and records the attempt either way.
+  const importBody = express.raw({ type: [WORKBOOK_MIME_TYPE, 'text/csv'], limit: '5mb' });
+  router.post('/center/questions/import', ...guards, importBody, asyncRoute(async (request, response) => {
+    const parsed = questionImportQuerySchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const xlsx = q.source === 'xlsx';
+    if (!Buffer.isBuffer(request.body) || request.body.length === 0 || !request.is(xlsx ? WORKBOOK_MIME_TYPE : 'text/csv')) {
+      response.status(400).json({ error: xlsx ? 'Upload an Excel (.xlsx) file made from the template.' : 'Upload a CSV file made from the template.' });
+      return;
+    }
+    let table: string[][];
+    try {
+      table = xlsx ? await readWorkbookTable(request.body, IMPORT_SHEET, IMPORT_MAX_ROWS) : parseCsv(new TextDecoder('utf-8', { fatal: true }).decode(request.body));
+    } catch (error) {
+      response.status(400).json({ error: error instanceof TypeError ? 'Save the CSV file as UTF-8 and try again.' : error instanceof Error ? error.message : 'The file could not be read.' });
+      return;
+    }
+    const check = checkImportTable(table);
+    if (check.fileError) { response.status(400).json({ error: check.fileError }); return; }
+    const instituteId = instituteIdOf(request);
+    const texts = (rows: typeof check.rows) => rows.flatMap((entry) => (entry.question ? [normalizeQuestionText(entry.question.questionText)] : []));
+    const issues = [...check.issues];
+    const existing = await pool.query(IMPORT_SQL.duplicates, [instituteId, texts(check.rows)]);
+    markBankDuplicates(check.rows, new Set(existing.rows.map((row) => String(row.norm))), issues);
+    const valid = check.rows.filter((entry) => entry.question);
+    const status = q.submit === '1' ? 'in_review' : 'draft';
+
+    if (q.mode === 'check') {
+      response.json({
+        total: check.rows.length, valid: valid.length, issueCount: issues.length, issues: issues.slice(0, 500),
+        preview: valid.slice(0, 5).map((entry) => ({ row: entry.row, subject: entry.question!.subject, questionType: entry.question!.questionType, difficulty: entry.question!.difficulty, text: entry.question!.questionText.slice(0, 160) })),
+      });
+      return;
+    }
+    if (issues.length > 0) {
+      const recorded = await withTransaction(async (client) => {
+        const { rows } = await client.query(IMPORT_SQL.record, [randomUUID(), instituteId, q.source, q.fileName, 'failed', check.rows.length, 0, issues.length, JSON.stringify(issues.slice(0, 200)), false]);
+        await auditWorkspace(client, request, { action: 'workspace_question.imported', resourceId: String(rows[0].id), metadata: { source: q.source, status: 'failed', row_count: check.rows.length, error_count: issues.length } });
+        return rows[0];
+      });
+      response.status(422).json({ error: `${issues.length} problem${issues.length === 1 ? '' : 's'} found. Nothing was imported.`, code: 'IMPORT_HAS_ERRORS', importId: recorded.id, issueCount: issues.length, issues: issues.slice(0, 500) });
+      return;
+    }
+    const result = await withTransaction(async (client) => {
+      // One import at a time per Institute, then the bank is checked again so two imports cannot add the same text.
+      await client.query(IMPORT_SQL.lock, [instituteId]);
+      const again = await client.query(IMPORT_SQL.duplicates, [instituteId, texts(check.rows)]);
+      if (again.rows.length > 0) return { conflict: again.rows.length };
+      const importId = randomUUID();
+      const { rows } = await client.query(IMPORT_SQL.record, [importId, instituteId, q.source, q.fileName, 'imported', valid.length, valid.length, 0, '[]', status === 'in_review']);
+      for (const entry of valid) {
+        const d = entry.question!;
+        const created = await client.query(IMPORT_SQL.insertQuestion, [randomUUID(), instituteId, d.subject, d.topic, d.difficulty, d.questionType, d.questionText, JSON.stringify(d.options), d.correctAnswer, d.explanation, d.marks, d.negativeMarks, d.tags, status, importId]);
+        const questionId = String(created.rows[0].id);
+        await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, questionId, 'created', 'institute', '', 'draft', '']);
+        if (status === 'in_review') await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, questionId, 'submitted', 'institute', 'draft', 'in_review', '']);
+      }
+      await auditWorkspace(client, request, { action: 'workspace_question.imported', resourceId: importId, metadata: { source: q.source, status: 'imported', row_count: valid.length, error_count: 0, new_status: status } });
+      return { record: rows[0] };
+    });
+    if ('conflict' in result) {
+      response.status(409).json({ error: 'Some of these questions were added to your bank a moment ago. Check the file again.', code: 'IMPORT_CHANGED' });
+      return;
+    }
+    response.status(201).json({ import: result.record, imported: valid.length, status });
+  }));
+
+  router.get('/center/questions/import-template', ...guards, asyncRoute(async (_request, response) => {
+    const workbook = new ExcelJS.Workbook();
+    addWorkbookSheet(workbook, IMPORT_SHEET, [...IMPORT_COLUMNS]);
+    addWorkbookSheet(workbook, 'Instructions', ['column', 'what to enter'], IMPORT_COLUMN_HELP.map(([column, text]) => ({ column, 'what to enter': text })));
+    const buffer = await workbook.xlsx.writeBuffer();
+    response.type(WORKBOOK_MIME_TYPE);
+    response.setHeader('Content-Disposition', 'attachment; filename="eltnoy-question-import-template.xlsx"');
+    response.setHeader('Cache-Control', 'no-store');
+    response.send(Buffer.from(buffer));
+  }));
+
+  router.get('/center/questions/imports', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const pageSize = 10;
+    const [rows, total] = await Promise.all([
+      pool.query(IMPORT_SQL.page, [instituteId, pageSize, (parsed.data.page - 1) * pageSize]),
+      pool.query(IMPORT_SQL.total, [instituteId]),
+    ]);
+    response.json({ imports: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize });
+  }));
+
+  router.get('/center/questions/imports/:id', ...guards, asyncRoute(async (request, response) => {
+    const id = z.string().uuid().safeParse(request.params.id);
+    if (!id.success) { response.status(400).json({ error: 'Invalid import id.' }); return; }
+    const { rows } = await pool.query(IMPORT_SQL.detail, [id.data, instituteIdOf(request)]);
+    if (!rows[0]) { response.status(404).json({ error: 'Import not found.' }); return; }
+    response.json({ import: rows[0] });
+  }));
+
+  // Question Bank stage 3: question sets. Only questions ELTNOY approved can be added (the database checks too).
+  router.get('/center/question-sets', ...guards, asyncRoute(async (request, response) => {
+    const parsed = questionSetListSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const instituteId = instituteIdOf(request);
+    const pageSize = q.pageSize;
+    const filters = [instituteId, q.search ? `%${likeEscape(q.search)}%` : null, q.status];
+    const [rows, total, counts] = await Promise.all([
+      pool.query(SET_SQL.page, [...filters, pageSize, (q.page - 1) * pageSize]),
+      pool.query(SET_SQL.total, filters),
+      pool.query(SET_SQL.counts, [instituteId]),
+    ]);
+    response.json({ sets: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize, counts: counts.rows[0] ?? { active: 0, archived: 0 } });
+  }));
+
+  router.post('/center/question-sets', ...guards, asyncRoute(async (request, response) => {
+    const parsed = questionSetBodySchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    try {
+      const row = await withTransaction(async (client) => {
+        const { rows } = await client.query(SET_SQL.insert, [randomUUID(), instituteIdOf(request), parsed.data.name, parsed.data.description]);
+        await auditWorkspace(client, request, { action: 'workspace_question_set.created', resourceId: String(rows[0].id) });
+        return rows[0];
+      });
+      response.status(201).json({ set: row });
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'You already have a question set with this name.', code: 'DUPLICATE_SET_NAME' }); return; }
+      throw error;
+    }
+  }));
+
+  router.get('/center/question-sets/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows } = await pool.query(SET_SQL.one, [request.params.id, instituteId]);
+    if (!rows[0]) { sendNotFound(response, 'Question set'); return; }
+    const items = await pool.query(SET_SQL.items, [request.params.id, instituteId]);
+    response.json({ set: rows[0], questions: items.rows });
+  }));
+
+  router.patch('/center/question-sets/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
+    const parsed = questionSetBodySchema.extend({ expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    try {
+      const row = await withTransaction(async (client) => {
+        const { rows } = await client.query(SET_SQL.update, [request.params.id, instituteIdOf(request), d.expectedVersion, d.name, d.description]);
+        if (rows[0]) await auditWorkspace(client, request, { action: 'workspace_question_set.updated', resourceId: String(rows[0].id), metadata: { version: Number(rows[0].version) } });
+        return rows[0];
+      });
+      if (!row) { response.status(409).json({ error: 'This question set changed or is archived. Reload it and try again.', code: 'SET_CHANGED' }); return; }
+      response.json({ set: row });
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'You already have a question set with this name.', code: 'DUPLICATE_SET_NAME' }); return; }
+      throw error;
+    }
+  }));
+
+  router.post('/center/question-sets/:id/status', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
+    const parsed = z.object({ status: z.enum(['active', 'archived']), expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const from = parsed.data.status === 'archived' ? 'active' : 'archived';
+    const row = await withTransaction(async (client) => {
+      const { rows } = await client.query(SET_SQL.status, [request.params.id, instituteIdOf(request), parsed.data.expectedVersion, parsed.data.status, from]);
+      if (rows[0]) await auditWorkspace(client, request, { action: 'workspace_question_set.status_changed', resourceId: String(rows[0].id), metadata: { previous_status: from, new_status: parsed.data.status } });
+      return rows[0];
+    });
+    if (!row) { response.status(409).json({ error: 'This question set changed since you opened it. Reload it and try again.', code: 'SET_CHANGED' }); return; }
+    response.json({ set: row });
+  }));
+
+  // Add questions: every chosen question must be the Institute's and approved by ELTNOY, or nothing is added.
+  // Questions already in the set are skipped and reported.
+  router.post('/center/question-sets/:id/questions', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
+    const parsed = z.object({ questionIds: questionIdList }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const ids = parsed.data.questionIds;
+    const instituteId = instituteIdOf(request);
+    type Outcome = { status: number; body: Record<string, unknown> };
+    const outcome = await withTransaction(async (client): Promise<Outcome> => {
+      const { rows: sets } = await client.query(SET_SQL.lock, [request.params.id, instituteId]);
+      if (!sets[0]) return { status: 404, body: { error: 'Question set not found.' } };
+      if (sets[0].status !== 'active') return { status: 409, body: { error: 'Restore this question set before changing it.', code: 'SET_ARCHIVED' } };
+      const { rows: found } = await client.query(SET_SQL.candidates, [instituteId, ids]);
+      if (found.length !== ids.length) return { status: 404, body: { error: 'One or more questions were not found.' } };
+      const notApproved = found.filter((row) => row.moderation_status !== 'approved').map((row) => String(row.question_number));
+      if (notApproved.length) return { status: 409, body: { error: `Only questions approved by ELTNOY can be added. Not approved: ${notApproved.slice(0, 10).join(', ')}${notApproved.length > 10 ? ' …' : ''}.`, code: 'QUESTION_NOT_APPROVED' } };
+      const members = new Set((await client.query(SET_SQL.members, [request.params.id, instituteId])).rows.map((row) => String(row.question_id)));
+      const fresh = ids.filter((id) => !members.has(id));
+      if (members.size + fresh.length > QUESTION_SET_MAX) return { status: 409, body: { error: `A question set can hold at most ${QUESTION_SET_MAX} questions; this one has ${members.size}.`, code: 'SET_FULL' } };
+      if (fresh.length === 0) return { status: 200, body: { added: 0, alreadyInSet: ids.length, set: sets[0] } };
+      const { rows: last } = await client.query(SET_SQL.nextPosition, [request.params.id, instituteId]);
+      const added = await client.query(SET_SQL.add, [request.params.id, instituteId, Number(last[0]?.last ?? 0), fresh]);
+      if (added.rows.length !== fresh.length) throw new Error('question set insert count mismatch');
+      const { rows: bumped } = await client.query(SET_SQL.bump, [request.params.id, instituteId]);
+      await auditWorkspace(client, request, { action: 'workspace_question_set.questions_changed', resourceId: String(request.params.id), metadata: { change: 'added', row_count: fresh.length, question_count: members.size + fresh.length } });
+      return { status: 200, body: { added: fresh.length, alreadyInSet: ids.length - fresh.length, set: bumped[0] } };
+    });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  router.post('/center/question-sets/:id/questions/remove', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
+    const parsed = z.object({ questionIds: questionIdList }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    type Outcome = { status: number; body: Record<string, unknown> };
+    const outcome = await withTransaction(async (client): Promise<Outcome> => {
+      const { rows: sets } = await client.query(SET_SQL.lock, [request.params.id, instituteId]);
+      if (!sets[0]) return { status: 404, body: { error: 'Question set not found.' } };
+      if (sets[0].status !== 'active') return { status: 409, body: { error: 'Restore this question set before changing it.', code: 'SET_ARCHIVED' } };
+      const removed = await client.query(SET_SQL.remove, [request.params.id, instituteId, parsed.data.questionIds]);
+      if (removed.rows.length === 0) return { status: 409, body: { error: 'None of these questions are in the set any more. Reload it.', code: 'SET_CHANGED' } };
+      const { rows: bumped } = await client.query(SET_SQL.bump, [request.params.id, instituteId]);
+      const remaining = (await client.query(SET_SQL.members, [request.params.id, instituteId])).rows.length;
+      await auditWorkspace(client, request, { action: 'workspace_question_set.questions_changed', resourceId: String(request.params.id), metadata: { change: 'removed', row_count: removed.rows.length, question_count: remaining } });
+      return { status: 200, body: { removed: removed.rows.length, set: bumped[0] } };
+    });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  // Question Bank stage 4: section-based papers from question sets. Builds are immutable snapshots of approved
+  // questions; the answer key is read on its own route and every reading is recorded. Not sent to ELTNOY (F-5).
+  const checkPlanSets = async (instituteId: string, sections: readonly PaperSection[]): Promise<string | null> => {
+    const ids = [...new Set(sections.map((section) => section.setId))];
+    const { rows } = await pool.query(PAPER_SQL.ownSets, [instituteId, ids]);
+    if (rows.length !== ids.length) return 'One or more question sets were not found.';
+    const archived = rows.filter((row) => row.status !== 'active').map((row) => String(row.name));
+    return archived.length ? `Restore these question sets first: ${archived.join(', ')}.` : null;
+  };
+
+  router.get('/center/papers', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ search: z.string().trim().max(100).default(''), status: z.enum(['all', 'draft', 'final']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const instituteId = instituteIdOf(request);
+    const filters = [instituteId, q.search ? `%${likeEscape(q.search)}%` : null, q.status];
+    const [rows, total, counts] = await Promise.all([pool.query(PAPER_SQL.page, [...filters, 10, (q.page - 1) * 10]), pool.query(PAPER_SQL.total, filters), pool.query(PAPER_SQL.counts, [instituteId])]);
+    response.json({ papers: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: 10, counts: counts.rows[0] ?? { draft: 0, final: 0 } });
+  }));
+
+  router.post('/center/papers', ...guards, asyncRoute(async (request, response) => {
+    const parsed = sectionPaperSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const instituteId = instituteIdOf(request);
+    if (!(await ownsRow('exam', d.examId, instituteId))) { sendNotFound(response, 'Examination'); return; }
+    const setProblem = await checkPlanSets(instituteId, d.sections);
+    if (setProblem) { response.status(409).json({ error: setProblem, code: 'SET_UNAVAILABLE' }); return; }
+    const row = await withTransaction(async (client) => {
+      const { rows } = await client.query(PAPER_SQL.insert, [randomUUID(), instituteId, d.examId, d.title, d.durationMinutes, d.instructions, JSON.stringify(d.sections)]);
+      await auditWorkspace(client, request, { action: 'workspace_section_paper.created', resourceId: String(rows[0].id), metadata: { section_count: d.sections.length } });
+      return rows[0];
+    });
+    response.status(201).json({ paper: row });
+  }));
+
+  router.get('/center/papers/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Paper'); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows } = await pool.query(PAPER_SQL.one, [request.params.id, instituteId]);
+    if (!rows[0]) { sendNotFound(response, 'Paper'); return; }
+    const builds = await pool.query(PAPER_SQL.builds, [request.params.id, instituteId]);
+    response.json({ paper: rows[0], builds: builds.rows });
+  }));
+
+  router.patch('/center/papers/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Paper'); return; }
+    const parsed = sectionPaperSchema.safeExtend({ expectedVersion: z.number().int().min(1) }).safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const instituteId = instituteIdOf(request);
+    if (!(await ownsRow('exam', d.examId, instituteId))) { sendNotFound(response, 'Examination'); return; }
+    const setProblem = await checkPlanSets(instituteId, d.sections);
+    if (setProblem) { response.status(409).json({ error: setProblem, code: 'SET_UNAVAILABLE' }); return; }
+    const row = await withTransaction(async (client) => {
+      const { rows } = await client.query(PAPER_SQL.update, [request.params.id, instituteId, d.expectedVersion, d.examId, d.title, d.durationMinutes, d.instructions, JSON.stringify(d.sections)]);
+      if (rows[0]) await auditWorkspace(client, request, { action: 'workspace_section_paper.updated', resourceId: String(rows[0].id), metadata: { version: Number(rows[0].version), section_count: d.sections.length } });
+      return rows[0];
+    });
+    if (!row) { response.status(409).json({ error: 'This paper changed or is final. Reload it and try again.', code: 'PAPER_CHANGED' }); return; }
+    response.json({ paper: row });
+  }));
+
+  router.post('/center/papers/:id/builds', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Paper'); return; }
+    const parsed = paperBuildSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const instituteId = instituteIdOf(request);
+    const seed = d.seed ?? randomUUID().slice(0, 8).toUpperCase();
+    type Outcome = { status: number; body: Record<string, unknown> };
+    const outcome = await withTransaction(async (client): Promise<Outcome> => {
+      const { rows: papers } = await client.query(PAPER_SQL.lock, [request.params.id, instituteId]);
+      const paper = papers[0];
+      if (!paper) return { status: 404, body: { error: 'Paper not found.' } };
+      if (paper.status !== 'draft') return { status: 409, body: { error: 'This paper is final. No new builds can be generated.', code: 'PAPER_FINAL' } };
+      if (Number(paper.version) !== d.expectedVersion) return { status: 409, body: { error: 'The paper plan changed since you opened it. Reload it and try again.', code: 'PAPER_CHANGED' } };
+      const sections = z.array(paperSectionSchema).parse(paper.sections_json);
+      const setIds = [...new Set(sections.map((section) => section.setId))];
+      const { rows: sets } = await client.query(PAPER_SQL.ownSets, [instituteId, setIds]);
+      const archived = sets.filter((row) => row.status !== 'active').map((row) => String(row.name));
+      if (sets.length !== setIds.length || archived.length) return { status: 409, body: { error: archived.length ? `Restore these question sets first: ${archived.join(', ')}.` : 'A question set in this plan no longer exists.', code: 'SET_UNAVAILABLE' } };
+      const { rows: pool_ } = await client.query(PAPER_SQL.pool, [instituteId, setIds]);
+      const selection = selectSectionQuestions(pool_.map((row) => ({ id: String(row.id), setId: String(row.set_id), difficulty: String(row.difficulty) })), sections, seed);
+      if (!selection.ok) return { status: 400, body: { error: selection.error, code: 'NOT_ENOUGH_QUESTIONS' } };
+      const byId = new Map(pool_.map((row) => [String(row.id), row]));
+      const snapshots = selection.picks.map((pick, index) => {
+        const section = sections[pick.section];
+        const snap = snapshotQuestion(byId.get(pick.id)!, index + 1, section.name);
+        if (section.marksEach !== undefined) { snap.question.marks = section.marksEach; snap.question.negativeMarks = section.negativeEach ?? 0; }
+        return snap;
+      });
+      if (snapshots.length > 500) return { status: 400, body: { error: `This plan selects ${snapshots.length} questions; a paper can hold at most 500.`, code: 'TOO_MANY_QUESTIONS' } };
+      const totalMarks = Math.round(snapshots.reduce((sum, item) => sum + item.question.marks, 0) * 100) / 100;
+      if (d.expectedTotalMarks !== undefined && Math.abs(totalMarks - d.expectedTotalMarks) > 0.001) return { status: 400, body: { error: `The selected questions total ${totalMarks} marks, not ${d.expectedTotalMarks}.`, code: 'MARKS_MISMATCH' } };
+      const { rows: next } = await client.query(PAPER_SQL.nextBuild, [request.params.id, instituteId]);
+      const buildNumber = Number(next[0].next);
+      const sectionTotals = sections.map((section) => {
+        const own = snapshots.filter((item) => item.question.section === section.name);
+        return { name: section.name, questions: own.length, marks: Math.round(own.reduce((sum, item) => sum + item.question.marks, 0) * 100) / 100 };
+      });
+      const rules = { sections, seed, title: String(paper.title), instructions: String(paper.instructions), sectionTotals };
+      const { rows } = await client.query(PAPER_SQL.insertBuild, [randomUUID(), instituteId, request.params.id, buildNumber, Number(paper.version), seed, JSON.stringify(rules),
+        JSON.stringify(snapshots.map((item) => item.question)), JSON.stringify(snapshots.map((item) => item.answer)), snapshots.length, totalMarks, Number(paper.duration_minutes)]);
+      await auditWorkspace(client, request, { action: 'workspace_section_paper.build_generated', resourceId: String(request.params.id), metadata: { build_number: buildNumber, question_count: snapshots.length } });
+      return { status: 201, body: { build: { ...rows[0], total_marks: totalMarks, sectionTotals } } };
+    });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  router.get('/center/papers/:id/builds/:buildId', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.buildId).success) { sendNotFound(response, 'Paper build'); return; }
+    const { rows } = await pool.query(PAPER_SQL.build, [request.params.buildId, request.params.id, instituteIdOf(request)]);
+    if (!rows[0]) { sendNotFound(response, 'Paper build'); return; }
+    response.json({ build: rows[0] });
+  }));
+
+  router.get('/center/papers/:id/builds/:buildId/answer-key', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.buildId).success) { sendNotFound(response, 'Paper build'); return; }
+    const key = await withTransaction(async (client) => {
+      const { rows } = await client.query(PAPER_SQL.answerKey, [request.params.buildId, request.params.id, instituteIdOf(request)]);
+      if (!rows[0]) return null;
+      await auditWorkspace(client, request, { action: 'workspace_section_paper.answer_key_viewed', resourceId: String(request.params.id), metadata: { build_number: Number(rows[0].build_number) } });
+      return rows[0];
+    });
+    if (!key) { sendNotFound(response, 'Paper build'); return; }
+    response.set('Cache-Control', 'no-store');
+    response.json({ buildNumber: key.build_number, answerKey: key.answer_key_json });
+  }));
+
+  // Finalize one build: the build and the paper become final together; no more edits or builds. Not a publication.
+  router.post('/center/papers/:id/builds/:buildId/finalize', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.buildId).success) { sendNotFound(response, 'Paper build'); return; }
+    const instituteId = instituteIdOf(request);
+    type Outcome = { status: number; body: Record<string, unknown> };
+    try {
+      const outcome = await withTransaction(async (client): Promise<Outcome> => {
+        const { rows: papers } = await client.query(PAPER_SQL.lock, [request.params.id, instituteId]);
+        if (!papers[0]) return { status: 404, body: { error: 'Paper not found.' } };
+        if (papers[0].status !== 'draft') return { status: 409, body: { error: 'This paper is already final.', code: 'PAPER_FINAL' } };
+        const { rows } = await client.query(PAPER_SQL.finalizeBuild, [request.params.buildId, request.params.id, instituteId]);
+        if (!rows[0]) return { status: 404, body: { error: 'Paper build not found.' } };
+        const { rows: paper } = await client.query(PAPER_SQL.finalizePaper, [request.params.id, instituteId]);
+        if (!paper[0]) throw new Error('paper finalize did not change a row');
+        await auditWorkspace(client, request, { action: 'workspace_section_paper.build_finalized', resourceId: String(request.params.id), metadata: { build_number: Number(rows[0].build_number) } });
+        return { status: 200, body: { paper: paper[0], build: { id: rows[0].id, build_number: rows[0].build_number, status: 'final' } } };
+      });
+      response.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'Another build of this paper is already final.', code: 'PAPER_FINAL' }); return; }
+      throw error;
+    }
+  }));
+
+  router.get('/center/questions/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question'); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows } = await pool.query(QUESTION_SQL.detail, [request.params.id, instituteId]);
+    if (!rows[0]) { sendNotFound(response, 'Question'); return; }
+    const [events, blueprints, versions, sets, sectionBuilds] = await Promise.all([
+      pool.query(QUESTION_SQL.events, [instituteId, request.params.id]),
+      pool.query(QUESTION_SQL.inBlueprints, [instituteId, request.params.id]),
+      pool.query(QUESTION_SQL.inPaperVersions, [instituteId, request.params.id]),
+      pool.query(QUESTION_SQL.inSets, [instituteId, request.params.id]),
+      pool.query(QUESTION_SQL.inSectionBuilds, [instituteId, request.params.id]),
+    ]);
+    response.json({ question: rows[0], events: events.rows, papers: [...sectionBuilds.rows, ...blueprints.rows, ...versions.rows], sets: sets.rows });
+  }));
+
+  // Edit a draft or rejected question (a rejected one returns to draft for correction). Tender questions keep
+  // the tender's subject, type and marks. Compare-and-set on the version.
+  router.patch('/center/questions/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question'); return; }
+    const parsed = editQuestionSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const shapeError = questionShapeError(d.questionType, d.options, d.correctAnswer);
+    if (shapeError) { response.status(400).json({ error: shapeError }); return; }
+    if (d.negativeMarks > d.marks) { response.status(400).json({ error: 'Negative marks cannot be more than the marks for the question.' }); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows: currentRows } = await pool.query(QUESTION_SQL.detail, [request.params.id, instituteId]);
+    const current = currentRows[0];
+    if (!current) { sendNotFound(response, 'Question'); return; }
+    const from = String(current.moderation_status);
+    if (from !== 'draft' && from !== 'rejected') { response.status(409).json({ error: 'Only a draft or rejected question can be edited.', code: 'QUESTION_NOT_EDITABLE' }); return; }
+    if (current.tender_id && (d.subject !== current.subject || d.questionType !== current.question_type || Number(d.marks) !== Number(current.marks) || Number(d.negativeMarks) !== Number(current.negative_marks))) {
+      response.status(400).json({ error: 'A tender question keeps the tender’s subject, question type and marks.' });
+      return;
+    }
+    try {
+      const row = await withTransaction(async (client) => {
+        const { rows } = await client.query(QUESTION_SQL.edit, [request.params.id, instituteId, from, d.expectedVersion, d.subject, d.topic, d.difficulty, d.questionType, d.questionText,
+          JSON.stringify(d.options), d.correctAnswer, d.explanation, d.marks, d.negativeMarks, d.tags]);
+        if (!rows[0]) return null;
+        await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, request.params.id, 'edited', 'institute', from, 'draft', '']);
+        await auditWorkspace(client, request, { action: 'workspace_question.edited', resourceId: String(request.params.id), metadata: { previous_status: from, version: Number(rows[0].version) } });
+        return rows[0];
+      });
+      if (!row) { response.status(409).json({ error: 'This question changed since you opened it. Reload it and edit again.', code: 'QUESTION_CHANGED' }); return; }
+      response.json({ question: row });
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'The same question text is already in this tender.', code: 'DUPLICATE_QUESTION' }); return; }
+      throw error;
+    }
   }));
 
   router.post('/center/paper-blueprints', ...guards, asyncRoute(async (request, response) => {
@@ -1230,6 +2712,278 @@ export function createInstituteWorkspaceRouter(): Router {
   // heartbeats, incident reporting) does not exist and needs a product decision. These two routes only read
   // and review what would be recorded, so the CBT screen keeps its "not connected" view.
   // -------------------------------------------------------------------------
+  // -------------------------------------------------------------------------
+  // Tender to Question Paper (2026-11-29). Institute-internal: tenders, questions entered against them by the
+  // Institute account, review with the existing moderation states, and immutable paper versions generated from
+  // approved questions. Nothing is sent to or published by ELTNOY from here (F-5).
+  // -------------------------------------------------------------------------
+  const uuidParam = z.string().uuid();
+  const pageQuery = {
+    page: z.coerce.number().int().min(1).max(100_000).default(1),
+    pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+  };
+
+  async function loadTender(request: Request, response: Response): Promise<Record<string, unknown> | null> {
+    if (!uuidParam.safeParse(request.params.id).success) { sendNotFound(response, 'Tender'); return null; }
+    const { rows } = await pool.query(TENDER_SQL.one, [request.params.id, instituteIdOf(request)]);
+    if (!rows[0]) { sendNotFound(response, 'Tender'); return null; }
+    return rows[0];
+  }
+
+  router.get('/center/tenders', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({
+      examId: z.union([z.literal('all'), z.string().uuid()]).default('all'),
+      status: z.enum(['all', ...TENDER_STATUSES]).default('all'),
+      search: z.string().trim().max(100).default(''),
+      ...pageQuery,
+    }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const instituteId = instituteIdOf(request);
+    const values = [instituteId, q.examId, q.status, q.search ? `%${likeEscape(q.search)}%` : null];
+    const [rows, total, counts] = await Promise.all([
+      pool.query(`${TENDER_SQL.list} LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`, values),
+      pool.query(TENDER_SQL.listTotal, values),
+      pool.query(TENDER_SQL.counts, [instituteId, q.examId]),
+    ]);
+    response.json({ tenders: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: counts.rows[0] });
+  }));
+
+  router.post('/center/tenders', ...guards, asyncRoute(async (request, response) => {
+    const parsed = createTenderSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const problem = tenderProblem(d);
+    if (problem) { response.status(400).json({ error: problem }); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows: examRows } = await pool.query('SELECT id, lifecycle_status FROM institute_exams WHERE id = $1 AND institute_id = $2', [d.examId, instituteId]);
+    if (!examRows[0]) { sendNotFound(response, 'Examination'); return; }
+    if (CLOSED_EXAM_STATES.has(String(examRows[0].lifecycle_status))) { sendExamClosed(response); return; }
+    const created = await withTransaction(async (client) => {
+      // One code sequence per Institute and year: TND-2027-001, TND-2027-002, ...
+      const year = new Date(d.deadline).getUTCFullYear();
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`eltnoy.tenders:${instituteId}:${year}`]);
+      const { rows: seq } = await client.query("SELECT count(*)::int + 1 AS next FROM institute_tenders WHERE institute_id = $1 AND tender_code LIKE $2", [instituteId, `TND-${year}-%`]);
+      const code = `TND-${year}-${String(seq[0].next).padStart(3, '0')}`;
+      const { rows } = await client.query(TENDER_SQL.insertTender, [randomUUID(), instituteId, d.examId, code, d.subject, d.questionType, d.requiredCount, d.easyCount, d.mediumCount, d.hardCount,
+        d.marksPerQuestion, d.negativeMarks, d.deadline, d.topics, d.instructions, d.languages, d.setterRequirements]);
+      await client.query(TENDER_SQL.event, [randomUUID(), instituteId, rows[0].id, 'created', '', 'draft', '']);
+      await auditWorkspace(client, request, { action: 'workspace_tender.created', resourceId: String(rows[0].id), metadata: { tender_code: code, question_type: d.questionType, required_count: d.requiredCount } });
+      return rows[0];
+    });
+    response.status(201).json({ tender: created });
+  }));
+
+  router.get('/center/tenders/:id', ...guards, asyncRoute(async (request, response) => {
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    const instituteId = instituteIdOf(request);
+    const [events, counts, papers] = await Promise.all([
+      pool.query(TENDER_SQL.events, [instituteId, tender.id]),
+      pool.query(TENDER_SQL.questionCounts, [instituteId, tender.id]),
+      pool.query(TENDER_SQL.papers, [instituteId, tender.id]),
+    ]);
+    response.json({ tender, events: events.rows, questionCounts: counts.rows[0], papers: papers.rows });
+  }));
+
+  // Edit while the tender is a draft only; compare-and-set on the version loaded.
+  router.patch('/center/tenders/:id', ...guards, asyncRoute(async (request, response) => {
+    const parsed = updateTenderSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const problem = tenderProblem(d);
+    if (problem) { response.status(400).json({ error: problem }); return; }
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    if (tender.status !== 'draft') { response.status(409).json({ error: 'Only a draft tender can be edited.', code: 'TENDER_NOT_EDITABLE' }); return; }
+    const instituteId = instituteIdOf(request);
+    const next: Record<string, unknown> = {
+      subject: d.subject, question_type: d.questionType, required_count: d.requiredCount, easy_count: d.easyCount, medium_count: d.mediumCount, hard_count: d.hardCount,
+      marks_per_question: Number(d.marksPerQuestion).toFixed(2), negative_marks: Number(d.negativeMarks).toFixed(2), topics: d.topics, instructions: d.instructions,
+      setter_requirements: d.setterRequirements,
+    };
+    const changed = Object.keys(next).filter((key) => String(tender[key]) !== String(next[key]));
+    if (Date.parse(String(tender.deadline instanceof Date ? (tender.deadline as Date).toISOString() : tender.deadline)) !== Date.parse(d.deadline)) changed.push('deadline');
+    if (JSON.stringify(tender.languages) !== JSON.stringify(d.languages)) changed.push('languages');
+    if (changed.length === 0) { response.json({ tender: { id: tender.id }, unchanged: true }); return; }
+    const ok = await withTransaction(async (client) => {
+      const { rows } = await client.query(TENDER_SQL.updateTender, [tender.id, instituteId, d.expectedUpdatedAt, d.subject, d.questionType, d.requiredCount, d.easyCount, d.mediumCount, d.hardCount,
+        d.marksPerQuestion, d.negativeMarks, d.deadline, d.topics, d.instructions, d.languages, d.setterRequirements]);
+      if (!rows[0]) return false;
+      await client.query(TENDER_SQL.event, [randomUUID(), instituteId, tender.id, 'edited', 'draft', 'draft', changed.join(', ').slice(0, 500)]);
+      await auditWorkspace(client, request, { action: 'workspace_tender.updated', resourceId: String(tender.id), metadata: { tender_code: String(tender.tender_code), changed_fields: changed } });
+      return true;
+    });
+    if (!ok) { response.status(409).json({ error: 'The tender changed since you opened it. Reload it and make your changes again.', code: 'TENDER_CHANGED' }); return; }
+    response.json({ tender: { id: tender.id }, changedFields: changed });
+  }));
+
+  router.post('/center/tenders/:id/transition', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ to: z.enum(['open', 'closed', 'cancelled']), reason: z.string().trim().max(500).default('') }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    const from = String(tender.status);
+    const to = parsed.data.to;
+    if (!(TENDER_TRANSITIONS[from] ?? []).includes(to)) { response.status(409).json({ error: `A ${from} tender cannot be ${to === 'open' ? 'opened' : to}.`, code: 'INVALID_TRANSITION' }); return; }
+    if (to === 'cancelled' && parsed.data.reason.length < 5) { response.status(400).json({ error: 'Give a reason of at least 5 characters for cancelling.' }); return; }
+    if (to === 'open' && Date.parse(String(tender.deadline instanceof Date ? (tender.deadline as Date).toISOString() : tender.deadline)) <= Date.now()) {
+      response.status(409).json({ error: 'The submission deadline has passed. Edit the draft with a new deadline before opening it.', code: 'DEADLINE_PASSED' });
+      return;
+    }
+    if (to === 'open' && CLOSED_EXAM_STATES.has(String(tender.exam_status))) { sendExamClosed(response); return; }
+    const instituteId = instituteIdOf(request);
+    const ok = await withTransaction(async (client) => {
+      const { rows } = await client.query(TENDER_SQL.transition, [tender.id, instituteId, from, to, parsed.data.reason]);
+      if (!rows[0]) return false;
+      await client.query(TENDER_SQL.event, [randomUUID(), instituteId, tender.id, to === 'open' ? 'opened' : to, from, to, parsed.data.reason]);
+      await auditWorkspace(client, request, { action: 'workspace_tender.status_changed', resourceId: String(tender.id), metadata: { tender_code: String(tender.tender_code), previous_status: from, new_status: to, reason_text: parsed.data.reason || undefined } });
+      return true;
+    });
+    if (!ok) { response.status(409).json({ error: 'The tender changed while your request was processed. Reload and try again.', code: 'TENDER_CHANGED' }); return; }
+    response.json({ tender: { id: tender.id, status: to } });
+  }));
+
+  router.get('/center/tenders/:id/questions', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ status: z.enum(['all', 'in_review', 'approved', 'rejected', 'archived', 'draft']).default('all'), ...pageQuery }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    const instituteId = instituteIdOf(request);
+    const values = [instituteId, tender.id, parsed.data.status];
+    const [rows, total] = await Promise.all([
+      pool.query(`${TENDER_SQL.questions} LIMIT ${parsed.data.pageSize} OFFSET ${(parsed.data.page - 1) * parsed.data.pageSize}`, values),
+      pool.query(TENDER_SQL.questionsTotal, values),
+    ]);
+    response.json({ questions: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: parsed.data.pageSize });
+  }));
+
+  // A question entered against an open tender, before its deadline. Subject, type and marks come from the tender.
+  router.post('/center/tenders/:id/questions', ...guards, asyncRoute(async (request, response) => {
+    const parsed = tenderQuestionSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    if (tender.status !== 'open') { response.status(409).json({ error: 'Questions can be submitted only while the tender is open.', code: 'TENDER_NOT_OPEN' }); return; }
+    const deadline = Date.parse(String(tender.deadline instanceof Date ? (tender.deadline as Date).toISOString() : tender.deadline));
+    if (Date.now() > deadline) { response.status(409).json({ error: 'The submission deadline for this tender has passed.', code: 'DEADLINE_PASSED' }); return; }
+    if (!(tender.languages as string[]).includes(d.language)) { response.status(400).json({ error: `This tender accepts questions in ${(tender.languages as string[]).join(', ')} only.` }); return; }
+    if (Number(tender[`${d.difficulty}_count`]) === 0) { response.status(400).json({ error: `This tender does not ask for ${d.difficulty} questions.` }); return; }
+    const shapeError = questionShapeError(String(tender.question_type), d.options, d.correctAnswer);
+    if (shapeError) { response.status(400).json({ error: shapeError }); return; }
+    const instituteId = instituteIdOf(request);
+    try {
+      const outcome = await withTransaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`eltnoy.tender:${String(tender.id)}`]);
+        // Re-read the status and count under the lock: a close or a burst of submissions cannot slip past.
+        const { rows: state } = await client.query("SELECT status, (SELECT count(*) FROM institute_questions q WHERE q.tender_id = t.id AND q.moderation_status <> 'rejected')::int AS active FROM institute_tenders t WHERE t.id = $1 AND t.institute_id = $2", [tender.id, instituteId]);
+        if (state[0]?.status !== 'open') return { status: 409 as const, code: 'TENDER_NOT_OPEN', error: 'Questions can be submitted only while the tender is open.' };
+        if (Number(state[0].active) >= Number(tender.required_count) * 3) return { status: 409 as const, code: 'TENDER_FULL', error: 'This tender already has three times the required number of questions. Review them before adding more.' };
+        const { rows } = await client.query(TENDER_SQL.insertQuestion, [randomUUID(), instituteId, tender.subject, d.topic, d.difficulty, tender.question_type, d.questionText,
+          JSON.stringify(d.options), d.correctAnswer, d.explanation, tender.marks_per_question, tender.negative_marks, tender.id, d.language]);
+        await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, rows[0].id, 'created', 'institute', '', 'draft', `Tender ${String(tender.tender_code)}`]);
+        await client.query(QUESTION_EVENT_SQL, [randomUUID(), instituteId, rows[0].id, 'submitted', 'institute', 'draft', 'in_review', '']);
+        await auditWorkspace(client, request, { action: 'workspace_tender.question_submitted', resourceId: String(rows[0].id), metadata: { tender_code: String(tender.tender_code), question_type: String(tender.question_type), difficulty: d.difficulty } });
+        return { status: 201 as const, id: String(rows[0].id) };
+      });
+      if (outcome.status === 409) { response.status(409).json({ error: outcome.error, code: outcome.code }); return; }
+      response.status(201).json({ question: { id: outcome.id, moderation_status: 'in_review' } });
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'This question has already been submitted for this tender.', code: 'DUPLICATE_QUESTION' }); return; }
+      throw error;
+    }
+  }));
+
+  // Reviewing tender questions is an ELTNOY decision (Product Owner decision 2026-11-29): they enter the
+  // ELTNOY question review queue like any other question. Kept as a route so callers get a clear refusal.
+  router.post('/center/tenders/:id/questions/review', ...guards, asyncRoute(async (request, response) => {
+    await auditPublicationRefused(request, 'question', 'approved', z.string().uuid().safeParse(request.params.id).success ? request.params.id : null);
+    sendPublicationForbidden(response, 'question approval and');
+  }));
+
+  // Generate a new immutable paper version from the tender's approved questions.
+  router.post('/center/tenders/:id/papers', ...guards, asyncRoute(async (request, response) => {
+    const parsed = paperRulesSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    if (tender.status === 'cancelled') { response.status(409).json({ error: 'This tender is cancelled.', code: 'TENDER_CANCELLED' }); return; }
+    const instituteId = instituteIdOf(request);
+    const seed = d.seed ?? randomUUID().slice(0, 8).toUpperCase();
+    const outcome = await withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`eltnoy.tender:${String(tender.id)}`]);
+      const { rows: versionRows } = await client.query(TENDER_SQL.nextVersion, [instituteId, tender.id]);
+      if (versionRows[0]?.has_final) return { status: 409 as const, code: 'PAPER_FINALIZED', error: 'A paper version is already final for this tender. No new versions can be generated.' };
+      const { rows: approved } = await client.query(TENDER_SQL.approvedPool, [instituteId, tender.id]);
+      const selection = selectPaperQuestions(approved.map((row) => ({ id: String(row.id), difficulty: String(row.difficulty), topic: String(row.topic ?? '') })), d.sections, seed);
+      if (!selection.ok) return { status: 400 as const, code: 'NOT_ENOUGH_QUESTIONS', error: selection.error };
+      const byId = new Map(approved.map((row) => [String(row.id), row]));
+      const snapshots = selection.picks.map((pick, index) => snapshotQuestion(byId.get(pick.id)!, index + 1, pick.section));
+      const totalMarks = Math.round(snapshots.reduce((sum, item) => sum + item.question.marks, 0) * 100) / 100;
+      if (Math.abs(totalMarks - d.expectedTotalMarks) > 0.001) return { status: 400 as const, code: 'MARKS_MISMATCH', error: `The selected questions total ${totalMarks} marks, not ${d.expectedTotalMarks}.` };
+      const version = Number(versionRows[0].next);
+      const rules = { sections: d.sections, seed, instructions: d.instructions, expectedTotalMarks: d.expectedTotalMarks };
+      const { rows } = await client.query(TENDER_SQL.insertPaper, [randomUUID(), instituteId, tender.id, version, d.title, JSON.stringify(rules),
+        JSON.stringify(snapshots.map((item) => item.question)), JSON.stringify(snapshots.map((item) => item.answer)), snapshots.length, totalMarks, d.durationMinutes]);
+      await client.query(TENDER_SQL.event, [randomUUID(), instituteId, tender.id, 'paper_generated', '', '', `Version ${version}: ${snapshots.length} questions, ${totalMarks} marks, seed ${seed}`]);
+      await auditWorkspace(client, request, { action: 'workspace_paper.version_generated', resourceId: String(rows[0].id), metadata: { tender_code: String(tender.tender_code), version, question_count: snapshots.length } });
+      return { status: 201 as const, paper: { ...rows[0], total_marks: totalMarks, question_count: snapshots.length, seed } };
+    });
+    if (outcome.status !== 201) { response.status(outcome.status).json({ error: outcome.error, code: outcome.code }); return; }
+    response.status(201).json({ paper: outcome.paper });
+  }));
+
+  router.get('/center/tenders/:id/papers/:paperId', ...guards, asyncRoute(async (request, response) => {
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    if (!uuidParam.safeParse(request.params.paperId).success) { sendNotFound(response, 'Paper version'); return; }
+    const { rows } = await pool.query(TENDER_SQL.paper, [request.params.paperId, instituteIdOf(request), tender.id]);
+    if (!rows[0]) { sendNotFound(response, 'Paper version'); return; }
+    response.json({ paper: rows[0] });
+  }));
+
+  // The answer key is read on its own route, and every reading is recorded (A-11).
+  router.get('/center/tenders/:id/papers/:paperId/answer-key', ...guards, asyncRoute(async (request, response) => {
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    if (!uuidParam.safeParse(request.params.paperId).success) { sendNotFound(response, 'Paper version'); return; }
+    const instituteId = instituteIdOf(request);
+    const key = await withTransaction(async (client) => {
+      const { rows } = await client.query(TENDER_SQL.answerKey, [request.params.paperId, instituteId, tender.id]);
+      if (!rows[0]) return null;
+      await auditWorkspace(client, request, { action: 'workspace_paper.answer_key_viewed', resourceId: request.params.paperId, metadata: { tender_code: String(tender.tender_code), version: Number(rows[0].version) } });
+      return rows[0];
+    });
+    if (!key) { sendNotFound(response, 'Paper version'); return; }
+    response.set('Cache-Control', 'no-store');
+    response.json({ version: key.version, answerKey: key.answer_key_json });
+  }));
+
+  // Finalize one version inside the Institute (no further versions). Not a publication: F-5 is open.
+  router.post('/center/tenders/:id/papers/:paperId/finalize', ...guards, asyncRoute(async (request, response) => {
+    const tender = await loadTender(request, response);
+    if (!tender) return;
+    if (!uuidParam.safeParse(request.params.paperId).success) { sendNotFound(response, 'Paper version'); return; }
+    if (tender.status === 'cancelled') { response.status(409).json({ error: 'This tender is cancelled.', code: 'TENDER_CANCELLED' }); return; }
+    const instituteId = instituteIdOf(request);
+    try {
+      const done = await withTransaction(async (client) => {
+        const { rows } = await client.query(TENDER_SQL.finalize, [request.params.paperId, instituteId, tender.id]);
+        if (!rows[0]) return null;
+        await client.query(TENDER_SQL.event, [randomUUID(), instituteId, tender.id, 'paper_finalized', '', '', `Version ${rows[0].version}`]);
+        await auditWorkspace(client, request, { action: 'workspace_paper.version_finalized', resourceId: request.params.paperId, metadata: { tender_code: String(tender.tender_code), version: Number(rows[0].version) } });
+        return rows[0];
+      });
+      if (!done) { response.status(409).json({ error: 'This version is not a draft any more, or does not belong to this tender.', code: 'PAPER_NOT_DRAFT' }); return; }
+      response.json({ paper: { id: done.id, version: done.version, status: 'final' } });
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'Another version of this paper is already final.', code: 'PAPER_FINALIZED' }); return; }
+      throw error;
+    }
+  }));
+
   router.get('/center/cbt-sessions', ...guards, asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [sessionsRes, incidentsRes] = await Promise.all([

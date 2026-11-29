@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS institute_candidate_applications (
 );
 CREATE INDEX IF NOT EXISTS institute_candidate_applications_idx
   ON institute_candidate_applications(institute_id, review_status, created_at DESC);
+-- Applicants & Verification (2026-11-29): one examination's applications, newest first, paged.
+CREATE INDEX IF NOT EXISTS institute_candidate_applications_exam_idx
+  ON institute_candidate_applications(institute_id, exam_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS institute_verification_logs (
   id text PRIMARY KEY,
@@ -468,3 +471,266 @@ CREATE TABLE IF NOT EXISTS institute_support_tickets (
 );
 CREATE INDEX IF NOT EXISTS institute_support_tickets_idx
   ON institute_support_tickets(institute_id, status, created_at DESC);
+
+-- Create Examination wizard (2026-11-28): the examination's configuration as the Institute prepared it:
+-- which applicant fields the future applicant form asks for (required, optional or hidden), qualifications,
+-- eligibility, required documents, category-wise fees (configuration only; nothing is paid), dates and form
+-- settings. It holds settings, never applicant data. Validated by the API (src/utils/examConfig.ts, strict
+-- schema); the database adds a type and size limit. Additive: existing examinations get '{}' (no configuration).
+ALTER TABLE institute_exams ADD COLUMN IF NOT EXISTS exam_config_json jsonb NOT NULL DEFAULT '{}'::jsonb;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'institute_exams_config_shape_check' AND conrelid = 'institute_exams'::regclass) THEN
+    ALTER TABLE institute_exams ADD CONSTRAINT institute_exams_config_shape_check
+      CHECK (jsonb_typeof(exam_config_json) = 'object' AND octet_length(exam_config_json::text) <= 65536);
+  END IF;
+END
+$$;
+
+-- Tender to Question Paper (2026-11-29). Additive. A tender is an Institute's specification for the questions
+-- it needs for one examination (subject, type, difficulty mix, count, marks, deadline). Questions are entered
+-- by the Institute account against the tender (paper-setter accounts wait for Q117 / D-08 / C-18) and reviewed
+-- with the existing moderation. Papers are immutable versions generated from approved tender questions and can
+-- be finalized inside the Institute; nothing is sent to ELTNOY until decision F-5.
+CREATE TABLE IF NOT EXISTS institute_tenders (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  exam_id text NOT NULL REFERENCES institute_exams(id) ON DELETE CASCADE,
+  tender_code text NOT NULL CHECK (char_length(btrim(tender_code)) BETWEEN 3 AND 40),
+  subject text NOT NULL CHECK (char_length(btrim(subject)) BETWEEN 2 AND 80),
+  question_type text NOT NULL CHECK (question_type IN ('mcq', 'multi_select', 'true_false', 'descriptive')),
+  required_count integer NOT NULL CHECK (required_count BETWEEN 1 AND 1000),
+  easy_count integer NOT NULL DEFAULT 0 CHECK (easy_count >= 0),
+  medium_count integer NOT NULL DEFAULT 0 CHECK (medium_count >= 0),
+  hard_count integer NOT NULL DEFAULT 0 CHECK (hard_count >= 0),
+  marks_per_question numeric(6,2) NOT NULL CHECK (marks_per_question > 0 AND marks_per_question <= 100),
+  negative_marks numeric(6,2) NOT NULL DEFAULT 0 CHECK (negative_marks >= 0 AND negative_marks <= marks_per_question),
+  deadline timestamptz NOT NULL,
+  topics text NOT NULL DEFAULT '' CHECK (char_length(topics) <= 2000),
+  instructions text NOT NULL DEFAULT '' CHECK (char_length(instructions) <= 4000),
+  languages text[] NOT NULL DEFAULT ARRAY['English']::text[] CHECK (cardinality(languages) BETWEEN 1 AND 10),
+  setter_requirements text NOT NULL DEFAULT '' CHECK (char_length(setter_requirements) <= 1000),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'open', 'closed', 'cancelled')),
+  status_reason text NOT NULL DEFAULT '' CHECK (char_length(status_reason) <= 500),
+  created_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (institute_id, tender_code),
+  CHECK (easy_count + medium_count + hard_count = required_count)
+);
+CREATE INDEX IF NOT EXISTS institute_tenders_idx ON institute_tenders(institute_id, exam_id, created_at DESC);
+
+-- Append-only history of each tender's status changes and edits (the API role may only insert).
+CREATE TABLE IF NOT EXISTS institute_tender_events (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tender_id text NOT NULL REFERENCES institute_tenders(id) ON DELETE CASCADE,
+  action text NOT NULL CHECK (action IN ('created', 'edited', 'opened', 'closed', 'cancelled', 'paper_generated', 'paper_finalized', 'questions_reviewed')),
+  from_status text NOT NULL DEFAULT '',
+  to_status text NOT NULL DEFAULT '',
+  detail text NOT NULL DEFAULT '' CHECK (char_length(detail) <= 500),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS institute_tender_events_idx ON institute_tender_events(institute_id, tender_id, created_at DESC);
+
+-- Questions entered against a tender, the language they are written in, and the reason for a rejection.
+ALTER TABLE institute_questions ADD COLUMN IF NOT EXISTS tender_id text REFERENCES institute_tenders(id) ON DELETE SET NULL;
+ALTER TABLE institute_questions ADD COLUMN IF NOT EXISTS language text NOT NULL DEFAULT '';
+ALTER TABLE institute_questions ADD COLUMN IF NOT EXISTS moderation_reason text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS institute_questions_tender_idx ON institute_questions(institute_id, tender_id, moderation_status) WHERE tender_id IS NOT NULL;
+-- The same question text cannot be entered twice for one tender (also under concurrent requests).
+CREATE UNIQUE INDEX IF NOT EXISTS institute_questions_tender_text_uidx
+  ON institute_questions(tender_id, md5(lower(regexp_replace(btrim(question_text), '\s+', ' ', 'g'))))
+  WHERE tender_id IS NOT NULL;
+
+-- Immutable paper versions: a snapshot of every selected question (answer keys stored apart), the rules and
+-- seed used, and the totals. Only the status may change, once, from draft to final; one final per tender.
+CREATE TABLE IF NOT EXISTS institute_paper_versions (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tender_id text NOT NULL REFERENCES institute_tenders(id) ON DELETE CASCADE,
+  version integer NOT NULL CHECK (version > 0),
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 160),
+  rules_json jsonb NOT NULL CHECK (jsonb_typeof(rules_json) = 'object'),
+  questions_json jsonb NOT NULL CHECK (jsonb_typeof(questions_json) = 'array'),
+  answer_key_json jsonb NOT NULL CHECK (jsonb_typeof(answer_key_json) = 'array'),
+  question_count integer NOT NULL CHECK (question_count > 0),
+  total_marks numeric(8,2) NOT NULL CHECK (total_marks > 0),
+  duration_minutes integer NOT NULL CHECK (duration_minutes BETWEEN 10 AND 600),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'final')),
+  finalized_at timestamptz,
+  created_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (institute_id, tender_id, version),
+  CHECK ((status = 'final') = (finalized_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS institute_paper_versions_final_uidx ON institute_paper_versions(tender_id) WHERE status = 'final';
+CREATE OR REPLACE FUNCTION institute_paper_versions_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'institute_paper_versions rows are permanent';
+  END IF;
+  IF OLD.status <> 'draft' OR NEW.status <> 'final'
+     OR NEW.questions_json IS DISTINCT FROM OLD.questions_json OR NEW.answer_key_json IS DISTINCT FROM OLD.answer_key_json
+     OR NEW.rules_json IS DISTINCT FROM OLD.rules_json OR NEW.total_marks IS DISTINCT FROM OLD.total_marks
+     OR NEW.question_count IS DISTINCT FROM OLD.question_count OR NEW.version IS DISTINCT FROM OLD.version
+     OR NEW.tender_id IS DISTINCT FROM OLD.tender_id OR NEW.institute_id IS DISTINCT FROM OLD.institute_id THEN
+    RAISE EXCEPTION 'a paper version can only be finalized once and is otherwise unchangeable';
+  END IF;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS institute_paper_versions_guard ON institute_paper_versions;
+CREATE TRIGGER institute_paper_versions_guard BEFORE UPDATE OR DELETE ON institute_paper_versions
+  FOR EACH ROW EXECUTE FUNCTION institute_paper_versions_guard();
+
+-- Question review history (2026-11-29, Product Owner decision: ELTNOY Super Admins approve, reject or return
+-- Institute questions; Institutes submit, withdraw, correct and resubmit, or archive). Append-only: the API
+-- role may only insert. actor_role tells which side acted.
+CREATE TABLE IF NOT EXISTS institute_question_events (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  question_id text NOT NULL REFERENCES institute_questions(id) ON DELETE CASCADE,
+  action text NOT NULL CHECK (action IN ('created', 'edited', 'submitted', 'withdrawn', 'approved', 'rejected', 'returned', 'archived')),
+  actor_role text NOT NULL CHECK (actor_role IN ('institute', 'eltnoy')),
+  from_status text NOT NULL DEFAULT '',
+  to_status text NOT NULL DEFAULT '',
+  reason text NOT NULL DEFAULT '' CHECK (char_length(reason) <= 500),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS institute_question_events_idx ON institute_question_events(institute_id, question_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS institute_question_events_recent_idx ON institute_question_events(institute_id, created_at DESC);
+-- The ELTNOY review queue reads questions awaiting review across Institutes, oldest first.
+CREATE INDEX IF NOT EXISTS institute_questions_review_idx ON institute_questions(moderation_status, updated_at);
+CREATE INDEX IF NOT EXISTS institute_questions_bank_idx ON institute_questions(institute_id, moderation_status, created_at DESC);
+
+-- Question Bank stage 2 (2026-11-29): bulk add and Excel / CSV import. One row per saved import attempt
+-- (imported, or refused because some rows had problems). Imports are all or nothing. Append-only: the API role
+-- may only insert. errors_json keeps row, column and problem only (never question content).
+CREATE TABLE IF NOT EXISTS institute_question_imports (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source text NOT NULL CHECK (source IN ('csv', 'xlsx', 'bulk_add')),
+  file_name text NOT NULL DEFAULT '' CHECK (char_length(file_name) <= 120),
+  status text NOT NULL CHECK (status IN ('imported', 'failed')),
+  total_rows integer NOT NULL CHECK (total_rows BETWEEN 1 AND 500),
+  imported_rows integer NOT NULL DEFAULT 0,
+  error_count integer NOT NULL DEFAULT 0,
+  errors_json jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(errors_json) = 'array' AND jsonb_array_length(errors_json) <= 200),
+  submitted boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (
+    (status = 'imported' AND imported_rows = total_rows AND error_count = 0)
+    OR (status = 'failed' AND imported_rows = 0 AND error_count > 0 AND submitted = false)
+  )
+);
+CREATE INDEX IF NOT EXISTS institute_question_imports_idx ON institute_question_imports(institute_id, created_at DESC);
+ALTER TABLE institute_questions ADD COLUMN IF NOT EXISTS import_id text REFERENCES institute_question_imports(id);
+CREATE INDEX IF NOT EXISTS institute_questions_import_idx ON institute_questions(import_id) WHERE import_id IS NOT NULL;
+
+-- Question Bank stage 3 (2026-11-29): question sets. A set is a named group of the Institute's questions that
+-- ELTNOY has approved, used later to build papers. Composite foreign keys keep a set and its questions inside one
+-- Institute. Removing a question only stamps removed_at (the API role has no DELETE); adding it again clears it.
+-- The trigger admits a question only while it is approved and the set is active.
+CREATE UNIQUE INDEX IF NOT EXISTS institute_questions_id_institute_uidx ON institute_questions(id, institute_id);
+CREATE TABLE IF NOT EXISTS institute_question_sets (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name text NOT NULL CHECK (char_length(btrim(name)) BETWEEN 3 AND 120),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived')),
+  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT institute_question_sets_id_institute_key UNIQUE (id, institute_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS institute_question_sets_name_uidx ON institute_question_sets(institute_id, lower(btrim(name)));
+CREATE INDEX IF NOT EXISTS institute_question_sets_idx ON institute_question_sets(institute_id, status, updated_at DESC);
+CREATE TABLE IF NOT EXISTS institute_question_set_items (
+  set_id text NOT NULL,
+  question_id text NOT NULL,
+  institute_id text NOT NULL,
+  position integer NOT NULL CHECK (position >= 1),
+  added_at timestamptz NOT NULL DEFAULT now(),
+  removed_at timestamptz,
+  PRIMARY KEY (set_id, question_id),
+  FOREIGN KEY (set_id, institute_id) REFERENCES institute_question_sets(id, institute_id) ON DELETE CASCADE,
+  FOREIGN KEY (question_id, institute_id) REFERENCES institute_questions(id, institute_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS institute_question_set_items_question_idx ON institute_question_set_items(question_id) WHERE removed_at IS NULL;
+CREATE OR REPLACE FUNCTION institute_question_set_items_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM institute_question_sets s WHERE s.id = NEW.set_id AND s.institute_id = NEW.institute_id AND s.status = 'active') THEN
+    RAISE EXCEPTION 'an archived question set cannot be changed';
+  END IF;
+  IF NEW.removed_at IS NULL AND (TG_OP = 'INSERT' OR OLD.removed_at IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM institute_questions q WHERE q.id = NEW.question_id AND q.institute_id = NEW.institute_id AND q.moderation_status = 'approved') THEN
+    RAISE EXCEPTION 'only questions approved by ELTNOY can be added to a question set';
+  END IF;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS institute_question_set_items_guard ON institute_question_set_items;
+CREATE TRIGGER institute_question_set_items_guard BEFORE INSERT OR UPDATE ON institute_question_set_items
+  FOR EACH ROW EXECUTE FUNCTION institute_question_set_items_guard();
+
+-- Question Bank stage 4 (2026-11-29): section-based papers built from question sets. A paper is an editable plan
+-- (sections drawing from the Institute's question sets); each generation is an immutable build holding a snapshot
+-- of approved questions, with the answer key in its own column. One build per paper can be finalized, which also
+-- finalizes the paper. Nothing is sent to ELTNOY (F-5 for papers is open).
+CREATE TABLE IF NOT EXISTS institute_section_papers (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  exam_id text REFERENCES institute_exams(id) ON DELETE SET NULL,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 160),
+  duration_minutes integer NOT NULL CHECK (duration_minutes BETWEEN 10 AND 600),
+  instructions text NOT NULL DEFAULT '' CHECK (char_length(instructions) <= 4000),
+  sections_json jsonb NOT NULL CHECK (jsonb_typeof(sections_json) = 'array' AND jsonb_array_length(sections_json) BETWEEN 1 AND 10),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'final')),
+  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  finalized_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT institute_section_papers_id_institute_key UNIQUE (id, institute_id),
+  CHECK ((status = 'final') = (finalized_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS institute_section_papers_idx ON institute_section_papers(institute_id, status, updated_at DESC);
+CREATE TABLE IF NOT EXISTS institute_section_paper_builds (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL,
+  paper_id text NOT NULL,
+  build_number integer NOT NULL CHECK (build_number > 0),
+  plan_version integer NOT NULL CHECK (plan_version > 0),
+  seed text NOT NULL CHECK (seed ~ '^[A-Za-z0-9-]{1,40}$'),
+  rules_json jsonb NOT NULL CHECK (jsonb_typeof(rules_json) = 'object'),
+  questions_json jsonb NOT NULL CHECK (jsonb_typeof(questions_json) = 'array'),
+  answer_key_json jsonb NOT NULL CHECK (jsonb_typeof(answer_key_json) = 'array'),
+  question_count integer NOT NULL CHECK (question_count BETWEEN 1 AND 500),
+  total_marks numeric(8,2) NOT NULL CHECK (total_marks > 0),
+  duration_minutes integer NOT NULL CHECK (duration_minutes BETWEEN 10 AND 600),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'final')),
+  finalized_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (paper_id, institute_id) REFERENCES institute_section_papers(id, institute_id) ON DELETE CASCADE,
+  UNIQUE (paper_id, build_number),
+  CHECK ((status = 'final') = (finalized_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS institute_section_paper_builds_final_uidx ON institute_section_paper_builds(paper_id) WHERE status = 'final';
+CREATE OR REPLACE FUNCTION institute_section_paper_builds_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'institute_section_paper_builds rows are permanent';
+  END IF;
+  IF OLD.status <> 'draft' OR NEW.status <> 'final'
+     OR NEW.questions_json IS DISTINCT FROM OLD.questions_json OR NEW.answer_key_json IS DISTINCT FROM OLD.answer_key_json
+     OR NEW.rules_json IS DISTINCT FROM OLD.rules_json OR NEW.total_marks IS DISTINCT FROM OLD.total_marks
+     OR NEW.question_count IS DISTINCT FROM OLD.question_count OR NEW.build_number IS DISTINCT FROM OLD.build_number
+     OR NEW.seed IS DISTINCT FROM OLD.seed OR NEW.paper_id IS DISTINCT FROM OLD.paper_id OR NEW.institute_id IS DISTINCT FROM OLD.institute_id THEN
+    RAISE EXCEPTION 'a paper build can only be finalized once and is otherwise unchangeable';
+  END IF;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS institute_section_paper_builds_guard ON institute_section_paper_builds;
+CREATE TRIGGER institute_section_paper_builds_guard BEFORE UPDATE OR DELETE ON institute_section_paper_builds
+  FOR EACH ROW EXECUTE FUNCTION institute_section_paper_builds_guard();

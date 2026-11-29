@@ -6,7 +6,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 process.env.DATABASE_URL ??= 'postgresql://127.0.0.1:9/workspace_unit_tests';
 
-const [{ createInstituteWorkspaceRouter, isInstituteExamTransition, isValidExamTransition, EXAM_LIFECYCLE_TRANSITIONS, QUESTION_MODERATION_TRANSITIONS, questionShapeError }, { pool }, { requireAuth }, { AUDIT_INSERT_SQL }] = await Promise.all([
+const [{ createInstituteWorkspaceRouter, isInstituteExamTransition, isValidExamTransition, EXAM_LIFECYCLE_TRANSITIONS, INSTITUTE_QUESTION_TRANSITIONS, QUESTION_EVENT_SQL, questionShapeError }, { pool }, { requireAuth }, { AUDIT_INSERT_SQL }] = await Promise.all([
   import('./instituteWorkspace.js'), import('./db.js'), import('./auth.js'), import('./audit.js'),
 ]);
 
@@ -432,28 +432,34 @@ test('questions: the answer key must fit the question type; unknown fields are r
   assert.equal(submitted.queries[0].values.at(-1), 'in_review', 'never created approved');
 });
 
-test('questions: moderation follows the state machine, is compare-and-set, and is scoped to the Institute', async () => {
-  const allowed = Object.entries(QUESTION_MODERATION_TRANSITIONS).flatMap(([from, targets]) => targets.map((to) => `${from}->${to}`)).sort();
-  assert.deepEqual(allowed, ['approved->archived', 'draft->archived', 'draft->in_review', 'in_review->approved', 'in_review->archived', 'in_review->rejected', 'rejected->archived']);
+test('questions: the Institute prepares; approving and rejecting are ELTNOY decisions; moves are compare-and-set and scoped', async () => {
+  const allowed = Object.entries(INSTITUTE_QUESTION_TRANSITIONS).flatMap(([from, targets]) => targets.map((to) => `${from}->${to}`)).sort();
+  assert.deepEqual(allowed, ['approved->archived', 'draft->archived', 'draft->in_review', 'in_review->draft', 'rejected->archived', 'rejected->draft']);
+  for (const targets of Object.values(INSTITUTE_QUESTION_TRANSITIONS)) assert.ok(!targets.includes('approved') && !targets.includes('rejected'));
 
   const at = (status: string): Handler => (text) => (/^SELECT moderation_status FROM institute_questions/.test(text) ? { rows: [{ moderation_status: status }] } : undefined);
-  for (const [from, to] of [['draft', 'approved'], ['archived', 'approved'], ['rejected', 'approved'], ['approved', 'in_review'], ['draft', 'rejected']]) {
+  for (const to of ['approved', 'rejected']) {
+    const refused = await call('patch', '/center/questions/:id/moderate', { params: { id: QUESTION }, body: { status: to }, handler: at('in_review') });
+    assert.equal(refused.status, 403, `an Institute cannot set ${to}`);
+    assert.equal(refused.queries.some((q) => /UPDATE/.test(q.text)), false, 'nothing written');
+  }
+  for (const [from, to] of [['archived', 'draft'], ['approved', 'in_review'], ['draft', 'draft'], ['in_review', 'archived']]) {
     const refused = await call('patch', '/center/questions/:id/moderate', { params: { id: QUESTION }, body: { status: to }, handler: at(from) });
     assert.deepEqual([refused.status, refused.body?.code], [409, 'INVALID_TRANSITION'], `${from} -> ${to}`);
-    assert.ok(!refused.queries.some((q) => /UPDATE/.test(q.text)), 'nothing written');
   }
 
   const ok = await call('patch', '/center/questions/:id/moderate', {
-    params: { id: QUESTION }, body: { status: 'approved' },
-    handler: (text, values) => at('in_review')(text, values) ?? (/UPDATE institute_questions/.test(text) ? { rows: [{ id: QUESTION, moderation_status: 'approved' }] } : undefined),
+    params: { id: QUESTION }, body: { status: 'in_review' },
+    handler: (text, values) => at('draft')(text, values) ?? (/UPDATE institute_questions/.test(text) ? { rows: [{ id: QUESTION, moderation_status: 'in_review' }] } : undefined),
   });
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.queries[0].values, [QUESTION, INSTITUTE], 'read scoped to the session Institute');
   const update = ok.queries.find((q) => /UPDATE/.test(q.text))!;
   assert.match(update.text, /WHERE id = \$1 AND institute_id = \$2 AND moderation_status = \$4/);
-  assert.deepEqual(update.values, [QUESTION, INSTITUTE, 'approved', 'in_review']);
+  assert.deepEqual(update.values, [QUESTION, INSTITUTE, 'in_review', 'draft']);
+  assert.ok(ok.queries.some((q) => q.text === QUESTION_EVENT_SQL && q.values[3] === 'submitted' && q.values[4] === 'institute'), 'history records the submission');
 
-  const raced = await call('patch', '/center/questions/:id/moderate', { params: { id: QUESTION }, body: { status: 'approved' }, handler: at('in_review') });
+  const raced = await call('patch', '/center/questions/:id/moderate', { params: { id: QUESTION }, body: { status: 'in_review' }, handler: at('draft') });
   assert.deepEqual([raced.status, raced.body?.code], [409, 'QUESTION_CHANGED']);
   const foreign = await call('patch', '/center/questions/:id/moderate', { params: { id: FOREIGN }, body: { status: 'archived' } });
   assert.equal(foreign.status, 404, 'another Institute\'s question looks like an unknown one');
@@ -497,9 +503,9 @@ test('paper blueprints: approved questions of this Institute only, each once; lo
   assert.deepEqual([badLock.status, badLock.queries.length], [400, 0]);
 });
 
-test('the Question Bank screen offers exactly the moderation actions the server allows', async () => {
+test('the Question Bank screen offers exactly the moderation actions the server allows an Institute', async () => {
   const { questionActions } = await import('../src/utils/workspaceQuestions.js');
-  for (const [from, targets] of Object.entries(QUESTION_MODERATION_TRANSITIONS)) {
+  for (const [from, targets] of Object.entries(INSTITUTE_QUESTION_TRANSITIONS)) {
     assert.deepEqual(questionActions(from).map((action) => action.to).sort(), [...targets].sort(), `actions offered from ${from}`);
   }
 });
@@ -995,9 +1001,9 @@ test('A-11 coverage: every Institute write route is either audited or refused ou
     .filter((layer) => layer.route && (layer.route.methods.post || layer.route.methods.patch || layer.route.methods.put || layer.route.methods.delete))
     .map((layer) => `${Object.keys(layer.route!.methods).find((m) => m !== '_all')!.toUpperCase()} ${layer.route!.path}`).sort();
   // Refused before any write (nothing to record, or recorded as a D-02 refusal).
-  const REFUSED = ['PATCH /center/admit-cards/:id/release', 'POST /center/exams/:id/broadcasts', 'POST /center/tickets', 'PATCH /center/tickets/:id', 'POST /center/training/enrollments/:id/certificate'];
+  const REFUSED = ['PATCH /center/admit-cards/:id/release', 'POST /center/tenders/:id/questions/review', 'POST /center/exams/:id/broadcasts', 'POST /center/tickets', 'PATCH /center/tickets/:id', 'POST /center/training/enrollments/:id/certificate'];
   const AUDITED = [
-    'POST /center/branches', 'PATCH /center/branches/:id', 'POST /center/exams', 'POST /center/exams/:id/transition', 'POST /center/app-forms', 'PATCH /center/app-forms/:id',
+    'POST /center/branches', 'PATCH /center/branches/:id', 'POST /center/exams', 'PATCH /center/exams/:id', 'POST /center/questions/bulk', 'POST /center/questions/import', 'POST /center/papers', 'PATCH /center/papers/:id', 'POST /center/papers/:id/builds', 'POST /center/papers/:id/builds/:buildId/finalize', 'POST /center/question-sets', 'PATCH /center/question-sets/:id', 'POST /center/question-sets/:id/status', 'POST /center/question-sets/:id/questions', 'POST /center/question-sets/:id/questions/remove', 'PATCH /center/questions/:id', 'POST /center/exams/:id/transition', 'POST /center/tenders', 'PATCH /center/tenders/:id', 'POST /center/tenders/:id/transition', 'POST /center/tenders/:id/questions', 'POST /center/tenders/:id/papers', 'POST /center/tenders/:id/papers/:paperId/finalize', 'POST /center/app-forms', 'PATCH /center/app-forms/:id',
     'POST /center/applications', 'POST /center/applications/:id/review', 'POST /center/payments/refunds', 'PATCH /center/payments/refunds/:id',
     'POST /center/admit-cards/templates', 'POST /center/admit-cards/generate', 'POST /center/questions', 'PATCH /center/questions/:id/moderate',
     'POST /center/paper-blueprints', 'POST /center/paper-blueprints/:id/lock', 'POST /center/cbt-incidents/:id/review', 'POST /center/results',
@@ -1007,4 +1013,656 @@ test('A-11 coverage: every Institute write route is either audited or refused ou
   ];
   // POST /center/reports/preview only reads; it is listed so a new write route cannot slip past this check.
   assert.deepEqual(writes, [...REFUSED, ...AUDITED, 'POST /center/reports/preview'].sort(), 'a new write route must be audited (or refused) and listed here');
+});
+
+// ---------------------------------------------------------------------------
+// Create Examination wizard: configuration (settings only), draft editing, D-02 submission
+// ---------------------------------------------------------------------------
+
+const { examConfigPreset } = await import('../src/utils/examConfig.js');
+
+const wizardBody = (overrides: Record<string, unknown> = {}) => {
+  const config = examConfigPreset('hospital_recruitment');
+  config.basics.mode = 'offline_omr';
+  config.fees.categories.general.fee = 50_000;
+  config.fees.categories.sc.fee = 25_000;
+  return {
+    examCode: 'snr-2027', title: 'Staff Nurse Recruitment 2027', academicYear: '2026-27', appOpenDate: '2027-02-01', appCloseDate: '2027-02-20',
+    examDate: '2027-03-15', examTime: '10:00', durationMinutes: 120, eligibility: 'GNM or B.Sc Nursing with registration', instructions: '',
+    config, submitForApproval: false, ...overrides,
+  };
+};
+
+const EDIT_ROW = (status: string, config: unknown = examConfigPreset('hospital_recruitment')) => ({
+  id: EXAM, exam_code: 'SNR-2027', title: 'Staff Nurse Recruitment 2027', category: 'Recruitment', mode: 'Offline', eligibility: 'GNM or B.Sc Nursing with registration',
+  academic_year: '2026-27', app_open_date: '2027-02-01', app_close_date: '2027-02-20', exam_date: '2027-03-15', exam_time: '10:00',
+  duration_minutes: 120, fee_paise: '0', instructions: '', lifecycle_status: status, status_reason: '', exam_config_json: config,
+  updated_at: '2026-11-28T10:00:00.000Z',
+});
+const isEditSelect = (text: string) => text.startsWith('SELECT id, exam_code, title, category');
+
+test('wizard create: the configuration is validated and stored; category, mode and fee columns are derived from it', async () => {
+  const body = wizardBody();
+  const result = await call('post', '/center/exams', {
+    body, handler: (text, values) => (text.startsWith('INSERT INTO institute_exams') ? { rows: [{ id: values[0], exam_code: values[2], lifecycle_status: values[19] }] } : undefined),
+  });
+  assert.equal(result.status, 201);
+  const insert = result.queries.find((query) => query.text.startsWith('INSERT INTO institute_exams'))!;
+  assert.equal(insert.values[1], INSTITUTE, 'the Institute comes from the session');
+  assert.equal(insert.values[2], 'SNR-2027');
+  assert.equal(insert.values[4], 'Recruitment', 'hospital recruitment maps to the existing Recruitment category');
+  assert.equal(insert.values[5], 'Offline', 'Offline OMR maps to the existing Offline mode');
+  assert.equal(insert.values[15], 50_000, 'the fee column is the General / UR fee');
+  assert.equal(insert.values[19], 'draft');
+  assert.deepEqual(JSON.parse(String(insert.values[20])), body.config, 'the exact configuration is stored');
+  assert.deepEqual(result.audits.map((row) => [row.action, row.metadata.exam_type, row.metadata.new_status]), [['workspace_exam.created', 'hospital_recruitment', 'draft']]);
+});
+
+test('wizard create: unknown fields, invalid configuration and inconsistent dates are refused before any write', async () => {
+  const cases: Array<[string, Record<string, unknown>]> = [
+    ['unknown top-level field', wizardBody({ publishNow: true })],
+    ['unknown configuration field', wizardBody({ config: { ...wizardBody().config, applicants: [] } })],
+    ['locked field switched off', (() => { const body = wizardBody(); body.config.form.sections[0].fields.find((field) => field.key === 'email')!.required = false; return body; })()],
+    ['result before the exam', (() => { const body = wizardBody(); body.config.dates.resultDate = '2027-03-01'; return body; })()],
+    ['no category or mode without a configuration', (() => { const { config: _config, ...rest } = wizardBody(); return rest; })()],
+  ];
+  for (const [name, body] of cases) {
+    const result = await call('post', '/center/exams', { body });
+    assert.equal(result.status, 400, name);
+    assert.equal(result.queries.length, 0, `${name}: nothing written`);
+    assert.equal(result.audits.length, 0, name);
+  }
+});
+
+test('wizard create: submitting goes to ELTNOY review (pending_approval), never further', async () => {
+  const result = await call('post', '/center/exams', {
+    body: wizardBody({ submitForApproval: true }),
+    handler: (text, values) => (text.startsWith('INSERT INTO institute_exams') ? { rows: [{ id: values[0], exam_code: values[2], lifecycle_status: values[19] }] } : undefined),
+  });
+  assert.equal(result.status, 201);
+  assert.equal(result.queries[0].values[19], 'pending_approval');
+});
+
+test('wizard read: one examination, scoped to the session Institute', async () => {
+  const found = await call('get', '/center/exams/:id', { params: { id: EXAM }, handler: (text) => (isEditSelect(text) ? { rows: [EDIT_ROW('draft')] } : undefined) });
+  assert.equal(found.status, 200);
+  assert.deepEqual(found.queries[0].values, [EXAM, INSTITUTE]);
+  assert.match(found.queries[0].text, /WHERE id = \$1 AND institute_id = \$2/);
+  const foreign = await call('get', '/center/exams/:id', { params: { id: FOREIGN } });
+  assert.equal(foreign.status, 404, "another Institute's examination is not found");
+  const invalid = await call('get', '/center/exams/:id', { params: { id: 'not-a-uuid' } });
+  assert.equal(invalid.status, 404);
+  assert.equal(invalid.queries.length, 0);
+});
+
+const editBody = (overrides: Record<string, unknown> = {}) => {
+  const { examCode: _code, ...rest } = wizardBody();
+  return { ...rest, expectedUpdatedAt: '2026-11-28T10:00:00.000Z', ...overrides };
+};
+
+test('wizard edit: a draft is updated with compare-and-set; the audit lists changed field names, never values', async () => {
+  const body = editBody({ title: 'Staff Nurse Recruitment 2027 (Revised)' });
+  const result = await call('patch', '/center/exams/:id', {
+    params: { id: EXAM }, body,
+    handler: (text) => (isEditSelect(text) ? { rows: [EDIT_ROW('draft')] } : text.startsWith('UPDATE institute_exams') ? { rows: [{ id: EXAM, exam_code: 'SNR-2027', lifecycle_status: 'draft' }] } : undefined),
+  });
+  assert.equal(result.status, 200);
+  const update = result.queries.find((query) => query.text.startsWith('UPDATE institute_exams'))!;
+  assert.match(update.text, /WHERE id = \$1 AND institute_id = \$2 AND lifecycle_status = \$3/);
+  assert.match(update.text, /date_trunc\('milliseconds', updated_at\) = date_trunc\('milliseconds', \$4::timestamptz\)/);
+  assert.deepEqual(update.values.slice(0, 4), [EXAM, INSTITUTE, 'draft', '2026-11-28T10:00:00.000Z']);
+  assert.equal(update.values[17], 'draft', 'saving does not change the status');
+  assert.deepEqual(result.audits.length, 1);
+  const audit = result.audits[0];
+  assert.equal(audit.action, 'workspace_exam.updated');
+  assert.deepEqual([...(audit.metadata.changed_fields as string[])].sort(), ['exam_config', 'fee_paise', 'title']);
+  assert.equal(JSON.stringify(audit.metadata).includes('Revised'), false, 'no values in the audit trail');
+  assert.equal(JSON.stringify(audit.metadata).includes('Nursing'), false);
+});
+
+test('wizard edit: only a draft or an examination returned for changes can be edited', async () => {
+  for (const status of ['pending_approval', 'approved', 'published', 'registration_open', 'closed', 'cancelled', 'archived']) {
+    const result = await call('patch', '/center/exams/:id', {
+      params: { id: EXAM }, body: editBody(), handler: (text) => (isEditSelect(text) ? { rows: [EDIT_ROW(status)] } : undefined),
+    });
+    assert.equal(result.status, 409, status);
+    assert.equal(result.body?.code, 'EXAM_NOT_EDITABLE', status);
+    assert.equal(result.queries.some((query) => query.text.startsWith('UPDATE')), false, `${status}: nothing written`);
+    assert.equal(result.audits.length, 0);
+  }
+});
+
+test("wizard edit: another Institute's examination is not found; a stale version is refused", async () => {
+  const foreign = await call('patch', '/center/exams/:id', { params: { id: FOREIGN }, body: editBody() });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.queries[0].values, [FOREIGN, INSTITUTE]);
+  assert.equal(foreign.queries.some((query) => query.text.startsWith('UPDATE')), false);
+
+  const stale = await call('patch', '/center/exams/:id', {
+    params: { id: EXAM }, body: editBody({ title: 'Changed title' }),
+    handler: (text) => (isEditSelect(text) ? { rows: [EDIT_ROW('draft')] } : undefined), // the UPDATE matches no row
+  });
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body?.code, 'EXAM_CHANGED');
+  assert.equal(stale.audits.length, 0, 'no audit event without a change');
+});
+
+test('wizard edit: the exam code cannot change and the request must name the version it edits', async () => {
+  for (const body of [{ ...editBody(), examCode: 'OTHER' }, (() => { const { expectedUpdatedAt: _version, ...rest } = editBody(); return rest; })()]) {
+    const result = await call('patch', '/center/exams/:id', { params: { id: EXAM }, body });
+    assert.equal(result.status, 400);
+    assert.equal(result.queries.length, 0);
+  }
+});
+
+test('wizard edit: submitting a draft or a returned examination sends it for review; an unchanged save writes nothing', async () => {
+  for (const status of ['draft', 'needs_changes']) {
+    const result = await call('patch', '/center/exams/:id', {
+      params: { id: EXAM }, body: editBody({ submitForApproval: true }),
+      handler: (text) => (isEditSelect(text) ? { rows: [EDIT_ROW(status, wizardBody().config)] } : text.startsWith('UPDATE institute_exams') ? { rows: [{ id: EXAM, exam_code: 'SNR-2027', lifecycle_status: 'pending_approval' }] } : undefined),
+    });
+    assert.equal(result.status, 200, status);
+    const update = result.queries.find((query) => query.text.startsWith('UPDATE institute_exams'))!;
+    assert.equal(update.values[17], 'pending_approval', status);
+    assert.equal(result.audits[0].metadata.previous_status, status);
+    assert.equal(result.audits[0].metadata.new_status, 'pending_approval');
+  }
+  // PostgreSQL returns jsonb object keys in its own order: reverse every object's keys to simulate it.
+  const reorder = (value: unknown): unknown => Array.isArray(value) ? value.map(reorder)
+    : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value as Record<string, unknown>).reverse().map(([key, item]) => [key, reorder(item)])) : value;
+  const same = { ...EDIT_ROW('draft', reorder(wizardBody().config)), fee_paise: '50000' };
+  const unchanged = await call('patch', '/center/exams/:id', {
+    params: { id: EXAM }, body: editBody(), handler: (text) => (isEditSelect(text) ? { rows: [same] } : undefined),
+  });
+  assert.equal(unchanged.status, 200);
+  assert.equal(unchanged.body?.unchanged, true);
+  assert.equal(unchanged.queries.some((query) => query.text.startsWith('UPDATE')), false);
+  assert.equal(unchanged.audits.length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Applicants & Verification: server-side search, filters, paging and counts; one application in detail
+// ---------------------------------------------------------------------------
+
+const { APPLICATION_SEARCH_SQL, likeEscape } = await import('./instituteWorkspace.js');
+
+const searchHandler = (rows: Record<string, unknown>[] = [], total = rows.length): Handler => (text) => {
+  if (text.startsWith('SELECT 1 FROM institute_exams')) return { rows: [{ ok: 1 }] };
+  if (text.startsWith(APPLICATION_SEARCH_SQL.page)) return { rows };
+  if (text === APPLICATION_SEARCH_SQL.total) return { rows: [{ total }] };
+  if (text === APPLICATION_SEARCH_SQL.counts) return { rows: [{ total: 40, pending: 10, verified: 25, rejected: 3, correction_requested: 1, flagged: 1 }] };
+  return undefined;
+};
+const getSearch = (query: Record<string, string>, handler: Handler = searchHandler()) => callWithQuery('/center/applications/search', query, handler);
+
+async function callWithQuery(path: string, query: Record<string, string>, handler: Handler) {
+  const queries: Array<{ text: string; values: unknown[] }> = [];
+  mutable.query = async (text: string, values: unknown[] = []) => { queries.push({ text, values }); return handler(text, values) ?? { rows: [], rowCount: 0 }; };
+  try {
+    const router = createInstituteWorkspaceRouter();
+    const layer = (router.stack as Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: (req: Request, res: Response, next: NextFunction) => unknown }> } }>)
+      .find((item) => item.route?.path === path && item.route.methods.get)!;
+    const result: { status: number; body: Record<string, unknown> | undefined } = { status: 200, body: undefined };
+    await new Promise<void>((resolve, reject) => {
+      const res = { status(code: number) { result.status = code; return res; }, json(value: Record<string, unknown>) { result.body = value; resolve(); return res; }, set() { return res; } } as unknown as Response;
+      const req = { params: {}, body: {}, query, user: { id: INSTITUTE, role: 'center', isSuperAdmin: false } } as unknown as Request;
+      Promise.resolve(layer.route!.stack.at(-1)!.handle(req, res, (error?: unknown) => (error ? reject(error) : resolve()))).catch(reject);
+    });
+    return { ...result, queries };
+  } finally {
+    mutable.query = original;
+  }
+}
+
+test('applicants search: scoped to the session Institute and the chosen examination; counts, total and one page', async () => {
+  const rows = [{ id: 'a1', application_number: 'APP-1', candidate_name: 'Synthetic Applicant', review_status: 'pending' }];
+  const result = await getSearch({ examId: EXAM, status: 'pending', payment: 'unpaid', search: 'Synthetic', page: '2', pageSize: '25' }, searchHandler(rows, 31));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body?.counts, { total: 40, pending: 10, verified: 25, rejected: 3, correction_requested: 1, flagged: 1 });
+  assert.equal(result.body?.total, 31);
+  assert.equal(result.body?.page, 2);
+  assert.equal(result.body?.pageSize, 25);
+  const own = result.queries.find((query) => query.text.startsWith('SELECT 1 FROM institute_exams'))!;
+  assert.deepEqual(own.values, [EXAM, INSTITUTE], 'the examination must belong to the Institute');
+  const page = result.queries.find((query) => query.text.startsWith(APPLICATION_SEARCH_SQL.page))!;
+  assert.match(page.text, /LIMIT 25 OFFSET 25$/);
+  assert.deepEqual(page.values, [INSTITUTE, EXAM, 'pending', 'unpaid', '%Synthetic%', null]);
+  assert.match(page.text, /a\.institute_id = \$1/);
+  assert.match(page.text, /e\.institute_id = a\.institute_id/, 'the joined examination is from the same Institute');
+  const counts = result.queries.find((query) => query.text === APPLICATION_SEARCH_SQL.counts)!;
+  assert.deepEqual(counts.values, [INSTITUTE, EXAM], 'counts ignore the tab and search, only the examination');
+});
+
+test("applicants search: another Institute's examination is not found; nothing is listed", async () => {
+  const result = await getSearch({ examId: FOREIGN }, (text) => (text.startsWith('SELECT 1 FROM institute_exams') ? { rows: [] } : undefined));
+  assert.equal(result.status, 404);
+  assert.equal(result.queries.some((query) => query.text.startsWith(APPLICATION_SEARCH_SQL.page)), false);
+});
+
+test('applicants search: unknown or invalid parameters are refused; wildcards and mobile digits are handled safely', async () => {
+  const invalid: Array<Record<string, string>> = [{ sort: 'candidate_name' }, { status: 'paid' }, { pageSize: '1000' }, { page: '0' }, { examId: 'not-a-uuid' }, { payment: 'refunded' }, { search: 'x'.repeat(101) }];
+  for (const query of invalid) {
+    const result = await getSearch(query);
+    assert.equal(result.status, 400, JSON.stringify(query));
+    assert.equal(result.queries.length, 0);
+  }
+  assert.equal(likeEscape('50%_off\\'), '50\\%\\_off\\\\');
+  const wildcard = await getSearch({ search: '%' });
+  const page = wildcard.queries.find((query) => query.text.startsWith(APPLICATION_SEARCH_SQL.page))!;
+  assert.equal(page.values[4], '%\\%%', 'a % typed by the Institute is matched literally');
+  const mobile = await getSearch({ search: '98765 43210' });
+  assert.equal(mobile.queries.find((query) => query.text.startsWith(APPLICATION_SEARCH_SQL.page))!.values[5], '%9876543210%');
+  const defaults = await getSearch({});
+  const defaultPage = defaults.queries.find((query) => query.text.startsWith(APPLICATION_SEARCH_SQL.page))!;
+  assert.match(defaultPage.text, /LIMIT 10 OFFSET 0$/);
+  assert.deepEqual(defaultPage.values, [INSTITUTE, 'all', null, null, null, null]);
+  assert.equal(defaults.queries.some((query) => query.text.startsWith('SELECT 1 FROM institute_exams')), false);
+  assert.match(APPLICATION_SEARCH_SQL.page, /regexp_replace\(a\.candidate_mobile, '\[\^0-9\]', '', 'g'\)/);
+});
+
+test('applicants search: the list never reads email, form data or documents; the detail route is scoped and read-only', async () => {
+  assert.doesNotMatch(APPLICATION_SEARCH_SQL.page.split('FROM')[0], /candidate_email|form_data_json|documents_json/);
+  const found = await call('get', '/center/applications/:id', { params: { id: EXAM }, handler: (text) => (text === APPLICATION_SEARCH_SQL.detail ? { rows: [{ id: EXAM, application_number: 'APP-1' }] } : undefined) });
+  assert.equal(found.status, 200);
+  assert.deepEqual(found.queries[0].values, [EXAM, INSTITUTE]);
+  assert.match(APPLICATION_SEARCH_SQL.detail, /WHERE a\.id = \$1 AND a\.institute_id = \$2/);
+  const foreign = await call('get', '/center/applications/:id', { params: { id: FOREIGN } });
+  assert.equal(foreign.status, 404);
+  const invalid = await call('get', '/center/applications/:id', { params: { id: 'nope' } });
+  assert.equal(invalid.status, 404);
+  assert.equal(invalid.queries.length, 0);
+  assert.ok([...found.queries, ...foreign.queries].every((query) => /^SELECT/.test(query.text.trim())));
+});
+
+// ---------------------------------------------------------------------------
+// Payments & Fees: read-only finance views, Institute-scoped
+// ---------------------------------------------------------------------------
+
+const { FINANCE_SQL, financeRange } = await import('./instituteWorkspace.js');
+
+const financeHandler: Handler = (text) => {
+  if (text === FINANCE_SQL.wallet) return { rows: [{ balance_paise: '50000000', reserved_paise: '1500000', requested_paise: '1000000', approved_unpaid_paise: '500000', total_credits_paise: '80000000', total_withdrawn_paise: '30000000' }] };
+  if (text === FINANCE_SQL.period) return { rows: [{ credits_paise: '2000000', withdrawn_paise: '0', credit_count: 2, debit_count: 0 }] };
+  if (text === FINANCE_SQL.trend) return { rows: [{ day: '2026-11-01', credits_paise: '0', withdrawn_paise: '0' }] };
+  if (text === FINANCE_SQL.feeTransactions) return { rows: [{ total: 0, successful_paise: '0', successful: 0, pending: 0, failed: 0, refunded: 0 }] };
+  if (text === FINANCE_SQL.applicationFees) return { rows: [{ total: 3, unpaid: 2, waived: 1, paid: 0 }] };
+  if (text === FINANCE_SQL.ledgerTotal || text === FINANCE_SQL.withdrawalsTotal) return { rows: [{ total: 0 }] };
+  if (text === FINANCE_SQL.withdrawalCounts) return { rows: [{ total: 0, pending: 0, approved: 0, paid: 0, rejected: 0 }] };
+  return { rows: [] };
+};
+
+test('finance overview: every query is the session Institute only, read-only; available = balance − open requests', async () => {
+  const result = await callWithQuery('/center/finance/overview', { from: '2026-11-01', to: '2026-11-28' }, financeHandler);
+  assert.equal(result.status, 200);
+  assert.ok(result.queries.length >= 7);
+  for (const query of result.queries) {
+    assert.equal(query.values[0], INSTITUTE, `scoped: ${query.text.slice(0, 60)}`);
+    assert.match(query.text.trim(), /^SELECT/, 'nothing is written');
+  }
+  const wallet = result.body?.wallet as Record<string, string>;
+  assert.equal(wallet.available_paise, '48500000');
+  assert.deepEqual(result.body?.range, { from: '2026-11-01', to: '2026-11-28' });
+  for (const sql of Object.values(FINANCE_SQL)) assert.match(sql, /institute_id = \$1/, 'every finance statement is Institute-scoped');
+  assert.doesNotMatch(FINANCE_SQL.withdrawals, /reviewed_by/, 'which Super Admin reviewed stays internal');
+  assert.match(FINANCE_SQL.examFees, /a\.institute_id = e\.institute_id/);
+});
+
+test('finance routes: unknown parameters, bad dates and long periods are refused before any query', async () => {
+  const cases: Array<[string, Record<string, string>]> = [
+    ['/center/finance/overview', { from: '2026-11-28', to: '2026-11-01' }],
+    ['/center/finance/overview', { from: '2025-01-01', to: '2026-11-28' }],
+    ['/center/finance/overview', { from: 'yesterday' }],
+    ['/center/finance/overview', { institute: 'other' }],
+    ['/center/finance/ledger', { type: 'refund' }],
+    ['/center/finance/ledger', { pageSize: '500' }],
+    ['/center/finance/withdrawals', { status: 'processing' }],
+    ['/center/finance/withdrawals', { instituteId: 'other' }],
+  ];
+  for (const [path, query] of cases) {
+    const result = await callWithQuery(path, query, financeHandler);
+    assert.equal(result.status, 400, `${path} ${JSON.stringify(query)}`);
+    assert.equal(result.queries.length, 0);
+  }
+});
+
+test('finance ledger and withdrawals: paged, filtered, scoped', async () => {
+  const ledger = await callWithQuery('/center/finance/ledger', { from: '2026-11-01', to: '2026-11-28', type: 'credit', page: '3', pageSize: '25' }, financeHandler);
+  assert.equal(ledger.status, 200);
+  const page = ledger.queries.find((query) => query.text.startsWith(FINANCE_SQL.ledger))!;
+  assert.match(page.text, /LIMIT 25 OFFSET 50$/);
+  assert.deepEqual(page.values, [INSTITUTE, '2026-11-01', '2026-11-28', 'credit']);
+  const withdrawals = await callWithQuery('/center/finance/withdrawals', { status: 'pending' }, financeHandler);
+  assert.equal(withdrawals.status, 200);
+  assert.deepEqual(withdrawals.queries.find((query) => query.text.startsWith(FINANCE_SQL.withdrawals))!.values, [INSTITUTE, 'pending']);
+});
+
+test('finance period: default last 30 India days; at most a year; start before end', () => {
+  assert.deepEqual(financeRange({}, Date.parse('2026-11-27T20:00:00Z')), { from: '2026-10-30', to: '2026-11-28' }, '01:30 IST on 28 Nov is already 28 Nov in India');
+  assert.deepEqual(financeRange({ from: '2026-01-01', to: '2026-12-31' }), { from: '2026-01-01', to: '2026-12-31' });
+  assert.ok(!('error' in financeRange({ from: '2025-12-31', to: '2026-12-31' })), '366 days counting both ends is allowed (leap periods)');
+  assert.ok('error' in financeRange({ from: '2025-12-30', to: '2026-12-31' }));
+  assert.ok('error' in financeRange({ from: '2026-02-01', to: '2026-01-01' }));
+});
+
+test('finance routes are read-only: no Payments & Fees route can write money', () => {
+  const router = createInstituteWorkspaceRouter();
+  const finance = (router.stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>).filter((item) => item.route?.path.startsWith('/center/finance'));
+  assert.equal(finance.length, 3);
+  for (const item of finance) assert.deepEqual(Object.keys(item.route!.methods), ['get'], item.route!.path);
+});
+
+// ---------------------------------------------------------------------------
+// Admit Cards: per-examination view (read-only), Institute-scoped
+// ---------------------------------------------------------------------------
+
+const { ADMIT_CARD_SQL, ADMIT_CARD_TABS } = await import('./instituteWorkspace.js');
+
+const admitHandler = (exam: Record<string, unknown> | null): Handler => (text) => {
+  if (text === ADMIT_CARD_SQL.exam) return { rows: exam ? [exam] : [] };
+  if (text.startsWith(ADMIT_CARD_SQL.page)) return { rows: [{ application_id: 'a1', application_number: 'APP-1', release_status: 'generated' }] };
+  if (text === ADMIT_CARD_SQL.total) return { rows: [{ total: 1 }] };
+  if (text === ADMIT_CARD_SQL.counts) return { rows: [{ applications: 5, verified: 3, eligible: 1, unverified: 1, rejected: 1, drafts: 2, held: 0, released: 0, revoked: 0 }] };
+  if (text === ADMIT_CARD_SQL.template) return { rows: [] };
+  return undefined;
+};
+
+test('admit cards view: the examination must be the Institute’s; every query is scoped; nothing is written', async () => {
+  const result = await callWithQuery('/center/admit-cards/search', { examId: EXAM, tab: 'draft', search: 'APP', page: '2', pageSize: '25' }, admitHandler({ id: EXAM, exam_code: 'IT-1', lifecycle_status: 'approved' }));
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.queries.find((query) => query.text === ADMIT_CARD_SQL.exam)!.values, [EXAM, INSTITUTE]);
+  const page = result.queries.find((query) => query.text.startsWith(ADMIT_CARD_SQL.page))!;
+  assert.deepEqual(page.values, [INSTITUTE, EXAM, 'draft', '%APP%']);
+  assert.match(page.text, /LIMIT 25 OFFSET 25$/);
+  assert.ok(result.queries.every((query) => /^SELECT/.test(query.text.trim()) && query.values.includes(INSTITUTE)));
+  assert.equal(result.body?.total, 1);
+  assert.equal((result.body?.counts as { drafts: number }).drafts, 2);
+  assert.match(ADMIT_CARD_SQL.page, /h\.institute_id = a\.institute_id AND h\.exam_id = a\.exam_id/, 'a card is only joined from the same Institute and examination');
+  for (const tab of ADMIT_CARD_TABS.filter((item) => item !== 'all')) assert.ok(ADMIT_CARD_SQL.page.includes(`WHEN '${tab}'`), `tab ${tab} has a condition`);
+
+  const foreign = await callWithQuery('/center/admit-cards/search', { examId: FOREIGN }, admitHandler(null));
+  assert.equal(foreign.status, 404);
+  assert.equal(foreign.queries.length, 1, "only the ownership check runs for another Institute's examination");
+});
+
+test('admit cards view: strict parameters; no route lets an Institute release or revoke', async () => {
+  const invalid: Array<Record<string, string>> = [{}, { examId: 'nope' }, { examId: EXAM, tab: 'submitted' }, { examId: EXAM, status: 'released' }, { examId: EXAM, pageSize: '100' }];
+  for (const query of invalid) {
+    const result = await callWithQuery('/center/admit-cards/search', query, admitHandler({ id: EXAM }));
+    assert.equal(result.status, 400, JSON.stringify(query));
+    assert.equal(result.queries.length, 0);
+  }
+  const router = createInstituteWorkspaceRouter();
+  const admitRoutes = (router.stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>).filter((item) => item.route?.path.startsWith('/center/admit-cards')).map((item) => `${Object.keys(item.route!.methods)[0].toUpperCase()} ${item.route!.path}`).sort();
+  assert.deepEqual(admitRoutes, ['GET /center/admit-cards', 'GET /center/admit-cards/search', 'PATCH /center/admit-cards/:id/release', 'POST /center/admit-cards/generate', 'POST /center/admit-cards/templates']);
+  const refused = await call('patch', '/center/admit-cards/:id/release', { params: { id: EXAM } });
+  assert.equal(refused.status, 403, 'release stays refused (D-02 / A-06)');
+});
+
+// ---------------------------------------------------------------------------
+// Tender to Question Paper
+// ---------------------------------------------------------------------------
+
+const { TENDER_SQL, TENDER_TRANSITIONS, seededOrder, selectPaperQuestions, snapshotQuestion } = await import('./instituteWorkspace.js');
+const TENDER = '00000000-0000-4000-8000-0000000000a1';
+const PAPER = '00000000-0000-4000-8000-0000000000b1';
+const future = new Date(Date.now() + 7 * 86_400_000).toISOString();
+const past = new Date(Date.now() - 86_400_000).toISOString();
+const tenderBody = (overrides: Record<string, unknown> = {}) => ({
+  examId: EXAM, subject: 'General Science', questionType: 'mcq', requiredCount: 4, easyCount: 1, mediumCount: 2, hardCount: 1,
+  marksPerQuestion: 2, negativeMarks: 0.5, deadline: future, topics: 'Cells', instructions: '', languages: ['English', 'Hindi'], setterRequirements: '', ...overrides,
+});
+const tenderRow = (overrides: Record<string, unknown> = {}) => ({
+  id: TENDER, institute_id: INSTITUTE, exam_id: EXAM, tender_code: 'TND-2026-001', subject: 'General Science', question_type: 'mcq', required_count: 4,
+  easy_count: 1, medium_count: 2, hard_count: 1, marks_per_question: '2.00', negative_marks: '0.50', deadline: future, topics: 'Cells', instructions: '',
+  languages: ['English', 'Hindi'], setter_requirements: '', status: 'open', status_reason: '', updated_at: '2026-11-28T10:00:00.000Z', exam_status: 'approved', exam_duration: 60, ...overrides,
+});
+const withTender = (row: Record<string, unknown> | null, more: Handler = () => undefined): Handler => (text, values) => (text === TENDER_SQL.one ? { rows: row ? [row] : [] } : more(text, values));
+
+test('tender create: specification rules, exam ownership, code sequence, history and audit', async () => {
+  for (const [name, body] of [['counts', tenderBody({ hardCount: 2 })], ['negative > marks', tenderBody({ negativeMarks: 3 })], ['past deadline', tenderBody({ deadline: past })], ['unknown field', { ...tenderBody(), status: 'open' }], ['language', tenderBody({ languages: ['Klingon'] })], ['quarter marks', tenderBody({ marksPerQuestion: 1.1 })]] as const) {
+    const result = await call('post', '/center/tenders', { body });
+    assert.equal(result.status, 400, name);
+    assert.equal(result.queries.length, 0, name);
+  }
+  const foreign = await call('post', '/center/tenders', { body: tenderBody(), handler: () => ({ rows: [] }) });
+  assert.equal(foreign.status, 404);
+  const closed = await call('post', '/center/tenders', { body: tenderBody(), handler: (text) => (text.startsWith('SELECT id, lifecycle_status FROM institute_exams') ? { rows: [{ id: EXAM, lifecycle_status: 'archived' }] } : undefined) });
+  assert.equal(closed.status, 409);
+  const created = await call('post', '/center/tenders', { body: tenderBody(), handler: (text, values) => {
+    if (text.startsWith('SELECT id, lifecycle_status FROM institute_exams')) return { rows: [{ id: EXAM, lifecycle_status: 'draft' }] };
+    if (text.startsWith('SELECT count(*)::int + 1 AS next')) return { rows: [{ next: 3 }] };
+    if (text === TENDER_SQL.insertTender) return { rows: [{ id: values[0], tender_code: values[3], status: 'draft' }] };
+    return undefined;
+  } });
+  assert.equal(created.status, 201);
+  const insert = created.queries.find((query) => query.text === TENDER_SQL.insertTender)!;
+  assert.equal(insert.values[1], INSTITUTE);
+  assert.match(String(insert.values[3]), /^TND-\d{4}-003$/);
+  assert.ok(created.queries.some((query) => query.text === TENDER_SQL.event && query.values[3] === 'created'));
+  assert.deepEqual(created.audits.map((row) => [row.action, row.metadata.required_count]), [['workspace_tender.created', 4]]);
+});
+
+test('tender edit and transitions: drafts only, compare-and-set, reasons, deadline', async () => {
+  const editBody = (() => { const { examId: _exam, ...rest } = tenderBody({ subject: 'Biology' }); return { ...rest, expectedUpdatedAt: '2026-11-28T10:00:00.000Z' }; })();
+  const notDraft = await call('patch', '/center/tenders/:id', { params: { id: TENDER }, body: editBody, handler: withTender(tenderRow({ status: 'open' })) });
+  assert.deepEqual([notDraft.status, notDraft.body?.code], [409, 'TENDER_NOT_EDITABLE']);
+  const stale = await call('patch', '/center/tenders/:id', { params: { id: TENDER }, body: editBody, handler: withTender(tenderRow({ status: 'draft' })) });
+  assert.deepEqual([stale.status, stale.body?.code], [409, 'TENDER_CHANGED']);
+  assert.equal(stale.audits.length, 0);
+  const edited = await call('patch', '/center/tenders/:id', { params: { id: TENDER }, body: editBody, handler: withTender(tenderRow({ status: 'draft' }), (text) => (text === TENDER_SQL.updateTender ? { rows: [{ id: TENDER }] } : undefined)) });
+  assert.equal(edited.status, 200);
+  assert.ok((edited.body?.changedFields as string[]).includes('subject'));
+  assert.equal(edited.audits[0].action, 'workspace_tender.updated');
+  assert.equal(JSON.stringify(edited.audits[0].metadata).includes('Biology'), false, 'field names, never values');
+
+  assert.deepEqual(TENDER_TRANSITIONS, { draft: ['open', 'cancelled'], open: ['closed', 'cancelled'], closed: ['cancelled'], cancelled: [] });
+  const reopen = await call('post', '/center/tenders/:id/transition', { params: { id: TENDER }, body: { to: 'open' }, handler: withTender(tenderRow({ status: 'closed' })) });
+  assert.deepEqual([reopen.status, reopen.body?.code], [409, 'INVALID_TRANSITION']);
+  const noReason = await call('post', '/center/tenders/:id/transition', { params: { id: TENDER }, body: { to: 'cancelled', reason: 'no' }, handler: withTender(tenderRow()) });
+  assert.equal(noReason.status, 400);
+  const lateOpen = await call('post', '/center/tenders/:id/transition', { params: { id: TENDER }, body: { to: 'open' }, handler: withTender(tenderRow({ status: 'draft', deadline: past })) });
+  assert.deepEqual([lateOpen.status, lateOpen.body?.code], [409, 'DEADLINE_PASSED']);
+  const cancelled = await call('post', '/center/tenders/:id/transition', { params: { id: TENDER }, body: { to: 'cancelled', reason: 'Syllabus changed' }, handler: withTender(tenderRow(), (text) => (text === TENDER_SQL.transition ? { rows: [{ id: TENDER }] } : undefined)) });
+  assert.equal(cancelled.status, 200);
+  assert.deepEqual(cancelled.queries.find((query) => query.text === TENDER_SQL.transition)!.values, [TENDER, INSTITUTE, 'open', 'cancelled', 'Syllabus changed']);
+  const foreign = await call('post', '/center/tenders/:id/transition', { params: { id: FOREIGN }, body: { to: 'closed' }, handler: withTender(null) });
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.queries[0].values, [FOREIGN, INSTITUTE]);
+});
+
+const questionBody = (overrides: Record<string, unknown> = {}) => ({ questionText: 'Which organelle produces energy?', options: { A: 'Nucleus', B: 'Mitochondria' }, correctAnswer: 'B', explanation: '', topic: 'Cells', difficulty: 'medium', language: 'English', ...overrides });
+const openState: Handler = (text) => (text.startsWith('SELECT status, (SELECT count(*)') ? { rows: [{ status: 'open', active: 0 }] } : text === TENDER_SQL.insertQuestion ? { rows: [{ id: 'q1' }] } : undefined);
+
+test('tender questions: only while open and before the deadline, within the specification, no duplicates', async () => {
+  const cases: Array<[string, Record<string, unknown>, Record<string, unknown>, number, string?]> = [
+    ['not open', questionBody(), tenderRow({ status: 'closed' }), 409, 'TENDER_NOT_OPEN'],
+    ['deadline passed', questionBody(), tenderRow({ deadline: past }), 409, 'DEADLINE_PASSED'],
+    ['language', questionBody({ language: 'Tamil' }), tenderRow(), 400],
+    ['difficulty not asked', questionBody(), tenderRow({ medium_count: 0, easy_count: 3 }), 400],
+    ['bad answer key', questionBody({ correctAnswer: 'C' }), tenderRow(), 400],
+    ['type from tender', questionBody({ options: {}, correctAnswer: 'true' }), tenderRow(), 400],
+  ];
+  for (const [name, body, tender, status, code] of cases) {
+    const result = await call('post', '/center/tenders/:id/questions', { params: { id: TENDER }, body, handler: withTender(tender, openState) });
+    assert.equal(result.status, status, name);
+    if (code) assert.equal(result.body?.code, code, name);
+    assert.equal(result.queries.some((query) => query.text === TENDER_SQL.insertQuestion), false, `${name}: nothing written`);
+  }
+  const strict = await call('post', '/center/tenders/:id/questions', { params: { id: TENDER }, body: { ...questionBody(), marks: 50 } });
+  assert.equal(strict.status, 400, 'marks come from the tender, never the request');
+  const full = await call('post', '/center/tenders/:id/questions', { params: { id: TENDER }, body: questionBody(), handler: withTender(tenderRow(), (text) => (text.startsWith('SELECT status, (SELECT count(*)') ? { rows: [{ status: 'open', active: 12 }] } : undefined)) });
+  assert.deepEqual([full.status, full.body?.code], [409, 'TENDER_FULL']);
+  const closedMeanwhile = await call('post', '/center/tenders/:id/questions', { params: { id: TENDER }, body: questionBody(), handler: withTender(tenderRow(), (text) => (text.startsWith('SELECT status, (SELECT count(*)') ? { rows: [{ status: 'closed', active: 0 }] } : undefined)) });
+  assert.deepEqual([closedMeanwhile.status, closedMeanwhile.body?.code], [409, 'TENDER_NOT_OPEN'], 'the status is re-read under the lock');
+  const duplicate = await call('post', '/center/tenders/:id/questions', { params: { id: TENDER }, body: questionBody(), handler: withTender(tenderRow(), (text) => {
+    if (text.startsWith('SELECT status, (SELECT count(*)')) return { rows: [{ status: 'open', active: 0 }] };
+    if (text === TENDER_SQL.insertQuestion) throw Object.assign(new Error('duplicate'), { code: '23505' });
+    return undefined;
+  }) });
+  assert.deepEqual([duplicate.status, duplicate.body?.code], [409, 'DUPLICATE_QUESTION']);
+  const ok = await call('post', '/center/tenders/:id/questions', { params: { id: TENDER }, body: questionBody(), handler: withTender(tenderRow(), openState) });
+  assert.equal(ok.status, 201);
+  const insert = ok.queries.find((query) => query.text === TENDER_SQL.insertQuestion)!;
+  assert.deepEqual([insert.values[1], insert.values[2], insert.values[5], insert.values[10], insert.values[11], insert.values[12]], [INSTITUTE, 'General Science', 'mcq', '2.00', '0.50', TENDER]);
+  assert.match(TENDER_SQL.insertQuestion, /'in_review'/, 'a submitted question waits for review');
+  assert.equal(JSON.stringify(ok.audits).includes('organelle'), false, 'question text never in the audit trail');
+});
+
+test('tender review: refused for the Institute (ELTNOY reviews tender questions like any other) and recorded', async () => {
+  const ids = ['00000000-0000-4000-8000-0000000000c1'];
+  const refused = await call('post', '/center/tenders/:id/questions/review', { params: { id: TENDER }, body: { questionIds: ids, decision: 'approved' } });
+  assert.equal(refused.status, 403);
+  assert.equal(refused.queries.some((query) => /UPDATE/.test(query.text)), false, 'nothing written');
+});
+
+const poolRows = Array.from({ length: 6 }, (_, index) => ({ id: `00000000-0000-4000-8000-00000000d00${index}`, difficulty: index < 2 ? 'easy' : index < 5 ? 'medium' : 'hard', topic: 'Cells', question_type: 'mcq', question_text: `Question ${index}`, options_json: { A: 'x', B: 'y' }, correct_answer: 'A', explanation: '', marks: '2.00', negative_marks: '0.50', language: 'English', version: 1 }));
+const paperBody = (overrides: Record<string, unknown> = {}) => ({ title: 'General Science paper', durationMinutes: 60, sections: [{ name: 'Section A', count: 1, difficulty: 'easy' }, { name: 'Section B', count: 2, difficulty: 'medium' }], expectedTotalMarks: 6, seed: 'SEED-1', ...overrides });
+const paperHandler = (hasFinal = false): Handler => withTender(tenderRow({ status: 'closed' }), (text, values) => {
+  if (text === TENDER_SQL.nextVersion) return { rows: [{ next: 2, has_final: hasFinal }] };
+  if (text === TENDER_SQL.approvedPool) return { rows: poolRows };
+  if (text === TENDER_SQL.insertPaper) return { rows: [{ id: values[0], version: values[3], status: 'draft' }] };
+  return undefined;
+});
+
+test('paper generation: approved questions only, marks checked, versions immutable and reproducible, answers kept apart', async () => {
+  const tooMany = await call('post', '/center/tenders/:id/papers', { params: { id: TENDER }, body: paperBody({ sections: [{ name: 'Hard', count: 3, difficulty: 'hard' }], expectedTotalMarks: 6 }), handler: paperHandler() });
+  assert.deepEqual([tooMany.status, tooMany.body?.code], [400, 'NOT_ENOUGH_QUESTIONS']);
+  const marks = await call('post', '/center/tenders/:id/papers', { params: { id: TENDER }, body: paperBody({ expectedTotalMarks: 5 }), handler: paperHandler() });
+  assert.deepEqual([marks.status, marks.body?.code], [400, 'MARKS_MISMATCH']);
+  const final = await call('post', '/center/tenders/:id/papers', { params: { id: TENDER }, body: paperBody(), handler: paperHandler(true) });
+  assert.deepEqual([final.status, final.body?.code], [409, 'PAPER_FINALIZED']);
+  const ok = await call('post', '/center/tenders/:id/papers', { params: { id: TENDER }, body: paperBody(), handler: paperHandler() });
+  assert.equal(ok.status, 201);
+  const insert = ok.queries.find((query) => query.text === TENDER_SQL.insertPaper)!;
+  const questions = JSON.parse(String(insert.values[6]));
+  const answers = JSON.parse(String(insert.values[7]));
+  assert.equal(questions.length, 3);
+  assert.equal(new Set(questions.map((q: { questionId: string }) => q.questionId)).size, 3, 'no question twice');
+  assert.equal(JSON.stringify(questions).includes('correctAnswer'), false, 'the paper snapshot holds no answers');
+  assert.deepEqual(answers.map((a: { correctAnswer: string }) => a.correctAnswer), ['A', 'A', 'A']);
+  assert.equal(insert.values[3], 2, 'next version number');
+  assert.equal(insert.values[9], 6);
+  assert.deepEqual(ok.audits.map((row) => [row.action, row.metadata.version]), [['workspace_paper.version_generated', 2]]);
+  const again = await call('post', '/center/tenders/:id/papers', { params: { id: TENDER }, body: paperBody(), handler: paperHandler() });
+  assert.equal(again.queries.find((query) => query.text === TENDER_SQL.insertPaper)!.values[6], insert.values[6], 'the same seed selects the same questions');
+});
+
+test('paper routes: answer key read is recorded; finalize once; another tender’s paper is not found', async () => {
+  const key = await call('get', '/center/tenders/:id/papers/:paperId/answer-key', { params: { id: TENDER, paperId: PAPER }, handler: withTender(tenderRow(), (text) => (text === TENDER_SQL.answerKey ? { rows: [{ version: 1, answer_key_json: [{ number: 1, correctAnswer: 'A' }] }] } : undefined)) });
+  assert.equal(key.status, 200);
+  assert.deepEqual(key.queries.find((query) => query.text === TENDER_SQL.answerKey)!.values, [PAPER, INSTITUTE, TENDER]);
+  assert.deepEqual(key.audits.map((row) => row.action), ['workspace_paper.answer_key_viewed']);
+  const missing = await call('get', '/center/tenders/:id/papers/:paperId/answer-key', { params: { id: TENDER, paperId: PAPER }, handler: withTender(tenderRow()) });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.audits.length, 0);
+  const preview = await call('get', '/center/tenders/:id/papers/:paperId', { params: { id: TENDER, paperId: PAPER }, handler: withTender(tenderRow(), (text) => (text === TENDER_SQL.paper ? { rows: [{ id: PAPER }] } : undefined)) });
+  assert.equal(preview.status, 200);
+  assert.doesNotMatch(TENDER_SQL.paper, /answer_key_json/, 'the preview never carries the answer key');
+  const twice = await call('post', '/center/tenders/:id/papers/:paperId/finalize', { params: { id: TENDER, paperId: PAPER }, handler: withTender(tenderRow(), (text) => { if (text === TENDER_SQL.finalize) throw Object.assign(new Error('unique'), { code: '23505' }); return undefined; }) });
+  assert.deepEqual([twice.status, twice.body?.code], [409, 'PAPER_FINALIZED']);
+  const notDraft = await call('post', '/center/tenders/:id/papers/:paperId/finalize', { params: { id: TENDER, paperId: PAPER }, handler: withTender(tenderRow()) });
+  assert.deepEqual([notDraft.status, notDraft.body?.code], [409, 'PAPER_NOT_DRAFT']);
+  const done = await call('post', '/center/tenders/:id/papers/:paperId/finalize', { params: { id: TENDER, paperId: PAPER }, handler: withTender(tenderRow(), (text) => (text === TENDER_SQL.finalize ? { rows: [{ id: PAPER, version: 1 }] } : undefined)) });
+  assert.equal(done.status, 200);
+  assert.equal(done.audits[0].action, 'workspace_paper.version_finalized');
+});
+
+test('paper selection: deterministic per seed, independent of database order, never duplicates', () => {
+  const ids = ['d', 'a', 'c', 'b', 'e'];
+  assert.deepEqual(seededOrder(ids, 'S1'), seededOrder([...ids].reverse(), 'S1'));
+  assert.notDeepEqual(seededOrder(ids, 'S1'), seededOrder(ids, 'S2'));
+  const pool = ids.map((id, index) => ({ id, difficulty: index % 2 ? 'hard' : 'easy', topic: index === 0 ? 'Cells' : 'Genes' }));
+  const picked = selectPaperQuestions(pool, [{ name: 'A', count: 2, difficulty: 'any', topic: '' }, { name: 'B', count: 3, difficulty: 'any', topic: '' }], 'S1');
+  assert.ok(picked.ok);
+  if (picked.ok) assert.equal(new Set(picked.picks.map((pick) => pick.id)).size, 5);
+  const topic = selectPaperQuestions(pool, [{ name: 'Cells', count: 1, difficulty: 'any', topic: 'cells' }], 'S1');
+  assert.ok(topic.ok && topic.picks[0].id === 'd');
+  assert.equal(selectPaperQuestions(pool, [{ name: 'X', count: 6, difficulty: 'any', topic: '' }], 'S1').ok, false);
+  const snap = snapshotQuestion(poolRows[0], 1, 'A');
+  assert.equal('correctAnswer' in snap.question, false);
+  assert.equal(snap.answer.correctAnswer, 'A');
+});
+
+// ---------------------------------------------------------------------------
+// Question Bank stage 1: search, detail, edit, bulk moves, activity
+// ---------------------------------------------------------------------------
+
+const { QUESTION_SQL, BULK_QUESTION_MOVES } = await import('./instituteWorkspace.js');
+
+test('question search: server-side filters and paging, scoped; QN- IDs; strict parameters', async () => {
+  const handler: Handler = (text) => (text === QUESTION_SQL.total ? { rows: [{ total: 31 }] } : text === QUESTION_SQL.counts ? { rows: [{ total: 31, approved: 20 }] } : text === QUESTION_SQL.subjects ? { rows: [{ subject: 'Biology' }] } : { rows: [] });
+  const result = await callWithQuery('/center/questions/search', { search: 'mitochondria', subject: 'Biology', type: 'mcq', difficulty: 'easy', status: 'approved', examId: EXAM, source: 'tender', from: '2026-11-01', to: '2026-11-30', page: '2', pageSize: '25' }, handler);
+  assert.equal(result.status, 200);
+  const page = result.queries.find((query) => query.text.startsWith(QUESTION_SQL.page))!;
+  assert.match(page.text, /LIMIT 25 OFFSET 25$/);
+  assert.deepEqual(page.values, [INSTITUTE, '%mitochondria%', null, 'Biology', null, 'mcq', 'easy', 'approved', EXAM, 'tender', '2026-11-01', '2026-11-30']);
+  assert.ok(result.queries.every((query) => query.values[0] === INSTITUTE && /^SELECT/.test(query.text.trim())));
+  assert.match(QUESTION_SQL.page, /t\.institute_id = q\.institute_id/, 'the exam filter only follows this Institute\'s tenders');
+  assert.deepEqual([result.body?.total, result.body?.subjects], [31, ['Biology']]);
+  const byId = await callWithQuery('/center/questions/search', { search: 'QN-1A2B3C4D' }, handler);
+  const idPage = byId.queries.find((query) => query.text.startsWith(QUESTION_SQL.page))!;
+  assert.deepEqual([idPage.values[1], idPage.values[2]], [null, '1a2b3c4d%']);
+  for (const query of [{ status: 'published' }, { pageSize: '200' }, { sort: 'marks' }, { from: '2026-12-01', to: '2026-11-01' }] as Array<Record<string, string>>) {
+    const bad = await callWithQuery('/center/questions/search', query, handler);
+    assert.equal(bad.status, 400, JSON.stringify(query));
+    assert.equal(bad.queries.length, 0);
+  }
+});
+
+test('question detail: scoped, with history and the papers that use it; answers only to the owning Institute', async () => {
+  const found = await call('get', '/center/questions/:id', { params: { id: QUESTION }, handler: (text) => (text === QUESTION_SQL.detail ? { rows: [{ id: QUESTION, correct_answer: 'B' }] } : text === QUESTION_SQL.events ? { rows: [{ action: 'submitted' }] } : text === QUESTION_SQL.inBlueprints ? { rows: [{ kind: 'blueprint' }] } : text === QUESTION_SQL.inPaperVersions ? { rows: [{ kind: 'tender_paper' }] } : undefined) });
+  assert.equal(found.status, 200);
+  assert.deepEqual(found.queries[0].values, [QUESTION, INSTITUTE]);
+  assert.equal((found.body?.papers as unknown[]).length, 2);
+  assert.deepEqual(found.body?.events, [{ action: 'submitted' }]);
+  const foreign = await call('get', '/center/questions/:id', { params: { id: FOREIGN } });
+  assert.equal(foreign.status, 404);
+  assert.match(QUESTION_SQL.inPaperVersions, /institute_id = \$1/);
+});
+
+const editBodyQ = (overrides: Record<string, unknown> = {}) => ({ subject: 'Biology', topic: 'Cells', difficulty: 'easy', questionType: 'mcq', questionText: 'Which organelle produces energy?', options: { A: 'Nucleus', B: 'Mitochondria' }, correctAnswer: 'B', explanation: '', marks: 1, negativeMarks: 0, tags: '', expectedVersion: 2, ...overrides });
+const currentQ = (overrides: Record<string, unknown> = {}): Handler => (text) => (text === QUESTION_SQL.detail ? { rows: [{ id: QUESTION, moderation_status: 'rejected', subject: 'Biology', question_type: 'mcq', marks: '1.00', negative_marks: '0.00', tender_id: null, version: 2, ...overrides }] } : undefined);
+
+test('question edit: draft or rejected only, version checked, tender rules kept, history and audit', async () => {
+  for (const status of ['in_review', 'approved', 'archived']) {
+    const refused = await call('patch', '/center/questions/:id', { params: { id: QUESTION }, body: editBodyQ(), handler: currentQ({ moderation_status: status }) });
+    assert.deepEqual([refused.status, refused.body?.code], [409, 'QUESTION_NOT_EDITABLE'], status);
+  }
+  const tender = await call('patch', '/center/questions/:id', { params: { id: QUESTION }, body: editBodyQ({ marks: 5 }), handler: currentQ({ tender_id: 'tender-1' }) });
+  assert.equal(tender.status, 400, 'a tender question keeps the tender\'s marks');
+  const shape = await call('patch', '/center/questions/:id', { params: { id: QUESTION }, body: editBodyQ({ correctAnswer: 'C' }) });
+  assert.equal(shape.status, 400);
+  const stale = await call('patch', '/center/questions/:id', { params: { id: QUESTION }, body: editBodyQ(), handler: currentQ() });
+  assert.deepEqual([stale.status, stale.body?.code], [409, 'QUESTION_CHANGED']);
+  const ok = await call('patch', '/center/questions/:id', { params: { id: QUESTION }, body: editBodyQ(), handler: (text, values) => currentQ()(text, values) ?? (text === QUESTION_SQL.edit ? { rows: [{ id: QUESTION, version: 3, moderation_status: 'draft' }] } : undefined) });
+  assert.equal(ok.status, 200);
+  const update = ok.queries.find((query) => query.text === QUESTION_SQL.edit)!;
+  assert.deepEqual(update.values.slice(0, 4), [QUESTION, INSTITUTE, 'rejected', 2]);
+  assert.match(QUESTION_SQL.edit, /moderation_status = 'draft', version = version \+ 1/, 'a corrected question returns to draft');
+  assert.ok(ok.queries.some((query) => query.text === QUESTION_EVENT_SQL && query.values[3] === 'edited'));
+  assert.deepEqual(ok.audits.map((row) => [row.action, row.metadata.version]), [['workspace_question.edited', 3]]);
+  assert.equal(JSON.stringify(ok.audits).includes('organelle'), false);
+});
+
+test('bulk question moves: Institute moves only, all or nothing', async () => {
+  assert.deepEqual(Object.values(BULK_QUESTION_MOVES).map((move) => move.to).sort(), ['archived', 'draft', 'in_review']);
+  const ids = [QUESTION, QUESTION_B];
+  const approve = await call('post', '/center/questions/bulk', { body: { questionIds: ids, action: 'approve' } });
+  assert.equal(approve.status, 400, 'no bulk approval for an Institute');
+  const partial = await call('post', '/center/questions/bulk', { body: { questionIds: ids, action: 'submit' }, handler: (text) => (text === QUESTION_SQL.bulkMove ? { rows: [{ id: QUESTION, previous_status: 'draft' }] } : undefined) });
+  assert.deepEqual([partial.status, partial.body?.code], [409, 'QUESTIONS_NOT_ELIGIBLE']);
+  assert.equal(partial.audits.length, 0);
+  const ok = await call('post', '/center/questions/bulk', { body: { questionIds: ids, action: 'archive' }, handler: (text) => (text === QUESTION_SQL.bulkMove ? { rows: ids.map((id) => ({ id, previous_status: 'approved' })) } : undefined) });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.queries.find((query) => query.text === QUESTION_SQL.bulkMove)!.values, [INSTITUTE, ids, 'archived', ['draft', 'approved', 'rejected']]);
+  assert.equal(ok.queries.filter((query) => query.text === QUESTION_EVENT_SQL).length, 2);
+  assert.deepEqual(ok.audits.map((row) => [row.action, row.metadata.row_count]), [['workspace_question.bulk_moderated', 2]]);
+});
+
+test('recent activity: the Institute’s own question and tender history only', async () => {
+  const result = await call('get', '/center/questions/activity', { handler: () => ({ rows: [] }) });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.queries[0].values, [INSTITUTE]);
+  assert.equal((QUESTION_SQL.activity.match(/institute_id = \$1/g) ?? []).length, 2);
+  assert.doesNotMatch(QUESTION_SQL.activity, /audit_events/, 'the audit trail stays Super Admin only (A-12)');
 });

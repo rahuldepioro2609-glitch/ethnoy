@@ -26,7 +26,7 @@ const mutable = pool as unknown as { query: (text: string, values?: unknown[]) =
 const original = mutable.query;
 const originalConnect = mutable.connect;
 
-async function call(method: 'get' | 'post', path: string, options: { params?: Record<string, string>; body?: unknown; handler?: Handler } = {}) {
+async function call(method: 'get' | 'post', path: string, options: { params?: Record<string, string>; query?: Record<string, string>; body?: unknown; handler?: Handler } = {}) {
   const queries: Array<{ text: string; values: unknown[] }> = [];
   // Audit rows count only once their transaction commits; a ROLLBACK discards them, as PostgreSQL would.
   const audits: AuditRow[] = [];
@@ -70,7 +70,7 @@ async function call(method: 'get' | 'post', path: string, options: { params?: Re
         status(code: number) { result.status = code; return res; },
         json(value: Record<string, unknown>) { result.body = value; resolve(); return res; },
       } as unknown as Response;
-      const req = { params: options.params ?? {}, body: options.body, user: { id: SUPER_ADMIN, role: 'official', isSuperAdmin: true } } as unknown as Request;
+      const req = { params: options.params ?? {}, query: options.query ?? {}, body: options.body, user: { id: SUPER_ADMIN, role: 'official', isSuperAdmin: true } } as unknown as Request;
       handler(req, res, (error?: unknown) => (error ? reject(error) : resolve()));
     });
     return { ...result, queries, audits };
@@ -84,7 +84,7 @@ const exam = (status: string): Handler => (text) => (text === WORKSPACE_ADMIN_SQ
 
 test('every route is Super Admin only and under /admin/institute-workspace', () => {
   const routes = (createInstituteWorkspaceAdminRouter().stack as Array<{ route?: { path: string; stack: Array<{ handle: unknown }> } }>).filter((item) => item.route);
-  assert.equal(routes.length, 5);
+  assert.equal(routes.length, 8);
   for (const { route } of routes) {
     assert.match(route!.path, /^\/admin\/institute-workspace\//);
     assert.equal(route!.stack[0].handle, requireAuth);
@@ -279,4 +279,42 @@ test('A-11: every Super Admin decision writes its audit event in the same transa
     return text === WORKSPACE_ADMIN_SQL.decideExam ? { rows: [{ id: EXAM }] } : undefined;
   }, () => call('post', '/admin/institute-workspace/exams/:id/decision', { params: { id: EXAM }, body: { decision: 'publish' }, handler: exam('approved') })), /synthetic audit failure/);
   assert.deepEqual(statements, ['BEGIN', 'DECIDE', 'AUDIT', 'ROLLBACK'], 'no publication without its audit event');
+});
+
+test('exam review detail: the Super Admin sees the examination and its configuration, read-only', async () => {
+  const config = { version: 1, basics: { examType: 'entrance' } };
+  const found = await call('get', '/admin/institute-workspace/exams/:id', {
+    params: { id: EXAM }, handler: (text) => (text === WORKSPACE_ADMIN_SQL.examDetail ? { rows: [{ id: EXAM, exam_code: 'NUR-2027', exam_config_json: config }] } : undefined),
+  });
+  assert.equal(found.status, 200);
+  assert.deepEqual((found.body?.exam as { exam_config_json: unknown }).exam_config_json, config);
+  assert.ok(found.queries.every((q) => /^SELECT/.test(q.text.trim())), 'no write');
+  assert.match(WORKSPACE_ADMIN_SQL.examDetail, /exam_config_json/);
+  assert.doesNotMatch(WORKSPACE_ADMIN_SQL.examDetail, /candidate|applicant|email|mobile/i, 'no applicant data is read');
+  const missing = await call('get', '/admin/institute-workspace/exams/:id', { params: { id: EXAM } });
+  assert.equal(missing.status, 404);
+  const invalid = await call('get', '/admin/institute-workspace/exams/:id', { params: { id: 'nope' } });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.queries.length, 0);
+});
+
+test('ELTNOY question review: queue and decisions are all or nothing, need reasons, write ELTNOY history and one audit event', async () => {
+  const ids = ['00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-0000000000c2'];
+  const queue = await call('get', '/admin/institute-workspace/questions', { handler: (text) => (text === WORKSPACE_ADMIN_SQL.questionQueueTotal ? { rows: [{ total: 2 }] } : text === WORKSPACE_ADMIN_SQL.questionQueueCounts ? { rows: [{ in_review: 2 }] } : { rows: [] }) });
+  assert.equal(queue.status, 200);
+  assert.ok(queue.queries.every((q) => /^SELECT/.test(q.text.trim())));
+  const noReason = await call('post', '/admin/institute-workspace/questions/decision', { body: { questionIds: ids, decision: 'reject', reason: 'no' } });
+  assert.equal(noReason.status, 400);
+  const extra = await call('post', '/admin/institute-workspace/questions/decision', { body: { questionIds: ids, decision: 'approve', publish: true } });
+  assert.equal(extra.status, 400);
+  const partial = await call('post', '/admin/institute-workspace/questions/decision', { body: { questionIds: ids, decision: 'approve' }, handler: (text) => (text === WORKSPACE_ADMIN_SQL.decideQuestions ? { rows: [{ id: ids[0], institute_id: 'inst-a' }] } : undefined) });
+  assert.deepEqual([partial.status, partial.body?.code], [409, 'QUESTIONS_CHANGED']);
+  const ok = await call('post', '/admin/institute-workspace/questions/decision', { body: { questionIds: ids, decision: 'return', reason: 'Option B is ambiguous' }, handler: (text) => (text === WORKSPACE_ADMIN_SQL.decideQuestions ? { rows: ids.map((id) => ({ id, institute_id: 'inst-a' })) } : undefined) });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { decided: 2, status: 'draft' }, 'returned for correction = back to draft with the reason');
+  const decide = ok.queries.find((q) => q.text === WORKSPACE_ADMIN_SQL.decideQuestions)!;
+  assert.deepEqual(decide.values.slice(0, 3), [ids, 'draft', 'Option B is ambiguous']);
+  assert.match(WORKSPACE_ADMIN_SQL.decideQuestions, /moderation_status = 'in_review' FOR UPDATE/);
+  assert.equal(ok.queries.filter((q) => q.text === WORKSPACE_ADMIN_SQL.questionEvent).length, 2);
+  assert.match(WORKSPACE_ADMIN_SQL.questionEvent, /'eltnoy'/);
 });

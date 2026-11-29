@@ -184,6 +184,33 @@ export async function readWorkbookSheet(buffer: Uint8Array, sheetName: string): 
   return rows;
 }
 
+function tableCellText(value: ExcelJS.CellValue): string {
+  if (value && typeof value === 'object' && 'richText' in value && Array.isArray(value.richText)) {
+    return value.richText.map((part) => part.text).join('').trim();
+  }
+  return cellText(value);
+}
+
+/**
+ * One worksheet as rows of cell text, keeping the spreadsheet's row positions (blank rows stay as empty
+ * arrays) so problems can be reported by row number. Same archive checks as readWorkbookSheet.
+ */
+export async function readWorkbookTable(buffer: Uint8Array, sheetName: string, maxRows: number): Promise<string[][]> {
+  validateXlsxContainer(buffer);
+  const workbook = new ExcelJS.Workbook();
+  const excelBuffer = Buffer.from(buffer) as unknown as Parameters<typeof workbook.xlsx.load>[0];
+  await workbook.xlsx.load(excelBuffer);
+  const sheet = workbook.getWorksheet(sheetName);
+  if (!sheet) throw new Error(`Workbook must contain a "${sheetName}" worksheet.`);
+  if (sheet.actualRowCount > maxRows + 1) throw new Error(`A worksheet can contain at most ${maxRows.toLocaleString('en-IN')} data rows.`);
+  const table: string[][] = [];
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    while (table.length < rowNumber - 1) table.push([]);
+    table.push(Array.from({ length: row.cellCount }, (_, index) => tableCellText(row.getCell(index + 1).value)));
+  });
+  return table;
+}
+
 export function addWorkbookSheet(
   workbook: ExcelJS.Workbook,
   name: string,

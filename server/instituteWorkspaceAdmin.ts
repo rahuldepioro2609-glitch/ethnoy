@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 // Institute Workspace: ELTNOY Super Admin review and official publication (Product Owner decision
 // D-02, Option B, 2026-11-27; A-04 and A-06 preserved).
 //
@@ -81,6 +82,32 @@ export const WORKSPACE_ADMIN_SQL = Object.freeze({
      HAVING count(*) FILTER (WHERE h.release_status IN ('generated', 'released')) > 0
       ORDER BY e.exam_code LIMIT 200`,
   exam: 'SELECT id, institute_id, exam_code, lifecycle_status FROM institute_exams WHERE id = $1',
+  // ELTNOY question review queue: $1 status, $2 search pattern (question text, subject, topic or institute).
+  questionQueue: `SELECT q.id, 'QN-' || upper(left(replace(q.id, '-', ''), 8)) AS question_number, q.institute_id, u.display_name AS institute_name,
+            q.subject, q.topic, q.difficulty, q.question_type, q.question_text, q.options_json, q.correct_answer, q.explanation, q.marks::text AS marks,
+            q.negative_marks::text AS negative_marks, q.language, q.moderation_status, q.moderation_reason, q.version, q.tender_id, q.updated_at
+       FROM institute_questions q JOIN users u ON u.id = q.institute_id
+      WHERE q.moderation_status = $1
+        AND ($2::text IS NULL OR q.question_text ILIKE $2 OR q.subject ILIKE $2 OR q.topic ILIKE $2 OR u.display_name ILIKE $2)
+      ORDER BY q.updated_at ASC, q.id`,
+  questionQueueTotal: `SELECT count(*)::int AS total FROM institute_questions q JOIN users u ON u.id = q.institute_id
+      WHERE q.moderation_status = $1 AND ($2::text IS NULL OR q.question_text ILIKE $2 OR q.subject ILIKE $2 OR q.topic ILIKE $2 OR u.display_name ILIKE $2)`,
+  questionQueueCounts: `SELECT count(*) FILTER (WHERE moderation_status = 'in_review')::int AS in_review,
+            count(*) FILTER (WHERE moderation_status = 'approved')::int AS approved,
+            count(*) FILTER (WHERE moderation_status = 'rejected')::int AS rejected
+       FROM institute_questions`,
+  decideQuestions: `UPDATE institute_questions q SET moderation_status = $2, moderation_reason = $3, reviewed_by = $4, updated_at = now()
+       FROM (SELECT id FROM institute_questions WHERE id = ANY($1::text[]) AND moderation_status = 'in_review' FOR UPDATE) locked
+      WHERE q.id = locked.id RETURNING q.id, q.institute_id`,
+  questionEvent: `INSERT INTO institute_question_events (id, institute_id, question_id, action, actor_role, from_status, to_status, reason)
+       VALUES ($1, $2, $3, $4, 'eltnoy', $5, $6, $7)`,
+  // Everything the Institute prepared, for review before a decision: the exam columns and its wizard
+  // configuration (settings only; no applicant data exists in it).
+  examDetail: `SELECT e.id, u.display_name AS institute_name, e.exam_code, e.title, e.category, e.mode, e.eligibility, e.academic_year,
+            to_char(e.app_open_date, 'YYYY-MM-DD') AS app_open_date, to_char(e.app_close_date, 'YYYY-MM-DD') AS app_close_date,
+            to_char(e.exam_date, 'YYYY-MM-DD') AS exam_date, e.exam_time, e.duration_minutes, e.timezone, e.fee_paise::text AS fee_paise,
+            e.instructions, e.lifecycle_status, e.status_reason, e.exam_config_json, e.updated_at
+       FROM institute_exams e JOIN users u ON u.id = e.institute_id WHERE e.id = $1`,
   examResults: `SELECT id, roll_number, candidate_name, raw_score, max_score, percentage, qualifying_status, evaluation_status, version, updated_at
        FROM institute_exam_results WHERE exam_id = $1 ORDER BY roll_number LIMIT 2000`,
   decideExam: `UPDATE institute_exams
@@ -244,6 +271,87 @@ export function createInstituteWorkspaceAdminRouter(): Router {
       return;
     }
     response.json({ exam: rows[0] });
+  }));
+
+  router.get('/admin/institute-workspace/exams/:id', ...GUARDS, route(async (request, response) => {
+    const id = idSchema.safeParse(request.params.id);
+    if (!id.success) {
+      response.status(400).json({ error: 'Invalid examination id.' });
+      return;
+    }
+    const { rows } = await pool.query(WORKSPACE_ADMIN_SQL.examDetail, [id.data]);
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Examination not found.' });
+      return;
+    }
+    response.json({ exam: rows[0] });
+  }));
+
+  // ELTNOY question review (Product Owner decision 2026-11-29): Super Admins read Institute questions with their
+  // answers and approve, reject or return them for correction. Oldest first; paged; filters strict.
+  router.get('/admin/institute-workspace/questions', ...GUARDS, route(async (request, response) => {
+    const parsed = z.object({
+      status: z.enum(['in_review', 'approved', 'rejected']).default('in_review'),
+      search: z.string().trim().max(100).default(''),
+      page: z.coerce.number().int().min(1).max(100_000).default(1),
+      pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+    }).strict().safeParse(request.query);
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Invalid filters.' });
+      return;
+    }
+    const q = parsed.data;
+    const pattern = q.search ? `%${q.search.replace(/[\\%_]/g, (match) => `\\${match}`)}%` : null;
+    const [rows, total, counts] = await Promise.all([
+      pool.query(`${WORKSPACE_ADMIN_SQL.questionQueue} LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`, [q.status, pattern]),
+      pool.query(WORKSPACE_ADMIN_SQL.questionQueueTotal, [q.status, pattern]),
+      pool.query(WORKSPACE_ADMIN_SQL.questionQueueCounts),
+    ]);
+    response.json({ questions: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: counts.rows[0] });
+  }));
+
+  router.post('/admin/institute-workspace/questions/decision', ...GUARDS, route(async (request, response) => {
+    const parsed = z.object({
+      questionIds: z.array(idSchema).min(1).max(100),
+      decision: z.enum(['approve', 'reject', 'return']),
+      reason: z.string().trim().max(500).default(''),
+    }).strict().safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Choose questions and a decision.' });
+      return;
+    }
+    const d = parsed.data;
+    if (new Set(d.questionIds).size !== d.questionIds.length) { response.status(400).json({ error: 'Each question can be listed once.' }); return; }
+    if (d.decision !== 'approve' && d.reason.length < 5) { response.status(400).json({ error: 'Give a reason of at least 5 characters for rejecting or returning.' }); return; }
+    const to = d.decision === 'approve' ? 'approved' : d.decision === 'reject' ? 'rejected' : 'draft';
+    const reviewer = superAdminId(request);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      // All or nothing: only questions still awaiting review, locked so an Institute withdrawal cannot interleave.
+      const { rows } = await client.query(WORKSPACE_ADMIN_SQL.decideQuestions, [d.questionIds, to, d.decision === 'approve' ? '' : d.reason, reviewer]);
+      if (rows.length !== d.questionIds.length) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Some of these questions are no longer awaiting review. Nothing was changed; reload the queue.', code: 'QUESTIONS_CHANGED' });
+        return;
+      }
+      const action = d.decision === 'approve' ? 'approved' : d.decision === 'reject' ? 'rejected' : 'returned';
+      for (const row of rows) {
+        await client.query(WORKSPACE_ADMIN_SQL.questionEvent, [randomUUID(), row.institute_id, row.id, action, 'in_review', to, d.decision === 'approve' ? '' : d.reason]);
+      }
+      const institutes = new Set(rows.map((row) => String(row.institute_id)));
+      await recordAuditEvent(client, {
+        action: 'question_review.decided', actor: auditActor(request), organizationId: institutes.size === 1 ? [...institutes][0] : null, resourceId: null,
+        metadata: { new_status: to, row_count: rows.length, institute_count: institutes.size, reason_text: d.decision === 'approve' ? undefined : d.reason },
+      });
+      await client.query('COMMIT');
+      response.json({ decided: rows.length, status: to });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }));
 
   router.get('/admin/institute-workspace/exams/:id/results', ...GUARDS, route(async (request, response) => {
