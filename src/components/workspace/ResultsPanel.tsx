@@ -75,7 +75,7 @@ export const ResultsPanel: React.FC = () => {
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="workspace-results-heading">
-      <h2 id="workspace-results-heading" className="text-lg font-extrabold text-[#0B2E59]">Results</h2>
+      <h2 id="workspace-results-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Results</h2>
       <p className="mt-1 text-sm text-slate-600">Enter marks for your examinations and mark them ready for review. ELTNOY approves and publishes results; approved or published results can only be corrected by ELTNOY.</p>
 
       <form onSubmit={(event) => void save(event)} className="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-3">
@@ -90,7 +90,7 @@ export const ResultsPanel: React.FC = () => {
         <label className="text-xs font-semibold text-slate-700">Result<select className={inputClass} value={form.qualifyingStatus} onChange={field('qualifyingStatus')}><option value="pending">Pending</option><option value="passed">Passed</option><option value="failed">Failed</option></select></label>
         <label className="text-xs font-semibold text-slate-700">Marks obtained<input type="number" step="0.01" className={inputClass} value={form.rawScore} onChange={field('rawScore')} required /></label>
         <label className="text-xs font-semibold text-slate-700">Maximum marks<input type="number" step="0.01" min={0.01} className={inputClass} value={form.maxScore} onChange={field('maxScore')} required /></label>
-        <div className="flex items-end"><button type="submit" disabled={saving || !valid} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save result (draft)'}</button></div>
+        <div className="flex items-end"><button type="submit" disabled={saving || !valid} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save result (draft)'}</button></div>
       </form>
 
       {notice && <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}

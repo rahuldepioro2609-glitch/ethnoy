@@ -53,12 +53,12 @@ const Picker: React.FC<{ setId: string; members: Set<string>; onAdded: (message:
       {state.status === 'loading' && <p role="status" className="mt-2 text-xs text-slate-500">Loading approved questions…</p>}
       {state.status === 'error' && <p role="alert" className="mt-2 text-xs text-rose-800">{state.message}</p>}
       {state.status === 'ready' && (state.rows.length === 0 ? <p className="mt-2 text-xs text-slate-600">No approved questions match.</p> : (
-        <ul className="mt-2 divide-y divide-emerald-100 rounded-lg border border-emerald-100 bg-white">
+        <ul className="mt-2 divide-y divide-brand-100 rounded-lg border border-brand-100 bg-white">
           {state.rows.map((row) => {
             const inSet = members.has(row.id);
             return (
               <li key={row.id} className="flex items-start gap-2 px-3 py-2 text-sm">
-                <input type="checkbox" aria-label={`Choose ${row.question_number}`} disabled={inSet} className="mt-1 h-4 w-4 accent-emerald-700" checked={inSet || chosen.has(row.id)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(row.id); else next.delete(row.id); setChosen(next); }} />
+                <input type="checkbox" aria-label={`Choose ${row.question_number}`} disabled={inSet} className="mt-1 h-4 w-4 accent-brand-700" checked={inSet || chosen.has(row.id)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(row.id); else next.delete(row.id); setChosen(next); }} />
                 <div className="min-w-0"><p className="truncate font-semibold text-slate-900">{row.preview}</p><p className="text-xs text-slate-500"><span className="font-mono">{row.question_number}</span> · {row.subject} · {DIFFICULTY_LABEL[row.difficulty]} · {Number(row.marks)} marks{inSet ? ' · already in this set' : ''}</p></div>
               </li>
             );
@@ -67,7 +67,7 @@ const Picker: React.FC<{ setId: string; members: Set<string>; onAdded: (message:
       ))}
       {state.status === 'ready' && <div className="mt-2"><Pager page={page} pageSize={10} total={state.total} noun="approved questions" onPage={setPage} /></div>}
       {error && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2 text-sm text-rose-900">{error}</p>}
-      <button type="button" disabled={busy || chosen.size === 0} onClick={() => void add()} className="mt-2 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Adding…' : `Add ${chosen.size} to the set`}</button>
+      <button type="button" disabled={busy || chosen.size === 0} onClick={() => void add()} className="mt-2 rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Adding…' : `Add ${chosen.size} to the set`}</button>
     </section>
   );
 };
@@ -104,20 +104,20 @@ export const QuestionSetDetail: React.FC<{ setId: string; onBack: () => void; on
           <label className="text-xs font-bold text-slate-700">Name<input className={`${selectClass} mt-1`} maxLength={120} value={edit.name} onChange={(event) => setEdit({ ...edit, name: event.target.value })} /></label>
           <label className="text-xs font-bold text-slate-700">Description<input className={`${selectClass} mt-1`} maxLength={500} value={edit.description} onChange={(event) => setEdit({ ...edit, description: event.target.value })} /></label>
           <div className="flex gap-2 sm:col-span-2">
-            <button type="button" disabled={busy || edit.name.trim().length < 3} onClick={() => void act(async () => { await sendWorkspaceWrite(`/api/center/question-sets/${encodeURIComponent(set.id)}`, 'PATCH', { name: edit.name, description: edit.description, expectedVersion: set.version }); setEdit(null); return 'Question set saved.'; })} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">Save</button>
+            <button type="button" disabled={busy || edit.name.trim().length < 3} onClick={() => void act(async () => { await sendWorkspaceWrite(`/api/center/question-sets/${encodeURIComponent(set.id)}`, 'PATCH', { name: edit.name, description: edit.description, expectedVersion: set.version }); setEdit(null); return 'Question set saved.'; })} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">Save</button>
             <button type="button" onClick={() => setEdit(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">Cancel</button>
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-extrabold text-[#0B2E59]">{set.name}</h3><span className="font-mono text-xs text-slate-500">{set.set_code}</span><Badge tone={active ? 'green' : 'slate'}>{active ? 'Active' : 'Archived'}</Badge></div>
+            <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-extrabold text-eltnoy-navy-800">{set.name}</h3><span className="font-mono text-xs text-slate-500">{set.set_code}</span><Badge tone={active ? 'green' : 'slate'}>{active ? 'Active' : 'Archived'}</Badge></div>
             {set.description && <p className="text-sm text-slate-600">{set.description}</p>}
             <p className="text-xs text-slate-500">Updated {indianDateTime(set.updated_at)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {active && <button type="button" onClick={() => setEdit({ name: set.name, description: set.description })} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">Rename</button>}
-            {active && <button type="button" disabled={questions.length >= QUESTION_SET_MAX} onClick={() => setAdding(!adding)} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{adding ? 'Close the question list' : 'Add questions'}</button>}
+            {active && <button type="button" disabled={questions.length >= QUESTION_SET_MAX} onClick={() => setAdding(!adding)} className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{adding ? 'Close the question list' : 'Add questions'}</button>}
             {active
               ? <button type="button" onClick={() => setConfirm('archive')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-sm font-bold text-rose-700">Archive</button>
               : <button type="button" disabled={busy} onClick={() => void act(async () => { await sendWorkspaceWrite(`/api/center/question-sets/${encodeURIComponent(set.id)}/status`, 'POST', { status: 'active', expectedVersion: set.version }); return 'Question set restored.'; })} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">Restore</button>}
@@ -132,7 +132,7 @@ export const QuestionSetDetail: React.FC<{ setId: string; onBack: () => void; on
       {confirm === 'archive' && (
         <div role="alertdialog" aria-label="Confirm archive" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-bold">Archive this question set? Its questions stay in your bank. You can restore it later.</p>
-          <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void act(async () => { await sendWorkspaceWrite(`/api/center/question-sets/${encodeURIComponent(set.id)}/status`, 'POST', { status: 'archived', expectedVersion: set.version }); return 'Question set archived.'; })} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-xs font-bold text-white">Archive</button><button type="button" onClick={() => setConfirm(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
+          <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void act(async () => { await sendWorkspaceWrite(`/api/center/question-sets/${encodeURIComponent(set.id)}/status`, 'POST', { status: 'archived', expectedVersion: set.version }); return 'Question set archived.'; })} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white">Archive</button><button type="button" onClick={() => setConfirm(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
         </div>
       )}
       {!active && <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">This set is archived. Restore it to add or remove questions.</p>}
@@ -156,7 +156,7 @@ export const QuestionSetDetail: React.FC<{ setId: string; onBack: () => void; on
             <tbody className="divide-y divide-slate-100">
               {questions.map((q, index) => (
                 <tr key={q.id} className={q.moderation_status === 'approved' ? '' : 'bg-slate-50 text-slate-500'}>
-                  {active && <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${q.question_number}`} className="h-4 w-4 accent-emerald-700" checked={selected.has(q.id)} onChange={(event) => { const next = new Set(selected); if (event.target.checked) next.add(q.id); else next.delete(q.id); setSelected(next); setConfirm(null); }} /></td>}
+                  {active && <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${q.question_number}`} className="h-4 w-4 accent-brand-700" checked={selected.has(q.id)} onChange={(event) => { const next = new Set(selected); if (event.target.checked) next.add(q.id); else next.delete(q.id); setSelected(next); setConfirm(null); }} /></td>}
                   <td className="px-3 py-2 text-xs text-slate-500">{index + 1}</td>
                   <td className="max-w-[420px] px-3 py-2"><p className="truncate font-semibold">{q.preview}</p><p className="text-xs text-slate-500"><span className="font-mono">{q.question_number}</span> · {q.subject}{q.topic ? ` / ${q.topic}` : ''}</p></td>
                   <td className="whitespace-nowrap px-3 py-2 text-xs">{QUESTION_TYPE_LABEL[q.question_type as keyof typeof QUESTION_TYPE_LABEL] ?? q.question_type}</td>

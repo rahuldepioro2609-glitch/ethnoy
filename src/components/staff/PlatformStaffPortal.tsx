@@ -112,13 +112,13 @@ export const PlatformStaffPortal: React.FC<PlatformStaffPortalProps> = ({ pathna
   };
 
   return (
-    <main className="min-h-screen bg-[#EEF6F1] text-slate-900">
+    <main className="min-h-screen bg-eltnoy-surface-muted text-slate-900">
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-2">
           <BrandLogo />
           <div className="flex items-center gap-2">
             {staff && phase !== 'signed-out' && <Button variant="secondary" size="sm" onClick={() => void signOut()}>Sign out</Button>}
-            <button onClick={onHome} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#0B2E59] hover:bg-emerald-50">
+            <button onClick={onHome} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-eltnoy-navy-800 hover:bg-brand-50">
               <ArrowLeft className="h-4 w-4" /> Home
             </button>
           </div>
@@ -135,7 +135,7 @@ export const PlatformStaffPortal: React.FC<PlatformStaffPortalProps> = ({ pathna
         {phase === 'signed-out' && (
           <div className="mx-auto max-w-md">
             <p className="text-sm font-bold uppercase tracking-[0.18em] text-teal-700">ELTNOY staff</p>
-            <h1 className="mt-2 text-3xl font-black text-[#0B2E59]">Platform Staff Login</h1>
+            <h1 className="mt-2 text-3xl font-black text-eltnoy-navy-800">Platform Staff Login</h1>
             <p className="mt-2 text-sm text-slate-600">Sign in with the Staff ID and password issued by your Super Admin. This is separate from student, institute and Super Admin sign-in.</p>
             <form className="mt-6 space-y-4 rounded-2xl bg-white p-6 shadow-sm" onSubmit={(event) => void signIn(event)}>
               <TextField label="Staff ID" required value={credentials.staffId} onChange={(e) => setCredentials({ ...credentials, staffId: e.target.value })} autoComplete="username" maxLength={50} />
@@ -148,7 +148,7 @@ export const PlatformStaffPortal: React.FC<PlatformStaffPortalProps> = ({ pathna
 
         {phase === 'change-password' && staff && (
           <div className="mx-auto max-w-md">
-            <h1 className="text-2xl font-black text-[#0B2E59]">Replace your initial password</h1>
+            <h1 className="text-2xl font-black text-eltnoy-navy-800">Replace your initial password</h1>
             <p className="mt-2 text-sm text-slate-600">Welcome, {staff.displayName}. Choose your own password before continuing. Other sessions of this account will be signed out.</p>
             <form className="mt-6 space-y-4 rounded-2xl bg-white p-6 shadow-sm" onSubmit={(event) => void changePassword(event)}>
               <TextField label="Current (initial) password" required type="password" value={passwords.currentPassword} onChange={(e) => setPasswords({ ...passwords, currentPassword: e.target.value })} autoComplete="current-password" />
@@ -162,7 +162,7 @@ export const PlatformStaffPortal: React.FC<PlatformStaffPortalProps> = ({ pathna
 
         {phase === 'dashboard' && dashboard && (
           <div className="space-y-6">
-            <section className="rounded-2xl bg-gradient-to-r from-teal-900 via-[#0B2E59] to-slate-950 p-7 text-white">
+            <section className="rounded-2xl bg-gradient-to-r from-teal-900 via-eltnoy-navy-800 to-slate-950 p-7 text-white">
               <p className="text-sm font-bold uppercase tracking-[0.18em] text-white/70">Platform Staff workspace</p>
               <h1 className="mt-2 text-3xl font-black">{dashboard.staff.displayName}</h1>
               <p className="mt-1 font-mono text-sm text-white/80">{dashboard.staff.staffId}</p>

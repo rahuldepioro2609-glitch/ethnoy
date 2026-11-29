@@ -33,7 +33,7 @@ interface StudentAuthPanelProps {
   onSignedIn: () => void;
 }
 
-const inputClass = 'w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:opacity-60';
+const inputClass = 'w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100 disabled:cursor-not-allowed disabled:opacity-60';
 
 const Unavailable: React.FC<{ option: OptionState }> = ({ option }) => {
   const { t } = useLanguage();
@@ -136,8 +136,8 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
 
   return (
     <>
-      <a href="/login" className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#0B2E59]"><ArrowLeft className="h-3.5 w-3.5" /> {t('All login options')}</a>
-      <h2 className="text-2xl font-extrabold text-[#0B2E59]">{t(title)}</h2>
+      <a href="/login" className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800"><ArrowLeft className="h-3.5 w-3.5" /> {t('All login options')}</a>
+      <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t(title)}</h2>
       <p className="mt-1 text-sm text-slate-500">{t(subtitle)}</p>
 
       <form className="mt-6 space-y-4" onSubmit={submit}>
@@ -193,10 +193,10 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
       )}
 
       <div className="mt-6 space-y-3 text-center text-sm font-bold">
-        {mode !== 'register' && <button type="button" onClick={() => switchMode('register')} className="w-full text-emerald-800 hover:underline">{t('New student? Create an account')}</button>}
-        {mode === 'sign-in' && <button type="button" onClick={() => switchMode('existing-account')} className="w-full text-emerald-800 hover:underline">{t('Existing account? Sign in with Student ID')}</button>}
-        {mode === 'register' && <button type="button" onClick={() => switchMode('sign-in')} className="w-full text-emerald-800 hover:underline">{t(emailOnly ? 'Already have an account? Sign in' : 'Sign in with your mobile number')}</button>}
-        {mode === 'existing-account' && <button type="button" onClick={() => switchMode('sign-in')} className="w-full text-emerald-800 hover:underline">{t(emailOnly ? 'Use email or mobile number instead' : 'Use mobile number instead')}</button>}
+        {mode !== 'register' && <button type="button" onClick={() => switchMode('register')} className="w-full text-brand-800 hover:underline">{t('New student? Create an account')}</button>}
+        {mode === 'sign-in' && <button type="button" onClick={() => switchMode('existing-account')} className="w-full text-brand-800 hover:underline">{t('Existing account? Sign in with Student ID')}</button>}
+        {mode === 'register' && <button type="button" onClick={() => switchMode('sign-in')} className="w-full text-brand-800 hover:underline">{t(emailOnly ? 'Already have an account? Sign in' : 'Sign in with your mobile number')}</button>}
+        {mode === 'existing-account' && <button type="button" onClick={() => switchMode('sign-in')} className="w-full text-brand-800 hover:underline">{t(emailOnly ? 'Use email or mobile number instead' : 'Use mobile number instead')}</button>}
       </div>
     </>
   );

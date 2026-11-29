@@ -96,7 +96,7 @@ export const StepForm: React.FC<{ config: ExamConfig; title: string; onChange: (
           <div className="mt-3 space-y-2 border-t border-slate-100 pt-3">
             <TextInput label="New section title" value={newSectionTitle} onChange={setNewSectionTitle} maxLength={80} placeholder="e.g. Hostel requirement" />
             <button type="button" disabled={sections.length >= 12} onClick={() => { const next = addCustomSection(config, newSectionTitle); onChange(next); setSelectedKey(next.form.sections[next.form.sections.length - 1].key); setNewSectionTitle(''); }}
-              className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-emerald-600 px-3 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
+              className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-brand-600 px-3 py-2 text-sm font-bold text-brand-800 hover:bg-brand-50 disabled:opacity-50">
               <Plus className="h-4 w-4" aria-hidden="true" /> Add section
             </button>
           </div>
@@ -142,7 +142,7 @@ export const StepForm: React.FC<{ config: ExamConfig; title: string; onChange: (
                           </div>
                           <Toggle checked={field.enabled} onChange={(enabled) => change((current) => ({ ...current, enabled }))} label={`Show ${field.label}`} disabled={locked} />
                           <label className="inline-flex items-center gap-1 text-xs text-slate-600">
-                            <input type="checkbox" className="h-4 w-4 accent-emerald-700" checked={field.required} disabled={locked || !field.enabled} onChange={(event) => change((current) => ({ ...current, required: event.target.checked }))} />
+                            <input type="checkbox" className="h-4 w-4 accent-brand-700" checked={field.required} disabled={locked || !field.enabled} onChange={(event) => change((current) => ({ ...current, required: event.target.checked }))} />
                             Required
                           </label>
                           <button type="button" aria-expanded={editing === field.key} onClick={() => setEditing(editing === field.key ? null : field.key)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50">
@@ -163,7 +163,7 @@ export const StepForm: React.FC<{ config: ExamConfig; title: string; onChange: (
                 <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3">
                   <Select className="min-w-[180px] flex-1" label="New custom field type" value={newType} onChange={(value) => setNewType(value as FieldType)} options={CUSTOM_FIELD_TYPES.map((type) => ({ value: type, label: FIELD_TYPE_LABEL[type] }))} />
                   <button type="button" disabled={selected.fields.length >= 40} onClick={() => { const next = addCustomField(config, selected.key, newType); onChange(next); const added = next.form.sections.find((section) => section.key === selected.key)!.fields.at(-1); setEditing(added?.key ?? null); }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+                    className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50">
                     <Plus className="h-4 w-4" aria-hidden="true" /> Add custom field
                   </button>
                 </div>

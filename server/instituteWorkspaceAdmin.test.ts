@@ -84,7 +84,7 @@ const exam = (status: string): Handler => (text) => (text === WORKSPACE_ADMIN_SQ
 
 test('every route is Super Admin only and under /admin/institute-workspace', () => {
   const routes = (createInstituteWorkspaceAdminRouter().stack as Array<{ route?: { path: string; stack: Array<{ handle: unknown }> } }>).filter((item) => item.route);
-  assert.equal(routes.length, 8);
+  assert.equal(routes.length, 11);
   for (const { route } of routes) {
     assert.match(route!.path, /^\/admin\/institute-workspace\//);
     assert.equal(route!.stack[0].handle, requireAuth);

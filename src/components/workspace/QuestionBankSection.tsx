@@ -29,7 +29,7 @@ const Stat: React.FC<{ label: string; value: number | undefined; tone: string; i
 
 const ActionCard: React.FC<{ title: string; text: string; icon: React.ReactNode; primary?: boolean; onClick: () => void }> = ({ title, text, icon, primary, onClick }) => (
   <button type="button" onClick={onClick} className={`flex flex-col items-center gap-1 rounded-2xl border p-4 text-center shadow-sm transition hover:-translate-y-0.5 ${primary ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
-    <span className="text-[#0B2E59]" aria-hidden="true">{icon}</span>
+    <span className="text-eltnoy-navy-800" aria-hidden="true">{icon}</span>
     <span className="text-sm font-extrabold text-slate-900">{title}</span>
     <span className="text-xs text-slate-500">{text}</span>
   </button>
@@ -57,14 +57,12 @@ export const QuestionBankSection: React.FC = () => {
   return (
     <div className="space-y-4">
       <div>
-        <p className="text-xs font-semibold text-slate-500">Institute Workspace › Question Bank</p>
-        <h2 className="text-2xl font-black text-[#0B2E59]">Question Bank</h2>
         <p className="text-sm text-slate-600">Build, manage and organise a question repository for your examinations. ELTNOY reviews and approves every question.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6" aria-live="polite">
         <Stat label="Total questions" value={counts?.total} tone="bg-blue-50 text-blue-700" icon={<Layers className="h-5 w-5" />} />
-        <Stat label="Approved" value={counts?.approved} tone="bg-emerald-600 text-white" icon={<CheckCircle2 className="h-5 w-5" />} />
+        <Stat label="Approved" value={counts?.approved} tone="bg-brand-600 text-white" icon={<CheckCircle2 className="h-5 w-5" />} />
         <Stat label="Under ELTNOY review" value={counts?.in_review} tone="bg-amber-400 text-white" icon={<Clock3 className="h-5 w-5" />} />
         <Stat label="Rejected" value={counts?.rejected} tone="bg-rose-600 text-white" icon={<XCircle className="h-5 w-5" />} />
         <Stat label="Drafts" value={counts?.draft} tone="bg-slate-100 text-slate-700" icon={<FileText className="h-5 w-5" />} />
@@ -96,7 +94,7 @@ export const QuestionBankSection: React.FC = () => {
 
           <div role="tablist" aria-label="Question Bank sections" className="flex gap-1 overflow-x-auto border-b border-slate-200">
             {([['questions', 'Questions', <Layers key="i" className="h-4 w-4" />], ['sets', 'Question sets', <FolderOpen key="i" className="h-4 w-4" />], ['papers', 'Papers', <FileText key="i" className="h-4 w-4" />], ['imports', 'Import history', <History key="i" className="h-4 w-4" />], ['tenders', 'Tender requests', <Gavel key="i" className="h-4 w-4" />]] as const).map(([key, label, icon]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-semibold ${tab === key ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+              <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
                 <span aria-hidden="true">{icon}</span>{label}
               </button>
             ))}
@@ -111,11 +109,11 @@ export const QuestionBankSection: React.FC = () => {
 
         <aside className="space-y-4" aria-label="Question Bank guide">
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <h3 className="text-base font-extrabold text-[#0B2E59]">Question Bank workflow</h3>
+            <h3 className="text-base font-extrabold text-eltnoy-navy-800">Question Bank workflow</h3>
             <ol className="mt-3 space-y-3">
               {steps.map((step, index) => (
                 <li key={step.title} className="flex gap-3">
-                  <span className="mt-0.5" aria-hidden="true">{!step.available ? <Lock className="h-5 w-5 text-slate-300" /> : step.done ? <CheckCircle2 className="h-5 w-5 text-emerald-600" /> : <Circle className="h-5 w-5 text-slate-300" />}</span>
+                  <span className="mt-0.5" aria-hidden="true">{!step.available ? <Lock className="h-5 w-5 text-slate-300" /> : step.done ? <CheckCircle2 className="h-5 w-5 text-brand-600" /> : <Circle className="h-5 w-5 text-slate-300" />}</span>
                   <div><p className={`text-sm font-bold ${step.available ? 'text-slate-900' : 'text-slate-400'}`}>{index + 1}. {step.title}</p><p className="text-xs text-slate-500">{step.text}</p></div>
                   <span className="sr-only">{!step.available ? 'not available yet' : step.done ? 'done' : 'to do'}</span>
                 </li>
@@ -123,14 +121,14 @@ export const QuestionBankSection: React.FC = () => {
             </ol>
           </section>
           <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Recent activity">
-            <h3 className="text-base font-extrabold text-[#0B2E59]">Recent activity</h3>
+            <h3 className="text-base font-extrabold text-eltnoy-navy-800">Recent activity</h3>
             {activity.state.status === 'loading' && <p role="status" className="mt-2 text-xs text-slate-500">Loading…</p>}
             {activity.state.status === 'error' && <p role="alert" className="mt-2 text-xs text-rose-800">{activity.state.message}</p>}
             {activity.state.status === 'success' && (activity.state.data.activity.length === 0 ? <p className="mt-2 text-xs text-slate-500">No activity yet.</p> : (
               <ul className="mt-2 space-y-2">
                 {activity.state.data.activity.map((item) => (
                   <li key={item.id} className="flex gap-2 text-sm">
-                    <span className="mt-0.5" aria-hidden="true">{item.actor_role === 'eltnoy' ? <ShieldCheck className="h-4 w-4 text-emerald-600" /> : item.kind === 'tender' ? <Gavel className="h-4 w-4 text-sky-700" /> : <FileText className="h-4 w-4 text-slate-500" />}</span>
+                    <span className="mt-0.5" aria-hidden="true">{item.actor_role === 'eltnoy' ? <ShieldCheck className="h-4 w-4 text-brand-600" /> : item.kind === 'tender' ? <Gavel className="h-4 w-4 text-sky-700" /> : <FileText className="h-4 w-4 text-slate-500" />}</span>
                     <div className="min-w-0"><p className="font-semibold text-slate-800">{item.subject}: {QUESTION_EVENT_LABEL[item.action] ?? item.action}</p><p className="text-[11px] text-slate-500">{item.actor_role === 'eltnoy' ? 'ELTNOY · ' : ''}{indianDateTime(item.created_at)}</p></div>
                   </li>
                 ))}

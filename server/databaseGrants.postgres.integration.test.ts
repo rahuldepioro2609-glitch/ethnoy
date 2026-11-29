@@ -199,11 +199,15 @@ const STAFF_GRANTS: Record<string, { privileges: string[]; updateColumns: string
   platform_staff_sessions: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at'] },
   platform_staff_audit_events: { privileges: ['SELECT', 'INSERT'], updateColumns: [] },
   org_staff_role_templates: { privileges: ['SELECT'], updateColumns: [] },
-  org_staff_members: { privileges: ['SELECT', 'INSERT'], updateColumns: ['accepted_at', 'activated_at', 'activated_by', 'password_hash', 'status'] },
-  org_staff_invitations: { privileges: ['SELECT', 'INSERT'], updateColumns: ['used_at'] },
+  org_staff_members: { privileges: ['SELECT', 'INSERT'], updateColumns: ['accepted_at', 'activated_at', 'activated_by', 'department_id', 'designation', 'email', 'mobile', 'password_hash', 'removed_at', 'status', 'status_reason', 'suspended_at', 'updated_at', 'version'] },
+  org_staff_invitations: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at', 'used_at'] },
   org_staff_member_roles: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at', 'revoked_by'] },
   org_staff_sessions: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at'] },
   org_staff_audit_events: { privileges: ['SELECT', 'INSERT'], updateColumns: [] },
+  // Staff & Roles upgrade (2026-11-29).
+  org_staff_departments: { privileges: ['SELECT', 'INSERT'], updateColumns: ['description', 'head_member_id', 'name', 'status', 'updated_at', 'version'] },
+  org_staff_custom_roles: { privileges: ['SELECT', 'INSERT'], updateColumns: ['description', 'name', 'permissions', 'status', 'updated_at', 'version'] },
+  org_staff_member_custom_roles: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at', 'revoked_by'] },
 };
 
 before(async () => {
@@ -269,14 +273,17 @@ test('bootstrap + every wired migration (one transaction, as the owner) + idempo
 const AUDIT_TABLE = 'audit_events';
 /** Merit List Engine foundation (meritListMigration.sql): append-only draft versions. */
 const MERIT_TABLE = 'merit_list_snapshots';
-/** Institute Workspace (instituteWorkspaceMigration.sql): the 34 tables, listed explicitly. */
+/** Institute Workspace (instituteWorkspaceMigration.sql): the 38 tables, listed explicitly. */
 const WORKSPACE_TABLES = [
   'institute_admit_card_templates', 'institute_app_forms', 'institute_attendance_logs', 'institute_branches',
   'institute_candidate_applications', 'institute_cbt_incidents', 'institute_cbt_sessions', 'institute_exam_broadcasts',
   'institute_exam_results', 'institute_exams', 'institute_fee_refunds', 'institute_fee_transactions', 'institute_hall_tickets',
-  'institute_interview_changes', 'institute_interview_scorecards', 'institute_interviews', 'institute_paper_blueprints', 'institute_paper_versions', 'institute_question_events', 'institute_question_imports', 'institute_question_set_items', 'institute_question_sets', 'institute_questions', 'institute_section_paper_builds', 'institute_section_papers',
+  'institute_interview_changes', 'institute_interview_scorecards', 'institute_interviews', 'institute_paper_blueprints', 'institute_paper_versions', 'institute_question_events', 'institute_question_imports', 'institute_question_set_items', 'institute_question_sets', 'institute_questions', 'institute_record_list_events', 'institute_record_lists', 'institute_record_merit_lists', 'institute_records', 'institute_section_paper_builds', 'institute_section_papers',
   'institute_result_appeals', 'institute_saved_reports', 'institute_support_tickets', 'institute_tender_events', 'institute_tenders', 'institute_training_courses',
   'institute_training_enrollments', 'institute_training_sessions', 'institute_verification_logs',
+  // Settings & Support (2026-11-29)
+  'institute_compliance_records', 'institute_identity_profiles', 'institute_support_attachments', 'institute_support_messages',
+  'institute_verification_certificates', 'platform_support_settings',
 ];
 
 test('catalog privileges for eltnoy_app equal the manifest exactly', { skip }, async () => {
@@ -286,7 +293,7 @@ test('catalog privileges for eltnoy_app equal the manifest exactly', { skip }, a
   // claims, MFA, Staff, audit, merit-list and Institute Workspace tables, and exactly the tables the wired migrations created here.
   const manifestTables = rows.map(([, table]) => table).sort();
   assert.equal(new Set(manifestTables).size, manifestTables.length, 'no table is listed twice');
-  assert.deepEqual(manifestTables, [...PRE_AUTH1_TABLES, ...Object.keys(AUTH1_GRANTS), C1_CLAIMS_TABLE, ...Object.keys(MFA_GRANTS), ...Object.keys(STAFF_GRANTS), AUDIT_TABLE, MERIT_TABLE, ...WORKSPACE_TABLES].sort(), 'manifest = 24 existing + 7 AUTH-1 + 1 AUTH C1 + 6 MFA + 14 Staff tables + audit_events + merit_list_snapshots + 25 Institute Workspace tables');
+  assert.deepEqual(manifestTables, [...PRE_AUTH1_TABLES, ...Object.keys(AUTH1_GRANTS), C1_CLAIMS_TABLE, ...Object.keys(MFA_GRANTS), ...Object.keys(STAFF_GRANTS), AUDIT_TABLE, MERIT_TABLE, ...WORKSPACE_TABLES].sort(), 'manifest = 24 existing + 7 AUTH-1 + 1 AUTH C1 + 6 MFA + 17 Staff tables + audit_events + merit_list_snapshots + 25 Institute Workspace tables');
   // Sorted in JS on both sides: the database collation may order underscores differently.
   // Legacy Render tables may be absent from a fresh database; if present, each remains manifest-listed.
   const catalogTables = (await q("SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')")).map((r) => String(r.relname)).sort();
@@ -2823,6 +2830,315 @@ test('SECTION PAPERS: builds are immutable snapshots, one final per paper, pool 
     await q('DELETE FROM institute_question_sets WHERE institute_id = ANY($1)', [[mine, other]]);
     await q('DELETE FROM institute_questions WHERE institute_id = ANY($1)', [[mine, other]]);
     await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('RESULTS & RECORDS: records change only in draft or returned lists, IDs unique per list, ELTNOY decisions compare-and-set (eltnoy_app)', { skip }, async () => {
+  const { RECORD_SQL, recordColumnValues, recordSearchSchema, recordSearchValues } = await import('./instituteWorkspace.js');
+  const { RECORD_REVIEW_SQL } = await import('./instituteWorkspaceAdmin.js');
+  const { checkRecordInput } = await import('../src/utils/recordTypes.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-rr-a-${suffix}`, `it-rr-b-${suffix}`];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT records institute', 'center', '!synthetic')", [id]);
+  try {
+    const list = (await db.query(RECORD_SQL.insertList, [randomUUID(), mine, 'scholarship_result', 'IT Scholarship', '2025-26', '', null, '≥ 75%', ''])).rows[0];
+    assert.match(list.list_code, /^RL-[0-9A-F]{8}$/);
+    await assert.rejects(db.query(RECORD_SQL.insertList, [randomUUID(), mine, 'scholarship_result', ' it scholarship ', '2025-26', '', null, '', '']), /institute_record_lists_name_uidx/);
+    await assert.rejects(db.query(RECORD_SQL.insertList, [randomUUID(), mine, 'award', 'IT Award', '2025', '', null, '', '']), /check constraint/, 'session format');
+    const value = (name: string, studentId: string, outcome = 'selected', amount = '5000') => recordColumnValues(checkRecordInput('scholarship_result', { candidateName: name, studentId, outcome, amount, category: 'OBC' }).value!);
+    const add = (name: string, studentId: string, owner = mine, outcome?: string) => db.query(RECORD_SQL.insertRecord, [randomUUID(), owner, list.id, ...value(name, studentId, outcome)]);
+    const a = (await add('IT Student A', 'S1')).rows[0].id;
+    await add('IT Student B', 'S2', mine, 'not_selected');
+    await assert.rejects(add('IT Student C', 's1'), /institute_records_student_uidx/, 'Student ID unique per list, ignoring case');
+    await assert.rejects(add('IT Student D', 'S9', other), /foreign key|draft or returned/, "another Institute cannot add records to this list");
+    for (const sql of ['DELETE FROM institute_records WHERE list_id = $1', 'DELETE FROM institute_record_lists WHERE id = $1', 'UPDATE institute_records SET list_id = list_id WHERE list_id = $1', 'UPDATE institute_record_lists SET record_type = record_type WHERE id = $1', 'UPDATE institute_record_list_events SET detail = $1']) {
+      await assert.rejects(db.query(sql, [list.id]), /permission denied/, sql);
+    }
+    assert.equal((await db.query(RECORD_SQL.removeRecords, [list.id, mine, [a]])).rows.length, 1);
+    assert.equal((await add('IT Student A again', 'S1')).rows.length, 1, 'a removed record no longer blocks its Student ID');
+
+    const search = await db.query(RECORD_SQL.page.replace('LIMIT $11 OFFSET $12', 'LIMIT 20'), recordSearchValues(mine, recordSearchSchema.parse({ outcome: 'positive' })));
+    assert.equal(search.rows.length, 1);
+    assert.match(search.rows[0].record_code, /^REC-[0-9A-F]{8}$/);
+    assert.equal((await db.query(RECORD_SQL.page.replace('LIMIT $11 OFFSET $12', 'LIMIT 20'), recordSearchValues(other, recordSearchSchema.parse({})))).rows.length, 0, 'isolation');
+    const summary = (await db.query(RECORD_SQL.summary, [mine, 'all', ['selected'], ['not_selected'], ['pending']])).rows[0];
+    assert.deepEqual([summary.total, summary.draft, summary.positive, summary.negative], [2, 2, 1, 1]);
+
+    await db.query(RECORD_SQL.insertMerit, [randomUUID(), mine, list.id, 1, 'marks', '', 1, '[]', '[]', 0, 0]);
+    await assert.rejects(db.query('UPDATE institute_record_merit_lists SET ranked_count = 1 WHERE list_id = $1', [list.id]), /permission denied/);
+    await db.query(RECORD_SQL.event, [randomUUID(), mine, list.id, 'created', 'institute', '', 'draft', 0, '']);
+
+    const version = Number((await db.query(RECORD_SQL.list, [list.id, mine])).rows[0].version);
+    const submitted = (await db.query(RECORD_SQL.submit, [list.id, mine, version, null])).rows[0];
+    assert.equal(submitted.status, 'submitted');
+    await assert.rejects(add('IT Student E', 'S5'), /records can change only while their list is a draft or returned/);
+    await assert.rejects(db.query(RECORD_SQL.removeRecords, [list.id, mine, [a]]).then(async () => db.query(`UPDATE institute_records SET remarks = 'x' WHERE list_id = $1`, [list.id])), /draft or returned/);
+    assert.equal((await db.query(RECORD_REVIEW_SQL.approve, [list.id, submitted.version - 1, null])).rows.length, 0, 'approve only the version reviewed');
+    const approved = (await db.query(RECORD_REVIEW_SQL.approve, [list.id, submitted.version, null])).rows[0];
+    assert.equal(approved.status, 'approved');
+    assert.equal((await db.query(RECORD_SQL.withdraw, [list.id, mine, approved.version])).rows.length, 0, 'the Institute cannot pull back an approved list');
+    const returned = (await db.query(RECORD_REVIEW_SQL.returnList, [list.id, approved.version, null, 'IT reason for return'])).rows[0];
+    assert.deepEqual([returned.status, returned.return_reason], ['returned', 'IT reason for return']);
+    assert.equal((await add('IT Student F', 'S6')).rows.length, 1, 'a returned list can be corrected');
+    const again = (await db.query(RECORD_SQL.submit, [list.id, mine, (await db.query(RECORD_SQL.list, [list.id, mine])).rows[0].version, null])).rows[0];
+    const ok = (await db.query(RECORD_REVIEW_SQL.approve, [list.id, again.version, null])).rows[0];
+    await assert.rejects(db.query("UPDATE institute_record_lists SET status = 'published' WHERE id = $1", [list.id]), /check constraint/, 'published needs a publication time');
+    const published = (await db.query(RECORD_REVIEW_SQL.publish, [list.id, ok.version, null])).rows[0];
+    assert.equal(published.status, 'published');
+    await assert.rejects(add('IT Student G', 'S7'), /draft or returned/, 'a published list is frozen');
+    const reports = (await db.query(RECORD_SQL.reportByType, [mine, ['selected'], ['not_selected'], ['pending']])).rows;
+    assert.deepEqual(reports.map((row: { record_type: string; total: number }) => [row.record_type, row.total]), [['scholarship_result', 3]]);
+  } finally {
+    await q('DELETE FROM institute_record_list_events WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_record_merit_lists WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('ALTER TABLE institute_records DISABLE TRIGGER institute_records_guard');
+    await q('DELETE FROM institute_records WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('ALTER TABLE institute_records ENABLE TRIGGER institute_records_guard');
+    await q('DELETE FROM institute_record_lists WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('STAFF & ROLES: contacts unique per organization, revoked codes refused, owner suspension needs prior activation, catalogue-shaped custom roles, departments stay in one organization (eltnoy_app)', { skip }, async () => {
+  const { createPostgresOrgStaffStore, hashInvitationCode } = await import('./organizationStaff.js');
+  const { STAFF_OWNER_SQL } = await import('./organizationStaffOwner.js');
+  const { db, storeDb, end } = appDatabase();
+  const store = createPostgresOrgStaffStore(storeDb);
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-sr-a-${suffix}`, `it-sr-b-${suffix}`];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash, account_status) VALUES ($1, upper($1), 'IT staff institute', 'center', '!synthetic', 'approved')", [id]);
+  try {
+    const dept = randomUUID();
+    await db.query(STAFF_OWNER_SQL.insertDepartment, [dept, mine, 'Examination', '', null]);
+    await assert.rejects(db.query(STAFF_OWNER_SQL.insertDepartment, [randomUUID(), mine, ' examination ', '', null]), /org_staff_departments_name_idx/);
+    const invite = (owner: string, staffId: string, extra: Record<string, unknown> = {}) => store.createInvitation(owner, { staffId, displayName: 'IT Member', codeHash: hashInvitationCode(`${staffId}-${suffix}`), expiresAt: new Date(Date.now() + 3_600_000), ...extra }, owner);
+    const a = await invite(mine, 'IT-A', { email: 'it.a@example.invalid', mobile: '9826012345', departmentId: dept, designation: 'Coordinator' });
+    await assert.rejects(invite(mine, 'IT-B', { email: 'IT.A@example.invalid' }), /email already exists/);
+    await assert.rejects(invite(mine, 'IT-C', { mobile: '9826012345' }), /mobile number already exists/);
+    await assert.rejects(invite(other, 'IT-D', { departmentId: dept }), /not part of your organization/, "another organization's department cannot be used");
+    await invite(other, 'IT-E', { email: 'it.a@example.invalid' });
+    await assert.rejects(db.query("UPDATE org_staff_members SET mobile = '12345' WHERE id = $1", [a.id]), /org_staff_members_contact_check/);
+    await assert.rejects(db.query('UPDATE org_staff_members SET display_name = $2 WHERE id = $1', [a.id, 'Renamed']), /permission denied/, 'the name stays an identity column');
+
+    // Resend: the old code is revoked and refused at acceptance; the new one works.
+    const revoked = await db.query(STAFF_OWNER_SQL.revokeOpen, [a.id, mine]);
+    assert.equal(revoked.rows.length, 1);
+    await db.query(STAFF_OWNER_SQL.insertInvitation, [randomUUID(), a.id, mine, hashInvitationCode(`new-${suffix}`), new Date(Date.now() + 3_600_000)]);
+    await assert.rejects(db.query(STAFF_OWNER_SQL.insertInvitation, [randomUUID(), a.id, mine, hashInvitationCode(`third-${suffix}`), new Date(Date.now() + 3_600_000)]), /org_staff_invitations_open_idx/, 'one open invitation per member');
+    const loginId = mine.toUpperCase();
+    assert.equal(await store.acceptInvitation({ organizationLoginId: loginId, staffId: 'IT-A', codeHash: hashInvitationCode(`IT-A-${suffix}`), passwordHash: '!x', now: new Date() }), false, 'a revoked code is refused');
+    assert.equal(await store.acceptInvitation({ organizationLoginId: loginId, staffId: 'IT-A', codeHash: hashInvitationCode(`new-${suffix}`), passwordHash: '!x', now: new Date() }), true);
+    const states = (await db.query(STAFF_OWNER_SQL.invitations, [mine, 'all', 10, 0])).rows.filter((row: { member_id: string }) => row.member_id === a.id).map((row: { state: string }) => row.state).sort();
+    assert.deepEqual(states, ['accepted', 'revoked']);
+    assert.equal((await db.query(STAFF_OWNER_SQL.invitations, [other, 'all', 10, 0])).rows.some((row: { member_id: string }) => row.member_id === a.id), false, 'isolation');
+
+    // Owner suspension: only an active member; reactivation only if activated before (Q115 stays with the Super Admin).
+    const version = Number((await db.query(STAFF_OWNER_SQL.lockMember.replace(' FOR UPDATE', ''), [a.id, mine])).rows[0].version);
+    assert.equal((await db.query(STAFF_OWNER_SQL.suspend, [a.id, mine, version, 'IT reason'])).rows.length, 0, 'an accepted but not activated member cannot be suspended');
+    assert.equal((await db.query(STAFF_OWNER_SQL.reactivate, [a.id, mine, version])).rows.length, 0, 'nor reactivated into active');
+    await assert.rejects(db.query("UPDATE org_staff_members SET status = 'suspended' WHERE id = $1", [a.id]), /org_staff_members_lifecycle_check/);
+    await q("UPDATE org_staff_members SET status = 'active', verified_at = now(), activated_at = now(), activated_by = $2 WHERE id = $1", [a.id, mine]);
+    const suspended = (await db.query(STAFF_OWNER_SQL.suspend, [a.id, mine, version, 'IT reason'])).rows[0];
+    assert.ok(suspended);
+    assert.equal((await db.query(STAFF_OWNER_SQL.suspend, [a.id, other, suspended.version, 'IT reason'])).rows.length, 0, 'isolation');
+    const back = (await db.query(STAFF_OWNER_SQL.reactivate, [a.id, mine, suspended.version])).rows[0];
+    const removed = (await db.query(STAFF_OWNER_SQL.remove, [a.id, mine, back.version, 'IT left'])).rows[0];
+    assert.ok(removed);
+    await invite(mine, 'IT-F', { email: 'it.a@example.invalid', mobile: '9826012345' });
+
+    // Custom roles: catalogue-shaped permissions; assignment stays inside the organization.
+    const role = randomUUID();
+    await db.query(STAFF_OWNER_SQL.insertRole, [role, mine, 'IT exam desk', '', ['exams.view', 'exams.manage']]);
+    for (const permissions of [[], ['EXAMS.VIEW'], ['exams view'], ['exams.view;drop']]) {
+      await assert.rejects(db.query(STAFF_OWNER_SQL.insertRole, [randomUUID(), mine, `IT bad ${permissions.length}${String(permissions[0] ?? '').length}`, '', permissions]), /org_staff_custom_roles_permissions_check/, JSON.stringify(permissions));
+    }
+    const f = (await db.query("SELECT id FROM org_staff_members WHERE organization_id = $1 AND staff_id = 'IT-F'", [mine])).rows[0].id;
+    await store.setMemberRoles(mine, f, ['viewer'], mine, [role]);
+    assert.equal((await db.query(STAFF_OWNER_SQL.roleAssignments, [role, mine])).rows[0].n, 1);
+    const e = (await db.query("SELECT id FROM org_staff_members WHERE organization_id = $1 AND staff_id = 'IT-E'", [other])).rows[0].id;
+    await assert.rejects(store.setMemberRoles(other, e, [], other, [role]), /not found in your organization/);
+    for (const sql of ['DELETE FROM org_staff_custom_roles WHERE id = $1', 'DELETE FROM org_staff_departments WHERE id = $1', 'DELETE FROM org_staff_member_custom_roles WHERE custom_role_id = $1']) await assert.rejects(db.query(sql, [role]), /permission denied/, sql);
+
+    // Departments: moving staff on deactivation; heads from the same organization only.
+    assert.equal((await db.query(STAFF_OWNER_SQL.departmentMembers, [dept, mine])).rows[0].n, 0, 'the removed member no longer counts');
+    await assert.rejects(db.query(STAFF_OWNER_SQL.insertDepartment, [randomUUID(), other, 'IT other', '', f]), /org_staff_departments_head_fk/);
+    const overview = (await db.query(STAFF_OWNER_SQL.stats, [mine])).rows[0];
+    assert.deepEqual([overview.total, overview.active, overview.assigned], [1, 0, 1]);
+    const events = await db.query(STAFF_OWNER_SQL.activity, [mine, ['member.invited', 'member.roles_changed'], null, 20, 0]);
+    assert.ok(events.rows.length >= 2);
+    assert.equal(JSON.stringify(events.rows).includes(`new-${suffix}`), false, 'no invitation code in the activity');
+  } finally {
+    await q('DELETE FROM org_staff_member_custom_roles WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM org_staff_member_roles WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM org_staff_custom_roles WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM org_staff_invitations WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('UPDATE org_staff_departments SET head_member_id = NULL WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('UPDATE org_staff_members SET department_id = NULL WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM org_staff_departments WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM org_staff_sessions WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM org_staff_members WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('ALTER TABLE org_staff_audit_events DISABLE TRIGGER org_staff_audit_events_append_only');
+    await q('DELETE FROM org_staff_audit_events WHERE organization_id = ANY($1)', [[mine, other]]);
+    await q('ALTER TABLE org_staff_audit_events ENABLE TRIGGER org_staff_audit_events_append_only');
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('ATTENDANCE: marks are append-only; current status is the latest mark per exam and roll; figures, history and admit-card lookups stay in one Institute (eltnoy_app)', { skip }, async () => {
+  const { ATTENDANCE_SQL } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-at-a-${suffix}`, `it-at-b-${suffix}`];
+  const [exam, otherExam] = [randomUUID(), randomUUID()];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT attendance institute', 'center', '!synthetic')", [id]);
+  try {
+    for (const [id, owner, code] of [[exam, mine, `IT-AT-${suffix}`], [otherExam, other, `IT-AT2-${suffix}`]]) {
+      await db.query(`INSERT INTO institute_exams (id, institute_id, exam_code, title, category, mode, eligibility, app_open_date, app_close_date, exam_date, duration_minutes, lifecycle_status)
+        VALUES ($1, $2, $3, 'IT Attendance exam', 'Other', 'Offline', 'Synthetic', '2027-01-01', '2027-01-10', '2027-01-20', 60, 'approved')`, [id, owner, code]);
+    }
+    await db.query(`INSERT INTO institute_hall_tickets (id, institute_id, exam_id, roll_number, candidate_name, exam_date, qr_token_hash) VALUES ($1, $2, $3, 'IT-R1', 'IT Komal', '2027-01-20', $4)`, [randomUUID(), mine, exam, 'b'.repeat(64)]);
+    const markAt = (roll: string, status: string, at: string, owner = mine, examId = exam, session = 'Morning') => db.query(
+      `INSERT INTO institute_attendance_logs (id, institute_id, exam_id, roll_number, candidate_name, center_name, session_name, status, source, reason, actor_id, created_at)
+       VALUES ($1, $2, $3, $4, 'IT Candidate', 'Main Center', $5, $6, 'manual', 'IT reason', $2, $7)`, [randomUUID(), owner, examId, roll, session, status, at]);
+    await markAt('IT-R1', 'absent', '2025-11-20T04:00:00Z');
+    await markAt('IT-R1', 'present', '2025-11-20T05:00:00Z');
+    await markAt('IT-R2', 'late', '2025-11-20T05:00:00Z', mine, exam, 'Evening');
+    await markAt('IT-R3', 'exception', '2025-03-30T05:00:00Z');
+    await markAt('IT-X1', 'present', '2025-11-20T05:00:00Z', other, otherExam);
+    for (const sql of ['UPDATE institute_attendance_logs SET status = $2 WHERE institute_id = $1', 'DELETE FROM institute_attendance_logs WHERE institute_id = $1 AND $2::text IS NOT NULL']) {
+      await assert.rejects(db.query(sql, [mine, 'absent']), /permission denied/, sql);
+    }
+    const all = (await db.query(ATTENDANCE_SQL.totals, [mine, null, null, null])).rows[0];
+    assert.deepEqual([all.total, all.present, all.absent, all.late, all.exception, all.attended], [3, 1, 0, 1, 1, 2], 'one current status per candidate; the replaced absence is history');
+    const year = (await db.query(ATTENDANCE_SQL.totals, [mine, exam, '2025-04-01', '2026-04-01'])).rows[0];
+    assert.equal(year.total, 2, 'the March 2025 mark belongs to academic year 2024-25');
+    const sessions = (await db.query(ATTENDANCE_SQL.bySession, [mine, null, '2025-04-01', '2026-04-01'])).rows.map((row: { name: string; total: number; attended: number }) => [row.name, row.total, row.attended]);
+    assert.deepEqual(sessions, [['Evening', 1, 1], ['Morning', 1, 1]]);
+    const byExam = (await db.query(ATTENDANCE_SQL.byExam, [mine, null, null, null])).rows;
+    assert.deepEqual([byExam.length, byExam[0].registered, byExam[0].total], [1, 1, 3]);
+    const current = (await db.query(ATTENDANCE_SQL.records, [mine, null, null, null, 'current', null, 'all', null, null, 20, 0])).rows;
+    const history = (await db.query(ATTENDANCE_SQL.records, [mine, null, null, null, 'history', null, 'all', null, null, 20, 0])).rows;
+    assert.deepEqual([current.length, history.length, history.filter((row: { is_current: boolean }) => !row.is_current).map((row: { status: string }) => row.status)], [3, 4, ['absent']]);
+    assert.equal((await db.query(ATTENDANCE_SQL.recordsTotal, [mine, null, null, null, 'history', '%it-r1%', 'all', null, null])).rows[0].total, 2);
+    assert.equal((await db.query(ATTENDANCE_SQL.records, [other, null, null, null, 'history', null, 'all', null, null, 20, 0])).rows.length, 1, 'isolation');
+    assert.equal((await db.query(ATTENDANCE_SQL.ticket, [mine, exam, 'IT-R1'])).rows[0].candidate_name, 'IT Komal');
+    assert.equal((await db.query(ATTENDANCE_SQL.ticket, [other, exam, 'IT-R1'])).rows.length, 0, 'isolation');
+    assert.equal((await db.query(ATTENDANCE_SQL.current, [mine, exam, 'IT-R1'])).rows[0].status, 'present');
+    assert.equal((await db.query(ATTENDANCE_SQL.exam, [exam, other])).rows.length, 0, 'isolation');
+    assert.equal((await db.query(ATTENDANCE_SQL.export, [mine, exam, null, null])).rows.length, 3);
+    assert.ok((await db.query(ATTENDANCE_SQL.years, [mine])).rows.map((row: { start_year: number }) => row.start_year).includes(2024));
+    await db.query('BEGIN');
+    await db.query(ATTENDANCE_SQL.lock, [mine, exam, 'IT-R1']);
+    await db.query('COMMIT');
+  } finally {
+    await q('DELETE FROM institute_attendance_logs WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_hall_tickets WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_exams WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('SETTINGS & SUPPORT: certificates revoke-only and final, compliance and support history append-only, document decisions checked, everything Institute-scoped (eltnoy_app)', { skip }, async () => {
+  const { SETTINGS_SQL, loadSettingsOverview, APPLY_IDENTITY_CHANGE_SQL } = await import('./instituteSettings.js');
+  const { DOCUMENT_DECISION_SQL } = await import('./institutionDocuments.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other, admin] = [`it-st-a-${suffix}`, `it-st-b-${suffix}`, `it-st-sa-${suffix}`];
+  await q("INSERT INTO users (id, login_id, display_name, role, password_hash, account_status) VALUES ($1, upper($1), 'IT settings institute', 'center', '!synthetic', 'approved'), ($2, upper($2), 'IT other institute', 'center', '!synthetic', 'approved')", [mine, other]);
+  await q("INSERT INTO users (id, login_id, display_name, role, password_hash, is_super_admin) VALUES ($1, upper($1), 'IT super admin', 'official', '!synthetic', true)", [admin]);
+  try {
+    // Certificates: one valid per institute; details immutable; revocation needs a reason and is final; no delete.
+    const certificate = randomUUID();
+    const code = `ELT-CERT-2026-${suffix.toUpperCase().replace(/[^0-9A-F]/g, 'A').padEnd(10, '0').slice(0, 10)}`;
+    await db.query(SETTINGS_SQL.insertCertificate, [certificate, code, mine, 'IT settings institute', mine.toUpperCase(), admin, '2027-12-31']);
+    await assert.rejects(db.query(SETTINGS_SQL.insertCertificate, [randomUUID(), code.replace(/.$/, 'F'), mine, 'IT settings institute', mine.toUpperCase(), admin, '2027-12-31']), /one_valid/, 'one valid certificate per institute');
+    await assert.rejects(db.query('UPDATE institute_verification_certificates SET valid_till = $2 WHERE id = $1', [certificate, '2030-01-01']), /permission denied/);
+    await assert.rejects(db.query("UPDATE institute_verification_certificates SET status = 'revoked', revoked_at = now(), revoked_by = $2, revoke_reason = 'short' WHERE id = $1", [certificate, admin]), /check/i, 'a reason is required');
+    assert.equal((await db.query(SETTINGS_SQL.revokeCertificate, [certificate, admin, 'IT: registration withdrawn'])).rowCount, 1);
+    await assert.rejects(db.query("UPDATE institute_verification_certificates SET status = 'valid', revoked_at = NULL, revoked_by = NULL, revoke_reason = '' WHERE id = $1", [certificate]), /final/);
+    await assert.rejects(db.query('DELETE FROM institute_verification_certificates WHERE id = $1', [certificate]), /permission denied/);
+    assert.equal((await db.query(SETTINGS_SQL.publicCertificate, [code])).rows[0].status, 'revoked');
+    assert.equal((await db.query(SETTINGS_SQL.certificateForInstitute, [certificate, other])).rows.length, 0, 'isolation');
+
+    // Compliance: insert-only; latest per category is current.
+    await db.query(SETTINGS_SQL.insertCompliance, [randomUUID(), mine, 'data_privacy', 'pending', null, 'IT: evidence requested', admin]);
+    await db.query(SETTINGS_SQL.insertCompliance, [randomUUID(), mine, 'data_privacy', 'compliant', '2027-12-31', 'IT: evidence reviewed', admin]);
+    await assert.rejects(db.query(SETTINGS_SQL.insertCompliance, [randomUUID(), mine, 'data_privacy', 'pending', '2027-12-31', 'IT: wrong shape here', admin]), /check/i);
+    await assert.rejects(db.query("UPDATE institute_compliance_records SET status = 'rejected' WHERE institute_id = $1", [mine]), /permission denied/);
+    assert.deepEqual((await db.query(SETTINGS_SQL.compliance, [mine])).rows.map((r: { category: string; status: string }) => [r.category, r.status]), [['data_privacy', 'compliant']]);
+    assert.equal((await db.query(SETTINGS_SQL.compliance, [other])).rows.length, 0, 'isolation');
+
+    // Support: ticket, conversation, status; messages append-only; codes unique; other institute sees nothing.
+    const ticket = randomUUID();
+    await db.query(SETTINGS_SQL.insertTicket, [ticket, mine, `SUP-IT-${suffix}`, 'Verification', 'IT verification update', 'IT description of the request', 'medium']);
+    await assert.rejects(db.query(SETTINGS_SQL.insertTicket, [randomUUID(), other, `SUP-IT-${suffix}`, 'Other', 'IT duplicate code', 'IT description of the request', 'low']), /duplicate key/);
+    await assert.rejects(db.query(SETTINGS_SQL.insertTicket, [randomUUID(), mine, `SUP-IT2-${suffix}`, 'Gossip', 'IT bad category', 'IT description of the request', 'low']), /check/i);
+    await db.query(SETTINGS_SQL.insertMessage, [randomUUID(), ticket, mine, 'reply', 'institute', mine, 'IT institute reply', null]);
+    await db.query(SETTINGS_SQL.insertMessage, [randomUUID(), ticket, mine, 'status', 'support', admin, '', 'resolved']);
+    await assert.rejects(db.query(SETTINGS_SQL.insertMessage, [randomUUID(), ticket, mine, 'status', 'institute', mine, '', 'closed']), /check/i, 'only support sets a status');
+    await assert.rejects(db.query(SETTINGS_SQL.insertMessage, [randomUUID(), ticket, other, 'reply', 'institute', other, 'IT cross-institute reply', null]), /foreign key/i, 'a message stays with its ticket\'s institute');
+    await assert.rejects(db.query("UPDATE institute_support_messages SET body = 'x' WHERE ticket_id = $1", [ticket]), /permission denied/);
+    await assert.rejects(db.query("UPDATE institute_support_tickets SET description = 'x' WHERE id = $1", [ticket]), /permission denied/);
+    await db.query(SETTINGS_SQL.setTicketStatus, [ticket, 'resolved', 'high']);
+    await assert.rejects(db.query(SETTINGS_SQL.setTicketStatus, [ticket, 'pending', 'high']), /check/i, 'the old pending status is gone');
+    assert.equal((await db.query(SETTINGS_SQL.messages, [ticket, mine])).rows.length, 2);
+    assert.equal((await db.query(SETTINGS_SQL.ticketForInstitute, [ticket, other])).rows.length, 0, 'isolation');
+    assert.equal((await db.query(SETTINGS_SQL.tickets, [other, null, null])).rows.length, 0, 'isolation');
+    assert.deepEqual((await db.query(SETTINGS_SQL.tickets, [mine, null, null])).rows.map((r: { reply_count: number; last_reply_side: string }) => [r.reply_count, r.last_reply_side]), [[1, 'institute']]);
+
+    // Document decisions in the review history: shape checked; still append-only.
+    const [documentId, versionId] = [randomUUID(), randomUUID()];
+    const { DOCUMENT_UPLOAD_SQL } = await import('./institutionDocuments.js');
+    assert.equal((await db.query(DOCUMENT_UPLOAD_SQL.latestCycle, [mine])).rows.length, 0, 'a legacy institute without a cycle');
+    const cycle = randomUUID();
+    await db.query(DOCUMENT_UPLOAD_SQL.recoveryCycle, [cycle, mine]);
+    assert.equal((await db.query(DOCUMENT_UPLOAD_SQL.latestCycle, [mine])).rows[0].id, cycle);
+    await db.query("INSERT INTO institution_documents (id, institution_id, category, submission_cycle_id) VALUES ($1, $2, 'Institution Recognition Certificate', $3)", [documentId, mine, cycle]);
+    await db.query(`INSERT INTO institution_document_versions (id, document_id, institution_id, category, version_number, storage_key, detected_media_type, file_size_bytes, content_sha256, uploaded_by)
+      VALUES ($1, $2, $3, 'Institution Recognition Certificate', 1, $4, 'application/pdf', 100, $5, $3)`, [versionId, documentId, mine, randomUUID(), 'c'.repeat(64)]);
+    await assert.rejects(db.query("INSERT INTO institution_documents (id, institution_id, category, submission_cycle_id) VALUES ($1, $2, 'Bank Statement', $3)", [randomUUID(), mine, cycle]), /check/i);
+    await assert.rejects(db.query(DOCUMENT_DECISION_SQL.insert, [randomUUID(), versionId, mine, admin, 'short', 'rejected', null]), /check/i, 'rejection needs 10 characters');
+    await assert.rejects(db.query(DOCUMENT_DECISION_SQL.insert, [randomUUID(), versionId, mine, admin, 'IT reason ok', 'under_review', '2030-01-01']), /check/i, 'only verified has a valid-till date');
+    await db.query(DOCUMENT_DECISION_SQL.insert, [randomUUID(), versionId, mine, admin, 'IT check started', 'under_review', null]);
+    await db.query(DOCUMENT_DECISION_SQL.insert, [randomUUID(), versionId, mine, admin, 'IT verified copy', 'verified', '2030-01-01']);
+    assert.equal((await db.query(DOCUMENT_DECISION_SQL.currentDecision, [versionId])).rows[0].decision, 'verified');
+    await assert.rejects(db.query("UPDATE institution_document_review_history SET decision = 'rejected' WHERE version_id = $1", [versionId]), /permission denied|append-only/);
+
+    // Identity: applied through the approval upsert; COALESCE keeps absent fields.
+    {
+      await db.query(APPLY_IDENTITY_CHANGE_SQL, [mine, 'IT Govt. Recognized', 'IT Board', '2021-01-10', null, null, 'change-it-1']);
+      await db.query(APPLY_IDENTITY_CHANGE_SQL, [mine, null, null, null, 'IT Principal', null, 'change-it-2']);
+      const profile = (await db.query('SELECT institute_type, recognition_authority, authorized_person_name, source_change_id FROM institute_identity_profiles WHERE institute_id = $1', [mine])).rows[0];
+      assert.deepEqual([profile.institute_type, profile.recognition_authority, profile.authorized_person_name, profile.source_change_id], ['IT Govt. Recognized', 'IT Board', 'IT Principal', 'change-it-2']);
+    }
+
+    // The whole overview reads only this institute's rows.
+    const overview = await loadSettingsOverview(db, mine, new Date('2026-11-29T06:00:00Z'));
+    const recognition = overview.documents.find((d) => d.category === 'Institution Recognition Certificate')!;
+    assert.deepEqual([recognition.status, recognition.validTill], ['verified', '2030-01-01']);
+    assert.deepEqual([overview.certificates.length, overview.certificates[0].status, overview.verification.verificationId], [1, 'revoked', null]);
+    assert.equal(overview.compliance.items.find((i) => i.category === 'data_privacy')!.status, 'compliant');
+    const others = await loadSettingsOverview(db, other, new Date('2026-11-29T06:00:00Z'));
+    assert.ok(others.documents.every((d) => d.status === 'not_uploaded') && others.certificates.length === 0, 'isolation');
+
+    // Support settings: one row, https links only.
+    await assert.rejects(db.query(SETTINGS_SQL.upsertSupportSettings, ['support@eltnoy.com', '', 'http://insecure.test', '', '', admin]), /check/i);
+    assert.equal((await db.query(SETTINGS_SQL.supportSettings)).rows.length, 1);
+  } finally {
+    await q('BEGIN');
+    await q("SET LOCAL session_replication_role = 'replica'");
+    for (const sql of ['DELETE FROM institute_support_messages WHERE institute_id = ANY($1)', 'DELETE FROM institute_support_tickets WHERE institute_id = ANY($1)',
+      'DELETE FROM institute_verification_certificates WHERE institute_id = ANY($1)', 'DELETE FROM institute_compliance_records WHERE institute_id = ANY($1)',
+      'DELETE FROM institute_identity_profiles WHERE institute_id = ANY($1)', 'DELETE FROM institution_document_review_history WHERE institution_id = ANY($1)',
+      'DELETE FROM institution_document_versions WHERE institution_id = ANY($1)', 'DELETE FROM institution_documents WHERE institution_id = ANY($1)', 'DELETE FROM institution_submission_cycles WHERE institution_id = ANY($1)', 'DELETE FROM users WHERE id = ANY($1)']) {
+      await q(sql, [[mine, other, admin]]);
+    }
+    await q('COMMIT');
     await end();
   }
 });

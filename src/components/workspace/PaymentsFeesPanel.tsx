@@ -31,11 +31,9 @@ export const PaymentsFeesPanel: React.FC = () => {
   };
 
   return (
-    <section className="space-y-4" aria-labelledby="payments-heading">
+    <section className="space-y-4" aria-label="Payments & Fees">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-slate-500">Institute Workspace › Payments & Fees</p>
-          <h2 id="payments-heading" className="text-2xl font-black text-[#0B2E59]">Payments & Fees</h2>
           <p className="text-sm text-slate-600">Examination fees, wallet, withdrawals and financial reports.</p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -49,7 +47,7 @@ export const PaymentsFeesPanel: React.FC = () => {
             <>
               <label className="text-xs font-bold text-slate-700">From<input type="date" className={`${selectClass} mt-1`} value={custom.from} max={custom.to} onChange={(event) => setCustom({ ...custom, from: event.target.value })} /></label>
               <label className="text-xs font-bold text-slate-700">To<input type="date" className={`${selectClass} mt-1`} value={custom.to} min={custom.from} onChange={(event) => setCustom({ ...custom, to: event.target.value })} /></label>
-              <button type="button" disabled={!custom.from || !custom.to || custom.from > custom.to} onClick={() => setRange(custom)} className="rounded-lg bg-[#0B2E59] px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Apply</button>
+              <button type="button" disabled={!custom.from || !custom.to || custom.from > custom.to} onClick={() => setRange(custom)} className="rounded-lg bg-eltnoy-navy-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Apply</button>
             </>
           )}
           <button type="button" onClick={overview.reload} aria-label="Refresh payments" className="rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 hover:bg-slate-50">

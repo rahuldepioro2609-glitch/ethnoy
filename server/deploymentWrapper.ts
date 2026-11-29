@@ -54,6 +54,8 @@ export const OPTIONAL_COMPOSE_VARIABLES = [
   'AUTH_EMAIL_DAILY_MAX_UNVERIFIED_SENDS', 'AUTH_EMAIL_UNVERIFIED_DESTINATION_MAX_SENDS', 'AUTH_EMAIL_UNVERIFIED_DESTINATION_WINDOW_SECONDS',
   'DATABASE_POOL_SIZE', 'ELTNOY_ADMIN_HOSTNAME', 'ELTNOY_EXAM_HOSTNAME', 'ELTNOY_INSTITUTION_HOSTNAME',
   'ELTNOY_MARKETING_HOSTNAME', 'ONLINE_EXAM_RECOVERY_SINCE',
+  // Settings & Support: operator switch for Institute document uploads and support attachments (both API services).
+  'INSTITUTION_DOCUMENT_UPLOADS',
 ] as const;
 
 /** Every variable docker-compose.yml interpolates (kept equal to the file by a static test). */

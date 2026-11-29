@@ -29,7 +29,7 @@ interface Counts { total: number; pending: number; verified: number; rejected: n
 interface SearchResponse { applications: ApplicationRow[]; total: number; page: number; pageSize: number; counts: Counts }
 interface ExamOption { id: string; exam_code: string; title: string; lifecycle_status: string }
 
-const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100';
+const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100';
 const errorText = (error: unknown) => (error instanceof ApiError || error instanceof Error ? error.message : 'The request could not be completed.');
 const emptyForm = { examId: '', candidateName: '', candidateEmail: '', candidateMobile: '', paymentStatus: 'unpaid' };
 
@@ -113,18 +113,16 @@ export const ApplicationsPanel: React.FC = () => {
   const formValid = form.candidateName.trim().length >= 2;
 
   return (
-    <section className="space-y-4" aria-labelledby="applicants-heading">
+    <section className="space-y-4" aria-label="Applicants & Verification">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-slate-500">Institute Workspace › Applicants & Verification</p>
-          <h2 id="applicants-heading" className="text-2xl font-black text-[#0B2E59]">Applicants & Verification</h2>
           <p className="text-sm text-slate-600">Manage applications and approve, return or reject candidates for your examinations.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={() => { page.reload(); exams.reload(); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50" aria-label="Refresh applications">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" /><span className="hidden sm:inline">Refresh</span>
           </button>
-          <button type="button" onClick={() => { setShowForm(!showForm); setFormError(null); }} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600">
+          <button type="button" onClick={() => { setShowForm(!showForm); setFormError(null); }} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600">
             <Plus className="h-4 w-4" aria-hidden="true" />{showForm ? 'Close form' : 'Record an application'}
           </button>
         </div>
@@ -139,7 +137,7 @@ export const ApplicationsPanel: React.FC = () => {
           <label className="text-xs font-bold text-slate-700">Mobile<input inputMode="tel" className={`${inputClass} mt-1`} value={form.candidateMobile} onChange={(event) => setForm({ ...form, candidateMobile: event.target.value })} maxLength={20} placeholder="10-digit mobile" /></label>
           <label className="text-xs font-bold text-slate-700">Fee<select className={`${inputClass} mt-1`} value={form.paymentStatus} onChange={(event) => setForm({ ...form, paymentStatus: event.target.value })}><option value="unpaid">Unpaid</option><option value="waived">Fee waived</option></select></label>
           {formError && <p role="alert" className="text-sm text-rose-800 sm:col-span-2 lg:col-span-5">{formError}</p>}
-          <div className="sm:col-span-2 lg:col-span-5"><button type="submit" disabled={saving || !formValid} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save application'}</button></div>
+          <div className="sm:col-span-2 lg:col-span-5"><button type="submit" disabled={saving || !formValid} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save application'}</button></div>
         </form>
       )}
 
@@ -158,7 +156,7 @@ export const ApplicationsPanel: React.FC = () => {
         </div>
         <div className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm sm:grid-cols-4" aria-live="polite">
           <SummaryCard label="Total applications" value={counts?.total ?? null} tone="bg-blue-50 text-blue-700" icon={<Users className="h-5 w-5" />} />
-          <SummaryCard label="Verified" value={counts?.verified ?? null} tone="bg-emerald-600 text-white" icon={<CheckCircle2 className="h-5 w-5" />} />
+          <SummaryCard label="Verified" value={counts?.verified ?? null} tone="bg-brand-600 text-white" icon={<CheckCircle2 className="h-5 w-5" />} />
           <SummaryCard label="Pending" value={counts?.pending ?? null} tone="bg-amber-400 text-white" icon={<Clock3 className="h-5 w-5" />} />
           <SummaryCard label="Rejected" value={counts?.rejected ?? null} tone="bg-rose-600 text-white" icon={<XCircle className="h-5 w-5" />} />
         </div>
@@ -172,7 +170,7 @@ export const ApplicationsPanel: React.FC = () => {
             const active = query.status === tab.key;
             return (
               <button key={tab.key} type="button" role="tab" aria-selected={active} onClick={() => set({ status: tab.key })}
-                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-3 text-sm font-semibold ${active ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+                className={`flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-3 text-sm font-semibold ${active ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
                 <span aria-hidden="true">{tab.icon}</span>{tab.label}{counts && <span className="text-slate-500">({tab.count(counts).toLocaleString('en-IN')})</span>}
               </button>
             );
@@ -223,7 +221,7 @@ export const ApplicationsPanel: React.FC = () => {
         {data && data.applications.length === 0 && (
           <div className="p-8 text-center text-sm text-slate-600">
             {filtersActive ? (
-              <>No applications match these filters. <button type="button" className="font-bold text-emerald-800 underline" onClick={() => { setSearchText(''); setQuery((current) => ({ ...current, status: 'all', payment: 'all', search: '', page: 1 })); }}>Clear filters</button></>
+              <>No applications match these filters. <button type="button" className="font-bold text-brand-800 underline" onClick={() => { setSearchText(''); setQuery((current) => ({ ...current, status: 'all', payment: 'all', search: '', page: 1 })); }}>Clear filters</button></>
             ) : (
               <>No applications yet{selectedExam ? ' for this examination' : ''}. Use “Record an application” to add one your institute received.</>
             )}
@@ -280,7 +278,7 @@ export const ApplicationsPanel: React.FC = () => {
                 ? <span key={`gap-${index}`} className="px-1 text-slate-400" aria-hidden="true">…</span>
                 : (
                   <button key={item} type="button" aria-current={item === data.page ? 'page' : undefined} disabled={loading} onClick={() => setQuery((current) => ({ ...current, page: item }))}
-                    className={`min-w-9 rounded-lg px-2.5 py-1.5 text-sm font-bold ${item === data.page ? 'bg-emerald-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{item}</button>
+                    className={`min-w-9 rounded-lg px-2.5 py-1.5 text-sm font-bold ${item === data.page ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{item}</button>
                 ))}
               <button type="button" aria-label="Next page" disabled={data.page >= pages || loading} onClick={() => setQuery((current) => ({ ...current, page: current.page + 1 }))} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
             </div>

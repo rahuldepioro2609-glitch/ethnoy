@@ -173,7 +173,7 @@ test('tenant isolation: an Owner can never see or change another organization\'s
   }
 });
 
-test('Q117 roles: the Owner assigns only the six approved templates; custom roles are unavailable (D-08)', async () => {
+test('Q117 roles: the Owner assigns only the six approved templates here; custom roles come from the approved catalogue (2026-11-29)', async () => {
   const { base, server, store } = await setup();
   try {
     const { member } = await invite(base, OWNER_A, 'st-0008');
@@ -185,8 +185,8 @@ test('Q117 roles: the Owner assigns only the six approved templates; custom role
     }
     const listing = await call(base, 'GET', '/api/center/staff', { surface: 'institution', cookie: portal(OWNER_A) });
     assert.deepEqual((listing.body.roleTemplates as Array<{ code: string }>).map((r) => r.code).sort(), ['application_manager', 'finance_viewer', 'invigilator', 'reviewer', 'verifier', 'viewer']);
-    assert.equal((listing.body.customRoles as { available: boolean }).available, false);
-    assert.equal((listing.body.suspensionAndRemoval as { available: boolean }).available, false, 'Q115 gap');
+    assert.equal((listing.body.customRoles as { available: boolean }).available, true);
+    assert.equal((listing.body.suspensionAndRemoval as { available: boolean }).available, true, 'Owner may suspend and remove (2026-11-29)');
     const event = store.audit.find((entry) => entry.action === 'member.roles_changed')!;
     assert.deepEqual(event.details.after, ['viewer', 'finance_viewer']);
   } finally {
@@ -253,6 +253,26 @@ test('Organization Staff can never gain Platform Staff access, and the reverse',
     // An org-staff token replayed as a Platform Staff token is unknown there.
     assert.equal((await call(server.url, 'GET', '/api/platform-staff/auth/me', { surface: 'admin', cookie: `${platform.PLATFORM_STAFF_COOKIE}=${orgToken}` })).status, 401);
     assert.equal((await call(server.url, 'GET', '/api/admin/platform-staff', { surface: 'admin', cookie: `${ORG_STAFF_COOKIE}=${orgToken}` })).status, 401);
+  } finally {
+    await server.close();
+  }
+});
+
+test('Staff & Roles invite (2026-11-29): contact, designation and roles in one step; Staff ID generated when blank; nothing is claimed as sent', async () => {
+  const { base, server, store } = await setup();
+  try {
+    const result = await call(base, 'POST', '/api/center/staff/invitations', { surface: 'institution', cookie: portal(OWNER_A), body: { displayName: 'Synthetic Verifier', email: 'Verifier@Example.invalid', mobile: '+91 98260 12345', designation: 'Verification Officer', roleCodes: ['verifier'] } });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const member = result.body.member as { staffId: string; roles: string[]; status: string };
+    assert.match(member.staffId, /^STF-[0-9A-F]{8}$/);
+    assert.deepEqual([member.roles, member.status], [['verifier'], 'invited'], 'an invitation never activates anyone');
+    assert.deepEqual(result.body.delivery, { sent: false, method: 'manual', reason: 'No email or SMS service is approved for staff invitations. Give this code to the staff member yourself.' });
+    assert.equal(JSON.stringify(store.audit).includes(String(result.body.invitationCode)), false, 'the code is never logged');
+    for (const body of [{ displayName: 'X Member', mobile: '12345' }, { displayName: 'X Member', email: 'not-an-email' }, { displayName: 'X Member', roleCodes: ['super_admin'] }, { displayName: 'X Member', customRoleIds: ['not-a-uuid'] }]) {
+      assert.equal((await call(base, 'POST', '/api/center/staff/invitations', { surface: 'institution', cookie: portal(OWNER_A), body })).status, 400, JSON.stringify(body));
+    }
+    const custom = await call(base, 'POST', '/api/center/staff/invitations', { surface: 'institution', cookie: portal(OWNER_A), body: { displayName: 'X Member', customRoleIds: ['00000000-0000-4000-8000-000000000001'] } });
+    assert.equal(custom.status, 404, 'a custom role from no organization is refused');
   } finally {
     await server.close();
   }

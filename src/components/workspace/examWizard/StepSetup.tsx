@@ -111,7 +111,7 @@ export const StepSetup: React.FC<{ draft: WizardDraft; update: (change: Partial<
               let label = DOCUMENT_KIND_LABEL[newKind];
               for (let n = 2; used.has(label.toLowerCase()); n += 1) label = `${DOCUMENT_KIND_LABEL[newKind]} ${n}`;
               onChange({ ...config, documents: [...config.documents, { kind: newKind, label, required: false, formats: ['pdf', 'jpg', 'png'], maxSizeKb: 1024, description: '' }] });
-            }} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+            }} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50">
               <Plus className="h-4 w-4" aria-hidden="true" />Add document
             </button>
           </div>

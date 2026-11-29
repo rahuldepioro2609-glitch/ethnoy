@@ -54,13 +54,13 @@ export const QuestionSetsTab: React.FC<{ refreshKey: number; createRequested: bo
           ))}
         </div>
         <label className="min-w-[200px] flex-1 text-xs font-bold text-slate-700">Search<div className="relative mt-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" /><input type="search" maxLength={100} className={`${selectClass} pl-9`} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Set name or description" /></div></label>
-        <button type="button" onClick={() => { setForm({ name: '', description: '' }); setMessage(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white"><FolderPlus className="h-4 w-4" aria-hidden="true" />Create question set</button>
+        <button type="button" onClick={() => { setForm({ name: '', description: '' }); setMessage(null); }} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white"><FolderPlus className="h-4 w-4" aria-hidden="true" />Create question set</button>
       </div>
       {form && (
         <div className="grid gap-2 border-b border-slate-100 bg-emerald-50/40 p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]" aria-label="New question set">
           <label className="text-xs font-bold text-slate-700">Name<span className="text-rose-600">*</span><input autoFocus className={`${selectClass} mt-1`} maxLength={120} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Biology – cells, set A" /></label>
           <label className="text-xs font-bold text-slate-700">Description<input className={`${selectClass} mt-1`} maxLength={500} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Optional" /></label>
-          <div className="flex items-end gap-2"><button type="button" disabled={busy || form.name.trim().length < 3} onClick={() => void create()} className="rounded-lg bg-[#0B2E59] px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Creating…' : 'Create'}</button><button type="button" onClick={() => setForm(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">Cancel</button></div>
+          <div className="flex items-end gap-2"><button type="button" disabled={busy || form.name.trim().length < 3} onClick={() => void create()} className="rounded-lg bg-eltnoy-navy-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Creating…' : 'Create'}</button><button type="button" onClick={() => setForm(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">Cancel</button></div>
           <p className="text-xs text-slate-500 sm:col-span-3">A set groups questions ELTNOY has approved, for example by subject or topic, to build papers from later.</p>
         </div>
       )}
@@ -72,7 +72,7 @@ export const QuestionSetsTab: React.FC<{ refreshKey: number; createRequested: bo
           <ul className="grid gap-3 md:grid-cols-2">
             {data.sets.map((set) => (
               <li key={set.id}>
-                <button type="button" onClick={() => setOpenId(set.id)} className="h-full w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-emerald-300 hover:bg-emerald-50/30">
+                <button type="button" onClick={() => setOpenId(set.id)} className="h-full w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-brand-300 hover:bg-brand-50/30">
                   <span className="flex flex-wrap items-center gap-2"><span className="font-extrabold text-slate-900">{set.name}</span><span className="font-mono text-xs text-slate-500">{set.set_code}</span>{set.status === 'archived' && <Badge tone="slate">Archived</Badge>}</span>
                   {set.description && <span className="mt-0.5 block truncate text-xs text-slate-600">{set.description}</span>}
                   <span className="mt-1 block text-sm text-slate-800">{questionSetMix(set)}</span>

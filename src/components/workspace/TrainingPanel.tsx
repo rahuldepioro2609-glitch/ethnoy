@@ -116,7 +116,7 @@ export const TrainingPanel: React.FC = () => {
   return (
     <section className="space-y-5" aria-labelledby="workspace-training-heading">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h2 id="workspace-training-heading" className="text-lg font-extrabold text-[#0B2E59]">Training</h2>
+        <h2 id="workspace-training-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Training</h2>
         <p className="mt-1 text-sm text-slate-600">Keep records of your training courses, the sessions you schedule and the learners you enrol.</p>
         <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">ELTNOY does not host live sessions; run them yourself. Learner progress and training certificates are not available yet.</p>
         {notice && <p role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
@@ -125,12 +125,12 @@ export const TrainingPanel: React.FC = () => {
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h3 className="text-base font-extrabold text-[#0B2E59]">Courses and learners</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">Courses and learners</h3>
         <form onSubmit={addCourse} className="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4" aria-label="Add a course">
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Course title<input className={inputClass} value={course.title} onChange={(e) => setCourse({ ...course, title: e.target.value })} required minLength={3} maxLength={160} /></label>
           <label className="text-xs font-semibold text-slate-700">Category<input className={inputClass} value={course.category} onChange={(e) => setCourse({ ...course, category: e.target.value })} required minLength={2} maxLength={80} /></label>
           <label className="text-xs font-semibold text-slate-700">Modules<input type="number" min={1} max={100} step={1} className={inputClass} value={course.moduleCount} onChange={(e) => setCourse({ ...course, moduleCount: e.target.value })} required /></label>
-          <div className="sm:col-span-4"><button type="submit" disabled={courseWrite.saving || !courseReady} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{courseWrite.saving ? 'Saving…' : 'Add course'}</button></div>
+          <div className="sm:col-span-4"><button type="submit" disabled={courseWrite.saving || !courseReady} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{courseWrite.saving ? 'Saving…' : 'Add course'}</button></div>
           <FormError error={courseWrite.error} />
         </form>
 
@@ -140,7 +140,7 @@ export const TrainingPanel: React.FC = () => {
           </label>
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Learner name<input className={inputClass} value={learner.learnerName} onChange={(e) => setLearner({ ...learner, learnerName: e.target.value })} required minLength={2} maxLength={120} /></label>
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Email (optional)<input type="email" className={inputClass} value={learner.learnerEmail} onChange={(e) => setLearner({ ...learner, learnerEmail: e.target.value })} maxLength={254} /></label>
-          <div className="sm:col-span-4"><button type="submit" disabled={learnerWrite.saving || !learnerReady} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{learnerWrite.saving ? 'Saving…' : 'Enrol learner'}</button></div>
+          <div className="sm:col-span-4"><button type="submit" disabled={learnerWrite.saving || !learnerReady} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{learnerWrite.saving ? 'Saving…' : 'Enrol learner'}</button></div>
           <FormError error={learnerWrite.error} />
         </form>
 
@@ -161,13 +161,13 @@ export const TrainingPanel: React.FC = () => {
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h3 className="text-base font-extrabold text-[#0B2E59]">Sessions</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">Sessions</h3>
         <form onSubmit={addSession} className="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4" aria-label="Schedule a session">
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Session title<input className={inputClass} value={session.title} onChange={(e) => setSession({ ...session, title: e.target.value })} required minLength={3} maxLength={160} /></label>
           <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Course (optional)<select className={inputClass} value={session.courseId} onChange={(e) => setSession({ ...session, courseId: e.target.value })}>{courseOptions('No course')}</select></label>
           <label className="text-xs font-semibold text-slate-700">Date<input type="date" min={today} className={inputClass} value={session.sessionDate} onChange={(e) => setSession({ ...session, sessionDate: e.target.value })} required /></label>
           <label className="text-xs font-semibold text-slate-700">Time (IST)<input type="time" className={inputClass} value={session.sessionTime} onChange={(e) => setSession({ ...session, sessionTime: e.target.value })} required /></label>
-          <div className="flex items-end sm:col-span-2"><button type="submit" disabled={sessionWrite.saving || !sessionReady} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{sessionWrite.saving ? 'Saving…' : 'Schedule session'}</button></div>
+          <div className="flex items-end sm:col-span-2"><button type="submit" disabled={sessionWrite.saving || !sessionReady} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{sessionWrite.saving ? 'Saving…' : 'Schedule session'}</button></div>
           <FormError error={sessionWrite.error} />
         </form>
         {data.state.status === 'success' && (sessions.length === 0 ? <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-600">No sessions scheduled yet.</p> : (

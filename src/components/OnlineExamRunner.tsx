@@ -104,7 +104,7 @@ export const OnlineExamRunner: React.FC<OnlineExamRunnerProps> = ({ examCode, ex
   return (
     <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/70 p-3 sm:p-8">
       <main className="mx-auto my-4 max-w-4xl rounded-2xl bg-white shadow-2xl">
-        <header className="flex items-center justify-between gap-4 rounded-t-2xl bg-[#0B2E59] px-5 py-4 text-white">
+        <header className="flex items-center justify-between gap-4 rounded-t-2xl bg-eltnoy-navy-800 px-5 py-4 text-white">
           <div><p className="text-xs font-bold uppercase tracking-wider text-sky-200">{examCode}</p><h1 className="text-lg font-black sm:text-xl">{examName}</h1></div>
           <div className="flex items-center gap-3">
             {ready && state && !state.score && (
@@ -150,8 +150,8 @@ export const OnlineExamRunner: React.FC<OnlineExamRunnerProps> = ({ examCode, ex
 
           {state?.score && (
             <section role="status" className="rounded-xl bg-emerald-50 p-6 text-center">
-              <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-700" />
-              <h2 className="mt-3 text-xl font-black text-emerald-950">{state.alreadyScored ? 'Exam already submitted' : 'Exam submitted'}</h2>
+              <CheckCircle2 className="mx-auto h-10 w-10 text-brand-700" />
+              <h2 className="mt-3 text-xl font-black text-brand-950">{state.alreadyScored ? 'Exam already submitted' : 'Exam submitted'}</h2>
               <p className="mt-2 text-slate-700">Score: <strong>{String(state.score.totalScore)} / {String(state.score.maxScore)}</strong> · {String(state.score.percentage)}% · {String(state.score.correct)} correct</p>
             </section>
           )}

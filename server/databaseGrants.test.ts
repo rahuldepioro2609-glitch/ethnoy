@@ -116,7 +116,7 @@ test('grant manifest covers exactly the tables created by the migrations', async
   for (const table of PRESERVED_UNGRANTED_LEGACY_TABLES) {
     assert.deepEqual(manifest.get(table), { privileges: [], updateColumns: [] }, `${table} stays inaccessible to the API`);
   }
-  assert.equal(tables.size, 88, '24 existing tables, 7 AUTH-1 tables, the AUTH C1 claims table, 6 MFA tables, 14 Staff tables, audit_events, merit_list_snapshots and 34 Institute Workspace tables (25 + tenders, tender events, paper versions, question events, question imports, question sets, set items, section papers, paper builds)');
+  assert.equal(tables.size, 101, '24 existing tables, 7 AUTH-1 tables, the AUTH C1 claims table, 6 MFA tables, 17 Staff tables, audit_events, merit_list_snapshots and 38 Institute Workspace tables (25 + tenders, tender events, paper versions, question events, question imports, question sets, set items, section papers, paper builds, record lists, records, record merit lists, record list events) and 6 Settings & Support tables (support messages, support attachments, verification certificates, compliance records, identity profiles, support settings)');
 });
 
 // AUTH C1.8, MFA Phase 2 (adminMfaMigration.sql): exactly these six entries. No DELETE, no table-wide
@@ -281,16 +281,19 @@ const STAFF_MANIFEST: Record<string, ManifestEntry> = {
   platform_staff_sessions: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at'] },
   platform_staff_audit_events: { privileges: ['SELECT', 'INSERT'], updateColumns: [] },
   org_staff_role_templates: { privileges: ['SELECT'], updateColumns: [] },
-  org_staff_members: { privileges: ['SELECT', 'INSERT'], updateColumns: ['password_hash', 'accepted_at', 'status', 'activated_at', 'activated_by'] },
-  org_staff_invitations: { privileges: ['SELECT', 'INSERT'], updateColumns: ['used_at'] },
+  org_staff_members: { privileges: ['SELECT', 'INSERT'], updateColumns: ['password_hash', 'accepted_at', 'status', 'activated_at', 'activated_by', 'email', 'mobile', 'department_id', 'designation', 'status_reason', 'suspended_at', 'removed_at', 'version', 'updated_at'] },
+  org_staff_invitations: { privileges: ['SELECT', 'INSERT'], updateColumns: ['used_at', 'revoked_at'] },
   org_staff_member_roles: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at', 'revoked_by'] },
   org_staff_sessions: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at'] },
   org_staff_audit_events: { privileges: ['SELECT', 'INSERT'], updateColumns: [] },
+  org_staff_departments: { privileges: ['SELECT', 'INSERT'], updateColumns: ['name', 'description', 'head_member_id', 'status', 'version', 'updated_at'] },
+  org_staff_custom_roles: { privileges: ['SELECT', 'INSERT'], updateColumns: ['name', 'description', 'permissions', 'status', 'version', 'updated_at'] },
+  org_staff_member_custom_roles: { privileges: ['SELECT', 'INSERT'], updateColumns: ['revoked_at', 'revoked_by'] },
 };
 
 test('SM-1: Staff tables are wired with exact least-privilege application grants', async () => {
   const [manifest, { tables }] = await Promise.all([loadManifest(), loadSchema()]);
-  assert.equal(Object.keys(STAFF_MANIFEST).length, 14);
+  assert.equal(Object.keys(STAFF_MANIFEST).length, 17);
   for (const [table, expected] of Object.entries(STAFF_MANIFEST)) {
     assert.ok(tables.has(table), `${table} is created by a wired migration`);
     assert.deepEqual(manifest.get(table), expected, table);

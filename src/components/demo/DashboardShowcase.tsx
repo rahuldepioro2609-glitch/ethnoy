@@ -20,8 +20,8 @@ const ROLES: Array<{ id: DemoRole; label: string }> = [
 ];
 
 const THEME: Record<DemoRole, { shell: string; header: string; eyebrow: string; eyebrowClass: string; title: string; description: string; portal: string }> = {
-  candidate: { shell: 'bg-emerald-50/60', header: 'from-emerald-950 via-emerald-900 to-[#0B2E59]', eyebrow: 'Student workspace', eyebrowClass: 'text-emerald-800', title: 'Student Dashboard', description: 'Track your exam applications, admit card, results, and practice history.', portal: 'Candidate Portal' },
-  center: { shell: 'bg-sky-50/60', header: 'from-sky-950 via-sky-900 to-[#0B2E59]', eyebrow: 'Institute workspace', eyebrowClass: 'text-sky-800', title: 'Institute Dashboard', description: 'Manage candidate check-ins, submit public form listings, request profile changes, and track wallet activity.', portal: 'Institute Portal' },
+  candidate: { shell: 'bg-eltnoy-surface-muted', header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800', eyebrow: 'Student workspace', eyebrowClass: 'text-brand-800', title: 'Student Dashboard', description: 'Track your exam applications, admit card, results, and practice history.', portal: 'Candidate Portal' },
+  center: { shell: 'bg-eltnoy-surface-muted', header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800', eyebrow: 'Institute workspace', eyebrowClass: 'text-sky-800', title: 'Institute Dashboard', description: 'Manage candidate check-ins, submit public form listings, request profile changes, and track wallet activity.', portal: 'Institute Portal' },
 };
 
 /** ?role=candidate|center (anything else, including any Admin role, falls back to Student). */
@@ -45,7 +45,7 @@ const DemoButton: React.FC<{ className: string; children: React.ReactNode }> = (
 
 const Card: React.FC<{ title: string; className?: string; children: React.ReactNode }> = ({ title, className = '', children }) => (
   <section className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}>
-    <h2 className="text-lg font-extrabold text-[#0B2E59]">{title}</h2>
+    <h2 className="text-lg font-extrabold text-eltnoy-navy-800">{title}</h2>
     {children}
   </section>
 );
@@ -56,8 +56,8 @@ const Stats: React.FC<{ items: Array<{ label: string; value: string | number; ic
       const Icon = item.icon;
       return (
         <article key={item.label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between"><p className="text-sm font-semibold text-slate-500">{item.label}</p><Icon className="h-5 w-5 text-emerald-700" /></div>
-          <p className="mt-3 text-3xl font-black text-[#0B2E59]">{item.value}</p>
+          <div className="flex items-center justify-between"><p className="text-sm font-semibold text-slate-500">{item.label}</p><Icon className="h-5 w-5 text-brand-700" /></div>
+          <p className="mt-3 text-3xl font-black text-eltnoy-navy-800">{item.value}</p>
         </article>
       );
     })}
@@ -82,11 +82,11 @@ const StudentPreview: React.FC = () => (
             </article>
           ))}
         </div>
-        <DemoButton className="mt-4 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white">Open admit card lookup</DemoButton>
+        <DemoButton className="mt-4 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-bold text-white">Open admit card lookup</DemoButton>
       </Card>
       <Card title="My results and practice">
-        <p className="mt-3 text-sm text-emerald-800">{demoStudent.results.count} result(s) published for this sample account.</p>
-        <DemoButton className="mt-4 rounded-lg border border-emerald-700 px-4 py-2.5 text-sm font-bold text-emerald-800">Check official result</DemoButton>
+        <p className="mt-3 text-sm text-brand-800">{demoStudent.results.count} result(s) published for this sample account.</p>
+        <DemoButton className="mt-4 rounded-lg border border-brand-700 px-4 py-2.5 text-sm font-bold text-brand-800">Check official result</DemoButton>
         <h3 className="mt-6 font-bold text-slate-800">Practice test history</h3>
         <ul className="mt-3 space-y-2 text-sm text-slate-600">
           {demoStudent.practice.map((attempt) => <li key={attempt.id} className="flex justify-between rounded-lg bg-slate-50 px-3 py-2"><span>{attempt.correct} correct of {attempt.total}</span><strong>{attempt.percentage}%</strong></li>)}
@@ -99,7 +99,7 @@ const StudentPreview: React.FC = () => (
               <h3 className="font-bold text-slate-900">{exam.name}</h3>
               <p className="mt-1 text-xs text-slate-500">{exam.code} · {exam.questions} questions · {exam.minutes} minutes</p>
               <p className={`mt-2 text-sm ${exam.tone}`}>{exam.status}</p>
-              <DemoButton className="mt-3 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white">Open exam</DemoButton>
+              <DemoButton className="mt-3 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Open exam</DemoButton>
             </article>
           ))}
         </div>
@@ -144,8 +144,8 @@ const InstitutePreview: React.FC = () => (
       </Card>
       <Card title="Wallet">
         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-          <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-500">Available</dt><dd className="mt-1 font-bold text-[#0B2E59]">{demoInstitute.wallet.available}</dd></div>
-          <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-500">Reserved</dt><dd className="mt-1 font-bold text-[#0B2E59]">{demoInstitute.wallet.reserved}</dd></div>
+          <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-500">Available</dt><dd className="mt-1 font-bold text-eltnoy-navy-800">{demoInstitute.wallet.available}</dd></div>
+          <div className="rounded-lg bg-slate-50 p-3"><dt className="text-slate-500">Reserved</dt><dd className="mt-1 font-bold text-eltnoy-navy-800">{demoInstitute.wallet.reserved}</dd></div>
         </dl>
         <DemoButton className="mt-4 inline-flex items-center gap-2 rounded-lg border border-sky-700 px-4 py-2.5 text-sm font-bold text-sky-800"><Wallet className="h-4 w-4" /> Request withdrawal</DemoButton>
       </Card>
@@ -182,15 +182,15 @@ export const DashboardShowcase: React.FC = () => {
 
       <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Eye className="h-4 w-4 text-emerald-700" /> Dashboard preview: choose a role</p>
+          <p className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Eye className="h-4 w-4 text-brand-700" /> Dashboard preview: choose a role</p>
           <div role="tablist" aria-label="Preview role" className="flex flex-wrap gap-2">
             {ROLES.map((item) => (
-              <button key={item.id} type="button" role="tab" aria-selected={role === item.id} onClick={() => switchRole(item.id)} className={`rounded-lg px-4 py-2 text-sm font-bold ${role === item.id ? 'bg-[#0B2E59] text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+              <button key={item.id} type="button" role="tab" aria-selected={role === item.id} onClick={() => switchRole(item.id)} className={`rounded-lg px-4 py-2 text-sm font-bold ${role === item.id ? 'bg-eltnoy-navy-800 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
                 {item.label}
               </button>
             ))}
           </div>
-          <a href="/" className="text-sm font-semibold text-emerald-800 hover:underline">Back to website</a>
+          <a href="/" className="text-sm font-semibold text-brand-800 hover:underline">Back to website</a>
         </div>
       </div>
 
@@ -204,7 +204,7 @@ export const DashboardShowcase: React.FC = () => {
             <div className="flex items-center gap-2">
               <DemoButton className="rounded-lg px-3 py-2 text-sm text-slate-200">Public website</DemoButton>
               {role !== 'candidate' && <DemoButton className="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-sm font-bold text-white"><Wallet className="h-4 w-4" /> Wallet</DemoButton>}
-              <DemoButton className="flex items-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-bold"><LogOut className="h-4 w-4" /> Sign out</DemoButton>
+              <DemoButton className="flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold"><LogOut className="h-4 w-4" /> Sign out</DemoButton>
             </div>
           </div>
         </header>
@@ -213,7 +213,7 @@ export const DashboardShowcase: React.FC = () => {
           <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className={`text-xs font-bold uppercase tracking-[0.16em] ${theme.eyebrowClass}`}>{theme.eyebrow}</p>
-              <h1 className="mt-1 text-2xl font-black text-[#0B2E59] sm:text-3xl">{theme.title}</h1>
+              <h1 className="mt-1 text-2xl font-black text-eltnoy-navy-800 sm:text-3xl">{theme.title}</h1>
               <p className="mt-1 text-sm text-slate-600">{theme.description}</p>
             </div>
             <DemoButton className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700"><RefreshCw className="h-4 w-4" /> Refresh</DemoButton>

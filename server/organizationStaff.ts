@@ -13,8 +13,10 @@
 // - Organization Staff sign-in, separate session table and path-scoped cookie, per-request
 //   authorization, session-derived organization identity, append-only audit events.
 //
-// NOT implemented (policy not decided): custom roles and permissions (D-08), suspension and removal
-// (who may do it: Q115 gap), invitation revocation, staff work modules, owner audit view (C-03).
+// Staff & Roles upgrade (Product Owner decisions 2026-11-29): the Owner may revoke and re-issue invitations, suspend,
+// reactivate and remove staff, build custom roles from the fixed permission catalogue (src/utils/staffPermissions.ts)
+// and read their own staff-management events. Those owner routes live in server/organizationStaffOwner.ts and use
+// the same tables and audit events. Still not built: staff work modules (staff cannot use Workspace modules yet).
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
@@ -96,11 +98,17 @@ export interface OrgStaffActivationView {
   createdAt: string;
 }
 
+export interface OrgStaffInvitationInput {
+  staffId: string; displayName: string; codeHash: string; expiresAt: Date;
+  email?: string; mobile?: string; departmentId?: string | null; designation?: string;
+}
+
 export interface OrgStaffStore {
   listRoleTemplates(): Promise<Array<{ code: OrgStaffRoleCode; label: string; description: string }>>;
   listMembers(organizationId: string, now: Date): Promise<OrgStaffMemberView[]>;
-  createInvitation(organizationId: string, input: { staffId: string; displayName: string; codeHash: string; expiresAt: Date }, ownerId: string): Promise<OrgStaffMemberView>;
-  setMemberRoles(organizationId: string, memberId: string, roleCodes: OrgStaffRoleCode[], ownerId: string): Promise<OrgStaffMemberView>;
+  createInvitation(organizationId: string, input: OrgStaffInvitationInput, ownerId: string): Promise<OrgStaffMemberView>;
+  /** Replaces the member's template roles and custom roles (custom roles must be the organization's active ones). */
+  setMemberRoles(organizationId: string, memberId: string, roleCodes: OrgStaffRoleCode[], ownerId: string, customRoleIds?: string[]): Promise<OrgStaffMemberView>;
   /** Consumes a live invitation and stores the password. Returns false for any invalid case. */
   acceptInvitation(input: { organizationLoginId: string; staffId: string; codeHash: string; passwordHash: string; now: Date }): Promise<boolean>;
   findLoginRecord(organizationLoginId: string, staffId: string): Promise<{ memberId: string; organizationId: string; passwordHash: string | null; status: OrgStaffStatus; organizationApproved: boolean } | null>;
@@ -168,7 +176,8 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       if (isUndefinedTableError(error)) throw new StaffStoreUnavailableError();
-      if (isUniqueViolation(error)) throw new StaffConflictError('That Staff ID is already used in this organization.');
+      if (isUniqueViolation(error)) throw new StaffConflictError(UNIQUE_MESSAGES[String((error as { constraint?: string }).constraint ?? '')] ?? 'That Staff ID is already used in this organization.');
+      if (isForeignKeyViolation(error)) throw new StaffNotFoundError('That department or role is not part of your organization.');
       throw error;
     } finally {
       client.release();
@@ -193,17 +202,22 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
     createInvitation: (organizationId, input, ownerId) => transaction(async (client) => {
       const memberId = randomUUID();
       await client.query(
-        `INSERT INTO org_staff_members (id, organization_id, staff_id, display_name, invited_by) VALUES ($1, $2, $3, $4, $5)`,
-        [memberId, organizationId, input.staffId, input.displayName, ownerId],
+        `INSERT INTO org_staff_members (id, organization_id, staff_id, display_name, invited_by, email, mobile, department_id, designation) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [memberId, organizationId, input.staffId, input.displayName, ownerId, input.email ?? '', input.mobile ?? '', input.departmentId ?? null, input.designation ?? ''],
       );
       await client.query(
         `INSERT INTO org_staff_invitations (id, member_id, organization_id, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5)`,
         [randomUUID(), memberId, organizationId, input.codeHash, input.expiresAt],
       );
-      await audit(client, { organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.invited', targetMemberId: memberId, details: { staffId: input.staffId, expiresAt: input.expiresAt.toISOString() } });
+      if (input.departmentId) {
+        const { rows: department } = await client.query("SELECT status FROM org_staff_departments WHERE id = $1 AND organization_id = $2", [input.departmentId, organizationId]);
+        if (!department[0]) throw new StaffNotFoundError('That department is not part of your organization.');
+        if (department[0].status !== 'active') throw new StaffConflictError('That department is inactive.');
+      }
+      await audit(client, { organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.invited', targetMemberId: memberId, details: { staffId: input.staffId, expiresAt: input.expiresAt.toISOString(), delivery: 'manual' } });
       return memberInOrg(client, organizationId, memberId, new Date());
     }),
-    setMemberRoles: (organizationId, memberId, roleCodes, ownerId) => transaction(async (client) => {
+    setMemberRoles: (organizationId, memberId, roleCodes, ownerId, customRoleIds = []) => transaction(async (client) => {
       const before = await memberInOrg(client, organizationId, memberId, new Date());
       if (before.status === 'removed') throw new StaffConflictError('Roles cannot be assigned to a removed member.');
       await client.query('SELECT id FROM org_staff_members WHERE id = $1 AND organization_id = $2 FOR UPDATE', [memberId, organizationId]);
@@ -219,8 +233,25 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
           [randomUUID(), memberId, organizationId, code, ownerId],
         );
       }
+      const { rows: beforeCustom } = await client.query('SELECT custom_role_id FROM org_staff_member_custom_roles WHERE member_id = $1 AND organization_id = $2 AND revoked_at IS NULL ORDER BY custom_role_id', [memberId, organizationId]);
+      if (customRoleIds.length) {
+        const { rows: usable } = await client.query("SELECT id FROM org_staff_custom_roles WHERE organization_id = $1 AND id = ANY($2::text[]) AND status = 'active' FOR SHARE", [organizationId, customRoleIds]);
+        if (usable.length !== customRoleIds.length) throw new StaffNotFoundError('A custom role was not found in your organization or is archived.');
+      }
+      await client.query(
+        'UPDATE org_staff_member_custom_roles SET revoked_at = now(), revoked_by = $4 WHERE member_id = $1 AND organization_id = $2 AND revoked_at IS NULL AND NOT (custom_role_id = ANY($3::text[]))',
+        [memberId, organizationId, customRoleIds, ownerId],
+      );
+      for (const id of customRoleIds) {
+        await client.query(
+          `INSERT INTO org_staff_member_custom_roles (id, member_id, organization_id, custom_role_id, granted_by) VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (member_id, custom_role_id) WHERE revoked_at IS NULL DO NOTHING`,
+          [randomUUID(), memberId, organizationId, id, ownerId],
+        );
+      }
+      await client.query('UPDATE org_staff_members SET version = version + 1, updated_at = now() WHERE id = $1 AND organization_id = $2', [memberId, organizationId]);
       const after = await memberInOrg(client, organizationId, memberId, new Date());
-      await audit(client, { organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.roles_changed', targetMemberId: memberId, details: { before: before.roles, after: after.roles } });
+      await audit(client, { organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.roles_changed', targetMemberId: memberId, details: { before: before.roles, after: after.roles, customBefore: beforeCustom.map((row) => String(row.custom_role_id)), customAfter: [...customRoleIds].sort() } });
       return after;
     }),
     acceptInvitation: (input) => transaction(async (client) => {
@@ -229,7 +260,7 @@ export function createPostgresOrgStaffStore(pool: QueryablePool): OrgStaffStore 
          FROM org_staff_invitations i
          JOIN org_staff_members m ON m.id = i.member_id AND m.organization_id = i.organization_id
          JOIN users o ON o.id = m.organization_id
-         WHERE i.code_hash = $1 AND i.used_at IS NULL AND i.expires_at > $2
+         WHERE i.code_hash = $1 AND i.used_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > $2
            AND m.staff_id = $3 AND m.status = 'invited' AND m.password_hash IS NULL
            AND o.login_id = $4 AND o.role = 'center' AND o.account_status = 'approved'
          FOR UPDATE OF i, m`,
@@ -334,6 +365,26 @@ export interface OrgStaffRouterOptions {
 const ADMIN_GUARDS = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 const OWNER_GUARDS = [requireAuth, requireRoles('center')] as const;
 const roleCodeSchema = z.enum(ORG_STAFF_ROLE_CODES);
+/** Staff contact details: lower-case email; a 10-digit Indian mobile (+91 and spaces allowed when typed). */
+export const staffEmailSchema = z.string().trim().max(254).toLowerCase().refine((value) => value === '' || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value), 'Enter a valid email address.');
+export const staffMobileSchema = z.string().trim().max(20).transform((value) => value.replace(/[\s-]/g, '').replace(/^(\+91|91|0)(?=\d{10}$)/, '')).refine((value) => value === '' || /^[6-9]\d{9}$/.test(value), 'Enter a 10-digit Indian mobile number.');
+export const invitationBodySchema = z.object({
+  staffId: staffIdSchema.optional(),
+  displayName: displayNameSchema,
+  email: staffEmailSchema.default(''),
+  mobile: staffMobileSchema.default(''),
+  departmentId: z.string().uuid().nullable().optional(),
+  designation: z.string().trim().max(80).default(''),
+  roleCodes: z.array(roleCodeSchema).max(ORG_STAFF_ROLE_CODES.length).refine((codes) => new Set(codes).size === codes.length, 'Duplicate role.').default([]),
+  customRoleIds: z.array(z.string().uuid()).max(20).refine((ids) => new Set(ids).size === ids.length, 'Duplicate role.').default([]),
+}).strict();
+const UNIQUE_MESSAGES: Readonly<Record<string, string>> = {
+  org_staff_members_org_staff_id_idx: 'That Staff ID is already used in this organization.',
+  org_staff_members_email_idx: 'A staff member with this email already exists in your organization.',
+  org_staff_members_mobile_idx: 'A staff member with this mobile number already exists in your organization.',
+  org_staff_invitations_open_idx: 'This member already has an open invitation.',
+};
+const isForeignKeyViolation = (error: unknown) => typeof error === 'object' && error !== null && (error as { code?: string }).code === '23503';
 const organizationLoginIdSchema = z.string().trim().min(4).max(50).regex(/^[A-Za-z0-9._-]+$/).transform((value) => value.toUpperCase());
 
 export function createOrgStaffRouters(options: OrgStaffRouterOptions): { ownerRouter: Router; staffRouter: Router; adminRouter: Router } {
@@ -356,38 +407,42 @@ export function createOrgStaffRouters(options: OrgStaffRouterOptions): { ownerRo
       invitationsUnavailableReason: null,
       invitationExpiryHours: ORG_STAFF_INVITATION_TTL_HOURS,
       verification: { available: false, reason: ORG_STAFF_OTP_UNAVAILABLE },
-      customRoles: { available: false, reason: 'Custom roles need the permission catalogue (D-08).' },
-      suspensionAndRemoval: { available: false, reason: 'Who may suspend or remove Organization Staff is not decided (Q115).' },
+      customRoles: { available: true, reason: null },
+      suspensionAndRemoval: { available: true, reason: null },
     });
   }));
 
   ownerRouter.post('/center/staff/invitations', ...OWNER_GUARDS, staffRoute(async (request, response) => {
-    const parsed = z.object({ staffId: staffIdSchema, displayName: displayNameSchema }).strict().safeParse(request.body);
+    const parsed = invitationBodySchema.safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
       return;
     }
+    const d = parsed.data;
     const code = randomBytes(32).toString('base64url');
-    const member = await store.createInvitation(ownerId(request), {
-      staffId: parsed.data.staffId,
-      displayName: parsed.data.displayName,
-      codeHash: hashInvitationCode(code),
-      expiresAt: new Date(now().getTime() + ORG_STAFF_INVITATION_TTL_MS),
+    // Staff ID is optional: one is generated when the Owner leaves it blank.
+    const staffId = d.staffId ?? `STF-${randomBytes(4).toString('hex').toUpperCase()}`;
+    let member = await store.createInvitation(ownerId(request), {
+      staffId, displayName: d.displayName, codeHash: hashInvitationCode(code), expiresAt: new Date(now().getTime() + ORG_STAFF_INVITATION_TTL_MS),
+      email: d.email, mobile: d.mobile, departmentId: d.departmentId ?? null, designation: d.designation,
     }, ownerId(request));
+    if (d.roleCodes.length || d.customRoleIds.length) member = await store.setMemberRoles(ownerId(request), member.id, d.roleCodes, ownerId(request), d.customRoleIds);
     response.set('Cache-Control', 'no-store');
-    // The code is returned exactly once, to the Owner who created it; only its hash is stored.
-    response.status(201).json({ member, invitationCode: code });
+    // The code is returned exactly once, to the Owner who created it; only its hash is stored. No email or SMS
+    // service is approved for staff invitations (P-18), so nothing is sent: the Owner hands the code over.
+    response.status(201).json({ member, invitationCode: code, delivery: { sent: false, method: 'manual', reason: 'No email or SMS service is approved for staff invitations. Give this code to the staff member yourself.' } });
   }));
 
   ownerRouter.put('/center/staff/:id/roles', ...OWNER_GUARDS, staffRoute(async (request, response) => {
     const parsed = z.object({
       roleCodes: z.array(roleCodeSchema).max(ORG_STAFF_ROLE_CODES.length).refine((codes) => new Set(codes).size === codes.length, 'Duplicate role.'),
+      customRoleIds: z.array(z.string().uuid()).max(20).refine((ids) => new Set(ids).size === ids.length, 'Duplicate role.').default([]),
     }).strict().safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
       return;
     }
-    response.json({ member: await store.setMemberRoles(ownerId(request), String(request.params.id), parsed.data.roleCodes, ownerId(request)) });
+    response.json({ member: await store.setMemberRoles(ownerId(request), String(request.params.id), parsed.data.roleCodes, ownerId(request), parsed.data.customRoleIds) });
   }));
 
   // --- Organization Staff (own session; Institution surface) ---

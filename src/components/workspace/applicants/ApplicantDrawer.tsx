@@ -19,7 +19,7 @@ interface LogRow { id: string; action: string; target_field: string; reason: str
 
 type Decision = 'verified' | 'correction_requested' | 'rejected' | 'flagged';
 const DECISION: Readonly<Record<Decision, { label: string; confirm: string; needsReason: boolean; button: string }>> = Object.freeze({
-  verified: { label: 'Approve / Verify', confirm: 'Verify this application?', needsReason: false, button: 'bg-emerald-700 text-white hover:bg-emerald-600' },
+  verified: { label: 'Approve / Verify', confirm: 'Verify this application?', needsReason: false, button: 'bg-brand-700 text-white hover:bg-brand-600' },
   correction_requested: { label: 'Return for correction', confirm: 'Return this application for correction?', needsReason: true, button: 'border border-sky-300 bg-sky-50 text-sky-900 hover:bg-sky-100' },
   rejected: { label: 'Reject', confirm: 'Reject this application?', needsReason: true, button: 'border border-rose-300 bg-white text-rose-700 hover:bg-rose-50' },
   flagged: { label: 'Flag for review', confirm: 'Flag this application?', needsReason: true, button: 'border border-orange-300 bg-white text-orange-800 hover:bg-orange-50' },
@@ -97,7 +97,7 @@ export const ApplicantDrawer: React.FC<{ applicationId: string; onClose: () => v
       <button type="button" aria-label="Close applicant details" className="absolute inset-0 cursor-default bg-slate-900/30" onClick={() => { if (!acting) onClose(); }} />
       <aside className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
         <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <h2 id="applicant-drawer-title" className="text-lg font-extrabold text-[#0B2E59]">Applicant details</h2>
+          <h2 id="applicant-drawer-title" className="text-lg font-extrabold text-eltnoy-navy-800">Applicant details</h2>
           <button ref={closeRef} type="button" onClick={onClose} disabled={acting} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </header>
 
@@ -124,7 +124,7 @@ export const ApplicantDrawer: React.FC<{ applicationId: string; onClose: () => v
               <div role="tablist" aria-label="Applicant sections" className="flex border-b border-slate-200 px-3">
                 {([['details', 'Details', <UserRound key="i" className="h-4 w-4" />], ['documents', `Documents (${documents.length})`, <FileText key="i" className="h-4 w-4" />], ['log', 'Verification log', <History key="i" className="h-4 w-4" />]] as const).map(([key, label, icon]) => (
                   <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
-                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+                    className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
                     <span aria-hidden="true">{icon}</span>{label}
                   </button>
                 ))}
@@ -144,7 +144,7 @@ export const ApplicantDrawer: React.FC<{ applicationId: string; onClose: () => v
                       <Row label="Last updated">{indianDateTime(application.updated_at)}</Row>
                     </dl>
                     <div>
-                      <h3 className="text-sm font-extrabold text-[#0B2E59]">Personal and academic details</h3>
+                      <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Personal and academic details</h3>
                       {formData.length > 0 ? (
                         <dl className="mt-1 divide-y divide-slate-100">{formData.map((item) => <Row key={item.key} label={item.label}>{item.text}</Row>)}</dl>
                       ) : (

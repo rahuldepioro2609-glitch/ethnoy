@@ -108,9 +108,9 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
     >
       <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150">
         {/* Header Bar */}
-        <div className="bg-[#0B254E] text-white px-6 py-4 flex items-center justify-between border-b border-sky-900">
+        <div className="bg-eltnoy-navy-900 text-white px-6 py-4 flex items-center justify-between border-b border-sky-900">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-400/30 flex items-center justify-center text-emerald-400">
+            <div className="w-10 h-10 rounded-xl bg-brand-500/20 border border-brand-400/30 flex items-center justify-center text-brand-400">
               <Award className="w-6 h-6 stroke-[2.2]" />
             </div>
             <div>
@@ -144,7 +144,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                 value={rollInput}
                 onChange={(e) => setRollInput(e.target.value)}
                 placeholder="Roll number or application number"
-                className="w-full text-xs font-semibold px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-[#16A34A] focus:border-transparent uppercase"
+                className="w-full text-xs font-semibold px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand-600 focus:border-transparent uppercase"
               />
             </div>
 
@@ -157,7 +157,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                 type="date"
                 value={dobInput}
                 onChange={(e) => setDobInput(e.target.value)}
-                className="w-full text-xs font-medium px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-[#16A34A] focus:border-transparent"
+                className="w-full text-xs font-medium px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand-600 focus:border-transparent"
               />
             </div>
 
@@ -171,7 +171,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                 onChange={(e) => setSelectedExam(e.target.value)}
                 disabled={!examsAvailable}
                 required
-                className="w-full text-xs font-medium px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-[#16A34A] focus:border-transparent disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full text-xs font-medium px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-brand-600 focus:border-transparent disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <option value="" disabled>{examsAvailable ? 'Select an examination' : 'No published examination available'}</option>
                 {publishedExams.map((exam) => (
@@ -184,7 +184,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
               <button
                 type="submit"
                 disabled={isSearching || !examSelected}
-                className="w-full py-2 px-3 bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow-xs"
+                className="w-full py-2 px-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>{isSearching ? 'Searching…' : 'Search'}</span>
@@ -215,17 +215,17 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-4">
                 <div className="flex items-center gap-3">
                   <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center">
-                    <GraduationCap className="w-7 h-7 text-[#15803D]" />
+                    <GraduationCap className="w-7 h-7 text-brand-700" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-black uppercase tracking-wider text-slate-500">Official Scorecard</span>
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                        <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                        <ShieldCheck className="w-3 h-3 text-brand-600" />
                         Verified Digital Certificate
                       </span>
                     </div>
-                    <h3 className="text-lg font-black text-[#0B254E] tracking-tight">{activeScorecard.examName}</h3>
+                    <h3 className="text-lg font-black text-eltnoy-navy-900 tracking-tight">{activeScorecard.examName}</h3>
                     <div className="text-xs text-slate-500">
                       Conducted on: {activeScorecard.examDate} · Issue Date: {activeScorecard.issueDate}
                     </div>
@@ -286,7 +286,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-4">
                 <div className="bg-sky-50 border border-sky-100 rounded-xl p-3 text-center">
                   <div className="text-[11px] font-bold text-sky-700 uppercase tracking-wider">All-India Rank (AIR)</div>
-                  <div className="text-2xl font-black text-[#0B254E] mt-0.5">
+                  <div className="text-2xl font-black text-eltnoy-navy-900 mt-0.5">
                     {formatRankDisplay(activeScorecard.allIndiaRank, '')}
                   </div>
                   <div className="text-[10px] text-sky-600 font-semibold mt-1 flex items-center justify-center gap-1">
@@ -295,11 +295,11 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                 </div>
 
                 <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-center">
-                  <div className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider">Category Rank</div>
-                  <div className="text-2xl font-black text-emerald-700 mt-0.5">
+                  <div className="text-[11px] font-bold text-brand-800 uppercase tracking-wider">Category Rank</div>
+                  <div className="text-2xl font-black text-brand-700 mt-0.5">
                     {formatRankDisplay(activeScorecard.categoryRank, '')}
                   </div>
-                  <div className="text-[10px] text-emerald-600 font-medium mt-1">
+                  <div className="text-[10px] text-brand-600 font-medium mt-1">
                     Category: {activeScorecard.category}
                   </div>
                 </div>
@@ -316,8 +316,8 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
 
                 <div className="bg-amber-50 border border-amber-100 rounded-xl p-3 text-center">
                   <div className="text-[11px] font-bold text-amber-800 uppercase tracking-wider">Status</div>
-                  <div className="text-sm font-black text-emerald-700 mt-1 flex items-center justify-center gap-1">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <div className="text-sm font-black text-brand-700 mt-1 flex items-center justify-center gap-1">
+                    <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0" />
                     <span>QUALIFIED</span>
                   </div>
                   <div className="text-[10px] text-amber-700 font-medium mt-1">
@@ -330,7 +330,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
               <div className="mt-2">
                 <div className="flex items-center justify-between mb-2">
                   <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                    <FileText className="w-4 h-4 text-emerald-600" />
+                    <FileText className="w-4 h-4 text-brand-600" />
                     Sectional Score Breakdown &amp; Sub-Subject Percentiles
                   </h4>
                   <span className="text-[11px] text-slate-500">Marking Scheme: +4 Correct / -1 Incorrect</span>
@@ -352,7 +352,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                         <tr key={idx} className="hover:bg-slate-50">
                           <td className="py-2.5 px-3 font-semibold text-slate-800">{sec.sectionName}</td>
                           <td className="py-2.5 px-3 text-center font-mono text-slate-600">{sec.maxMarks}</td>
-                          <td className="py-2.5 px-3 text-center font-mono font-bold text-[#16A34A]">{sec.marksObtained}</td>
+                          <td className="py-2.5 px-3 text-center font-mono font-bold text-brand-600">{sec.marksObtained}</td>
                           <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-700">{sec.percentile}%</td>
                           <td className="py-2.5 px-3 text-center">
                             <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
@@ -364,13 +364,13 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                       <tr className="bg-slate-100 font-bold text-slate-900">
                         <td className="py-3 px-3">Grand Aggregate Total</td>
                         <td className="py-3 px-3 text-center font-mono">{activeScorecard.totalMaxMarks}</td>
-                        <td className="py-3 px-3 text-center font-mono text-base text-[#15803D]">
+                        <td className="py-3 px-3 text-center font-mono text-base text-brand-700">
                           {activeScorecard.totalMarksObtained}
                         </td>
-                        <td className="py-3 px-3 text-center font-mono text-base text-[#0B254E]">
+                        <td className="py-3 px-3 text-center font-mono text-base text-eltnoy-navy-900">
                           {activeScorecard.aggregatePercentile}%
                         </td>
-                        <td className="py-3 px-3 text-center text-xs text-emerald-700">All India Merit Valid</td>
+                        <td className="py-3 px-3 text-center text-xs text-brand-700">All India Merit Valid</td>
                       </tr>
                     </tbody>
                   </table>
@@ -382,13 +382,13 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs space-y-2">
                   <div className="font-bold text-slate-800 flex items-center justify-between">
                     <span>Category Cut-off Verification</span>
-                    <span className="text-emerald-700 font-bold">
+                    <span className="text-brand-700 font-bold">
                       Cut-off: {cutoffComp?.categoryCutoff} Marks
                     </span>
                   </div>
                   <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
                     <div
-                      className="bg-[#16A34A] h-full rounded-full transition-all duration-500"
+                      className="bg-brand-600 h-full rounded-full transition-all duration-500"
                       style={{
                         width: `${Math.min(
                           100,
@@ -399,18 +399,18 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
                   </div>
                   <div className="flex justify-between text-[11px] text-slate-500">
                     <span>Your Marks: {activeScorecard.totalMarksObtained}</span>
-                    <span className="text-emerald-700 font-semibold">
+                    <span className="text-brand-700 font-semibold">
                       +{cutoffComp?.margin} above {activeScorecard.category} cutoff
                     </span>
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/60 text-xs space-y-1.5">
-                  <div className="font-bold text-emerald-900 flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-emerald-600" />
+                  <div className="font-bold text-brand-900 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-brand-600" />
                     <span>Counseling Stream &amp; Recommendation</span>
                   </div>
-                  <p className="text-emerald-800 font-medium">
+                  <p className="text-brand-800 font-medium">
                     {activeScorecard.counselingStream}
                   </p>
                   <p className="text-[11px] text-slate-600">
@@ -429,7 +429,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
         {/* Modal Actions Footer */}
         <div className="bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="text-[11px] text-slate-500 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#16A34A]" />
+            <ShieldCheck className="w-4 h-4 text-brand-600" />
             <span>Result information is provided by portal officials. Verify it with the issuing authority.</span>
           </div>
           <div className="flex items-center gap-3">
@@ -442,7 +442,7 @@ export const CandidateResultModal: React.FC<CandidateResultModalProps> = ({
             <button
               onClick={handlePrint}
               disabled={!activeScorecard}
-              className="px-4 py-2 bg-[#0B254E] hover:bg-[#071933] text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-2 shadow-xs disabled:opacity-50"
+              className="px-4 py-2 bg-eltnoy-navy-900 hover:bg-eltnoy-navy-950 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-2 shadow-xs disabled:opacity-50"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>{isPrinting ? 'Preparing Print...' : 'Download / Print Scorecard'}</span>

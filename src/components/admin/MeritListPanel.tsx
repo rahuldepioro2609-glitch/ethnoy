@@ -149,7 +149,7 @@ export const MeritListPanel: React.FC = () => {
                   { key: 'issues', header: 'Issues', align: 'right', render: (row) => row.issueCount },
                   { key: 'created', header: 'Saved', render: (row) => new Date(row.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) },
                   { key: 'export', header: 'Export', render: (row) => (
-                    <a className="font-semibold text-[#0B2E59] underline" href={`/api/admin/merit-lists/snapshots/${encodeURIComponent(row.id)}/export`} download>CSV</a>
+                    <a className="font-semibold text-eltnoy-navy-800 underline" href={`/api/admin/merit-lists/snapshots/${encodeURIComponent(row.id)}/export`} download>CSV</a>
                   ) },
                 ]}
               />

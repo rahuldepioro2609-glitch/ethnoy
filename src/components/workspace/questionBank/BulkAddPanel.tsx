@@ -48,9 +48,9 @@ export const BulkAddPanel: React.FC<{ onDone: (message: string) => void; onCance
   const problemCount = checked ? [...checked.problems.values()].reduce((sum, list) => sum + list.length, 0) : 0;
   const filled = bulkImportRows(common, rows).rows.length;
   return (
-    <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Bulk add questions">
+    <section className="space-y-4 rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Bulk add questions">
       <div>
-        <h3 className="text-base font-extrabold text-[#0B2E59]">Bulk add questions</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">Bulk add questions</h3>
         <p className="text-xs text-slate-500">Up to {BULK_MAX_ROWS} questions of one subject and type. Check them first; then all are added, or none if any has a problem. Empty cards are ignored.</p>
       </div>
       <fieldset className="grid gap-3 rounded-xl bg-slate-50 p-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -103,15 +103,15 @@ export const BulkAddPanel: React.FC<{ onDone: (message: string) => void; onCance
       {checked && problemCount > 0 && !checked.general && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{problemCount} problem{problemCount === 1 ? '' : 's'} found. Correct the marked questions and check again.</p>}
       {checked && problemCount === 0 && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3" role="status">
-          <p className="text-sm font-semibold text-emerald-900">{checked.ready} question{checked.ready === 1 ? '' : 's'} ready.</p>
-          <label className="mt-2 flex items-start gap-2 text-sm text-slate-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-700" checked={submit} onChange={(event) => setSubmit(event.target.checked)} />Submit them for ELTNOY review now (otherwise they are saved as drafts)</label>
+          <p className="text-sm font-semibold text-brand-900">{checked.ready} question{checked.ready === 1 ? '' : 's'} ready.</p>
+          <label className="mt-2 flex items-start gap-2 text-sm text-slate-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-700" checked={submit} onChange={(event) => setSubmit(event.target.checked)} />Submit them for ELTNOY review now (otherwise they are saved as drafts)</label>
         </div>
       )}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">Cancel</button>
-        <button type="button" disabled={busy !== null || filled === 0} onClick={() => void send('check')} className="rounded-lg border border-[#0B2E59] px-3 py-1.5 text-sm font-bold text-[#0B2E59] disabled:opacity-50">{busy === 'check' ? 'Checking…' : `Check ${filled} question${filled === 1 ? '' : 's'}`}</button>
-        <button type="button" disabled={busy !== null || !checked || problemCount > 0 || checked.ready === 0} onClick={() => void send('save')} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{busy === 'save' ? 'Adding…' : `Add ${checked?.ready ?? filled} question${(checked?.ready ?? filled) === 1 ? '' : 's'}`}</button>
+        <button type="button" disabled={busy !== null || filled === 0} onClick={() => void send('check')} className="rounded-lg border border-eltnoy-navy-800 px-3 py-1.5 text-sm font-bold text-eltnoy-navy-800 disabled:opacity-50">{busy === 'check' ? 'Checking…' : `Check ${filled} question${filled === 1 ? '' : 's'}`}</button>
+        <button type="button" disabled={busy !== null || !checked || problemCount > 0 || checked.ready === 0} onClick={() => void send('save')} className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{busy === 'save' ? 'Adding…' : `Add ${checked?.ready ?? filled} question${(checked?.ready ?? filled) === 1 ? '' : 's'}`}</button>
       </div>
     </section>
   );

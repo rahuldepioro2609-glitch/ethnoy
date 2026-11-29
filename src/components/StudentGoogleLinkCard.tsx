@@ -24,7 +24,7 @@ export const StudentGoogleLinkCard: React.FC = () => {
   const option = studentGoogleSignInOption(providers);
   return (
     <section aria-labelledby="student-google-link-heading" className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h3 id="student-google-link-heading" className="font-bold text-[#0B2E59]">{t('Sign in with Google')}</h3>
+      <h3 id="student-google-link-heading" className="font-bold text-eltnoy-navy-800">{t('Sign in with Google')}</h3>
       <p className="mt-1 text-sm text-slate-600">{t('Link your Google account to use "Continue with Google" next time. You will still confirm a code sent to your mobile.')}</p>
       {notice && <p role="status" className={`mt-3 rounded-lg p-3 text-sm ${notice.tone === 'success' ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-800'}`}>{t(notice.text)}</p>}
       <div className="mt-3">

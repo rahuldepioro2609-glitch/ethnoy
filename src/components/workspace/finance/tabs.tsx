@@ -45,7 +45,7 @@ const EntryRow: React.FC<{ entry: LedgerEntry }> = ({ entry }) => (
         <p className="text-[11px] text-slate-500">{entry.entry_type === 'credit' ? `Payment ref. ${maskReference(entry.payment_reference)}` : `Transfer ref. ${maskReference(entry.transfer_reference)}`} · {indianDateTime(entry.created_at)}</p>
       </div>
     </div>
-    <span className={`whitespace-nowrap text-sm font-bold ${entry.entry_type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>{entry.entry_type === 'credit' ? '+' : '−'}{inr(entry.amount_paise)}</span>
+    <span className={`whitespace-nowrap text-sm font-bold ${entry.entry_type === 'credit' ? 'text-brand-700' : 'text-rose-700'}`}>{entry.entry_type === 'credit' ? '+' : '−'}{inr(entry.amount_paise)}</span>
   </li>
 );
 
@@ -86,17 +86,17 @@ export const OverviewTab: React.FC<{ state: ResourceState<Overview>; reload: () 
             <div><dt className="text-xs text-slate-500">Total withdrawn</dt><dd className="font-bold">{inr(data.wallet.total_withdrawn_paise)}</dd></div>
           </dl>
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => goTo('withdrawals')} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600">Request withdrawal</button>
+            <button type="button" onClick={() => goTo('withdrawals')} className="rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600">Request withdrawal</button>
             <button type="button" onClick={() => goTo('wallet')} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Wallet history</button>
           </div>
         </Panel>
       </div>
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <Panel title="Examination-wise fees" actions={<button type="button" onClick={() => goTo('exams')} className="text-sm font-bold text-emerald-800 hover:underline">View all</button>} padded={false}>
+        <Panel title="Examination-wise fees" actions={<button type="button" onClick={() => goTo('exams')} className="text-sm font-bold text-brand-800 hover:underline">View all</button>} padded={false}>
           <ExamFeeTable exams={data.exams.slice(0, 5)} compact />
         </Panel>
-        <Panel title="Recent wallet activity" actions={<button type="button" onClick={() => goTo('wallet')} className="text-sm font-bold text-emerald-800 hover:underline">View all</button>}>
+        <Panel title="Recent wallet activity" actions={<button type="button" onClick={() => goTo('wallet')} className="text-sm font-bold text-brand-800 hover:underline">View all</button>}>
           {data.recentEntries.length === 0 ? <Empty>No wallet activity yet. Credits appear after ELTNOY verifies a payment to your institute.</Empty>
             : <ul className="divide-y divide-slate-100">{data.recentEntries.map((entry) => <EntryRow key={entry.id} entry={entry} />)}</ul>}
         </Panel>
@@ -149,7 +149,7 @@ export const ExamFeesTab: React.FC<{ state: ResourceState<Overview>; reload: () 
         return (
           <section key={exam.id} className="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <button type="button" aria-expanded={open} onClick={() => setOpenId(open ? null : exam.id)} className="flex w-full flex-wrap items-center justify-between gap-2 px-5 py-3 text-left">
-              <span className="font-bold text-[#0B2E59]">{exam.title} ({exam.exam_code})</span>
+              <span className="font-bold text-eltnoy-navy-800">{exam.title} ({exam.exam_code})</span>
               <span className="text-xs font-semibold text-slate-500">{isInstituteEditableExam(exam.lifecycle_status) ? 'Editable in Exam Management' : 'Locked: under ELTNOY review or approved'} · {open ? 'Hide' : 'Category-wise fees'}</span>
             </button>
             {open && (
@@ -309,19 +309,19 @@ export const WithdrawalsTab: React.FC<{ overview: ResourceState<Overview>; onCha
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <Panel title="Request a withdrawal" description="ELTNOY reviews each request, transfers the money manually to your registered bank account, then records the transfer reference.">
           <p className="text-sm text-slate-600">Available for withdrawal</p>
-          <p className="text-2xl font-black text-emerald-800">{wallet ? inr(wallet.available_paise) : '—'}</p>
+          <p className="text-2xl font-black text-brand-800">{wallet ? inr(wallet.available_paise) : '—'}</p>
           <label className="mt-3 block text-xs font-bold text-slate-700" htmlFor="withdrawal-amount">Amount (₹)</label>
           <input id="withdrawal-amount" inputMode="decimal" className={`${selectClass} mt-1`} value={amount} onChange={(event) => { setAmount(event.target.value); setConfirming(false); setError(null); }} placeholder="e.g. 25000" aria-invalid={amount !== '' && (paise === null || tooMuch)} />
           {amount !== '' && paise === null && <p className="mt-1 text-xs text-rose-700">Enter an amount above zero with at most two decimals.</p>}
           {tooMuch && <p className="mt-1 text-xs text-rose-700">That is more than the available balance.</p>}
           {!confirming ? (
-            <button type="button" disabled={paise === null || tooMuch || busy} onClick={() => setConfirming(true)} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50">Request withdrawal</button>
+            <button type="button" disabled={paise === null || tooMuch || busy} onClick={() => setConfirming(true)} className="mt-3 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50">Request withdrawal</button>
           ) : (
             <div role="alertdialog" aria-label="Confirm withdrawal request" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <p className="font-bold">Request {paise !== null ? inr(paise) : ''} from your wallet?</p>
               <p className="mt-1 text-xs">The amount is held until ELTNOY approves or rejects the request. Do not send bank details here.</p>
               <div className="mt-2 flex gap-2">
-                <button type="button" disabled={busy} onClick={() => void submit()} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Submitting…' : 'Confirm request'}</button>
+                <button type="button" disabled={busy} onClick={() => void submit()} className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Submitting…' : 'Confirm request'}</button>
                 <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button>
               </div>
             </div>
@@ -404,7 +404,7 @@ export const ReportsTab: React.FC<{ state: ResourceState<Overview>; reload: () =
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
         {REPORTS.map((item) => (
           <button key={item.key} type="button" aria-pressed={report === item.key} onClick={() => setReport(item.key)} className={`flex items-start gap-2 rounded-xl border p-3 text-left ${report === item.key ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
-            <span className="text-[#0B2E59]" aria-hidden="true">{item.icon}</span>
+            <span className="text-eltnoy-navy-800" aria-hidden="true">{item.icon}</span>
             <span><span className="block text-sm font-bold text-slate-900">{item.title}</span><span className="block text-[11px] text-slate-500">{item.subtitle}</span></span>
           </button>
         ))}
@@ -412,7 +412,7 @@ export const ReportsTab: React.FC<{ state: ResourceState<Overview>; reload: () =
       <Panel title={REPORTS.find((item) => item.key === report)!.title} description="On screen only. Downloading Institute reports is not available until ELTNOY decides on Institute exports (PERM-05).">
         {report === 'collection' && (days.length === 0 ? <Empty>No wallet credits or paid withdrawals between {indianDate(`${range.from}T12:00:00+05:30`)} and {indianDate(`${range.to}T12:00:00+05:30`)}.</Empty> : (
           <table className="w-full text-left text-sm"><thead className="text-xs font-bold text-slate-600"><tr><th scope="col" className="py-2">Date</th><th scope="col" className="py-2">Credits</th><th scope="col" className="py-2">Withdrawals paid</th></tr></thead>
-            <tbody className="divide-y divide-slate-100">{days.map((row) => <tr key={row.day}><td className="py-2">{indianDate(`${row.day}T12:00:00+05:30`)}</td><td className="py-2 text-emerald-700">{inr(row.credits_paise)}</td><td className="py-2 text-rose-700">{inr(row.withdrawn_paise)}</td></tr>)}</tbody></table>
+            <tbody className="divide-y divide-slate-100">{days.map((row) => <tr key={row.day}><td className="py-2">{indianDate(`${row.day}T12:00:00+05:30`)}</td><td className="py-2 text-brand-700">{inr(row.credits_paise)}</td><td className="py-2 text-rose-700">{inr(row.withdrawn_paise)}</td></tr>)}</tbody></table>
         ))}
         {report === 'exams' && <ExamFeeTable exams={data.exams} />}
         {report === 'category' && (data.exams.filter((exam) => exam.fees).length === 0 ? <Empty>No examination has a category-wise fee table yet.</Empty> : (
@@ -436,7 +436,7 @@ export const ReportsTab: React.FC<{ state: ResourceState<Overview>; reload: () =
           <div className="space-y-2 text-sm">
             <p>Total credits {inr(w.total_credits_paise)} − withdrawals paid {inr(w.total_withdrawn_paise)} = {inr((BigInt(w.total_credits_paise) - BigInt(w.total_withdrawn_paise)).toString())}</p>
             <p>Wallet balance reported by the server: <strong>{inr(w.balance_paise)}</strong></p>
-            <p className={check ? 'font-bold text-emerald-800' : 'font-bold text-rose-800'}>{check ? 'Matches: every ledger entry is accounted for.' : 'Does not match: contact ELTNOY support.'}</p>
+            <p className={check ? 'font-bold text-brand-800' : 'font-bold text-rose-800'}>{check ? 'Matches: every ledger entry is accounted for.' : 'Does not match: contact ELTNOY support.'}</p>
             <p>Held by open requests: {inr(w.reserved_paise)} · Available: {inr(w.available_paise)}</p>
           </div>
         )}

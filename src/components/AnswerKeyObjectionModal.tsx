@@ -207,7 +207,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
     >
       <div className="bg-white rounded-2xl shadow-2xl max-w-5xl w-full border border-slate-200 overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150">
         {/* Header Bar */}
-        <div className="bg-[#0B254E] text-white px-6 py-4 flex items-center justify-between border-b border-sky-900">
+        <div className="bg-eltnoy-navy-900 text-white px-6 py-4 flex items-center justify-between border-b border-sky-900">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-400/30 flex items-center justify-center text-purple-300">
               <FileText className="w-6 h-6 stroke-[2.2]" />
@@ -236,7 +236,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
         {/* Global Toast */}
         {successToast && (
           <div className="bg-emerald-50 border-b border-emerald-200 px-6 py-2.5 text-xs text-emerald-800 font-semibold flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0" />
             <span>{successToast}</span>
           </div>
         )}
@@ -279,7 +279,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
             <button
               onClick={() => setActiveTab('keys')}
               className={`px-3 py-1 rounded-md font-bold text-xs transition-colors ${
-                activeTab === 'keys' ? 'bg-white text-[#0B254E] shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                activeTab === 'keys' ? 'bg-white text-eltnoy-navy-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               Question Key Matrix ({questions.length})
@@ -340,7 +340,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="w-7 h-7 rounded-lg bg-[#0B254E] text-white flex items-center justify-center font-bold text-xs">
+                        <span className="w-7 h-7 rounded-lg bg-eltnoy-navy-900 text-white flex items-center justify-center font-bold text-xs">
                           Q{q.questionNumber}
                         </span>
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
@@ -400,7 +400,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
 
                             <div className="flex items-center gap-1.5 shrink-0">
                               {isOfficial && (
-                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-600 text-white">
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-brand-600 text-white">
                                   Sample Key
                                 </span>
                               )}
@@ -451,7 +451,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-xs text-[#0B254E] bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
+                          <span className="font-mono font-bold text-xs text-eltnoy-navy-900 bg-sky-50 px-2 py-0.5 rounded border border-sky-200">
                             {obj.id}
                           </span>
                           <span className="text-xs font-bold text-slate-800">
@@ -485,7 +485,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
 
                         <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100">
                           <span className="text-slate-400 font-bold block text-[10px] uppercase">Processing Fee</span>
-                          <span className="font-semibold text-emerald-700">₹{obj.feePaid} (Paid &amp; Receipt Logged)</span>
+                          <span className="font-semibold text-brand-700">₹{obj.feePaid} (Paid &amp; Receipt Logged)</span>
                         </div>
                       </div>
 
@@ -525,7 +525,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
         {activeChallengeQuestion && (
           <div className="fixed inset-0 z-60 bg-black/50 backdrop-blur-2xs flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl max-w-xl w-full border border-slate-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-150">
-              <div className="bg-[#0B254E] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="bg-eltnoy-navy-900 text-white px-5 py-3.5 flex items-center justify-between">
                 <div>
                   <h3 className="font-bold text-sm">
                     File Key Challenge · Question {activeChallengeQuestion.questionNumber}
@@ -552,7 +552,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
                   <span className="font-bold text-slate-500 uppercase text-[10px] block">Question:</span>
                   <p className="font-semibold text-slate-900 mt-1">{activeChallengeQuestion.questionText}</p>
                   <div className="mt-2 text-[11px] text-slate-600">
-                    Official Answer Key: <strong className="text-emerald-700 font-bold">Option {activeChallengeQuestion.officialKey}</strong>
+                    Official Answer Key: <strong className="text-brand-700 font-bold">Option {activeChallengeQuestion.officialKey}</strong>
                   </div>
                 </div>
 
@@ -628,7 +628,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
                     <Upload className="w-5 h-5 text-slate-400" />
                     <span className="text-[11px] font-semibold text-slate-700">
                       {uploadedDocName ? (
-                        <span className="text-emerald-700 font-bold">Attached: {uploadedDocName}</span>
+                        <span className="text-brand-700 font-bold">Attached: {uploadedDocName}</span>
                       ) : (
                         'Click to browse textbook scan or handwritten derivation'
                       )}
@@ -682,7 +682,7 @@ export const AnswerKeyObjectionModal: React.FC<AnswerKeyObjectionModalProps> = (
           </div>
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-[#0B254E] hover:bg-[#071933] text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
+            className="px-4 py-2 bg-eltnoy-navy-900 hover:bg-eltnoy-navy-950 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
           >
             Close Portal
           </button>

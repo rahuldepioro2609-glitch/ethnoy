@@ -56,7 +56,7 @@ export const PaperDetail: React.FC<{ paperId: string; onBack: () => void; onChan
       <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-sm font-bold text-slate-600"><ArrowLeft className="h-4 w-4" aria-hidden="true" />All papers</button>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-extrabold text-[#0B2E59]">{paper.title}</h3><span className="font-mono text-xs text-slate-500">{paper.paper_code}</span><Badge tone={draft ? 'amber' : 'green'}>{draft ? 'Draft' : 'Final'}</Badge></div>
+          <div className="flex flex-wrap items-center gap-2"><h3 className="text-lg font-extrabold text-eltnoy-navy-800">{paper.title}</h3><span className="font-mono text-xs text-slate-500">{paper.paper_code}</span><Badge tone={draft ? 'amber' : 'green'}>{draft ? 'Draft' : 'Final'}</Badge></div>
           <p className="text-xs text-slate-500">{paper.duration_minutes} minutes{paper.exam_code ? ` · ${paper.exam_code} – ${paper.exam_title}` : ' · not linked to an examination'} · plan version {paper.version} · updated {indianDateTime(paper.updated_at)}</p>
         </div>
         {draft && <button type="button" onClick={() => setEditing(true)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">Edit plan</button>}
@@ -91,14 +91,14 @@ export const PaperDetail: React.FC<{ paperId: string; onBack: () => void; onChan
               const result = await sendWorkspaceWrite<{ build: { build_number: number; question_count: number; total_marks: number; seed: string } }>(`${base}/builds`, 'POST', { expectedVersion: paper.version, ...(seed ? { seed } : {}), ...(expected ? { expectedTotalMarks: Number(expected) } : {}) });
               await load(); onChanged();
               return `Version ${result.build.build_number} generated: ${result.build.question_count} questions, ${result.build.total_marks} marks (seed ${result.build.seed}).`;
-            })} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Working…' : 'Generate version'}</button>
+            })} className="rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Working…' : 'Generate version'}</button>
           </div>
         </div>
       )}
       {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-lg p-2 text-sm ${message.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{message.text}</p>}
 
       <section aria-label="Versions">
-        <h4 className="text-sm font-extrabold text-[#0B2E59]">Versions</h4>
+        <h4 className="text-sm font-extrabold text-eltnoy-navy-800">Versions</h4>
         {builds.length === 0 ? <p className="mt-1 text-xs text-slate-500">No version generated yet.</p> : (
           <ul className="mt-2 space-y-2">
             {builds.map((build) => (
@@ -107,8 +107,8 @@ export const PaperDetail: React.FC<{ paperId: string; onBack: () => void; onChan
                 <div className="flex flex-wrap gap-2">
                   <button type="button" disabled={busy} onClick={() => void open(build)} className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-700">Preview</button>
                   {draft && build.status === 'draft' && (confirm === build.id
-                    ? <span role="alertdialog" aria-label="Confirm finalize" className="flex items-center gap-2 text-xs">Finalize version {build.build_number}? The paper can then no longer change.<button type="button" disabled={busy} onClick={() => void run(async () => { await sendWorkspaceWrite(`${base}/builds/${encodeURIComponent(build.id)}/finalize`, 'POST', {}); setConfirm(null); await load(); onChanged(); return `Version ${build.build_number} is final.`; })} className="rounded bg-[#0B2E59] px-2 py-1 font-bold text-white">Finalize</button><button type="button" onClick={() => setConfirm(null)} className="underline">Cancel</button></span>
-                    : <button type="button" onClick={() => setConfirm(build.id)} className="rounded-lg border border-emerald-600 px-2.5 py-1 text-xs font-bold text-emerald-800">Finalize</button>)}
+                    ? <span role="alertdialog" aria-label="Confirm finalize" className="flex items-center gap-2 text-xs">Finalize version {build.build_number}? The paper can then no longer change.<button type="button" disabled={busy} onClick={() => void run(async () => { await sendWorkspaceWrite(`${base}/builds/${encodeURIComponent(build.id)}/finalize`, 'POST', {}); setConfirm(null); await load(); onChanged(); return `Version ${build.build_number} is final.`; })} className="rounded bg-eltnoy-navy-800 px-2 py-1 font-bold text-white">Finalize</button><button type="button" onClick={() => setConfirm(null)} className="underline">Cancel</button></span>
+                    : <button type="button" onClick={() => setConfirm(build.id)} className="rounded-lg border border-brand-600 px-2.5 py-1 text-xs font-bold text-brand-800">Finalize</button>)}
                 </div>
               </li>
             ))}
@@ -119,7 +119,7 @@ export const PaperDetail: React.FC<{ paperId: string; onBack: () => void; onChan
       {view && (
         <section className="rounded-xl border border-slate-200 p-3" aria-label={`Preview of version ${view.build_number}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-sm font-extrabold text-[#0B2E59]">Version {view.build_number} · {view.question_count} questions · {Number(view.total_marks)} marks · {view.duration_minutes} min</h4>
+            <h4 className="text-sm font-extrabold text-eltnoy-navy-800">Version {view.build_number} · {view.question_count} questions · {Number(view.total_marks)} marks · {view.duration_minutes} min</h4>
             <div className="flex gap-2">
               {!answers && <button type="button" disabled={busy} onClick={() => void run(async () => { const data = await apiRequest<{ answerKey: Array<{ number: number; correctAnswer: string; explanation: string }> }>(`${base}/builds/${encodeURIComponent(view.id)}/answer-key`); setAnswers(new Map(data.answerKey.map((item) => [item.number, item]))); return null; })} className="rounded-lg border border-amber-400 px-2.5 py-1 text-xs font-bold text-amber-900">Show answer key</button>}
               <button type="button" onClick={() => { setView(null); setAnswers(null); }} className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-bold text-slate-700">Close preview</button>
@@ -136,7 +136,7 @@ export const PaperDetail: React.FC<{ paperId: string; onBack: () => void; onChan
                   return (
                     <li key={question.number} className="rounded-lg border border-slate-100 p-2 text-sm">
                       <p className="whitespace-pre-line"><span className="font-bold">{question.number}.</span> {question.text}</p>
-                      {Object.keys(question.options ?? {}).length > 0 && <ul className="mt-1 grid gap-1 sm:grid-cols-2">{Object.entries(question.options).map(([key, value]) => <li key={key} className={answer && answer.correctAnswer.split(',').includes(key) ? 'font-semibold text-emerald-800' : ''}><span className="font-bold">{key}.</span> {value}</li>)}</ul>}
+                      {Object.keys(question.options ?? {}).length > 0 && <ul className="mt-1 grid gap-1 sm:grid-cols-2">{Object.entries(question.options).map(([key, value]) => <li key={key} className={answer && answer.correctAnswer.split(',').includes(key) ? 'font-semibold text-brand-800' : ''}><span className="font-bold">{key}.</span> {value}</li>)}</ul>}
                       <p className="mt-1 text-[11px] text-slate-500">{QUESTION_TYPE_LABEL[question.type as keyof typeof QUESTION_TYPE_LABEL] ?? question.type} · {DIFFICULTY_LABEL[question.difficulty]} · {question.marks} marks{question.negativeMarks ? `, −${question.negativeMarks}` : ''}{answer ? ` · Answer: ${answer.correctAnswer || '—'}` : ''}</p>
                     </li>
                   );

@@ -75,13 +75,13 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl overflow-hidden my-6 flex flex-col">
         {/* Header */}
-        <div className="bg-[#059669] text-white px-6 py-4 flex items-center justify-between">
+        <div className="bg-brand-700 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-emerald-800/40 rounded-lg">
-              <FileCheck className="w-5 h-5 text-emerald-100" />
+            <div className="p-2 bg-brand-800/40 rounded-lg">
+              <FileCheck className="w-5 h-5 text-brand-100" />
             </div>
             <div>
-              <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-100">
+              <span className="text-[10px] font-mono uppercase tracking-wider text-brand-100">
                 {t('Online Candidate Registration Window')}
               </span>
               <h2 className="text-sm font-bold truncate max-w-sm">
@@ -91,7 +91,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-emerald-100 hover:text-white hover:bg-emerald-700 transition-colors"
+            className="p-1.5 rounded-lg text-brand-100 hover:text-white hover:bg-brand-700 transition-colors"
             aria-label={t('Close application dialog')}
           >
             <X className="w-5 h-5" />
@@ -103,7 +103,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
           <div className="flex items-center gap-2">
             <span
               className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                step >= 1 ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+                step >= 1 ? 'bg-brand-600 text-white' : 'bg-slate-200 text-slate-600'
               }`}
             >
               1
@@ -116,7 +116,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
           <div className="flex items-center gap-2">
             <span
               className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                step >= 2 ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+                step >= 2 ? 'bg-brand-600 text-white' : 'bg-slate-200 text-slate-600'
               }`}
             >
               2
@@ -129,7 +129,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
           <div className="flex items-center gap-2">
             <span
               className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                step >= 3 ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+                step >= 3 ? 'bg-brand-600 text-white' : 'bg-slate-200 text-slate-600'
               }`}
             >
               3
@@ -159,7 +159,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   type="text"
                   value={candidateName}
                   onChange={(e) => setCandidateName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-hidden uppercase"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-sm focus:ring-2 focus:ring-brand-500 focus:outline-hidden uppercase"
                   required
                 />
               </div>
@@ -173,7 +173,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   type="date"
                   value={dateOfBirth}
                   onChange={(e) => setDateOfBirth(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                   required
                 />
               </div>
@@ -187,7 +187,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   type="text"
                   value={fatherName}
                   onChange={(e) => setFatherName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                   required
                 />
               </div>
@@ -201,7 +201,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                     id="exam-apply-gender"
                     value={gender}
                     onChange={(e) => setGender(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                     required
                   >
                     <option value="">{t('Select')}</option>
@@ -218,7 +218,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                     id="exam-apply-category"
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                     required
                   >
                     <option value="">{t('Select')}</option>
@@ -241,7 +241,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                     required
                   />
                 </div>
@@ -254,7 +254,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                     required
                   />
                 </div>
@@ -263,7 +263,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               <div className="pt-3 flex justify-end">
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
+                  className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <span>{t('Proceed to Center Choice')}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -287,7 +287,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   id="exam-apply-pref-1"
                   value={prefCity1}
                   onChange={(e) => setPrefCity1(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                 >
                   <option value="New Delhi">New Delhi (National Capital Region)</option>
                   <option value="Mumbai">Mumbai (Western Zone)</option>
@@ -305,7 +305,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   id="exam-apply-pref-2"
                   value={prefCity2}
                   onChange={(e) => setPrefCity2(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                 >
                   <option value="Noida / Greater Noida">Noida / Greater Noida</option>
                   <option value="Pune">Pune</option>
@@ -322,7 +322,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   id="exam-apply-medium"
                   value={languageMedium}
                   onChange={(e) => setLanguageMedium(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                 >
                   <option value="English">English</option>
                   <option value="Hindi">हिन्दी (Hindi)</option>
@@ -342,7 +342,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
+                  className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
                 >
                   <span>{t(isSubmitting ? 'Submitting…' : 'Submit Application')}</span>
                   <CheckCircle2 className="w-4 h-4" />
@@ -366,7 +366,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-left text-xs space-y-2 max-w-md mx-auto">
                 <div className="flex justify-between">
                   <span className="text-slate-500">{t('Application Number:')}</span>
-                  <strong className="font-mono text-emerald-700 text-sm">{generatedAppNo}</strong>
+                  <strong className="font-mono text-brand-700 text-sm">{generatedAppNo}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">{t('Candidate:')}</span>

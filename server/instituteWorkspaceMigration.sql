@@ -734,3 +734,304 @@ $$;
 DROP TRIGGER IF EXISTS institute_section_paper_builds_guard ON institute_section_paper_builds;
 CREATE TRIGGER institute_section_paper_builds_guard BEFORE UPDATE OR DELETE ON institute_section_paper_builds
   FOR EACH ROW EXECUTE FUNCTION institute_section_paper_builds_guard();
+
+-- Results & Records (2026-11-29): a universal module for an Institute's results and official records
+-- (scholarship, selection, competition, admission, examination, academic, award, scheme beneficiary, placement,
+-- other). Records live in record lists (type + scheme / programme / event + session). D-02: the Institute prepares
+-- and submits a list; an ELTNOY Super Admin approves, returns with a reason, or publishes it. Records change only
+-- while their list is a draft or returned (trigger). Removing a record stamps removed_at (no DELETE grant).
+-- The earlier examination results (institute_exam_results) are unchanged and keep their own flow.
+CREATE TABLE IF NOT EXISTS institute_record_lists (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  record_type text NOT NULL CHECK (record_type IN ('scholarship_result', 'selection_list', 'competition_result', 'admission_result', 'examination_result',
+    'academic_record', 'award', 'scheme_beneficiary', 'placement', 'other')),
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 160),
+  session_label text NOT NULL CHECK (session_label ~ '^(FY )?[0-9]{4}-[0-9]{2}$'),
+  department text NOT NULL DEFAULT '' CHECK (char_length(department) <= 80),
+  exam_id text REFERENCES institute_exams(id) ON DELETE SET NULL,
+  eligibility_criteria text NOT NULL DEFAULT '' CHECK (char_length(eligibility_criteria) <= 200),
+  description text NOT NULL DEFAULT '' CHECK (char_length(description) <= 500),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'returned', 'approved', 'published')),
+  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  return_reason text NOT NULL DEFAULT '' CHECK (char_length(return_reason) <= 500),
+  submitted_merit_id text,
+  submitted_at timestamptz,
+  decided_at timestamptz,
+  decided_by text REFERENCES users(id) ON DELETE SET NULL,
+  published_at timestamptz,
+  published_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT institute_record_lists_id_institute_key UNIQUE (id, institute_id),
+  CHECK ((status = 'published') = (published_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS institute_record_lists_name_uidx ON institute_record_lists(institute_id, record_type, lower(btrim(title)), session_label);
+CREATE INDEX IF NOT EXISTS institute_record_lists_idx ON institute_record_lists(institute_id, status, updated_at DESC);
+CREATE INDEX IF NOT EXISTS institute_record_lists_review_idx ON institute_record_lists(status, submitted_at);
+CREATE TABLE IF NOT EXISTS institute_records (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL,
+  list_id text NOT NULL,
+  candidate_name text NOT NULL CHECK (char_length(btrim(candidate_name)) BETWEEN 2 AND 120),
+  student_id text NOT NULL DEFAULT '' CHECK (char_length(student_id) <= 40),
+  application_id text NOT NULL DEFAULT '' CHECK (char_length(application_id) <= 40),
+  roll_number text NOT NULL DEFAULT '' CHECK (char_length(roll_number) <= 60),
+  department text NOT NULL DEFAULT '' CHECK (char_length(department) <= 80),
+  category text NOT NULL DEFAULT '' CHECK (char_length(category) <= 40),
+  outcome text NOT NULL CHECK (outcome IN ('selected', 'not_selected', 'eligible', 'not_eligible', 'qualified', 'disqualified', 'winner', 'runner_up',
+    'awarded', 'pass', 'fail', 'absent', 'pending', 'under_verification', 'withheld')),
+  remarks text NOT NULL DEFAULT '' CHECK (char_length(remarks) <= 500),
+  marks numeric(10,2) CHECK (marks IS NULL OR marks >= 0),
+  max_marks numeric(10,2) CHECK (max_marks IS NULL OR max_marks > 0),
+  percentage numeric(6,2) CHECK (percentage IS NULL OR percentage BETWEEN 0 AND 100),
+  score numeric(12,2),
+  grade text NOT NULL DEFAULT '' CHECK (char_length(grade) <= 10),
+  selection_priority integer CHECK (selection_priority IS NULL OR selection_priority >= 1),
+  selection_category text NOT NULL DEFAULT '' CHECK (char_length(selection_category) <= 80),
+  amount numeric(14,2) CHECK (amount IS NULL OR amount >= 0),
+  award_title text NOT NULL DEFAULT '' CHECK (char_length(award_title) <= 160),
+  position_text text NOT NULL DEFAULT '' CHECK (char_length(position_text) <= 60),
+  certificate_number text NOT NULL DEFAULT '' CHECK (char_length(certificate_number) <= 60),
+  organization text NOT NULL DEFAULT '' CHECK (char_length(organization) <= 160),
+  result_date date,
+  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  removed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (list_id, institute_id) REFERENCES institute_record_lists(id, institute_id) ON DELETE CASCADE,
+  CHECK (marks IS NULL OR max_marks IS NULL OR marks <= max_marks)
+);
+CREATE INDEX IF NOT EXISTS institute_records_list_idx ON institute_records(institute_id, list_id, created_at) WHERE removed_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS institute_records_student_uidx ON institute_records(list_id, lower(student_id)) WHERE removed_at IS NULL AND student_id <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS institute_records_application_uidx ON institute_records(list_id, lower(application_id)) WHERE removed_at IS NULL AND application_id <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS institute_records_roll_uidx ON institute_records(list_id, lower(roll_number)) WHERE removed_at IS NULL AND roll_number <> '';
+CREATE OR REPLACE FUNCTION institute_records_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM institute_record_lists l WHERE l.id = NEW.list_id AND l.institute_id = NEW.institute_id AND l.status IN ('draft', 'returned')) THEN
+    RAISE EXCEPTION 'records can change only while their list is a draft or returned for correction';
+  END IF;
+  RETURN NEW;
+END
+$$;
+DROP TRIGGER IF EXISTS institute_records_guard ON institute_records;
+CREATE TRIGGER institute_records_guard BEFORE INSERT OR UPDATE ON institute_records
+  FOR EACH ROW EXECUTE FUNCTION institute_records_guard();
+CREATE TABLE IF NOT EXISTS institute_record_merit_lists (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL,
+  list_id text NOT NULL,
+  version integer NOT NULL CHECK (version > 0),
+  criterion text NOT NULL CHECK (criterion IN ('marks', 'percentage', 'score', 'selection_priority')),
+  category_filter text NOT NULL DEFAULT '' CHECK (char_length(category_filter) <= 40),
+  list_version integer NOT NULL CHECK (list_version > 0),
+  entries_json jsonb NOT NULL CHECK (jsonb_typeof(entries_json) = 'array'),
+  unranked_json jsonb NOT NULL CHECK (jsonb_typeof(unranked_json) = 'array'),
+  ranked_count integer NOT NULL CHECK (ranked_count >= 0),
+  tie_groups integer NOT NULL CHECK (tie_groups >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (list_id, institute_id) REFERENCES institute_record_lists(id, institute_id) ON DELETE CASCADE,
+  UNIQUE (list_id, version)
+);
+CREATE TABLE IF NOT EXISTS institute_record_list_events (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL,
+  list_id text NOT NULL,
+  action text NOT NULL CHECK (action IN ('created', 'edited', 'record_added', 'record_edited', 'records_removed', 'imported', 'merit_generated',
+    'submitted', 'withdrawn', 'approved', 'returned', 'published', 'exported')),
+  actor_role text NOT NULL CHECK (actor_role IN ('institute', 'eltnoy')),
+  from_status text NOT NULL DEFAULT '',
+  to_status text NOT NULL DEFAULT '',
+  record_count integer NOT NULL DEFAULT 0 CHECK (record_count >= 0),
+  detail text NOT NULL DEFAULT '' CHECK (char_length(detail) <= 500),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (list_id, institute_id) REFERENCES institute_record_lists(id, institute_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS institute_record_list_events_idx ON institute_record_list_events(institute_id, created_at DESC);
+
+-- Exam Attendance Management (2026-11-29): the current status of a candidate is their latest mark for an
+-- examination; this index serves that lookup and the dashboard. Marks stay append-only (the API role may only
+-- insert and read institute_attendance_logs).
+CREATE INDEX IF NOT EXISTS institute_attendance_logs_current_idx ON institute_attendance_logs(institute_id, exam_id, roll_number, created_at DESC);
+
+-- Settings & Support (2026-11-29). Additive. Builds on the existing institution document store
+-- (institutionDocumentsMigration.sql), institute_verifications (AUTH-1), institute_profile_changes and
+-- institute_support_tickets; no second document, verification, approval or helpdesk system.
+
+-- 1. Document categories: the five verification documents, the Institution Recognition Certificate, and three
+--    identity assets (logo, seal / stamp, digital signature). Same private, versioned, append-only store.
+ALTER TABLE institution_documents DROP CONSTRAINT IF EXISTS institution_documents_category_check;
+ALTER TABLE institution_documents ADD CONSTRAINT institution_documents_category_check CHECK (category IN (
+  'Registration Certificate', 'PAN Card', 'Address Proof', 'Affiliation / Recognition Certificate',
+  'Authorized Person’s ID Proof', 'Institution Recognition Certificate',
+  'Institute Logo', 'Seal / Stamp', 'Digital Signature'));
+
+-- 2. Super Admin decisions on a document version, kept in the existing append-only review history:
+--    under review, verified (optionally valid until a date) or rejected (a reason of at least 10 characters).
+--    A row without a decision is a plain review note, as before.
+ALTER TABLE institution_document_review_history ADD COLUMN IF NOT EXISTS decision text;
+ALTER TABLE institution_document_review_history ADD COLUMN IF NOT EXISTS valid_till date;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'institution_document_review_decision_check') THEN
+    ALTER TABLE institution_document_review_history ADD CONSTRAINT institution_document_review_decision_check CHECK (
+      (decision IS NULL AND valid_till IS NULL)
+      OR (decision IN ('under_review', 'verified', 'rejected')
+          AND (decision = 'verified' OR valid_till IS NULL)
+          AND (decision <> 'rejected' OR char_length(btrim(reviewer_remarks)) >= 10)));
+  END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS institution_document_review_decisions_idx
+  ON institution_document_review_history(version_id, reviewed_at DESC) WHERE decision IS NOT NULL;
+
+-- 3. Institute verification certificates: issued by a Super Admin only for an institutionally verified,
+--    unsuspended Institute; one valid certificate per Institute; revocation needs a reason and is final.
+--    The public check by certificate code shows only the name, status and dates kept here.
+CREATE TABLE IF NOT EXISTS institute_verification_certificates (
+  id text PRIMARY KEY,
+  certificate_code text NOT NULL UNIQUE CHECK (certificate_code ~ '^ELT-CERT-[0-9]{4}-[0-9A-F]{10}$'),
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  institute_name text NOT NULL CHECK (char_length(btrim(institute_name)) BETWEEN 2 AND 150),
+  institute_login_id text NOT NULL CHECK (char_length(btrim(institute_login_id)) BETWEEN 1 AND 100),
+  issued_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  issued_at timestamptz NOT NULL DEFAULT now(),
+  valid_till date NOT NULL,
+  status text NOT NULL DEFAULT 'valid' CHECK (status IN ('valid', 'revoked')),
+  revoked_at timestamptz,
+  revoked_by text REFERENCES users(id) ON DELETE RESTRICT,
+  revoke_reason text NOT NULL DEFAULT '' CHECK (char_length(revoke_reason) <= 500),
+  CHECK ((status = 'valid' AND revoked_at IS NULL AND revoked_by IS NULL AND revoke_reason = '')
+      OR (status = 'revoked' AND revoked_at IS NOT NULL AND revoked_by IS NOT NULL AND char_length(btrim(revoke_reason)) >= 10))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS institute_verification_certificates_one_valid_idx
+  ON institute_verification_certificates(institute_id) WHERE status = 'valid';
+CREATE INDEX IF NOT EXISTS institute_verification_certificates_institute_idx
+  ON institute_verification_certificates(institute_id, issued_at DESC);
+CREATE OR REPLACE FUNCTION protect_institute_verification_certificates()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
+    RAISE EXCEPTION 'verification certificates cannot be deleted';
+  END IF;
+  IF OLD.status = 'revoked' THEN
+    RAISE EXCEPTION 'a revoked verification certificate is final';
+  END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id OR NEW.certificate_code IS DISTINCT FROM OLD.certificate_code
+     OR NEW.institute_id IS DISTINCT FROM OLD.institute_id OR NEW.institute_name IS DISTINCT FROM OLD.institute_name
+     OR NEW.institute_login_id IS DISTINCT FROM OLD.institute_login_id OR NEW.issued_by IS DISTINCT FROM OLD.issued_by
+     OR NEW.issued_at IS DISTINCT FROM OLD.issued_at OR NEW.valid_till IS DISTINCT FROM OLD.valid_till THEN
+    RAISE EXCEPTION 'verification certificate details are immutable';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS institute_verification_certificates_protect ON institute_verification_certificates;
+CREATE TRIGGER institute_verification_certificates_protect
+  BEFORE UPDATE OR DELETE ON institute_verification_certificates
+  FOR EACH ROW EXECUTE FUNCTION protect_institute_verification_certificates();
+DROP TRIGGER IF EXISTS institute_verification_certificates_no_truncate ON institute_verification_certificates;
+CREATE TRIGGER institute_verification_certificates_no_truncate
+  BEFORE TRUNCATE ON institute_verification_certificates
+  FOR EACH STATEMENT EXECUTE FUNCTION protect_institute_verification_certificates();
+
+-- 4. Compliance & approvals: append-only records written by a Super Admin. The current status of a category
+--    is its latest record; a category without records is "not assessed". Never seeded.
+CREATE TABLE IF NOT EXISTS institute_compliance_records (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  category text NOT NULL CHECK (category IN ('institute_registration', 'affiliation_recognition', 'examination_conduct',
+    'data_privacy', 'security_access', 'financial_payment')),
+  status text NOT NULL CHECK (status IN ('compliant', 'pending', 'under_review', 'approved', 'rejected', 'expired')),
+  valid_till date,
+  reason text NOT NULL CHECK (char_length(btrim(reason)) BETWEEN 10 AND 500),
+  decided_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  decided_at timestamptz NOT NULL DEFAULT now(),
+  CHECK (valid_till IS NULL OR status IN ('compliant', 'approved'))
+);
+CREATE INDEX IF NOT EXISTS institute_compliance_records_idx
+  ON institute_compliance_records(institute_id, category, decided_at DESC);
+
+-- 5. Support tickets: the existing (unused) table gains the five statuses, more categories and a conversation.
+--    Status is set by ELTNOY support; an Institute reply reopens a waiting or resolved ticket; closed is final.
+ALTER TABLE institute_support_tickets DROP CONSTRAINT IF EXISTS institute_support_tickets_status_check;
+UPDATE institute_support_tickets SET status = 'waiting_for_institute' WHERE status = 'pending';
+ALTER TABLE institute_support_tickets ADD CONSTRAINT institute_support_tickets_status_check
+  CHECK (status IN ('open', 'in_progress', 'waiting_for_institute', 'resolved', 'closed'));
+ALTER TABLE institute_support_tickets DROP CONSTRAINT IF EXISTS institute_support_tickets_category_check;
+ALTER TABLE institute_support_tickets ADD CONSTRAINT institute_support_tickets_category_check
+  CHECK (category IN ('Verification', 'Documents', 'Certificates', 'Payment', 'Access', 'Examination', 'Technical', 'Compliance', 'Other'));
+CREATE UNIQUE INDEX IF NOT EXISTS institute_support_tickets_owner_idx ON institute_support_tickets(id, institute_id);
+CREATE UNIQUE INDEX IF NOT EXISTS institute_support_tickets_code_idx ON institute_support_tickets(ticket_code);
+CREATE INDEX IF NOT EXISTS institute_support_tickets_queue_idx ON institute_support_tickets(status, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS institute_support_messages (
+  id text PRIMARY KEY,
+  ticket_id text NOT NULL,
+  institute_id text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('reply', 'status')),
+  author_side text NOT NULL CHECK (author_side IN ('institute', 'support')),
+  author_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  body text NOT NULL DEFAULT '' CHECK (char_length(body) <= 4000),
+  status_after text CHECK (status_after IS NULL OR status_after IN ('open', 'in_progress', 'waiting_for_institute', 'resolved', 'closed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CHECK ((kind = 'reply' AND char_length(btrim(body)) >= 2) OR (kind = 'status' AND status_after IS NOT NULL AND author_side = 'support')),
+  FOREIGN KEY (ticket_id, institute_id) REFERENCES institute_support_tickets(id, institute_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS institute_support_messages_ticket_idx ON institute_support_messages(ticket_id, created_at);
+
+CREATE TABLE IF NOT EXISTS institute_support_attachments (
+  id text PRIMARY KEY,
+  ticket_id text NOT NULL,
+  institute_id text NOT NULL,
+  uploaded_side text NOT NULL CHECK (uploaded_side IN ('institute', 'support')),
+  uploaded_by text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+  storage_key text NOT NULL UNIQUE CHECK (storage_key ~ '^[0-9a-f-]{36}$'),
+  detected_media_type text NOT NULL CHECK (detected_media_type IN ('application/pdf', 'image/jpeg', 'image/png')),
+  file_size_bytes bigint NOT NULL CHECK (file_size_bytes > 0 AND file_size_bytes <= 10485760),
+  content_sha256 text NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (ticket_id, institute_id) REFERENCES institute_support_tickets(id, institute_id) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS institute_support_attachments_ticket_idx ON institute_support_attachments(ticket_id, created_at);
+
+-- 6. Identity & registration: details beyond the account row. Written only when a Super Admin approves an
+--    institute_profile_changes request (the existing review workflow), never directly by the Institute.
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS institute_type text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS recognition_authority text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS registration_date date;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS authorized_person_name text;
+ALTER TABLE institute_profile_changes ADD COLUMN IF NOT EXISTS authorized_person_designation text;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'institute_profile_changes_identity_check') THEN
+    ALTER TABLE institute_profile_changes ADD CONSTRAINT institute_profile_changes_identity_check CHECK (
+      (institute_type IS NULL OR char_length(btrim(institute_type)) BETWEEN 2 AND 80)
+      AND (recognition_authority IS NULL OR char_length(btrim(recognition_authority)) BETWEEN 2 AND 150)
+      AND (authorized_person_name IS NULL OR char_length(btrim(authorized_person_name)) BETWEEN 2 AND 120)
+      AND (authorized_person_designation IS NULL OR char_length(btrim(authorized_person_designation)) BETWEEN 2 AND 120));
+  END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS institute_identity_profiles (
+  institute_id text PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT,
+  institute_type text NOT NULL DEFAULT '' CHECK (char_length(institute_type) <= 80),
+  recognition_authority text NOT NULL DEFAULT '' CHECK (char_length(recognition_authority) <= 150),
+  registration_date date,
+  authorized_person_name text NOT NULL DEFAULT '' CHECK (char_length(authorized_person_name) <= 120),
+  authorized_person_designation text NOT NULL DEFAULT '' CHECK (char_length(authorized_person_designation) <= 120),
+  source_change_id text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- 7. Support contact and help resources shown to Institutes, set by a Super Admin. One row. The e-mail address
+--    starts as the one the Settings & Support screen already showed; phone and links start empty (not shown).
+CREATE TABLE IF NOT EXISTS platform_support_settings (
+  id smallint PRIMARY KEY CHECK (id = 1),
+  support_email text NOT NULL DEFAULT '' CHECK (support_email = '' OR (char_length(support_email) <= 254 AND support_email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$')),
+  support_phone text NOT NULL DEFAULT '' CHECK (support_phone = '' OR support_phone ~ '^\+?[0-9][0-9 -]{6,19}$'),
+  faq_url text NOT NULL DEFAULT '' CHECK (faq_url = '' OR (char_length(faq_url) <= 300 AND faq_url ~ '^https://')),
+  guides_url text NOT NULL DEFAULT '' CHECK (guides_url = '' OR (char_length(guides_url) <= 300 AND guides_url ~ '^https://')),
+  videos_url text NOT NULL DEFAULT '' CHECK (videos_url = '' OR (char_length(videos_url) <= 300 AND videos_url ~ '^https://')),
+  updated_by text REFERENCES users(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO platform_support_settings (id, support_email) VALUES (1, 'support@eltnoy.com') ON CONFLICT (id) DO NOTHING;

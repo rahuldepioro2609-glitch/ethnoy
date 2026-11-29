@@ -43,7 +43,7 @@ export const PapersTab: React.FC<{ refreshKey: number; createRequested: boolean;
             ))}
           </div>
           <label className="min-w-[200px] flex-1 text-xs font-bold text-slate-700">Search<div className="relative mt-1"><Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden="true" /><input type="search" maxLength={100} className={`${selectClass} pl-9`} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Paper title" /></div></label>
-          <button type="button" onClick={() => setCreating(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white"><FilePlus2 className="h-4 w-4" aria-hidden="true" />Build question paper</button>
+          <button type="button" onClick={() => setCreating(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white"><FilePlus2 className="h-4 w-4" aria-hidden="true" />Build question paper</button>
         </div>
         <div className="p-4">
           {list.state.status === 'loading' && <Skeleton rows={3} label="Loading papers" />}
@@ -52,7 +52,7 @@ export const PapersTab: React.FC<{ refreshKey: number; createRequested: boolean;
             <ul className="grid gap-3 md:grid-cols-2">
               {data.papers.map((paper) => (
                 <li key={paper.id}>
-                  <button type="button" onClick={() => setOpenId(paper.id)} className="h-full w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-emerald-300 hover:bg-emerald-50/30">
+                  <button type="button" onClick={() => setOpenId(paper.id)} className="h-full w-full rounded-xl border border-slate-200 p-3 text-left transition hover:border-brand-300 hover:bg-brand-50/30">
                     <span className="flex flex-wrap items-center gap-2"><span className="font-extrabold text-slate-900">{paper.title}</span><span className="font-mono text-xs text-slate-500">{paper.paper_code}</span><Badge tone={paper.status === 'final' ? 'green' : 'amber'}>{paper.status === 'final' ? 'Final' : 'Draft'}</Badge></span>
                     <span className="mt-1 block text-sm text-slate-800">{paper.sections_json.length} section{paper.sections_json.length === 1 ? '' : 's'} · {paper.duration_minutes} min · {paper.builds ? `${paper.builds} version${paper.builds === 1 ? '' : 's'}, latest ${paper.last_question_count} questions, ${Number(paper.last_total_marks)} marks` : 'no version yet'}</span>
                     <span className="mt-0.5 block text-xs text-slate-500">{paper.exam_code ? `${paper.exam_code} · ` : ''}updated {indianDate(paper.updated_at)}</span>

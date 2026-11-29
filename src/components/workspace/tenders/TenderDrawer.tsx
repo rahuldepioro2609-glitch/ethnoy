@@ -65,7 +65,7 @@ const QuestionsTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ det
     <div className="space-y-4">
       {canSubmit ? (
         <section className="rounded-xl border border-slate-200 p-3" aria-label="Submit a question">
-          <h4 className="text-sm font-extrabold text-[#0B2E59]">Submit a question</h4>
+          <h4 className="text-sm font-extrabold text-eltnoy-navy-800">Submit a question</h4>
           <p className="text-[11px] text-slate-500">{QUESTION_TYPE_LABEL[t.question_type as keyof typeof QUESTION_TYPE_LABEL]} · {t.subject} · {Number(t.marks_per_question)} marks{Number(t.negative_marks) ? `, −${Number(t.negative_marks)}` : ''} (set by the tender) · deadline {istDeadline(t.deadline)}</p>
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             <label className="text-xs font-bold text-slate-700">Difficulty<select className={`${selectClass} mt-1`} value={q.difficulty} onChange={(event) => setQ({ ...q, difficulty: event.target.value as typeof q.difficulty })}>{difficulties.map((key) => <option key={key} value={key}>{DIFFICULTY_LABEL[key]}</option>)}</select></label>
@@ -83,7 +83,7 @@ const QuestionsTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ det
             <label className="text-xs font-bold text-slate-700 sm:col-span-2">Explanation (optional)<input className={`${selectClass} mt-1`} maxLength={2000} value={q.explanation} onChange={(event) => setQ({ ...q, explanation: event.target.value })} /></label>
           </div>
           {q.questionText.trim().length >= 3 && shape && <p className="mt-1 text-xs text-amber-800">{shape}</p>}
-          <button type="button" disabled={busy || q.questionText.trim().length < 3 || Boolean(shape)} onClick={() => void submit()} className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Submitting…' : 'Submit question'}</button>
+          <button type="button" disabled={busy || q.questionText.trim().length < 3 || Boolean(shape)} onClick={() => void submit()} className="mt-2 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Submitting…' : 'Submit question'}</button>
         </section>
       ) : (
         <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{t.status === 'draft' ? 'Open the tender to start collecting questions.' : t.status === 'open' && deadlinePassed ? 'The submission deadline has passed. Close the tender when review is done.' : `Questions cannot be submitted: the tender is ${TENDER_STATUS_LABEL[t.status].toLowerCase()}.`}</p>
@@ -195,7 +195,7 @@ const PaperTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ detail,
       <p className="text-xs text-slate-600">Approved questions available: <strong>{approved.any}</strong> (easy {approved.easy}, medium {approved.medium}, hard {approved.hard}). Papers use approved questions only; each version is a fixed snapshot that later edits never change.</p>
       {!finalized && t.status !== 'cancelled' && (
         <section className="rounded-xl border border-slate-200 p-3" aria-label="Generate a paper version">
-          <h4 className="text-sm font-extrabold text-[#0B2E59]">Generate a paper version</h4>
+          <h4 className="text-sm font-extrabold text-eltnoy-navy-800">Generate a paper version</h4>
           <div className="mt-2 grid gap-2 sm:grid-cols-3">
             <label className="text-xs font-bold text-slate-700 sm:col-span-2">Paper title<input className={`${selectClass} mt-1`} maxLength={160} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
             <label className="text-xs font-bold text-slate-700">Duration (minutes)<input type="number" min={10} max={600} className={`${selectClass} mt-1`} value={duration} onChange={(event) => setDuration(event.target.value)} /></label>
@@ -220,12 +220,12 @@ const PaperTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ detail,
             <p className="text-xs text-slate-600">Total: <strong>{sections.reduce((sum, section) => sum + section.count, 0)}</strong> questions, <strong>{marks}</strong> marks</p>
           </div>
           <label className="mt-2 block text-xs font-bold text-slate-700">Instructions on the paper<textarea className={`${selectClass} mt-1`} rows={2} maxLength={4000} value={instructions} onChange={(event) => setInstructions(event.target.value)} /></label>
-          <button type="button" disabled={busy || !valid} onClick={() => void generate()} className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Generating…' : detail.papers.length ? 'Generate a new version' : 'Generate paper'}</button>
+          <button type="button" disabled={busy || !valid} onClick={() => void generate()} className="mt-2 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Generating…' : detail.papers.length ? 'Generate a new version' : 'Generate paper'}</button>
         </section>
       )}
       {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-lg p-2 text-sm ${message.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{message.text}</p>}
       <section aria-label="Paper versions">
-        <h4 className="text-sm font-extrabold text-[#0B2E59]">Versions</h4>
+        <h4 className="text-sm font-extrabold text-eltnoy-navy-800">Versions</h4>
         {detail.papers.length === 0 ? <Empty>No paper generated yet.</Empty> : (
           <ul className="mt-2 space-y-2">
             {detail.papers.map((paper) => (
@@ -234,7 +234,7 @@ const PaperTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ detail,
                 <div className="flex items-center gap-2">
                   {paper.status === 'final' ? <Badge tone="green"><Lock className="mr-1 h-3 w-3" aria-hidden="true" />Final</Badge> : <Badge tone="slate">Draft</Badge>}
                   <button type="button" onClick={() => void open(paper)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold text-slate-700">Preview</button>
-                  {paper.status === 'draft' && !finalized && t.status !== 'cancelled' && <button type="button" onClick={() => setConfirmFinal(paper)} className="rounded-lg bg-[#0B2E59] px-2 py-1 text-xs font-bold text-white">Finalize</button>}
+                  {paper.status === 'draft' && !finalized && t.status !== 'cancelled' && <button type="button" onClick={() => setConfirmFinal(paper)} className="rounded-lg bg-eltnoy-navy-800 px-2 py-1 text-xs font-bold text-white">Finalize</button>}
                 </div>
               </li>
             ))}
@@ -245,13 +245,13 @@ const PaperTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ detail,
         <div role="alertdialog" aria-label="Finalize paper version" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-bold">Finalize version {confirmFinal.version}?</p>
           <p className="mt-1 text-xs">It becomes the tender’s final paper inside your institute and no further versions can be generated. This is not a publication: sending papers to ELTNOY waits for decision F-5.</p>
-          <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void finalize(confirmFinal)} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Confirm finalize</button><button type="button" onClick={() => setConfirmFinal(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
+          <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void finalize(confirmFinal)} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Confirm finalize</button><button type="button" onClick={() => setConfirmFinal(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
         </div>
       )}
       {view && (
-        <section className="rounded-xl border-2 border-[#0B2E59] p-4" aria-label="Paper preview">
+        <section className="rounded-xl border-2 border-eltnoy-navy-800 p-4" aria-label="Paper preview">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <div><p className="text-[10px] font-bold uppercase text-emerald-700">Question paper · version {view.paper.version} · {view.paper.status === 'final' ? 'final' : 'draft'}</p><h4 className="font-extrabold text-[#0B2E59]">{view.paper.title}</h4><p className="text-xs text-slate-500">{view.paper.question_count} questions · {Number(view.paper.total_marks)} marks · {view.paper.duration_minutes} minutes</p></div>
+            <div><p className="text-[10px] font-bold uppercase text-brand-700">Question paper · version {view.paper.version} · {view.paper.status === 'final' ? 'final' : 'draft'}</p><h4 className="font-extrabold text-eltnoy-navy-800">{view.paper.title}</h4><p className="text-xs text-slate-500">{view.paper.question_count} questions · {Number(view.paper.total_marks)} marks · {view.paper.duration_minutes} minutes</p></div>
             <div className="flex gap-2">
               {!view.key && <button type="button" onClick={() => void showKey()} className="rounded-lg border border-rose-300 px-2 py-1 text-xs font-bold text-rose-800">Show answer key (recorded)</button>}
               <button type="button" onClick={() => setView(null)} className="rounded-lg border border-slate-300 px-2 py-1 text-xs font-bold text-slate-700">Close preview</button>
@@ -330,7 +330,7 @@ export const TenderDrawer: React.FC<{ tenderId: string; onClose: () => void; onC
       <aside className="relative flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl">
         <header className="flex items-start justify-between gap-2 border-b border-slate-200 px-5 py-4">
           <div>
-            <h2 id="tender-drawer-title" className="text-lg font-extrabold text-[#0B2E59]">{t ? t.tender_code : 'Tender details'}</h2>
+            <h2 id="tender-drawer-title" className="text-lg font-extrabold text-eltnoy-navy-800">{t ? t.tender_code : 'Tender details'}</h2>
             {t && <p className="text-xs text-slate-500">{t.exam_title} ({t.exam_code}) · {t.subject}</p>}
           </div>
           <div className="flex items-center gap-2">
@@ -344,7 +344,7 @@ export const TenderDrawer: React.FC<{ tenderId: string; onClose: () => void; onC
           <>
             <div role="tablist" aria-label="Tender sections" className="flex gap-1 overflow-x-auto border-b border-slate-200 px-3">
               {([['overview', 'Overview'], ['questions', `Questions (${data.questionCounts.submitted})`], ['paper', `Paper (${data.papers.length})`], ['history', 'History']] as const).map(([key, label]) => (
-                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setMessage(null); }} className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{label}</button>
+                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setMessage(null); }} className={`shrink-0 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{label}</button>
               ))}
             </div>
             <div className="flex-1 overflow-y-auto p-5">
@@ -352,11 +352,11 @@ export const TenderDrawer: React.FC<{ tenderId: string; onClose: () => void; onC
               {tab === 'overview' && (
                 <div className="space-y-4">
                   <section aria-label="Tender to question paper workflow" className="rounded-xl border border-slate-200 p-3">
-                    <h3 className="text-sm font-extrabold text-[#0B2E59]">Tender → question paper</h3>
+                    <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Tender → question paper</h3>
                     <ol className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
                       {steps.map((step) => (
                         <li key={step.key} className="flex flex-col items-center text-center">
-                          {step.state === 'done' ? <CheckCircle2 className="h-6 w-6 text-emerald-600" aria-hidden="true" /> : step.state === 'blocked' ? <Lock className="h-6 w-6 text-slate-300" aria-hidden="true" /> : <Circle className={`h-6 w-6 ${step.state === 'current' ? 'text-amber-500' : 'text-slate-300'}`} aria-hidden="true" />}
+                          {step.state === 'done' ? <CheckCircle2 className="h-6 w-6 text-brand-600" aria-hidden="true" /> : step.state === 'blocked' ? <Lock className="h-6 w-6 text-slate-300" aria-hidden="true" /> : <Circle className={`h-6 w-6 ${step.state === 'current' ? 'text-amber-500' : 'text-slate-300'}`} aria-hidden="true" />}
                           <span className={`mt-1 text-[11px] font-semibold ${step.state === 'blocked' ? 'text-slate-400' : 'text-slate-700'}`}>{step.label}</span>
                           <span className="sr-only">{step.state === 'done' ? 'done' : step.state === 'blocked' ? 'not available yet' : step.state === 'current' ? 'next' : 'to do'}</span>
                         </li>
@@ -386,13 +386,13 @@ export const TenderDrawer: React.FC<{ tenderId: string; onClose: () => void; onC
                   {t.setter_requirements && <div><h4 className="text-xs font-bold uppercase text-slate-500">Setter requirements</h4><p className="whitespace-pre-line text-sm">{t.setter_requirements}</p></div>}
                   <div className="flex flex-wrap gap-2">
                     {t.status === 'draft' && <button type="button" onClick={() => onEdit(t.id)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700">Edit draft</button>}
-                    {actions.map((action) => <button key={action.to} type="button" onClick={() => { setPending({ to: action.to, reason: '' }); setMessage(null); }} className={`rounded-lg px-3 py-2 text-sm font-bold ${action.to === 'cancelled' ? 'border border-rose-300 text-rose-700' : 'bg-emerald-700 text-white'}`}>{action.label}</button>)}
+                    {actions.map((action) => <button key={action.to} type="button" onClick={() => { setPending({ to: action.to, reason: '' }); setMessage(null); }} className={`rounded-lg px-3 py-2 text-sm font-bold ${action.to === 'cancelled' ? 'border border-rose-300 text-rose-700' : 'bg-brand-700 text-white'}`}>{action.label}</button>)}
                   </div>
                   {pending && (
                     <div role="alertdialog" aria-label="Confirm tender change" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                       <p className="font-bold">{pending.to === 'open' ? 'Open this tender for questions?' : pending.to === 'closed' ? 'Close submissions? No more questions can be added.' : 'Cancel this tender? This cannot be undone.'}</p>
                       {pending.to === 'cancelled' && <label className="mt-2 block text-xs font-bold">Reason (at least 5 characters)<textarea className={`${selectClass} mt-1`} rows={2} maxLength={500} value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} /></label>}
-                      <div className="mt-2 flex gap-2"><button type="button" disabled={busy || (pending.to === 'cancelled' && pending.reason.trim().length < 5)} onClick={() => void transition()} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Confirm'}</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Back</button></div>
+                      <div className="mt-2 flex gap-2"><button type="button" disabled={busy || (pending.to === 'cancelled' && pending.reason.trim().length < 5)} onClick={() => void transition()} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Confirm'}</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Back</button></div>
                     </div>
                   )}
                 </div>

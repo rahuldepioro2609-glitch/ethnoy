@@ -113,16 +113,16 @@ export function FAQAccordion({
   };
 
   return (
-    <section className="bg-slate-50 border-t border-slate-200 py-12 px-4 sm:px-6 lg:px-8">
+    <section id="portal-faq" className="scroll-mt-40 bg-slate-50 border-t border-slate-200 py-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-[1440px] mx-auto">
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold uppercase tracking-wider mb-2">
-              <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-50 text-brand-700 border border-brand-200 text-xs font-semibold uppercase tracking-wider mb-2">
+              <Sparkles className="w-3.5 h-3.5 text-brand-600" />
               <span>{t('Candidate Helpdesk & Guidelines')}</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B254E] tracking-tight">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-eltnoy-navy-900 tracking-tight">
               {t('Frequently Asked Questions')}
             </h2>
             <p className="text-slate-600 text-sm sm:text-base mt-1 max-w-2xl">
@@ -158,7 +158,7 @@ export function FAQAccordion({
                 placeholder={t('Search FAQs by topic (e.g., calculator, negative marking, freeze, ID proof)...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-brand-500 focus:bg-white transition-all"
               />
               {searchQuery && (
                 <button
@@ -188,11 +188,11 @@ export function FAQAccordion({
                   onClick={() => setSelectedCategory(cat.id)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
                     isActive
-                      ? 'bg-[#0B254E] text-white shadow-xs'
+                      ? 'bg-eltnoy-navy-900 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-800'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-400' : 'text-slate-500'}`} />
+                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-brand-400' : 'text-slate-500'}`} />
                   <span>{t(cat.label)}</span>
                 </button>
               );
@@ -220,7 +220,7 @@ export function FAQAccordion({
               </button>
               <button
                 onClick={onOpenFeedback}
-                className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors"
+                className="px-4 py-2 text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 rounded-lg shadow-xs transition-colors"
               >
                 {t('Ask Helpdesk')}
               </button>
@@ -236,7 +236,7 @@ export function FAQAccordion({
                 <div
                   key={item.id}
                   className={`bg-white rounded-xl border transition-all duration-200 overflow-hidden shadow-xs ${
-                    isExpanded ? 'border-emerald-500/60 ring-1 ring-emerald-500/20' : 'border-slate-200 hover:border-slate-300'
+                    isExpanded ? 'border-brand-500/60 ring-1 ring-brand-500/20' : 'border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   {/* Header Button */}
@@ -250,14 +250,14 @@ export function FAQAccordion({
                       <span className="inline-flex self-start sm:self-center px-2 py-0.5 rounded text-[11px] font-bold tracking-wide uppercase bg-sky-50 text-sky-800 border border-sky-200 shrink-0">
                         {t(item.categoryLabel)}
                       </span>
-                      <h3 className="text-base font-semibold text-[#0B254E] hover:text-emerald-700 transition-colors">
+                      <h3 className="text-base font-semibold text-eltnoy-navy-900 hover:text-brand-700 transition-colors">
                         {t(item.question)}
                       </h3>
                     </div>
 
                     <div
                       className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 transition-transform duration-200 ${
-                        isExpanded ? 'bg-emerald-100 text-emerald-800 rotate-180' : 'bg-slate-100 text-slate-500'
+                        isExpanded ? 'bg-brand-100 text-brand-800 rotate-180' : 'bg-slate-100 text-slate-500'
                       }`}
                     >
                       <ChevronDown className="w-4 h-4" />
@@ -278,7 +278,7 @@ export function FAQAccordion({
                           <ul className="space-y-1.5">
                             {item.keyPoints.map((point, index) => (
                               <li key={index} className="flex items-start gap-2 text-xs sm:text-sm text-slate-700">
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                                <CheckCircle2 className="w-4 h-4 text-brand-600 shrink-0 mt-0.5" />
                                 <span>{t(point)}</span>
                               </li>
                             ))}
@@ -292,7 +292,7 @@ export function FAQAccordion({
                           <button
                             type="button"
                             onClick={() => handleActionClick(item.actionLink!.actionId)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-md shadow-xs transition-colors"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-700 text-white text-xs font-semibold rounded-md shadow-xs transition-colors"
                           >
                             <span>{t(item.actionLink.label)}</span>
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -304,7 +304,7 @@ export function FAQAccordion({
                         {/* Was this helpful micro-interaction */}
                         <div className="flex items-center gap-2 text-xs text-slate-500">
                           {rated !== undefined ? (
-                            <span className="text-emerald-700 font-medium inline-flex items-center gap-1">
+                            <span className="text-brand-700 font-medium inline-flex items-center gap-1">
                               <CheckCircle2 className="w-3.5 h-3.5" />
                               {t('Thank you for your feedback!')}
                             </span>
@@ -339,10 +339,10 @@ export function FAQAccordion({
         )}
 
         {/* Helpdesk Support Banner beneath FAQ */}
-        <div className="mt-8 bg-gradient-to-r from-[#0B254E] to-[#103a75] text-white rounded-xl p-5 sm:p-6 shadow-md flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="mt-8 bg-gradient-to-r from-eltnoy-navy-900 to-eltnoy-navy-800 text-white rounded-xl p-5 sm:p-6 shadow-md flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center shrink-0 border border-white/20">
-              <MessageSquare className="w-6 h-6 text-emerald-400" />
+              <MessageSquare className="w-6 h-6 text-brand-400" />
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-bold">{t('Have a specific examination query or technical issue?')}</h3>
@@ -354,7 +354,7 @@ export function FAQAccordion({
           <div className="flex items-center gap-3 w-full md:w-auto">
             <button
               onClick={onOpenFeedback}
-              className="flex-1 md:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-900 font-bold text-xs rounded-lg transition-colors shadow-sm"
+              className="flex-1 md:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-brand-500 hover:bg-brand-600 text-slate-900 font-bold text-xs rounded-lg transition-colors shadow-sm"
             >
               <MessageSquare className="w-4 h-4 text-slate-900" />
               <span>{t('Report Issue / Give Feedback')}</span>

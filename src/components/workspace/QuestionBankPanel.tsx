@@ -188,7 +188,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
     <section className="space-y-5" aria-labelledby="workspace-questions-heading">
       {view !== 'papers' && (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h2 id="workspace-questions-heading" className="text-lg font-extrabold text-[#0B2E59]">Question bank</h2>
+        <h2 id="workspace-questions-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Question bank</h2>
         <p className="mt-1 text-sm text-slate-600">Write questions for your own examinations, review them, and build papers from approved questions. Questions and answer keys are visible only to your institute account.</p>
         <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">Sending papers to ELTNOY for review is not available yet.</p>
 
@@ -242,8 +242,8 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
 
           {shapeError && payload.questionText.length >= 3 && <p className="text-xs text-amber-800 sm:col-span-4">{shapeError}</p>}
           <div className="flex flex-wrap gap-2 sm:col-span-4">
-            <button type="submit" disabled={saving !== null || !formReady} className="rounded-lg border border-[#0B2E59] bg-white px-4 py-2 text-sm font-bold text-[#0B2E59] disabled:opacity-50">{saving === 'draft' ? 'Saving…' : 'Save as draft'}</button>
-            <button type="button" onClick={() => void saveQuestion(true)} disabled={saving !== null || !formReady} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving === 'review' ? 'Saving…' : 'Save and send for review'}</button>
+            <button type="submit" disabled={saving !== null || !formReady} className="rounded-lg border border-eltnoy-navy-800 bg-white px-4 py-2 text-sm font-bold text-eltnoy-navy-800 disabled:opacity-50">{saving === 'draft' ? 'Saving…' : 'Save as draft'}</button>
+            <button type="button" onClick={() => void saveQuestion(true)} disabled={saving !== null || !formReady} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving === 'review' ? 'Saving…' : 'Save and send for review'}</button>
           </div>
           {formError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 sm:col-span-4">{formError}</p>}
         </form>
@@ -257,7 +257,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
           <>
             <div className="mt-5 flex flex-wrap gap-2" role="group" aria-label="Filter questions by status">
               {(['all', 'draft', 'in_review', 'approved', 'rejected', 'archived'] as const).map((value) => (
-                <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className={`rounded-full px-3 py-1.5 text-xs font-bold ${filter === value ? 'bg-[#0B2E59] text-white' : 'bg-slate-100 text-slate-700'}`}>
+                <button key={value} type="button" onClick={() => setFilter(value)} aria-pressed={filter === value} className={`rounded-full px-3 py-1.5 text-xs font-bold ${filter === value ? 'bg-eltnoy-navy-800 text-white' : 'bg-slate-100 text-slate-700'}`}>
                   {value === 'all' ? 'All' : MODERATION_LABEL[value]} ({value === 'all' ? questions.length : counts[value] ?? 0})
                 </button>
               ))}
@@ -279,7 +279,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
                         <button
                           key={action.to} type="button" disabled={busyId !== null}
                           onClick={() => (action.confirm ? setConfirming({ id: question.id, action }) : void moderate(question, action))}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-50 ${action.to === 'approved' ? 'bg-emerald-700 text-white' : action.to === 'rejected' || action.to === 'archived' ? 'border border-rose-300 text-rose-800' : 'bg-[#0B2E59] text-white'}`}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-50 ${action.to === 'approved' ? 'bg-brand-700 text-white' : action.to === 'rejected' || action.to === 'archived' ? 'border border-rose-300 text-rose-800' : 'bg-eltnoy-navy-800 text-white'}`}
                         >{busyId === question.id ? 'Saving…' : action.label}</button>
                       ))}
                     </div>
@@ -299,11 +299,11 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
                           <ul className="mt-2 space-y-1">
                             {Object.entries(question.options_json).map(([key, text]) => {
                               const correct = question.correct_answer.split(',').map((k) => k.trim()).includes(key);
-                              return <li key={key} className={correct ? 'font-bold text-emerald-800' : ''}>{key}. {text}{correct ? ' (correct)' : ''}</li>;
+                              return <li key={key} className={correct ? 'font-bold text-brand-800' : ''}>{key}. {text}{correct ? ' (correct)' : ''}</li>;
                             })}
                           </ul>
                         )}
-                        {question.question_type === 'true_false' && <p className="mt-2 font-bold text-emerald-800">Answer: {question.correct_answer === 'true' ? 'True' : 'False'}</p>}
+                        {question.question_type === 'true_false' && <p className="mt-2 font-bold text-brand-800">Answer: {question.correct_answer === 'true' ? 'True' : 'False'}</p>}
                         {question.question_type === 'descriptive' && <p className="mt-2 text-slate-700">Model answer: {question.correct_answer || 'none given'}</p>}
                         {question.explanation && <p className="mt-2 text-slate-600">Explanation: {question.explanation}</p>}
                         {question.tags && <p className="mt-2 text-xs text-slate-500">Tags: {question.tags}</p>}
@@ -319,7 +319,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
       )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h3 className="text-base font-extrabold text-[#0B2E59]">Papers</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">Papers</h3>
         <p className="mt-1 text-sm text-slate-600">Build a paper from approved questions. Total marks are calculated by the server. Locking a paper is permanent.</p>
 
         <form onSubmit={(event) => void createPaper(event)} className="mt-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">
@@ -346,7 +346,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
               </ul>
             )}
           </fieldset>
-          <div className="sm:col-span-4"><button type="submit" disabled={paperSaving || !paperReady} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{paperSaving ? 'Saving…' : 'Save paper'}</button></div>
+          <div className="sm:col-span-4"><button type="submit" disabled={paperSaving || !paperReady} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{paperSaving ? 'Saving…' : 'Save paper'}</button></div>
           {paperError && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 sm:col-span-4">{paperError}</p>}
         </form>
 
@@ -367,7 +367,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
                         <div role="alertdialog" aria-label="Confirm lock" className="text-xs text-slate-800">
                           Lock this paper? It cannot be unlocked.
                           <div className="mt-2 flex gap-2">
-                            <button type="button" onClick={() => void lockPaper(blueprint)} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 font-bold text-white">Lock</button>
+                            <button type="button" onClick={() => void lockPaper(blueprint)} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 font-bold text-white">Lock</button>
                             <button type="button" onClick={() => setLockConfirm(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-700">Cancel</button>
                           </div>
                         </div>

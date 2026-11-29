@@ -145,13 +145,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                   onClose();
                   onOpenMockExam();
                 }}
-                className="p-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/70 text-left transition-colors flex items-center justify-between"
+                className="p-2.5 rounded-xl border border-brand-200 bg-brand-50/60 hover:bg-brand-100/70 text-left transition-colors flex items-center justify-between"
               >
                 <div>
-                  <div className="text-xs font-bold text-emerald-900">Launch CBT Mock Exam</div>
-                  <div className="text-[10px] text-emerald-700">Timed 4-section practice</div>
+                  <div className="text-xs font-bold text-brand-900">Launch CBT Mock Exam</div>
+                  <div className="text-[10px] text-brand-700">Timed 4-section practice</div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-emerald-600" />
+                <ArrowRight className="w-4 h-4 text-brand-600" />
               </button>
             </div>
           </div>
@@ -186,7 +186,7 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({
                         {e.targetAudience} · Exam: {e.examDate}
                       </div>
                     </div>
-                    <span className="text-xs font-semibold text-emerald-600 group-hover:translate-x-0.5 transition-transform">
+                    <span className="text-xs font-semibold text-brand-600 group-hover:translate-x-0.5 transition-transform">
                       View →
                     </span>
                   </button>
