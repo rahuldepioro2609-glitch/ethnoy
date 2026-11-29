@@ -65,6 +65,8 @@ import { AuditLogPanel } from './admin/AuditLogPanel';
 import { MeritListPanel } from './admin/MeritListPanel';
 import { InstituteWorkspaceReviewPanel } from './admin/InstituteWorkspaceReviewPanel';
 import { InstituteDashboardOverview } from './InstituteDashboardOverview';
+import { QuestionReviewPanel } from './admin/QuestionReviewPanel';
+import { PaymentsFeesPanel } from './workspace/PaymentsFeesPanel';
 import { InstituteAdvancedSection, type InstituteAdvancedSectionId } from './InstituteAdvancedSection';
 import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
@@ -626,7 +628,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'exams' | 'institutes' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews';
+type DashboardTab = 'overview' | 'exams' | 'institutes' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -757,7 +759,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   });
   const [institutionDecisionReasons, setInstitutionDecisionReasons] = useState<Record<string, string>>({});
   const [savingInstitutionDecisionId, setSavingInstitutionDecisionId] = useState<string | null>(null);
-  const [withdrawalAmount, setWithdrawalAmount] = useState('');
   const [transferReferences, setTransferReferences] = useState<Record<string, string>>({});
   const [isSavingExam, setIsSavingExam] = useState(false);
   const [isSavingNotice, setIsSavingNotice] = useState(false);
@@ -1010,27 +1011,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     }
   };
 
-  const requestWithdrawal = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const amountPaise = rupeesToPaise(withdrawalAmount);
-    if (amountPaise === null) {
-      setError('Enter a withdrawal amount greater than zero with up to two decimal places.');
-      return;
-    }
-    setError(null);
-    try {
-      await apiRequest('/api/center/withdrawals', {
-        method: 'POST',
-        body: JSON.stringify({ amountPaise }),
-      });
-      setWithdrawalAmount('');
-      setNotice('Withdrawal request submitted. The amount is reserved while Super Admin reviews it.');
-      await refresh();
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Could not request withdrawal.');
-    }
-  };
-
   const reviewInstituteRecord = async (
     endpoint: string,
     status: 'approved' | 'rejected',
@@ -1177,8 +1157,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-profile', label: 'My Institute', icon: Building2 },
     { id: 'institute-forms', label: 'Create Examination', icon: PlusCircle },
     { id: 'institute-exam-management', label: 'Exam Management', icon: ClipboardCheck },
-    { id: 'institute-applications', label: 'Online Applications', icon: FolderOpen },
-    { id: 'institute-checkins', label: 'Applicants & verification', icon: ClipboardCheck },
+    { id: 'institute-applications', label: 'Applicants & Verification', icon: FolderOpen },
+    { id: 'institute-checkins', label: 'Exam-day check-in', icon: ClipboardCheck },
     { id: 'institute-wallet', label: 'Payments & fees', icon: Wallet },
     { id: 'institute-admit-cards', label: 'Admit Cards', icon: Award },
     { id: 'institute-question-bank', label: 'Question Bank', icon: FileText },
@@ -1232,9 +1212,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-profile': 'Manage your institute profile and view institutional verification details.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-exam-management': 'Track the approval status of institute examination listings.',
-    'institute-applications': 'Review the public application links attached to approved institute listings.',
+    'institute-applications': 'Review applications for each examination and verify, return or reject candidates.',
     'institute-checkins': 'Verify candidates assigned to your examination center and review recent check-ins.',
-    'institute-wallet': 'View institute funds, wallet activity and withdrawal requests.',
+    'institute-wallet': 'Manage examination fees, the institute wallet, withdrawals and financial reports.',
     'institute-admit-cards': 'View guidance for admit-card access and exam-center coordination.',
     'institute-question-bank': 'Question authoring and answer keys are restricted to the ELTNOY examination team.',
     'institute-cbt-center': 'Use your assigned center code to verify and check in candidates.',
@@ -1288,7 +1268,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     );
   });
   const navTabs: { id: DashboardTab; label: string }[] = user.role === 'official'
-    ? [{ id: 'overview', label: 'Overview' }, { id: 'institutes', label: 'Institute approvals & wallet' }, { id: 'institution-documents', label: 'Institution documents' }, { id: 'exams', label: 'Exam forms' }, { id: 'notices', label: 'Latest updates' }, { id: 'admit-cards', label: 'Admit cards' }, { id: 'online-exams', label: 'Online exams' }, { id: 'answer-keys', label: 'Answer keys' }, { id: 'applications', label: 'Applications' }, { id: 'feedback', label: 'Helpdesk' }, { id: 'attempts', label: 'Mock tests' }, { id: 'results', label: 'Results' }, { id: 'data-export', label: 'Excel data' }, { id: 'platform-staff', label: 'Staff management' }, { id: 'institute-verification', label: 'Institutional verification' }, { id: 'merit-lists', label: 'Merit lists' }, { id: 'audit-log', label: 'Audit log' }, { id: 'institute-reviews', label: 'Institute reviews' }]
+    ? [{ id: 'overview', label: 'Overview' }, { id: 'institutes', label: 'Institute approvals & wallet' }, { id: 'institution-documents', label: 'Institution documents' }, { id: 'exams', label: 'Exam forms' }, { id: 'notices', label: 'Latest updates' }, { id: 'admit-cards', label: 'Admit cards' }, { id: 'online-exams', label: 'Online exams' }, { id: 'answer-keys', label: 'Answer keys' }, { id: 'applications', label: 'Applications' }, { id: 'feedback', label: 'Helpdesk' }, { id: 'attempts', label: 'Mock tests' }, { id: 'results', label: 'Results' }, { id: 'data-export', label: 'Excel data' }, { id: 'platform-staff', label: 'Staff management' }, { id: 'institute-verification', label: 'Institutional verification' }, { id: 'merit-lists', label: 'Merit lists' }, { id: 'audit-log', label: 'Audit log' }, { id: 'institute-reviews', label: 'Institute reviews' }, { id: 'question-review', label: 'Question review' }]
     : [{ id: 'overview', label: 'Overview' }];
   const permissions = adminPermissions(user);
   const visibleNavTabs = navTabs.filter((item) => canSeeAdminTab(user, item.id));
@@ -1918,6 +1898,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'official' && user.isSuperAdmin && tab === 'audit-log' && <AuditLogPanel />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'merit-lists' && <MeritListPanel />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'institute-reviews' && <InstituteWorkspaceReviewPanel />}
+            {user.role === 'official' && user.isSuperAdmin && tab === 'question-review' && <QuestionReviewPanel />}
 
             {user.role === 'official' && user.isSuperAdmin && tab === 'data-export' && (
               <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -2387,23 +2368,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   </div>}
                 </div>}
 
-                {activeInstituteSection === 'institute-wallet' && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div><h2 id="institute-wallet" className="flex scroll-mt-24 items-center gap-2 text-lg font-extrabold text-[#0B2E59]"><Wallet className="h-5 w-5" /> Institute wallet</h2><p className="mt-1 text-sm text-slate-500">View your wallet balance, verified credits, and withdrawal requests.</p></div>
-                    <div className="grid grid-cols-2 gap-3 text-right"><div><p className="text-xs text-slate-500">Balance</p><p className="font-bold text-slate-900">{formatPaise(data.balancePaise)}</p></div><div><p className="text-xs text-slate-500">Available</p><p className="font-bold text-emerald-800">{formatPaise(data.availablePaise)}</p></div></div>
-                  </div>
-                  <form onSubmit={(event) => void requestWithdrawal(event)} className="mt-4 flex flex-wrap items-end gap-3 rounded-lg bg-slate-50 p-3">
-                    <label className="text-sm font-semibold text-slate-700">Request withdrawal (₹)
-                      <input required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={withdrawalAmount} onChange={(event) => setWithdrawalAmount(event.target.value)} placeholder="0.00" className="mt-1 block w-44 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-                    </label>
-                    <button type="submit" className="rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-bold text-white">Request withdrawal</button>
-                    <p className="max-w-xl text-xs text-slate-500">Do not enter bank details here. Super Admin approves requests, transfers funds manually, then records the transfer reference.</p>
-                  </form>
-                  <div className="mt-5 grid gap-5 lg:grid-cols-2">
-                    <div><h3 className="font-bold text-slate-800">Wallet activity</h3>{list('entries').length ? <div className="mt-2 space-y-2">{list('entries').map((entry) => <article key={String(entry.id)} className="flex justify-between gap-3 rounded-lg bg-slate-50 p-3 text-sm"><div><strong>{String(entry.description)}</strong><p className="text-xs text-slate-500">{String(entry.payment_reference || entry.transfer_reference || '')} · {new Date(String(entry.created_at)).toLocaleDateString()}</p></div><span className={`font-bold ${entry.entry_type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>{entry.entry_type === 'credit' ? '+' : '−'}{formatPaise(entry.amount_paise)}</span></article>)}</div> : <p className="mt-2 text-sm text-slate-500">No wallet transactions recorded.</p>}</div>
-                    <div><h3 className="font-bold text-slate-800">Withdrawal requests</h3>{list('withdrawals').length ? <div className="mt-2 space-y-2">{list('withdrawals').map((withdrawal) => <article key={String(withdrawal.id)} className="flex justify-between gap-3 rounded-lg bg-slate-50 p-3 text-sm"><div><strong>{formatPaise(withdrawal.amount_paise)}</strong><p className="text-xs capitalize text-slate-500">{String(withdrawal.status)}{withdrawal.transfer_reference ? ` · ${String(withdrawal.transfer_reference)}` : ''}</p></div><span className="text-xs text-slate-500">{new Date(String(withdrawal.created_at)).toLocaleDateString()}</span></article>)}</div> : <p className="mt-2 text-sm text-slate-500">No withdrawal requests.</p>}</div>
-                  </div>
-                </section>}
+                {activeInstituteSection === 'institute-wallet' && <div id="institute-wallet" className="scroll-mt-24"><PaymentsFeesPanel /></div>}
 
                 {activeInstituteSection === 'institute-forms' && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="text-lg font-extrabold text-[#0B2E59]">My submitted forms</h2>

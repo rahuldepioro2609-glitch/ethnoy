@@ -60,7 +60,8 @@ const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
   return <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${tone}`}>{MODERATION_LABEL[status as ModerationStatus] ?? status}</span>;
 };
 
-export const QuestionBankPanel: React.FC = () => {
+/** `papers` shows only the paper builder (the Question Bank's Papers tab); the question list lives in the Questions tab. */
+export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view = 'all' }) => {
   const bank = useWorkspaceResource<{ questions: QuestionRow[]; blueprints: BlueprintRow[] }>('/api/center/questions');
   const exams = useWorkspaceResource<{ exams: ExamOption[] }>('/api/center/exams');
   const [form, setForm] = useState<QuestionForm>(emptyQuestion);
@@ -185,6 +186,7 @@ export const QuestionBankPanel: React.FC = () => {
 
   return (
     <section className="space-y-5" aria-labelledby="workspace-questions-heading">
+      {view !== 'papers' && (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 id="workspace-questions-heading" className="text-lg font-extrabold text-[#0B2E59]">Question bank</h2>
         <p className="mt-1 text-sm text-slate-600">Write questions for your own examinations, review them, and build papers from approved questions. Questions and answer keys are visible only to your institute account.</p>
@@ -314,6 +316,7 @@ export const QuestionBankPanel: React.FC = () => {
           </>
         )}
       </div>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h3 className="text-base font-extrabold text-[#0B2E59]">Papers</h3>

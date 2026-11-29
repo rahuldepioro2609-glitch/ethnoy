@@ -30,18 +30,21 @@ export interface QuestionAction {
   confirm: boolean;
 }
 
+/**
+ * Moves an Institute may make (Product Owner decision 2026-11-29): approving, rejecting and returning for
+ * correction are ELTNOY Super Admin decisions and are never offered here.
+ */
 const ACTIONS: Readonly<Record<ModerationStatus, readonly QuestionAction[]>> = Object.freeze({
   draft: [
-    { to: 'in_review', label: 'Send for review', confirm: false },
+    { to: 'in_review', label: 'Submit for ELTNOY review', confirm: false },
     { to: 'archived', label: 'Archive', confirm: true },
   ],
-  in_review: [
-    { to: 'approved', label: 'Approve', confirm: false },
-    { to: 'rejected', label: 'Reject', confirm: false },
-    { to: 'archived', label: 'Archive', confirm: true },
-  ],
+  in_review: [{ to: 'draft', label: 'Withdraw from review', confirm: false }],
   approved: [{ to: 'archived', label: 'Archive', confirm: true }],
-  rejected: [{ to: 'archived', label: 'Archive', confirm: true }],
+  rejected: [
+    { to: 'draft', label: 'Reopen to correct', confirm: false },
+    { to: 'archived', label: 'Archive', confirm: true },
+  ],
   archived: [],
 });
 

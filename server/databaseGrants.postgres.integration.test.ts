@@ -269,13 +269,13 @@ test('bootstrap + every wired migration (one transaction, as the owner) + idempo
 const AUDIT_TABLE = 'audit_events';
 /** Merit List Engine foundation (meritListMigration.sql): append-only draft versions. */
 const MERIT_TABLE = 'merit_list_snapshots';
-/** Institute Workspace (instituteWorkspaceMigration.sql): the 25 tables, listed explicitly. */
+/** Institute Workspace (instituteWorkspaceMigration.sql): the 34 tables, listed explicitly. */
 const WORKSPACE_TABLES = [
   'institute_admit_card_templates', 'institute_app_forms', 'institute_attendance_logs', 'institute_branches',
   'institute_candidate_applications', 'institute_cbt_incidents', 'institute_cbt_sessions', 'institute_exam_broadcasts',
   'institute_exam_results', 'institute_exams', 'institute_fee_refunds', 'institute_fee_transactions', 'institute_hall_tickets',
-  'institute_interview_changes', 'institute_interview_scorecards', 'institute_interviews', 'institute_paper_blueprints', 'institute_questions',
-  'institute_result_appeals', 'institute_saved_reports', 'institute_support_tickets', 'institute_training_courses',
+  'institute_interview_changes', 'institute_interview_scorecards', 'institute_interviews', 'institute_paper_blueprints', 'institute_paper_versions', 'institute_question_events', 'institute_question_imports', 'institute_question_set_items', 'institute_question_sets', 'institute_questions', 'institute_section_paper_builds', 'institute_section_papers',
+  'institute_result_appeals', 'institute_saved_reports', 'institute_support_tickets', 'institute_tender_events', 'institute_tenders', 'institute_training_courses',
   'institute_training_enrollments', 'institute_training_sessions', 'institute_verification_logs',
 ];
 
@@ -2390,5 +2390,439 @@ test('INSTITUTE WORKSPACE: interview cancel and reschedule through the real rout
     shared.query = original.query;
     await end();
     await q('DELETE FROM users WHERE id = ANY($1)', [[institute, other]]); // cascades to the synthetic interviews and history
+  }
+});
+
+test('APPLICANTS & VERIFICATION: search, filters, paging and counts on a real database, Institute-scoped (eltnoy_app)', { skip }, async () => {
+  const { APPLICATION_SEARCH_SQL, likeEscape } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-ap-a-${suffix}`, `it-ap-b-${suffix}`];
+  const [exam, otherExam] = [randomUUID(), randomUUID()];
+  for (const id of [mine, other]) {
+    await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT Applicants institute', 'center', '!synthetic')", [id]);
+  }
+  try {
+    for (const [id, owner, code] of [[exam, mine, 'IT-AP-1'], [otherExam, other, 'IT-AP-2']]) {
+      await db.query(`INSERT INTO institute_exams (id, institute_id, exam_code, title, category, mode, eligibility, app_open_date, app_close_date, exam_date, duration_minutes)
+        VALUES ($1, $2, $3, 'IT Applicants exam', 'Other', 'Offline', 'Synthetic', '2027-01-01', '2027-01-10', '2027-01-20', 60)`, [id, owner, code]);
+    }
+    const add = (owner: string, examId: string | null, number: string, name: string, mobile: string, status: string, payment: string) =>
+      db.query(`INSERT INTO institute_candidate_applications (id, institute_id, exam_id, application_number, candidate_name, candidate_mobile, review_status, payment_status, created_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() - ($9 || ' minutes')::interval)`, [randomUUID(), owner, examId, number, name, mobile, status, payment, String(Number(number.slice(-2)))]);
+    await add(mine, exam, 'IT-AP-01', 'Synthetic Asha', '+91 98765 43210', 'pending', 'unpaid');
+    await add(mine, exam, 'IT-AP-02', 'Synthetic Bina 50%', '9123456780', 'verified', 'waived');
+    await add(mine, exam, 'IT-AP-03', 'Synthetic Chetan', '', 'rejected', 'unpaid');
+    await add(mine, null, 'IT-AP-04', 'Synthetic Divya', '', 'pending', 'unpaid');
+    await add(other, otherExam, 'IT-AP-05', 'Synthetic Asha', '9876543210', 'pending', 'unpaid');
+
+    const run = async (examId: string, status: string | null, payment: string | null, search: string, limit = 10, offset = 0) => {
+      const text = search ? `%${likeEscape(search)}%` : null;
+      const digits = search.replace(/\D/g, '');
+      const params = [mine, examId, status, payment, text, digits.length >= 4 ? `%${digits}%` : null];
+      const page = await db.query(`${APPLICATION_SEARCH_SQL.page} LIMIT ${limit} OFFSET ${offset}`, params);
+      const total = await db.query(APPLICATION_SEARCH_SQL.total, params);
+      return { numbers: page.rows.map((row: { application_number: string }) => row.application_number), total: total.rows[0].total };
+    };
+
+    assert.deepEqual(await run(exam, null, null, ''), { numbers: ['IT-AP-01', 'IT-AP-02', 'IT-AP-03'], total: 3 }, 'newest first, this examination only');
+    assert.deepEqual(await run('all', null, null, ''), { numbers: ['IT-AP-01', 'IT-AP-02', 'IT-AP-03', 'IT-AP-04'], total: 4 }, "never another Institute's applications");
+    assert.deepEqual((await run('none', null, null, '')).numbers, ['IT-AP-04']);
+    assert.deepEqual((await run(exam, 'pending', null, '')).numbers, ['IT-AP-01']);
+    assert.deepEqual((await run(exam, null, 'waived', '')).numbers, ['IT-AP-02']);
+    assert.deepEqual((await run('all', null, null, 'asha')).numbers, ['IT-AP-01'], 'case-insensitive name search, own Institute only');
+    assert.deepEqual((await run('all', null, null, '98765 43210')).numbers, ['IT-AP-01'], 'mobile digits match whatever the spacing');
+    assert.deepEqual((await run('all', null, null, '50%')).numbers, ['IT-AP-02'], '% is matched literally');
+    assert.deepEqual((await run('all', null, null, 'IT-AP-0_')).numbers, [], '_ is matched literally');
+    assert.deepEqual(await run(exam, null, null, '', 2, 2), { numbers: ['IT-AP-03'], total: 3 }, 'second page');
+
+    const counts = await db.query(APPLICATION_SEARCH_SQL.counts, [mine, exam]);
+    assert.deepEqual(counts.rows[0], { total: 3, pending: 1, verified: 1, rejected: 1, correction_requested: 0, flagged: 0 });
+    const foreignDetail = await db.query(APPLICATION_SEARCH_SQL.detail, [(await q('SELECT id FROM institute_candidate_applications WHERE application_number = $1', ['IT-AP-05']))[0].id, mine]);
+    assert.equal(foreignDetail.rows.length, 0, "another Institute's application is not readable");
+    const plan = await q(`EXPLAIN ${APPLICATION_SEARCH_SQL.page} LIMIT 10`, [mine, exam, null, null, null, null]);
+    assert.ok(plan.length > 0);
+  } finally {
+    await q('DELETE FROM institute_candidate_applications WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_exams WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('PAYMENTS & FEES: wallet position, India-day periods, trend and isolation on a real database (eltnoy_app reads)', { skip }, async () => {
+  const { FINANCE_SQL } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-fin-a-${suffix}`, `it-fin-b-${suffix}`];
+  for (const id of [mine, other]) {
+    await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT Finance institute', 'center', '!synthetic')", [id]);
+  }
+  try {
+    const credit = (owner: string, paise: number, at: string) => q(
+      `INSERT INTO institute_wallet_entries (id, institute_id, entry_type, amount_paise, description, payment_reference, created_at)
+       VALUES ($1, $2, 'credit', $3, 'IT synthetic credit', $4, $5::timestamptz)`, [randomUUID(), owner, paise, `IT-PAY-${randomUUID()}`, at]);
+    // 23:59 IST on 1 Nov and 00:01 IST on 2 Nov: different India days, although both are 1 Nov in UTC.
+    await credit(mine, 100_000, '2026-11-01T23:59:00+05:30');
+    await credit(mine, 250_000, '2026-11-02T00:01:00+05:30');
+    await credit(other, 9_900_000, '2026-11-02T10:00:00+05:30');
+    const paid = randomUUID();
+    await q("INSERT INTO institute_withdrawals (id, institute_id, amount_paise, status, transfer_reference) VALUES ($1, $2, 50000, 'paid', $3)", [paid, mine, `IT-TR-${suffix}`]);
+    await q(`INSERT INTO institute_wallet_entries (id, institute_id, entry_type, amount_paise, description, transfer_reference, withdrawal_id, created_at)
+      VALUES ($1, $2, 'debit', 50000, 'IT synthetic withdrawal', $3, $4, '2026-11-03T12:00:00+05:30')`, [randomUUID(), mine, `IT-TR-${suffix}`, paid]);
+    await q("INSERT INTO institute_withdrawals (id, institute_id, amount_paise, status) VALUES ($1, $2, 30000, 'pending'), ($3, $2, 20000, 'approved'), ($4, $2, 99999, 'rejected')", [randomUUID(), mine, randomUUID(), randomUUID()]);
+
+    const [wallet] = (await db.query(FINANCE_SQL.wallet, [mine])).rows;
+    assert.deepEqual(wallet, { balance_paise: '300000', reserved_paise: '50000', requested_paise: '30000', approved_unpaid_paise: '20000', total_credits_paise: '350000', total_withdrawn_paise: '50000' },
+      "credits − paid withdrawals; open requests reserved; rejected ignored; the other Institute's ₹99,000 never counted");
+
+    const day1 = (await db.query(FINANCE_SQL.period, [mine, '2026-11-01', '2026-11-01'])).rows[0];
+    assert.equal(day1.credits_paise, '100000', 'only the 23:59 IST credit belongs to 1 Nov in India');
+    const trend = (await db.query(FINANCE_SQL.trend, [mine, '2026-10-31', '2026-11-03'])).rows;
+    assert.deepEqual(trend.map((row: { day: string; credits_paise: string; withdrawn_paise: string }) => [row.day, row.credits_paise, row.withdrawn_paise]),
+      [['2026-10-31', '0', '0'], ['2026-11-01', '100000', '0'], ['2026-11-02', '250000', '0'], ['2026-11-03', '0', '50000']], 'every day present, zero-filled');
+
+    const ledger = (await db.query(`${FINANCE_SQL.ledger} LIMIT 10`, [mine, null, null, 'credit'])).rows;
+    assert.equal(ledger.length, 2);
+    assert.ok(ledger.every((row: { entry_type: string }) => row.entry_type === 'credit'));
+    const withdrawals = (await db.query(`${FINANCE_SQL.withdrawals} LIMIT 10`, [mine, 'all'])).rows;
+    assert.equal(withdrawals.length, 4);
+    assert.equal('reviewed_by' in withdrawals[0], false);
+    assert.deepEqual((await db.query(FINANCE_SQL.withdrawalCounts, [mine])).rows[0], { total: 4, pending: 1, approved: 1, paid: 1, rejected: 1 });
+    const [feeTxns] = (await db.query(FINANCE_SQL.feeTransactions, [mine])).rows;
+    assert.equal(feeTxns.total, 0, 'no fee transactions exist: collection is not connected');
+
+    // Financial history stays intact: the API role cannot edit or delete wallet entries or withdrawals.
+    for (const sql of ["UPDATE institute_wallet_entries SET amount_paise = 1 WHERE institute_id = $1", "DELETE FROM institute_wallet_entries WHERE institute_id = $1", "DELETE FROM institute_withdrawals WHERE institute_id = $1"]) {
+      await assert.rejects(db.query(sql, [mine]), /permission denied/, sql);
+    }
+  } finally {
+    await q('DELETE FROM institute_wallet_entries WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_withdrawals WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('ADMIT CARDS: per-examination tabs, counts, held drafts and isolation on a real database (eltnoy_app)', { skip }, async () => {
+  const { ADMIT_CARD_SQL } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-adm-a-${suffix}`, `it-adm-b-${suffix}`];
+  const [exam, otherExam] = [randomUUID(), randomUUID()];
+  for (const id of [mine, other]) {
+    await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT Admit institute', 'center', '!synthetic')", [id]);
+  }
+  try {
+    for (const [id, owner, code] of [[exam, mine, 'IT-ADM-1'], [otherExam, other, 'IT-ADM-2']]) {
+      await db.query(`INSERT INTO institute_exams (id, institute_id, exam_code, title, category, mode, eligibility, app_open_date, app_close_date, exam_date, duration_minutes, lifecycle_status)
+        VALUES ($1, $2, $3, 'IT Admit exam', 'Other', 'Offline', 'Synthetic', '2027-01-01', '2027-01-10', '2027-01-20', 60, 'approved')`, [id, owner, code]);
+    }
+    const app = async (owner: string, examId: string, number: string, status: string) => {
+      const id = randomUUID();
+      await db.query('INSERT INTO institute_candidate_applications (id, institute_id, exam_id, application_number, candidate_name, review_status) VALUES ($1, $2, $3, $4, $5, $6)', [id, owner, examId, number, `IT ${number}`, status]);
+      return id;
+    };
+    const card = (owner: string, examId: string, applicationId: string, roll: string, release: string) => db.query(
+      `INSERT INTO institute_hall_tickets (id, institute_id, exam_id, application_id, roll_number, candidate_name, center_code, center_name, seat_number, exam_date, release_status, qr_token_hash)
+       VALUES ($1, $2, $3, $4, $5, 'IT candidate', 'IT-C', 'IT Centre', 'S-1', '2027-01-20', $6, $7)`, [randomUUID(), owner, examId, applicationId, roll, release, 'a'.repeat(64)]);
+    const eligibleId = await app(mine, exam, 'IT-ADM-01', 'verified');
+    const draftId = await app(mine, exam, 'IT-ADM-02', 'verified');
+    const heldId = await app(mine, exam, 'IT-ADM-03', 'rejected');
+    await app(mine, exam, 'IT-ADM-04', 'pending');
+    await app(mine, exam, 'IT-ADM-05', 'rejected');
+    const releasedId = await app(mine, exam, 'IT-ADM-06', 'verified');
+    const otherId = await app(other, otherExam, 'IT-ADM-07', 'verified');
+    await card(mine, exam, draftId, 'IT-ROLL-02', 'generated');
+    await card(mine, exam, heldId, 'IT-ROLL-03', 'generated');
+    await card(mine, exam, releasedId, 'IT-ROLL-06', 'released');
+    await card(other, otherExam, otherId, 'IT-ROLL-07', 'generated');
+
+    const tab = async (name: string, search: string | null = null) => (await db.query(`${ADMIT_CARD_SQL.page} LIMIT 50`, [mine, exam, name, search])).rows.map((row: { application_number: string }) => row.application_number).sort();
+    assert.deepEqual(await tab('all'), ['IT-ADM-01', 'IT-ADM-02', 'IT-ADM-03', 'IT-ADM-04', 'IT-ADM-05', 'IT-ADM-06']);
+    assert.deepEqual(await tab('eligible'), ['IT-ADM-01']);
+    assert.deepEqual(await tab('draft'), ['IT-ADM-02']);
+    assert.deepEqual(await tab('held'), ['IT-ADM-03'], 'a draft whose application is no longer verified is held');
+    assert.deepEqual(await tab('released'), ['IT-ADM-06']);
+    assert.deepEqual(await tab('revoked'), []);
+    assert.deepEqual(await tab('unverified'), ['IT-ADM-04']);
+    assert.deepEqual(await tab('rejected'), ['IT-ADM-05']);
+    assert.deepEqual(await tab('all', '%IT-ROLL-06%'), ['IT-ADM-06'], 'search by roll number');
+    assert.deepEqual((await db.query(ADMIT_CARD_SQL.counts, [mine, exam])).rows[0],
+      { applications: 6, verified: 3, eligible: 1, unverified: 1, rejected: 1, drafts: 1, held: 1, released: 1, revoked: 0 });
+    assert.equal((await db.query(ADMIT_CARD_SQL.exam, [otherExam, mine])).rows.length, 0, "another Institute's examination is not readable");
+    assert.equal((await db.query(`${ADMIT_CARD_SQL.page} LIMIT 50`, [mine, otherExam, 'all', null])).rows.length, 0);
+    assert.equal(eligibleId.length > 0, true);
+  } finally {
+    await q('DELETE FROM institute_hall_tickets WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_candidate_applications WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_exams WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('TENDERS: duplicate questions, immutable paper versions, history and column grants on a real database (eltnoy_app)', { skip }, async () => {
+  const { TENDER_SQL } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const institute = `it-tnd-${suffix}`;
+  const [exam, tender] = [randomUUID(), randomUUID()];
+  await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT Tender institute', 'center', '!synthetic')", [institute]);
+  try {
+    await db.query(`INSERT INTO institute_exams (id, institute_id, exam_code, title, category, mode, eligibility, app_open_date, app_close_date, exam_date, duration_minutes)
+      VALUES ($1, $2, 'IT-TND-1', 'IT Tender exam', 'Other', 'Offline', 'Synthetic', '2027-01-01', '2027-01-10', '2027-01-20', 60)`, [exam, institute]);
+    await assert.rejects(db.query(TENDER_SQL.insertTender, [randomUUID(), institute, exam, 'TND-2027-900', 'Science', 'mcq', 4, 1, 1, 1, 2, 0, '2027-01-05T00:00:00Z', '', '', ['English'], '']), /check/i, 'counts must add up');
+    await db.query(TENDER_SQL.insertTender, [tender, institute, exam, 'TND-2027-001', 'Science', 'mcq', 3, 1, 1, 1, 2, 0.5, '2027-01-05T00:00:00Z', '', '', ['English'], '']);
+    await db.query(TENDER_SQL.event, [randomUUID(), institute, tender, 'created', '', 'draft', '']);
+    const question = (text: string) => db.query(TENDER_SQL.insertQuestion, [randomUUID(), institute, 'Science', 'Cells', 'easy', 'mcq', text, JSON.stringify({ A: 'x', B: 'y' }), 'A', '', 2, 0.5, tender, 'English']);
+    await question('Which organelle produces energy?');
+    await assert.rejects(question('  which ORGANELLE   produces energy?'), /institute_questions_tender_text_uidx/, 'the same text (case and spaces aside) cannot be entered twice for a tender');
+    const both = await Promise.allSettled([question('Concurrent question'), question('Concurrent question')]);
+    assert.deepEqual(both.map((item) => item.status).sort(), ['fulfilled', 'rejected'], 'concurrent duplicates: exactly one succeeds');
+
+    const paper = randomUUID();
+    await db.query(TENDER_SQL.insertPaper, [paper, institute, tender, 1, 'IT paper', JSON.stringify({ seed: 'S' }), JSON.stringify([{ number: 1 }]), JSON.stringify([{ number: 1, correctAnswer: 'A' }]), 1, 2, 60]);
+    await assert.rejects(db.query("UPDATE institute_paper_versions SET status = 'draft' WHERE id = $1", [paper]), /finalized once|unchangeable/);
+    await assert.rejects(db.query('UPDATE institute_paper_versions SET questions_json = $2::jsonb WHERE id = $1', [paper, '[]']), /permission denied/, 'the snapshot column cannot be updated at all');
+    assert.equal((await db.query(TENDER_SQL.finalize, [paper, institute, tender])).rows.length, 1);
+    assert.equal((await db.query(TENDER_SQL.finalize, [paper, institute, tender])).rows.length, 0, 'finalize is compare-and-set');
+    const second = randomUUID();
+    await db.query(TENDER_SQL.insertPaper, [second, institute, tender, 2, 'IT paper v2', '{}', '[]', '[]', 1, 2, 60]);
+    await assert.rejects(db.query(TENDER_SQL.finalize, [second, institute, tender]), /institute_paper_versions_final_uidx/, 'one final version per tender');
+    await assert.rejects(db.query('DELETE FROM institute_paper_versions WHERE id = $1', [paper]), /permission denied/);
+    await assert.rejects(q('DELETE FROM institute_paper_versions WHERE id = $1', [paper]), /permanent/, 'even the owner cannot delete a paper version');
+    for (const sql of ["UPDATE institute_tenders SET tender_code = 'X-1' WHERE id = $1", 'UPDATE institute_tenders SET exam_id = exam_id WHERE id = $1', 'UPDATE institute_tenders SET institute_id = institute_id WHERE id = $1', "UPDATE institute_tender_events SET detail = 'x' WHERE tender_id = $1", 'DELETE FROM institute_tender_events WHERE tender_id = $1', 'DELETE FROM institute_tenders WHERE id = $1']) {
+      await assert.rejects(db.query(sql, [tender]), /permission denied/, sql);
+    }
+    assert.equal((await db.query(TENDER_SQL.transition, [tender, institute, 'draft', 'open', ''])).rows.length, 1);
+    assert.equal((await db.query(TENDER_SQL.transition, [tender, institute, 'draft', 'open', ''])).rows.length, 0, 'transition is compare-and-set');
+    assert.equal((await db.query(TENDER_SQL.one, [tender, `${institute}-other`])).rows.length, 0, "another Institute cannot read the tender");
+    const counts = (await db.query(TENDER_SQL.questionCounts, [institute, tender])).rows[0];
+    assert.equal(counts.in_review, 2);
+  } finally {
+    await q('ALTER TABLE institute_paper_versions DISABLE TRIGGER institute_paper_versions_guard');
+    await q('DELETE FROM institute_paper_versions WHERE institute_id = $1', [institute]);
+    await q('ALTER TABLE institute_paper_versions ENABLE TRIGGER institute_paper_versions_guard');
+    await q('DELETE FROM institute_questions WHERE institute_id = $1', [institute]);
+    await q('DELETE FROM institute_tender_events WHERE institute_id = $1', [institute]);
+    await q('DELETE FROM institute_tenders WHERE institute_id = $1', [institute]);
+    await q('DELETE FROM institute_exams WHERE institute_id = $1', [institute]);
+    await q('DELETE FROM users WHERE id = $1', [institute]);
+    await end();
+  }
+});
+
+test('QUESTION BANK: history is append-only, edits are versioned, ELTNOY decisions take only questions in review (eltnoy_app)', { skip }, async () => {
+  const { QUESTION_SQL, QUESTION_EVENT_SQL, questionSearchValues, questionSearchSchema } = await import('./instituteWorkspace.js');
+  const { WORKSPACE_ADMIN_SQL } = await import('./instituteWorkspaceAdmin.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-qb-a-${suffix}`, `it-qb-b-${suffix}`];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT QB institute', 'center', '!synthetic')", [id]);
+  try {
+    const add = async (owner: string, text: string, status: string) => (await db.query(QUESTION_SQL.insert, [randomUUID(), owner, 'Biology', 'Cells', 'easy', 'mcq', text, JSON.stringify({ A: 'x', B: 'y' }), 'A', '', 1, 0, 'cell', status])).rows[0].id as string;
+    const draft = await add(mine, 'IT draft question about cells', 'draft');
+    const review1 = await add(mine, 'IT question in review one', 'in_review');
+    const review2 = await add(other, 'IT question in review two', 'in_review');
+    const approved = await add(mine, 'IT already approved question', 'approved');
+    await db.query(QUESTION_EVENT_SQL, [randomUUID(), mine, draft, 'created', 'institute', '', 'draft', '']);
+    for (const sql of ['UPDATE institute_question_events SET reason = $2 WHERE question_id = $1', 'DELETE FROM institute_question_events WHERE question_id = $1']) {
+      await assert.rejects(db.query(sql, sql.startsWith('UPDATE') ? [draft, 'x'] : [draft]), /permission denied/, sql);
+    }
+    const edited = await db.query(QUESTION_SQL.edit, [draft, mine, 'draft', 1, 'Biology', 'Cells', 'medium', 'mcq', 'IT draft question about cells, edited', JSON.stringify({ A: 'x', B: 'y' }), 'B', '', 2, 0, 'cell']);
+    assert.equal(edited.rows[0].version, 2);
+    assert.equal((await db.query(QUESTION_SQL.edit, [draft, mine, 'draft', 1, 'Biology', 'Cells', 'medium', 'mcq', 'stale', '{}', '', '', 1, 0, ''])).rows.length, 0, 'a stale version changes nothing');
+    assert.equal((await db.query(QUESTION_SQL.edit, [draft, other, 'draft', 2, 'Biology', 'Cells', 'medium', 'mcq', 'other institute', '{}', '', '', 1, 0, ''])).rows.length, 0, "another Institute cannot edit it");
+    await assert.rejects(db.query('UPDATE institute_questions SET institute_id = $2 WHERE id = $1', [draft, other]), /permission denied/);
+
+    const decided = await db.query(WORKSPACE_ADMIN_SQL.decideQuestions, [[review1, review2, approved], 'approved', '', null]);
+    assert.deepEqual(decided.rows.map((row: { id: string }) => row.id).sort(), [review1, review2].sort(), 'only questions in review are decided');
+    const bulk = await db.query(QUESTION_SQL.bulkMove, [mine, [approved, draft], 'archived', ['draft', 'approved', 'rejected']]);
+    assert.equal(bulk.rows.length, 2);
+    assert.deepEqual(bulk.rows.map((row: { previous_status: string }) => row.previous_status).sort(), ['approved', 'draft']);
+
+    const search = questionSearchSchema.parse({ search: 'edited', status: 'archived' });
+    const found = await db.query(`${QUESTION_SQL.page} LIMIT 10`, questionSearchValues(mine, search));
+    assert.deepEqual(found.rows.map((row: { id: string }) => row.id), [draft]);
+    assert.match(found.rows[0].question_number, /^QN-[0-9A-F]{8}$/);
+    const byId = await db.query(`${QUESTION_SQL.page} LIMIT 10`, questionSearchValues(mine, questionSearchSchema.parse({ search: found.rows[0].question_number })));
+    assert.equal(byId.rows.length, 1);
+    assert.equal((await db.query(`${QUESTION_SQL.page} LIMIT 10`, questionSearchValues(other, search))).rows.length, 0, 'isolation');
+    const counts = (await db.query(QUESTION_SQL.counts, [mine])).rows[0];
+    assert.equal(counts.approved, 1);
+    assert.equal((await db.query(QUESTION_SQL.activity, [mine])).rows.length, 1);
+  } finally {
+    await q('DELETE FROM institute_question_events WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_questions WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('QUESTION IMPORTS: history is append-only, attempts are consistent, duplicates match the screen rule (eltnoy_app)', { skip }, async () => {
+  const { IMPORT_SQL, QUESTION_SQL, questionSearchValues, questionSearchSchema } = await import('./instituteWorkspace.js');
+  const { normalizeQuestionText } = await import('../src/utils/questionImport.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-qi-a-${suffix}`, `it-qi-b-${suffix}`];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT import institute', 'center', '!synthetic')", [id]);
+  try {
+    const record = (id: string, owner: string, status: string, total: number, imported: number, errors: number, submitted = false, errorsJson = '[]') =>
+      db.query(IMPORT_SQL.record, [id, owner, 'csv', 'it.csv', status, total, imported, errors, errorsJson, submitted]);
+    const ok = randomUUID();
+    await record(ok, mine, 'imported', 1, 1, 0, true);
+    await record(randomUUID(), mine, 'failed', 3, 0, 2, false, JSON.stringify([{ row: 2, column: 'marks', message: 'x' }]));
+    for (const [status, total, imported, errors, submitted] of [['imported', 2, 1, 0, false], ['imported', 1, 1, 1, false], ['failed', 2, 0, 0, false], ['failed', 2, 0, 1, true], ['failed', 2, 1, 1, false], ['imported', 0, 0, 0, false], ['imported', 501, 501, 0, false]] as const) {
+      await assert.rejects(record(randomUUID(), mine, status, total, imported, errors, submitted), /check constraint/, `${status} ${total}/${imported}/${errors}/${submitted}`);
+    }
+    await assert.rejects(record(randomUUID(), mine, 'failed', 1, 0, 1, false, JSON.stringify(Array.from({ length: 201 }, () => ({})))), /check constraint/, 'at most 200 stored problems');
+    for (const sql of ["UPDATE institute_question_imports SET status = 'failed' WHERE id = $1", 'DELETE FROM institute_question_imports WHERE id = $1']) {
+      await assert.rejects(db.query(sql, [ok]), /permission denied/, sql);
+    }
+    await assert.rejects(db.query('UPDATE institute_questions SET import_id = NULL WHERE import_id = $1', [ok]), /permission denied/, 'the import link cannot be changed');
+
+    const text = '  IT Imported\tquestion\n about  cells ';
+    await db.query(IMPORT_SQL.insertQuestion, [randomUUID(), mine, 'Biology', '', 'easy', 'mcq', text, JSON.stringify({ A: 'x', B: 'y' }), 'A', '', 1, 0, '', 'in_review', ok]);
+    await assert.rejects(db.query(IMPORT_SQL.insertQuestion, [randomUUID(), mine, 'Biology', '', 'easy', 'mcq', 'IT bad link', '{}', '', '', 1, 0, '', 'draft', randomUUID()]), /foreign key/);
+    const norm = normalizeQuestionText(text);
+    assert.equal(norm, 'it imported question about cells');
+    assert.deepEqual((await db.query(IMPORT_SQL.duplicates, [mine, [norm, 'something else']])).rows.map((row: { norm: string }) => row.norm), [norm], 'the database and the screen normalise the same way');
+    assert.equal((await db.query(IMPORT_SQL.duplicates, [other, [norm]])).rows.length, 0, 'duplicates are per Institute');
+
+    const page = await db.query(IMPORT_SQL.page, [mine, 10, 0]);
+    assert.equal(page.rows.length, 2);
+    const imported = page.rows.find((row: { id: string }) => row.id === ok);
+    assert.deepEqual([imported.in_review, imported.draft], [1, 0], 'current status of the imported questions');
+    assert.equal((await db.query(IMPORT_SQL.page, [other, 10, 0])).rows.length, 0, 'isolation');
+    assert.equal((await db.query(IMPORT_SQL.detail, [ok, other])).rows.length, 0, 'isolation');
+    const fromImports = await db.query(`${QUESTION_SQL.page} LIMIT 10`, questionSearchValues(mine, questionSearchSchema.parse({ source: 'import' })));
+    assert.equal(fromImports.rows.length, 1);
+    assert.equal((await db.query(`${QUESTION_SQL.page} LIMIT 10`, questionSearchValues(mine, questionSearchSchema.parse({ source: 'tender' })))).rows.length, 0);
+    await db.query('BEGIN');
+    await db.query(IMPORT_SQL.lock, [mine]);
+    await db.query('COMMIT');
+  } finally {
+    await q('DELETE FROM institute_questions WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_question_imports WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('QUESTION SETS: approved questions only, one Institute per set, soft removal, archived sets frozen (eltnoy_app)', { skip }, async () => {
+  const { QUESTION_SQL, SET_SQL } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-qs-a-${suffix}`, `it-qs-b-${suffix}`];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT set institute', 'center', '!synthetic')", [id]);
+  try {
+    const add = async (owner: string, text: string, status: string, difficulty = 'easy') => (await db.query(QUESTION_SQL.insert, [randomUUID(), owner, 'Biology', 'Cells', difficulty, 'mcq', text, JSON.stringify({ A: 'x', B: 'y' }), 'A', '', 2, 0, '', status])).rows[0].id as string;
+    const approved = await add(mine, 'IT set approved one', 'approved');
+    const approved2 = await add(mine, 'IT set approved two', 'approved', 'hard');
+    const review = await add(mine, 'IT set in review', 'in_review');
+    const foreign = await add(other, 'IT set other institute', 'approved');
+    const set = randomUUID();
+    await db.query(SET_SQL.insert, [set, mine, 'IT Cells Set', '']);
+    await assert.rejects(db.query(SET_SQL.insert, [randomUUID(), mine, '  it cells set ', '']), /institute_question_sets_name_uidx/, 'names are unique per Institute, ignoring case and spaces');
+    await db.query(SET_SQL.insert, [randomUUID(), other, 'IT Cells Set', '']);
+
+    assert.deepEqual((await db.query(SET_SQL.add, [set, mine, 0, [approved, approved2]])).rows.length, 2);
+    await assert.rejects(db.query(SET_SQL.add, [set, mine, 2, [review]]), /only questions approved by ELTNOY/);
+    await assert.rejects(db.query(SET_SQL.add, [set, mine, 2, [foreign]]), /foreign key|only questions approved/, "another Institute's question cannot join");
+    await assert.rejects(db.query(SET_SQL.add, [set, other, 2, [foreign]]), /foreign key|archived question set/, "another Institute cannot add to this set");
+    for (const sql of ['DELETE FROM institute_question_set_items WHERE set_id = $1', 'DELETE FROM institute_question_sets WHERE id = $1', 'UPDATE institute_question_set_items SET question_id = question_id WHERE set_id = $1', 'UPDATE institute_question_sets SET institute_id = institute_id WHERE id = $1']) {
+      await assert.rejects(db.query(sql, [set]), /permission denied/, sql);
+    }
+
+    assert.deepEqual((await db.query(SET_SQL.remove, [set, mine, [approved2]])).rows.map((row: { question_id: string }) => row.question_id), [approved2]);
+    assert.equal((await db.query(SET_SQL.members, [set, mine])).rows.length, 1);
+    await db.query('UPDATE institute_questions SET moderation_status = $2 WHERE id = $1', [approved2, 'archived']);
+    await assert.rejects(db.query(SET_SQL.add, [set, mine, 3, [approved2]]), /only questions approved by ELTNOY/, 're-adding needs approval again');
+    await db.query('UPDATE institute_questions SET moderation_status = $2 WHERE id = $1', [approved2, 'approved']);
+    assert.deepEqual((await db.query(SET_SQL.add, [set, mine, 3, [approved2]])).rows.length, 1, 'a removed question can be added again');
+    assert.equal((await db.query(SET_SQL.members, [set, mine])).rows.length, 2);
+
+    const listed = (await db.query(SET_SQL.page, [mine, null, 'all', 10, 0])).rows;
+    assert.equal(listed.length, 1);
+    assert.deepEqual([listed[0].questions, listed[0].usable, listed[0].easy, listed[0].hard, Number(listed[0].total_marks)], [2, 2, 1, 1, 4]);
+    assert.match(listed[0].set_code, /^QS-[0-9A-F]{8}$/);
+    assert.equal((await db.query(SET_SQL.items, [set, mine])).rows.length, 2);
+    assert.equal((await db.query(SET_SQL.items, [set, other])).rows.length, 0, 'isolation');
+    assert.equal((await db.query(QUESTION_SQL.inSets, [mine, approved])).rows.length, 1);
+    assert.equal((await db.query(QUESTION_SQL.counts, [mine])).rows[0].sets, 1);
+
+    const version = (await db.query(SET_SQL.one, [set, mine])).rows[0].version;
+    assert.equal((await db.query(SET_SQL.status, [set, mine, version, 'archived', 'active'])).rows.length, 1);
+    assert.equal((await db.query(SET_SQL.status, [set, mine, version, 'archived', 'active'])).rows.length, 0, 'compare-and-set');
+    await assert.rejects(db.query(SET_SQL.remove, [set, mine, [approved]]), /archived question set cannot be changed/);
+    await assert.rejects(db.query(SET_SQL.add, [set, mine, 9, [approved2]]), /archived question set cannot be changed|only questions/);
+    assert.equal((await db.query(SET_SQL.update, [set, mine, version + 1, 'Renamed', ''])).rows.length, 0, 'an archived set cannot be renamed');
+  } finally {
+    await q('DELETE FROM institute_question_set_items WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_question_sets WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_questions WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
+  }
+});
+
+test('SECTION PAPERS: builds are immutable snapshots, one final per paper, pool is approved questions in active sets (eltnoy_app)', { skip }, async () => {
+  const { QUESTION_SQL, SET_SQL, PAPER_SQL } = await import('./instituteWorkspace.js');
+  const { db, end } = appDatabase();
+  const suffix = randomUUID().slice(0, 8);
+  const [mine, other] = [`it-sp-a-${suffix}`, `it-sp-b-${suffix}`];
+  for (const id of [mine, other]) await q("INSERT INTO users (id, login_id, display_name, role, password_hash) VALUES ($1, upper($1), 'IT paper institute', 'center', '!synthetic')", [id]);
+  try {
+    const add = async (text: string, status = 'approved') => (await db.query(QUESTION_SQL.insert, [randomUUID(), mine, 'Biology', '', 'easy', 'mcq', text, JSON.stringify({ A: 'x', B: 'y' }), 'A', '', 2, 0, '', status])).rows[0].id as string;
+    const [a, b, c] = [await add('IT paper q one'), await add('IT paper q two'), await add('IT paper q three')];
+    const set = randomUUID();
+    await db.query(SET_SQL.insert, [set, mine, 'IT paper set', '']);
+    await db.query(SET_SQL.add, [set, mine, 0, [a, b, c]]);
+    await db.query(SET_SQL.remove, [set, mine, [c]]);
+    await db.query('UPDATE institute_questions SET moderation_status = $2 WHERE id = $1', [b, 'archived']);
+    assert.deepEqual((await db.query(PAPER_SQL.pool, [mine, [set]])).rows.map((row: { id: string }) => row.id), [a], 'only approved questions still in the set');
+    assert.equal((await db.query(PAPER_SQL.pool, [other, [set]])).rows.length, 0, 'isolation');
+
+    const sections = [{ name: 'A', setId: set, mode: 'all', difficulty: 'any' }];
+    const paper = (await db.query(PAPER_SQL.insert, [randomUUID(), mine, null, 'IT section paper', 60, '', JSON.stringify(sections)])).rows[0];
+    assert.match(paper.paper_code, /^QP-[0-9A-F]{8}$/);
+    await assert.rejects(db.query(PAPER_SQL.insert, [randomUUID(), mine, null, 'IT empty', 60, '', '[]']), /check constraint/);
+    assert.equal((await db.query(PAPER_SQL.update, [paper.id, mine, 1, null, 'IT renamed', 90, '', JSON.stringify(sections)])).rows[0].version, 2);
+    assert.equal((await db.query(PAPER_SQL.update, [paper.id, mine, 1, null, 'stale', 90, '', JSON.stringify(sections)])).rows.length, 0, 'compare-and-set');
+    assert.equal((await db.query(PAPER_SQL.update, [paper.id, other, 2, null, 'other', 90, '', JSON.stringify(sections)])).rows.length, 0, 'isolation');
+
+    const insertBuild = (id: string, n: number, owner = mine) => db.query(PAPER_SQL.insertBuild, [id, owner, paper.id, n, 2, 'SEED-1', JSON.stringify({ sections }), JSON.stringify([{ number: 1, questionId: a }]), JSON.stringify([{ number: 1, correctAnswer: 'A' }]), 1, 2, 90]);
+    const [first, second] = [randomUUID(), randomUUID()];
+    await insertBuild(first, 1);
+    await insertBuild(second, 2);
+    await assert.rejects(insertBuild(randomUUID(), 2), /duplicate key/, 'build numbers are unique per paper');
+    await assert.rejects(insertBuild(randomUUID(), 3, other), /foreign key/, "another Institute cannot add a build to this paper");
+    assert.equal((await db.query(PAPER_SQL.nextBuild, [paper.id, mine])).rows[0].next, 3);
+    await assert.rejects(db.query('UPDATE institute_section_paper_builds SET questions_json = $2::jsonb WHERE id = $1', [first, '[]']), /permission denied/);
+    await assert.rejects(db.query("UPDATE institute_section_paper_builds SET status = 'draft' WHERE id = $1", [first]), /finalized once|unchangeable/);
+    await assert.rejects(db.query('DELETE FROM institute_section_paper_builds WHERE id = $1', [first]), /permission denied/);
+    await assert.rejects(q('DELETE FROM institute_section_paper_builds WHERE id = $1', [first]), /permanent/, 'even the owner cannot delete a build');
+    for (const sql of ['DELETE FROM institute_section_papers WHERE id = $1', 'UPDATE institute_section_papers SET institute_id = institute_id WHERE id = $1']) await assert.rejects(db.query(sql, [paper.id]), /permission denied/, sql);
+    assert.doesNotMatch(JSON.stringify((await db.query(PAPER_SQL.build, [first, paper.id, mine])).rows[0]), /correctAnswer/, 'the build view has no answers');
+    assert.equal((await db.query(PAPER_SQL.answerKey, [first, paper.id, other])).rows.length, 0, 'isolation');
+    assert.equal((await db.query(QUESTION_SQL.inSectionBuilds, [mine, a])).rows.length, 2);
+
+    assert.equal((await db.query(PAPER_SQL.finalizeBuild, [first, paper.id, mine])).rows.length, 1);
+    await assert.rejects(db.query(PAPER_SQL.finalizeBuild, [second, paper.id, mine]), /institute_section_paper_builds_final_uidx/, 'one final build per paper');
+    assert.equal((await db.query(PAPER_SQL.finalizePaper, [paper.id, mine])).rows[0].status, 'final');
+    assert.equal((await db.query(PAPER_SQL.finalizePaper, [paper.id, mine])).rows.length, 0);
+    assert.equal((await db.query(PAPER_SQL.update, [paper.id, mine, 3, null, 'after final', 90, '', JSON.stringify(sections)])).rows.length, 0, 'a final paper cannot be edited');
+    assert.equal((await db.query(PAPER_SQL.counts, [mine])).rows[0].final, 1);
+  } finally {
+    await q('ALTER TABLE institute_section_paper_builds DISABLE TRIGGER institute_section_paper_builds_guard');
+    await q('DELETE FROM institute_section_paper_builds WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('ALTER TABLE institute_section_paper_builds ENABLE TRIGGER institute_section_paper_builds_guard');
+    await q('DELETE FROM institute_section_papers WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_question_set_items WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_question_sets WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM institute_questions WHERE institute_id = ANY($1)', [[mine, other]]);
+    await q('DELETE FROM users WHERE id = ANY($1)', [[mine, other]]);
+    await end();
   }
 });

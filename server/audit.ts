@@ -110,6 +110,23 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'workspace_application.created': { category: 'application', resourceType: 'institute_application', retention: 'governance', metadata: { application_number: 'string', new_status: 'string' }, required: ['application_number'] },
   'workspace_application.reviewed': { category: 'review', resourceType: 'institute_application', retention: 'governance', metadata: { application_number: 'string', previous_status: 'string', new_status: 'string', reason_text: 'string' }, required: ['new_status'] },
   'workspace_question.created': { category: 'exam', resourceType: 'institute_question', retention: 'governance', metadata: { question_type: 'string', new_status: 'string' }, required: ['new_status'] },
+  'workspace_question.bulk_moderated': { category: 'exam', resourceType: 'institute_question', retention: 'governance', metadata: { new_status: 'string', row_count: 'integer' }, required: ['new_status', 'row_count'] },
+  // Question Bank stage 2: one event per saved import (imported or refused for row problems). Counts only.
+  'workspace_question.imported': { category: 'exam', resourceType: 'institute_question_import', retention: 'governance', metadata: { source: 'string', status: 'string', row_count: 'integer', error_count: 'integer', new_status: 'string' }, required: ['status', 'row_count'] },
+  // Question Bank stage 3: question sets (names stay out of the trail; counts and statuses only).
+  'workspace_question_set.created': { category: 'exam', resourceType: 'institute_question_set', retention: 'governance', metadata: {} },
+  'workspace_question_set.updated': { category: 'exam', resourceType: 'institute_question_set', retention: 'governance', metadata: { version: 'integer' }, required: ['version'] },
+  'workspace_question_set.questions_changed': { category: 'exam', resourceType: 'institute_question_set', retention: 'governance', metadata: { change: 'string', row_count: 'integer', question_count: 'integer' }, required: ['change', 'row_count'] },
+  'workspace_question_set.status_changed': { category: 'exam', resourceType: 'institute_question_set', retention: 'governance', metadata: { previous_status: 'string', new_status: 'string' }, required: ['new_status'] },
+  // Question Bank stage 4: section-based papers (counts, versions and statuses only; never titles or content).
+  'workspace_section_paper.created': { category: 'exam', resourceType: 'institute_section_paper', retention: 'governance', metadata: { section_count: 'integer' }, required: ['section_count'] },
+  'workspace_section_paper.updated': { category: 'exam', resourceType: 'institute_section_paper', retention: 'governance', metadata: { version: 'integer', section_count: 'integer' }, required: ['version'] },
+  'workspace_section_paper.build_generated': { category: 'exam', resourceType: 'institute_section_paper', retention: 'governance', metadata: { build_number: 'integer', question_count: 'integer' }, required: ['build_number', 'question_count'] },
+  'workspace_section_paper.build_finalized': { category: 'exam', resourceType: 'institute_section_paper', retention: 'governance', metadata: { build_number: 'integer' }, required: ['build_number'] },
+  'workspace_section_paper.answer_key_viewed': { category: 'exam', resourceType: 'institute_section_paper', retention: 'governance', metadata: { build_number: 'integer' }, required: ['build_number'] },
+  'workspace_question.edited': { category: 'exam', resourceType: 'institute_question', retention: 'governance', metadata: { previous_status: 'string', version: 'integer' }, required: ['version'] },
+  // ELTNOY Super Admin review of Institute questions (Product Owner decision 2026-11-29). Counts and reason only.
+  'question_review.decided': { category: 'review', resourceType: 'institute_question', retention: 'governance', metadata: { new_status: 'string', row_count: 'integer', institute_count: 'integer', reason_text: 'string' }, required: ['new_status', 'row_count'] },
   'workspace_question.moderated': { category: 'review', resourceType: 'institute_question', retention: 'governance', metadata: { previous_status: 'string', new_status: 'string' }, required: ['new_status'] },
   'workspace_paper.locked': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { question_count: 'integer' } },
   'workspace_attendance.marked': { category: 'exam', resourceType: 'institute_attendance_mark', retention: 'governance', metadata: { exam_code: 'string', status: 'string', reason_text: 'string' }, required: ['status'] },
@@ -129,6 +146,15 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'workspace_app_form.created': { category: 'application', resourceType: 'institute_app_form', retention: 'governance', metadata: { version: 'integer', new_status: 'string', field_count: 'integer' }, required: ['new_status'] },
   'workspace_app_form.status_changed': { category: 'application', resourceType: 'institute_app_form', retention: 'governance', metadata: { version: 'integer', new_status: 'string' }, required: ['new_status'] },
   'workspace_admit_card_template.created': { category: 'exam', resourceType: 'institute_admit_card_template', retention: 'governance', metadata: { show_photo: 'boolean', show_qr: 'boolean' } },
+  // Tender to Question Paper (2026-11-29): codes, counts and statuses only; never question text or answers.
+  'workspace_tender.created': { category: 'exam', resourceType: 'institute_tender', retention: 'governance', metadata: { tender_code: 'string', question_type: 'string', required_count: 'integer' }, required: ['tender_code'] },
+  'workspace_tender.updated': { category: 'exam', resourceType: 'institute_tender', retention: 'governance', metadata: { tender_code: 'string', changed_fields: 'string[]' }, required: ['changed_fields'] },
+  'workspace_tender.status_changed': { category: 'exam', resourceType: 'institute_tender', retention: 'governance', metadata: { tender_code: 'string', previous_status: 'string', new_status: 'string', reason_text: 'string' }, required: ['new_status'] },
+  'workspace_tender.question_submitted': { category: 'exam', resourceType: 'institute_question', retention: 'governance', metadata: { tender_code: 'string', question_type: 'string', difficulty: 'string' }, required: ['tender_code'] },
+  'workspace_tender.questions_reviewed': { category: 'review', resourceType: 'institute_tender', retention: 'governance', metadata: { tender_code: 'string', new_status: 'string', row_count: 'integer', reason_text: 'string' }, required: ['new_status', 'row_count'] },
+  'workspace_paper.version_generated': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { tender_code: 'string', version: 'integer', question_count: 'integer' }, required: ['version', 'question_count'] },
+  'workspace_paper.version_finalized': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { tender_code: 'string', version: 'integer' }, required: ['version'] },
+  'workspace_paper.answer_key_viewed': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { tender_code: 'string', version: 'integer' }, required: ['version'] },
   'workspace_paper.created': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { question_count: 'integer', duration_minutes: 'integer' }, required: ['question_count'] },
   'workspace_report.saved': { category: 'operations', resourceType: 'institute_saved_report', retention: 'operational', metadata: { dataset: 'string', output_format: 'string' }, required: ['dataset'] },
 } satisfies Record<string, AuditContract>);
