@@ -11,43 +11,134 @@
     'Kohinoor Bangla', 'Bangla Sangam MN', 'Noto Sans Bengali',
     'Kannada Sangam MN', 'Noto Sans Kannada',
     'Helvetica Neue', Arial, sans-serif;
-  --color-eltnoy-navy-950: #071933;
-  --color-eltnoy-navy-900: #0B254E;
-  --color-eltnoy-navy-800: #0B2E59;
-  --color-eltnoy-brand-green: #16A34A;
-  --color-eltnoy-teal-600: #0D9488;
-  --color-eltnoy-teal-700: #0F766E;
+  --color-eltnoy-navy-950: #140C33;
+  --color-eltnoy-navy-900: #1E1450;
+  --color-eltnoy-navy-800: #2A1B6B;
+  --color-eltnoy-brand-green: #8B5CF6;
+  --color-eltnoy-teal-600: #8B5CF6;
+  --color-eltnoy-teal-700: #6D28D9;
   --color-eltnoy-surface: #FFFFFF;
-  --color-eltnoy-surface-muted: #F7F6F1;
-  --color-eltnoy-surface-subtle: #EFEEE8;
-  --color-eltnoy-border: #E4E2DA;
-  --color-eltnoy-ink: #0E1A15;
-  --color-eltnoy-ink-muted: #4B5357;
-  --color-eltnoy-ink-subtle: #5F6964;
+  --color-eltnoy-surface-muted: #F8F7FC;
+  --color-eltnoy-surface-subtle: #F1EEF8;
+  --color-eltnoy-border: #E6E1F2;
+  --color-eltnoy-ink: #17132E;
+  --color-eltnoy-ink-muted: #4A4566;
+  --color-eltnoy-ink-subtle: #5E5878;
   --color-eltnoy-success: #15803D;
   --color-eltnoy-warning: #B45309;
   --color-eltnoy-danger: #BE123C;
-  --color-eltnoy-info: #0369A1;
-  --color-eltnoy-teal-soft: #ECF7F1;
+  --color-eltnoy-info: #5B21B6;
+  --color-eltnoy-teal-soft: #F3EEFE;
   --color-eltnoy-success-soft: #F0FDF4;
   --color-eltnoy-warning-soft: #FFFBEB;
   --color-eltnoy-danger-soft: #FFF1F2;
-  --color-eltnoy-info-soft: #F0F9FF;
+  --color-eltnoy-info-soft: #F5F3FF;
 
-  /* Colour refresh (2026-11-14): Tailwind's neutral slate scale, used across every page, is retinted to
-     warm off-white surfaces and near-black ink. Brand navy, the wordmark green, the teal accent and the
-     status, emerald, sky and blue palettes are unchanged. Text pairs keep WCAG AA contrast. */
-  --color-slate-50: #F7F6F1;
-  --color-slate-100: #EFEEE8;
-  --color-slate-200: #E4E2DA;
-  --color-slate-300: #CFCDC4;
-  --color-slate-400: #A3A29A;
-  --color-slate-500: #5F6964;
-  --color-slate-600: #4B5357;
-  --color-slate-700: #353D40;
-  --color-slate-800: #1C2023;
-  --color-slate-900: #0E1A15;
-  --color-slate-950: #07100C;
+  /* ELTNOY Purple Design System (2026-11-29): neutrals carry a faint purple tint (off-white surfaces, deep
+     purple-navy ink). Text pairs keep WCAG AA contrast. */
+  --color-slate-50: #F8F7FC;
+  --color-slate-100: #F1EEF8;
+  --color-slate-200: #E6E1F2;
+  --color-slate-300: #CFC8E0;
+  --color-slate-400: #A39CB9;
+  --color-slate-500: #5E5878;
+  --color-slate-600: #4A4566;
+  --color-slate-700: #363150;
+  --color-slate-800: #221D3A;
+  --color-slate-900: #17132E;
+
+  /* ELTNOY Purple Design System (owner decision 2026-11-29): one purple scale for every portal (bg-brand-700 etc.).
+     The blue, sky, indigo, teal, cyan, violet and purple scales point at it, so no portal keeps a separate blue or
+     teal theme. Emerald stays green for success status only; amber is warning, rose/red is error. */
+  --color-brand-50: #F6F2FF;
+  --color-brand-100: #EDE6FF;
+  --color-brand-200: #DCCEFF;
+  --color-brand-300: #C3A9FE;
+  --color-brand-400: #A47BFA;
+  --color-brand-500: #8B52F3;
+  --color-brand-600: #7637E6;
+  --color-brand-700: #6527CC;
+  --color-brand-800: #5420A8;
+  --color-brand-900: #431C86;
+  --color-brand-950: #2A0F5C;
+  --color-blue-50: var(--color-brand-50);
+  --color-blue-100: var(--color-brand-100);
+  --color-blue-200: var(--color-brand-200);
+  --color-blue-300: var(--color-brand-300);
+  --color-blue-400: var(--color-brand-400);
+  --color-blue-500: var(--color-brand-500);
+  --color-blue-600: var(--color-brand-600);
+  --color-blue-700: var(--color-brand-700);
+  --color-blue-800: var(--color-brand-800);
+  --color-blue-900: var(--color-brand-900);
+  --color-blue-950: var(--color-brand-950);
+  --color-sky-50: var(--color-brand-50);
+  --color-sky-100: var(--color-brand-100);
+  --color-sky-200: var(--color-brand-200);
+  --color-sky-300: var(--color-brand-300);
+  --color-sky-400: var(--color-brand-400);
+  --color-sky-500: var(--color-brand-500);
+  --color-sky-600: var(--color-brand-600);
+  --color-sky-700: var(--color-brand-700);
+  --color-sky-800: var(--color-brand-800);
+  --color-sky-900: var(--color-brand-900);
+  --color-sky-950: var(--color-brand-950);
+  --color-indigo-50: var(--color-brand-50);
+  --color-indigo-100: var(--color-brand-100);
+  --color-indigo-200: var(--color-brand-200);
+  --color-indigo-300: var(--color-brand-300);
+  --color-indigo-400: var(--color-brand-400);
+  --color-indigo-500: var(--color-brand-500);
+  --color-indigo-600: var(--color-brand-600);
+  --color-indigo-700: var(--color-brand-700);
+  --color-indigo-800: var(--color-brand-800);
+  --color-indigo-900: var(--color-brand-900);
+  --color-indigo-950: var(--color-brand-950);
+  --color-teal-50: var(--color-brand-50);
+  --color-teal-100: var(--color-brand-100);
+  --color-teal-200: var(--color-brand-200);
+  --color-teal-300: var(--color-brand-300);
+  --color-teal-400: var(--color-brand-400);
+  --color-teal-500: var(--color-brand-500);
+  --color-teal-600: var(--color-brand-600);
+  --color-teal-700: var(--color-brand-700);
+  --color-teal-800: var(--color-brand-800);
+  --color-teal-900: var(--color-brand-900);
+  --color-teal-950: var(--color-brand-950);
+  --color-cyan-50: var(--color-brand-50);
+  --color-cyan-100: var(--color-brand-100);
+  --color-cyan-200: var(--color-brand-200);
+  --color-cyan-300: var(--color-brand-300);
+  --color-cyan-400: var(--color-brand-400);
+  --color-cyan-500: var(--color-brand-500);
+  --color-cyan-600: var(--color-brand-600);
+  --color-cyan-700: var(--color-brand-700);
+  --color-cyan-800: var(--color-brand-800);
+  --color-cyan-900: var(--color-brand-900);
+  --color-cyan-950: var(--color-brand-950);
+  --color-violet-50: var(--color-brand-50);
+  --color-violet-100: var(--color-brand-100);
+  --color-violet-200: var(--color-brand-200);
+  --color-violet-300: var(--color-brand-300);
+  --color-violet-400: var(--color-brand-400);
+  --color-violet-500: var(--color-brand-500);
+  --color-violet-600: var(--color-brand-600);
+  --color-violet-700: var(--color-brand-700);
+  --color-violet-800: var(--color-brand-800);
+  --color-violet-900: var(--color-brand-900);
+  --color-violet-950: var(--color-brand-950);
+  --color-purple-50: var(--color-brand-50);
+  --color-purple-100: var(--color-brand-100);
+  --color-purple-200: var(--color-brand-200);
+  --color-purple-300: var(--color-brand-300);
+  --color-purple-400: var(--color-brand-400);
+  --color-purple-500: var(--color-brand-500);
+  --color-purple-600: var(--color-brand-600);
+  --color-purple-700: var(--color-brand-700);
+  --color-purple-800: var(--color-brand-800);
+  --color-purple-900: var(--color-brand-900);
+  --color-purple-950: var(--color-brand-950);
+  --color-slate-950: #0D0A1E;
 }
 
 /* Plus Jakarta Sans, bundled locally (public/fonts/plus-jakarta-sans, SIL OFL 1.1). No CDN request.

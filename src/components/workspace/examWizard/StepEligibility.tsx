@@ -134,7 +134,7 @@ export const StepEligibility: React.FC<{ config: ExamConfig; onChange: (config: 
               level: newLevel, label: QUALIFICATION_LABEL[newLevel], required: true,
               details: ['board_university', 'institution', 'passing_year', 'roll_number', 'total_marks', 'obtained_marks', 'percentage', 'upload'],
               minPercentage: null, minCgpa: null, subjects: '', notes: '',
-            }] })} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+            }] })} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50">
               <Plus className="h-4 w-4" aria-hidden="true" />Add qualification
             </button>
           </div>
@@ -180,7 +180,7 @@ export const StepEligibility: React.FC<{ config: ExamConfig; onChange: (config: 
                   </li>
                 ))}
               </ul>
-              <button type="button" disabled={config.hospitalPosts.length >= 20} onClick={() => onChange({ ...config, hospitalPosts: [...config.hospitalPosts, hospitalPost('nurse', 'New post')] })} className="mt-3 inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+              <button type="button" disabled={config.hospitalPosts.length >= 20} onClick={() => onChange({ ...config, hospitalPosts: [...config.hospitalPosts, hospitalPost('nurse', 'New post')] })} className="mt-3 inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50">
                 <Plus className="h-4 w-4" aria-hidden="true" />Add post
               </button>
             </Panel>

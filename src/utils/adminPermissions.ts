@@ -82,7 +82,7 @@ export const SUPER_ADMIN_ONLY_TEXT = {
 export const ADMIN_DASHBOARD_TABS = [
   'overview', 'institutes', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
   'answer-keys', 'applications', 'feedback', 'attempts', 'results', 'data-export', 'platform-staff',
-  'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review',
+  'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review', 'record-review',
 ] as const;
 
 export type AdminDashboardTab = (typeof ADMIN_DASHBOARD_TABS)[number];
@@ -103,6 +103,7 @@ export function canSeeAdminTab(user: PermissionSubject | null | undefined, tab: 
   // D-02: reviewing and publishing Institute-prepared work is Super Admin only (the server enforces it too).
   if (tab === 'institute-reviews') return isSuperAdminOfficial(user);
   if (tab === 'question-review') return isSuperAdminOfficial(user);
+  if (tab === 'record-review') return isSuperAdminOfficial(user);
   return true;
 }
 

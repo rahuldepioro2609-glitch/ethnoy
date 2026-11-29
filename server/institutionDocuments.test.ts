@@ -6,6 +6,7 @@ import { Readable, Writable } from 'node:stream';
 import test from 'node:test';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
+  DOCUMENT_DECISION_SQL,
   createInstitutionDocumentsRouter,
   detectDocumentMediaType,
   getInstitutionDocumentPolicy,
@@ -27,6 +28,7 @@ const tokens = {
 };
 
 const documentVariables = [
+  'INSTITUTION_DOCUMENT_UPLOADS',
   'INSTITUTION_DOCUMENT_STORAGE_DIR',
   'INSTITUTION_DOCUMENT_MAX_BYTES',
   'INSTITUTION_DOCUMENT_ALLOWED_MIME_TYPES',
@@ -707,5 +709,129 @@ test('does not accept document replacement while upload policies are disabled', 
     restoreAuthentication();
     restoreEnvironment();
     await rm(storage, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Settings & Support (2026-11-29): operator switch, upload audit, identity images, verification decisions
+// ---------------------------------------------------------------------------------------------------------
+const pngBytes = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('synthetic'), Buffer.from([0x49, 0x45, 0x4e, 0x44])]);
+
+test('operator switch: uploads stay off unless INSTITUTION_DOCUMENT_UPLOADS=enabled and storage is set; defaults apply; bad values refused', () => {
+  assert.equal(getInstitutionDocumentPolicy({}).uploadEnabled, false);
+  assert.equal(getInstitutionDocumentPolicy({ INSTITUTION_DOCUMENT_UPLOADS: 'enabled' }).uploadEnabled, false, 'no storage directory');
+  assert.equal(getInstitutionDocumentPolicy({ INSTITUTION_DOCUMENT_UPLOADS: 'disabled', INSTITUTION_DOCUMENT_STORAGE_DIR: '/private/documents' }).uploadEnabled, false);
+  const on = getInstitutionDocumentPolicy({ INSTITUTION_DOCUMENT_UPLOADS: 'enabled', INSTITUTION_DOCUMENT_STORAGE_DIR: '/private/documents' });
+  assert.deepEqual([on.uploadEnabled, on.maxBytes, on.allowedMediaTypes, on.categoryCardinality, on.maxDocumentsPerCategory, on.replacementEnabled, on.maxVersionsPerDocument],
+    [true, 10 * 1024 * 1024, ['application/pdf', 'image/jpeg', 'image/png'], 'single', 1, true, 20]);
+  const override = getInstitutionDocumentPolicy({ INSTITUTION_DOCUMENT_UPLOADS: 'enabled', INSTITUTION_DOCUMENT_STORAGE_DIR: '/private/documents', INSTITUTION_DOCUMENT_MAX_BYTES: '2048', INSTITUTION_DOCUMENT_REPLACEMENT_ENABLED: 'false' });
+  assert.deepEqual([override.maxBytes, override.replacementEnabled], [2048, false]);
+  assert.throws(() => getInstitutionDocumentPolicy({ INSTITUTION_DOCUMENT_UPLOADS: 'yes' }), /must be enabled or disabled/);
+});
+
+function uploadDatabase(statements: Array<{ text: string; values?: unknown[] }>) {
+  return {
+    async query(text: string, values?: unknown[]) { statements.push({ text, values }); return { rows: [] }; },
+    async connect() {
+      return {
+        async query(text: string, values?: unknown[]) {
+          statements.push({ text, values });
+          if (text.includes('FROM users WHERE id = $1')) return { rows: [{ id: 'center-a' }] };
+          if (text.includes('COUNT(*) AS document_count')) return { rows: [{ document_count: 0 }] };
+          if (text.includes('COALESCE(MAX(version_number)')) return { rows: [{ latest_version: 0 }] };
+          return { rows: [] };
+        },
+        release() {},
+      };
+    },
+  };
+}
+
+test('switch on: an upload writes the version and its document.uploaded audit event in one transaction; identity images refuse PDFs; unknown category refused', async () => {
+  const storage = await mkdtemp(join(process.env.TMPDIR || tmpdir(), 'eltnoy-document-switch-'));
+  const restoreEnvironment = setDocumentEnvironment({ INSTITUTION_DOCUMENT_UPLOADS: 'enabled', INSTITUTION_DOCUMENT_STORAGE_DIR: storage });
+  const restoreAuthentication = installAuthenticationRows();
+  try {
+    const upload = async (category: string, bytes: Buffer) => {
+      const statements: Array<{ text: string; values?: unknown[] }> = [];
+      const router = createInstitutionDocumentsRouter(uploadDatabase(statements));
+      const result = await invoke(routeHandlers(router, 'post', '/center/documents'), { method: 'POST', path: '/center/documents', query: { category }, token: tokens.center, contentType: 'application/octet-stream', bytes });
+      return { result, statements };
+    };
+    const ok = await upload('Institution Recognition Certificate', pdfBytes);
+    assert.equal(ok.result.status, 201);
+    const steps = ok.statements.map(({ text }) => (text === AUDIT_INSERT_SQL ? 'AUDIT' : text.includes('INSERT INTO institution_document_versions') ? 'VERSION' : text)).filter((t) => ['BEGIN', 'VERSION', 'AUDIT', 'COMMIT'].includes(t));
+    assert.deepEqual(steps, ['BEGIN', 'VERSION', 'AUDIT', 'COMMIT']);
+    const audit = ok.statements.find(({ text }) => text === AUDIT_INSERT_SQL)!;
+    assert.equal(audit.values?.[1], 'document.uploaded');
+    assert.deepEqual(JSON.parse(String(audit.values?.[10])), { category: 'Institution Recognition Certificate', version: 1, replaced: false });
+    const version = ok.statements.find(({ text }) => text.includes('INSERT INTO institution_document_versions'))!;
+    assert.equal(version.values?.[2], 'center-a', 'stored for the signed-in institute only');
+
+    const pdfSeal = await upload('Seal / Stamp', pdfBytes);
+    assert.equal(pdfSeal.result.status, 415);
+    assert.ok(!pdfSeal.statements.some(({ text }) => text.includes('INSERT')));
+    assert.equal((await upload('Seal / Stamp', pngBytes)).result.status, 201);
+    const unknown = await upload('Bank Statement', pdfBytes);
+    assert.deepEqual([unknown.result.status, unknown.statements.length], [400, 0]);
+  } finally {
+    restoreAuthentication();
+    restoreEnvironment();
+    await rm(storage, { recursive: true, force: true });
+  }
+});
+
+const VERSION_ID = '00000000-0000-4000-8000-0000000000d1';
+function decisionDatabase(o: { latest?: string; current?: string | null; found?: boolean }, statements: Array<{ text: string; values?: unknown[] }>) {
+  const answer = (text: string, values?: unknown[]) => {
+    statements.push({ text, values });
+    if (text === DOCUMENT_DECISION_SQL.version) return { rows: o.found === false ? [] : [{ id: VERSION_ID, document_id: 'doc-1', institution_id: 'center-a', category: 'PAN Card', version_number: 2 }] };
+    if (text === DOCUMENT_DECISION_SQL.latestVersion) return { rows: [{ id: o.latest ?? VERSION_ID }] };
+    if (text === DOCUMENT_DECISION_SQL.currentDecision) return { rows: o.current ? [{ decision: o.current }] : [] };
+    if (text === DOCUMENT_DECISION_SQL.insert) return { rows: [{ id: values?.[0], version_id: values?.[1], decision: values?.[5], valid_till: values?.[6], reviewer_remarks: values?.[4], reviewed_at: '2026-11-29T00:00:00Z' }] };
+    return { rows: [] };
+  };
+  return { async query(text: string, values?: unknown[]) { return answer(text, values); }, async connect() { return { query: async (text: string, values?: unknown[]) => answer(text, values), release() {} }; } };
+}
+
+test('verification decisions: Super Admin only, strict body, rejection needs a reason, latest version only, final per version, audited without the reason', async () => {
+  const restoreEnvironment = setDocumentEnvironment({});
+  const restoreAuthentication = installAuthenticationRows();
+  const decide = async (body: unknown, o: Parameters<typeof decisionDatabase>[0] = {}, token = tokens.superAdmin) => {
+    const statements: Array<{ text: string; values?: unknown[] }> = [];
+    const router = createInstitutionDocumentsRouter(decisionDatabase(o, statements));
+    const result = await invoke(routeHandlers(router, 'post', '/admin/institution-documents/versions/:versionId/decision'), {
+      method: 'POST', path: `/admin/institution-documents/versions/${VERSION_ID}/decision`, params: { versionId: VERSION_ID }, token, body,
+    });
+    return { result, statements };
+  };
+  try {
+    const official = await decide({ decision: 'verified', reason: 'Synthetic check done' }, {}, tokens.official);
+    assert.deepEqual([official.result.status, official.statements.length], [403, 0]);
+    const centre = await decide({ decision: 'verified', reason: 'Synthetic check done' }, {}, tokens.center);
+    assert.equal(centre.result.status, 403);
+    for (const body of [{ decision: 'approved', reason: 'Synthetic check' }, { decision: 'rejected', reason: 'Too short' }, { decision: 'under_review', reason: 'Synthetic', validTill: '2030-01-01' },
+      { decision: 'verified', reason: 'Synthetic', validTill: '2020-01-01' }, { decision: 'verified', reason: 'Synthetic', institutionId: 'center-b' }]) {
+      const refused = await decide(body);
+      assert.equal(refused.result.status, 400, JSON.stringify(body));
+      assert.ok(!refused.statements.some(({ text }) => text === DOCUMENT_DECISION_SQL.insert));
+    }
+    assert.equal((await decide({ decision: 'verified', reason: 'Synthetic check done' }, { found: false })).result.status, 404);
+    assert.equal(((await decide({ decision: 'verified', reason: 'Synthetic check done' }, { latest: 'newer' })).result.body as { code: string }).code, 'NOT_LATEST_VERSION');
+    for (const current of ['verified', 'rejected']) {
+      assert.equal(((await decide({ decision: 'rejected', reason: 'Synthetic: document unreadable' }, { current })).result.body as { code: string }).code, 'INVALID_TRANSITION', current);
+    }
+    assert.equal(((await decide({ decision: 'under_review', reason: 'Synthetic check' }, { current: 'under_review' })).result.body as { code: string }).code, 'INVALID_TRANSITION');
+    const rejected = await decide({ decision: 'rejected', reason: 'Synthetic: document unreadable' }, { current: 'under_review' });
+    assert.equal(rejected.result.status, 201);
+    const audit = rejected.statements.find(({ text }) => text === AUDIT_INSERT_SQL)!;
+    assert.deepEqual([audit.values?.[1], audit.values?.[7]], ['document.decision_recorded', 'center-a']);
+    assert.deepEqual(JSON.parse(String(audit.values?.[10])), { decision: 'rejected', category: 'PAN Card', version: 2 });
+    const verified = await decide({ decision: 'verified', reason: 'Synthetic check done', validTill: '2030-01-01' });
+    assert.equal(verified.statements.find(({ text }) => text === DOCUMENT_DECISION_SQL.insert)!.values?.[6], '2030-01-01');
+    assert.ok(verified.statements.some(({ text }) => text === DOCUMENT_DECISION_SQL.lockDocument), 'the document is locked before deciding');
+  } finally {
+    restoreAuthentication();
+    restoreEnvironment();
   }
 });

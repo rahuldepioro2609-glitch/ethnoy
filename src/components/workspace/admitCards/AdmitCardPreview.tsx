@@ -17,23 +17,23 @@ export const AdmitCardPreview: React.FC<{ row: AdmitRow; exam: PreviewExam; temp
   const instructions = (template?.instructions || exam.instructions || '').trim();
   const date = row.card_exam_date ?? exam.exam_date;
   return (
-    <article aria-label="Admit card preview" className="relative overflow-hidden rounded-2xl border-2 border-[#0B2E59] bg-white shadow-sm">
+    <article aria-label="Admit card preview" className="relative overflow-hidden rounded-2xl border-2 border-eltnoy-navy-800 bg-white shadow-sm">
       {(draft || revoked) && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center">
           <span className="-rotate-[24deg] whitespace-nowrap text-3xl font-black uppercase tracking-widest text-rose-600/15">{revoked ? 'Revoked' : 'Draft · not valid'}</span>
         </div>
       )}
-      <header className="flex items-start justify-between gap-2 border-b-4 border-emerald-600 bg-[#0B2E59] px-4 py-3 text-white">
+      <header className="flex items-start justify-between gap-2 border-b-4 border-brand-600 bg-eltnoy-navy-800 px-4 py-3 text-white">
         <div>
-          <p className="text-sm font-black tracking-wide">ELTNOY <span className="font-semibold text-emerald-200">Examination Portal</span></p>
+          <p className="text-sm font-black tracking-wide">ELTNOY <span className="font-semibold text-brand-200">Examination Portal</span></p>
           <p className="text-[11px] text-slate-200">{exam.institute_name}{exam.conducting_unit ? ` · ${exam.conducting_unit}` : ''}</p>
         </div>
-        <span className={`rounded px-2 py-0.5 text-[10px] font-black uppercase ${draft ? 'bg-amber-300 text-amber-950' : revoked ? 'bg-rose-200 text-rose-900' : 'bg-emerald-300 text-emerald-950'}`}>
+        <span className={`rounded px-2 py-0.5 text-[10px] font-black uppercase ${draft ? 'bg-amber-300 text-amber-950' : revoked ? 'bg-rose-200 text-rose-900' : 'bg-brand-300 text-brand-950'}`}>
           {draft ? 'Admit card (draft)' : revoked ? 'Revoked' : 'Admit card'}
         </span>
       </header>
       <div className="relative px-4 py-3">
-        <h3 className="text-center text-sm font-extrabold text-[#0B2E59]">{template?.header_title || exam.title}</h3>
+        <h3 className="text-center text-sm font-extrabold text-eltnoy-navy-800">{template?.header_title || exam.title}</h3>
         <p className="text-center text-[11px] text-slate-500">({exam.exam_code})</p>
         <div className="mt-3 flex gap-3">
           <dl className="min-w-0 flex-1 space-y-1">

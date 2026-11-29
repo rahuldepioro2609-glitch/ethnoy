@@ -84,7 +84,7 @@ export const QuestionsTab: React.FC<{ refreshKey: number; onCounts: (counts: Cou
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-emerald-50/60 px-4 py-2 text-sm">
           <span className="font-semibold">{selected.size} selected</span>
           {moves.length === 0 && !canAddToSet([...selected.values()]) && <span className="text-xs text-slate-600">No action fits every selected question’s status.</span>}
-          {moves.map((move) => <button key={move} type="button" disabled={busy} onClick={() => (move === 'archive' ? setConfirmArchive(true) : void bulk(move))} className={`rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-50 ${move === 'archive' ? 'border border-rose-300 text-rose-700' : 'bg-emerald-700 text-white'}`}>{MOVE_LABEL[move]}</button>)}
+          {moves.map((move) => <button key={move} type="button" disabled={busy} onClick={() => (move === 'archive' ? setConfirmArchive(true) : void bulk(move))} className={`rounded-lg px-3 py-1.5 text-xs font-bold disabled:opacity-50 ${move === 'archive' ? 'border border-rose-300 text-rose-700' : 'bg-brand-700 text-white'}`}>{MOVE_LABEL[move]}</button>)}
           {canAddToSet([...selected.values()]) && <AddToSet questionIds={[...selected.keys()]} onDone={(text) => { setMessage({ ok: true, text }); setSelected(new Map()); onChanged(); }} onError={(text) => setMessage({ ok: false, text })} />}
           <button type="button" onClick={() => setSelected(new Map())} className="text-xs font-bold text-slate-600 underline">Clear</button>
           {confirmArchive && <span role="alertdialog" aria-label="Confirm archive" className="flex items-center gap-2 text-xs text-rose-900">Archive {selected.size}? This cannot be undone.<button type="button" disabled={busy} onClick={() => void bulk('archive')} className="rounded bg-rose-700 px-2 py-1 font-bold text-white">Confirm</button><button type="button" onClick={() => setConfirmArchive(false)} className="underline">Cancel</button></span>}
@@ -100,14 +100,14 @@ export const QuestionsTab: React.FC<{ refreshKey: number; onCounts: (counts: Cou
             <caption className="sr-only">Questions, page {data.page}</caption>
             <thead className="bg-slate-50 text-xs font-bold text-slate-600">
               <tr>
-                <th scope="col" className="px-4 py-2.5"><input type="checkbox" aria-label="Select all on this page" className="h-4 w-4 accent-emerald-700" checked={data.questions.every((row) => selected.has(row.id))} onChange={(event) => { const next = new Map(selected); data.questions.forEach((row) => (event.target.checked ? next.set(row.id, row.moderation_status) : next.delete(row.id))); setSelected(next); }} /></th>
+                <th scope="col" className="px-4 py-2.5"><input type="checkbox" aria-label="Select all on this page" className="h-4 w-4 accent-brand-700" checked={data.questions.every((row) => selected.has(row.id))} onChange={(event) => { const next = new Map(selected); data.questions.forEach((row) => (event.target.checked ? next.set(row.id, row.moderation_status) : next.delete(row.id))); setSelected(next); }} /></th>
                 <th scope="col" className="px-2 py-2.5">#</th><th scope="col" className="px-3 py-2.5">Question ID</th><th scope="col" className="px-3 py-2.5">Subject</th><th scope="col" className="px-3 py-2.5">Question</th><th scope="col" className="px-3 py-2.5">Type</th><th scope="col" className="px-3 py-2.5">Difficulty</th><th scope="col" className="px-3 py-2.5">Marks</th><th scope="col" className="px-3 py-2.5">Status</th><th scope="col" className="px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {data.questions.map((row, index) => (
                 <tr key={row.id} className={selected.has(row.id) ? 'bg-emerald-50/50' : 'hover:bg-slate-50'}>
-                  <td className="px-4 py-2.5"><input type="checkbox" aria-label={`Select ${row.question_number}`} className="h-4 w-4 accent-emerald-700" checked={selected.has(row.id)} onChange={(event) => { const next = new Map(selected); if (event.target.checked) next.set(row.id, row.moderation_status); else next.delete(row.id); setSelected(next); }} /></td>
+                  <td className="px-4 py-2.5"><input type="checkbox" aria-label={`Select ${row.question_number}`} className="h-4 w-4 accent-brand-700" checked={selected.has(row.id)} onChange={(event) => { const next = new Map(selected); if (event.target.checked) next.set(row.id, row.moderation_status); else next.delete(row.id); setSelected(next); }} /></td>
                   <td className="px-2 py-2.5 text-slate-500">{(data.page - 1) * data.pageSize + index + 1}</td>
                   <th scope="row" className="whitespace-nowrap px-3 py-2.5 font-mono text-xs font-bold text-slate-800">{row.question_number}{row.tender_id && <span className="ml-1 rounded bg-sky-50 px-1 text-[10px] font-semibold text-sky-800">tender</span>}</th>
                   <td className="px-3 py-2.5">{row.subject}</td>

@@ -58,7 +58,7 @@ export const QuestionDrawer: React.FC<{ questionId: string; onClose: () => void;
       <button type="button" aria-label="Close question details" className="absolute inset-0 cursor-default bg-slate-900/30" onClick={onClose} />
       <aside className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
         <header className="flex items-center justify-between gap-2 border-b border-slate-200 px-5 py-4">
-          <h2 id="question-drawer-title" className="text-lg font-extrabold text-[#0B2E59]">{q ? q.question_number : 'Question'}</h2>
+          <h2 id="question-drawer-title" className="text-lg font-extrabold text-eltnoy-navy-800">{q ? q.question_number : 'Question'}</h2>
           <div className="flex items-center gap-2">
             {q && <Badge tone={QUESTION_STATUS_TONE[q.moderation_status]}>{QUESTION_STATUS_LABEL[q.moderation_status]}</Badge>}
             <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
@@ -89,18 +89,18 @@ export const QuestionDrawer: React.FC<{ questionId: string; onClose: () => void;
               <div className="flex flex-wrap gap-2">
                 {['draft', 'rejected'].includes(q.moderation_status) && <button type="button" onClick={() => onEdit(q)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">{q.moderation_status === 'rejected' ? 'Correct and resubmit' : 'Edit'}</button>}
                 {questionActions(q.moderation_status).map((action) => (
-                  <button key={action.to} type="button" disabled={busy} onClick={() => (action.confirm ? setConfirm({ to: action.to, label: action.label }) : void move(action.to))} className={`rounded-lg px-3 py-1.5 text-sm font-bold disabled:opacity-50 ${action.to === 'in_review' ? 'bg-emerald-700 text-white' : action.to === 'archived' ? 'border border-rose-300 text-rose-700' : 'border border-slate-300 text-slate-700'}`}>{action.label}</button>
+                  <button key={action.to} type="button" disabled={busy} onClick={() => (action.confirm ? setConfirm({ to: action.to, label: action.label }) : void move(action.to))} className={`rounded-lg px-3 py-1.5 text-sm font-bold disabled:opacity-50 ${action.to === 'in_review' ? 'bg-brand-700 text-white' : action.to === 'archived' ? 'border border-rose-300 text-rose-700' : 'border border-slate-300 text-slate-700'}`}>{action.label}</button>
                 ))}
               </div>
               {confirm && (
                 <div role="alertdialog" aria-label="Confirm" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                   <p className="font-bold">{confirm.label}? This cannot be undone.</p>
-                  <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void move(confirm.to)} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-xs font-bold text-white">Confirm</button><button type="button" onClick={() => setConfirm(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
+                  <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void move(confirm.to)} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white">Confirm</button><button type="button" onClick={() => setConfirm(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
                 </div>
               )}
               {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-lg p-2 text-sm ${message.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{message.text}</p>}
               <section aria-label="Review history">
-                <h3 className="text-sm font-extrabold text-[#0B2E59]">Review history</h3>
+                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Review history</h3>
                 {state.data.events.length === 0 ? <p className="mt-1 text-xs text-slate-500">No history recorded (created before the history was kept).</p> : (
                   <ol className="mt-2 space-y-1.5">
                     {state.data.events.map((event) => (
@@ -113,13 +113,13 @@ export const QuestionDrawer: React.FC<{ questionId: string; onClose: () => void;
                 )}
               </section>
               <section aria-label="Papers using this question">
-                <h3 className="text-sm font-extrabold text-[#0B2E59]">Papers using this question</h3>
+                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Papers using this question</h3>
                 {state.data.papers.length === 0 ? <p className="mt-1 text-xs text-slate-500">Not used in any paper.</p> : (
                   <ul className="mt-2 space-y-1 text-sm">{state.data.papers.map((paper) => <li key={paper.id} className="flex justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5"><span>{paper.title} (v{paper.version})</span><span className="text-xs text-slate-500">{paper.kind === 'section_paper' ? 'Section paper' : paper.kind === 'tender_paper' ? 'Tender paper' : 'Paper blueprint'}{paper.locked ? ' · locked' : ''}</span></li>)}</ul>
                 )}
               </section>
               <section aria-label="Question sets holding this question">
-                <h3 className="text-sm font-extrabold text-[#0B2E59]">Question sets</h3>
+                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Question sets</h3>
                 {(state.data.sets ?? []).length === 0
                   ? <p className="mt-1 text-xs text-slate-500">{q.moderation_status === 'approved' ? 'Not in any question set. Select it in the Questions tab and choose “Add to question set”.' : 'Only questions approved by ELTNOY can be added to a question set.'}</p>
                   : <ul className="mt-2 space-y-1 text-sm">{(state.data.sets ?? []).map((item) => <li key={item.id} className="flex justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5"><span>{item.name}</span><span className="font-mono text-xs text-slate-500">{item.set_code}{item.status === 'archived' ? ' · archived' : ''}</span></li>)}</ul>}

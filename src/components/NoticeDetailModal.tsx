@@ -33,7 +33,7 @@ export const NoticeDetailModal: React.FC<NoticeDetailModalProps> = ({ notice, on
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150">
       <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl overflow-hidden my-6 flex flex-col">
         {/* Navy Header */}
-        <div className="bg-[#0F172A] text-white px-6 py-4 flex items-center justify-between">
+        <div className="bg-eltnoy-navy-950 text-white px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-blue-500/20 text-sky-400 rounded-lg">
               <FileText className="w-5 h-5" />
@@ -84,7 +84,7 @@ export const NoticeDetailModal: React.FC<NoticeDetailModalProps> = ({ notice, on
           </div>
 
           <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-brand-600 shrink-0" />
             <span>This notice is displayed from the portal's current notice data.</span>
           </div>
         </div>

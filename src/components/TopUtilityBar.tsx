@@ -79,7 +79,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
       className={`border-b text-xs transition-colors py-1.5 px-4 md:px-8 relative z-50 ${
         highContrast
           ? 'bg-black text-amber-300 border-amber-500'
-          : 'bg-[#0B2E59] text-slate-200 border-[#082347]'
+          : 'bg-gradient-to-r from-brand-950 via-brand-800 to-brand-600 text-brand-50 border-brand-900'
       }`}
     >
       <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-y-1.5 gap-x-4">
@@ -88,11 +88,11 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
           <span className="font-medium text-slate-100 transition-all duration-200">
             {t.welcome}
           </span>
-          <span className="hidden lg:inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+          <span className="hidden lg:inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-brand-500/20 text-brand-300 border border-brand-500/30">
             {t.badge}
           </span>
           <span
-            className="inline-flex whitespace-nowrap items-center gap-1.5 rounded bg-blue-950/60 px-2 py-1 font-mono text-[11px] font-semibold tabular-nums text-emerald-200"
+            className="inline-flex whitespace-nowrap items-center gap-1.5 rounded bg-blue-950/60 px-2 py-1 font-mono text-[11px] font-semibold tabular-nums text-brand-200"
             aria-label={`Current India time ${new Intl.DateTimeFormat('en-IN', {
               timeZone: 'Asia/Kolkata',
               dateStyle: 'full',
@@ -140,7 +140,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
                 aria-haspopup="true"
                 aria-label={`Select language. Current: ${selectedLanguage}`}
               >
-                <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Globe className="w-3.5 h-3.5 text-brand-400 shrink-0" />
                 <span className="font-semibold">{selectedLanguage}</span>
                 <ChevronDown
                   className={`w-3 h-3 text-slate-300 transition-transform duration-200 ${
@@ -166,11 +166,11 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
               <div
                 role="menu"
                 aria-orientation="vertical"
-                className="absolute right-0 mt-1.5 w-52 bg-[#0B254E] border border-sky-900/80 rounded-lg shadow-xl py-1 text-xs z-50 animate-in fade-in-50 zoom-in-95 duration-150"
+                className="absolute right-0 mt-1.5 w-52 bg-eltnoy-navy-900 border border-sky-900/80 rounded-lg shadow-xl py-1 text-xs z-50 animate-in fade-in-50 zoom-in-95 duration-150"
               >
                 <div className="px-3 py-1 text-[10px] uppercase font-bold tracking-wider text-slate-400 border-b border-sky-900/60 mb-1 flex items-center justify-between">
                   <span>{translate('Portal Language')}</span>
-                  <span className="text-emerald-400 font-mono">{LANGUAGE_OPTIONS.length} Options</span>
+                  <span className="text-brand-400 font-mono">{LANGUAGE_OPTIONS.length} Options</span>
                 </div>
                 <p className="px-3 py-1.5 text-[10px] leading-relaxed text-slate-400">
                   {translate('Choose a language to update portal text.')}
@@ -186,7 +186,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
                       onClick={() => handleSelectLanguage(option.id)}
                       className={`w-full text-left px-3 py-1.5 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-emerald-600/30 text-white font-semibold'
+                          ? 'bg-brand-600/30 text-white font-semibold'
                           : 'text-slate-200 hover:bg-white/10 hover:text-white'
                       }`}
                     >
@@ -197,7 +197,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
                         <span>{option.nativeName}</span>
                       </div>
                       {isSelected && (
-                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <Check className="w-3.5 h-3.5 text-brand-400 shrink-0" />
                       )}
                     </button>
                   );
@@ -208,7 +208,7 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
                   <button
                     type="button"
                     onClick={handleCycleLanguage}
-                    className="text-emerald-400 hover:text-emerald-300 underline font-medium cursor-pointer"
+                    className="text-brand-400 hover:text-brand-300 underline font-medium cursor-pointer"
                   >
                     {translate('Cycle Next')}
                   </button>

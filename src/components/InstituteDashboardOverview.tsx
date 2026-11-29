@@ -137,7 +137,7 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
   const metrics = [
     { label: 'Published forms', value: stats.forms ? String(stats.forms.approved) : UNKNOWN, icon: FileText, iconStyle: 'bg-blue-100 text-blue-700', note: t('Approved by Super Admin') },
     { label: 'Forms under review', value: stats.forms ? String(stats.forms.pending) : UNKNOWN, icon: CalendarDays, iconStyle: 'bg-amber-100 text-amber-700', note: t('Awaiting Super Admin review') },
-    { label: 'Candidate check-ins', value: stats.checkins ? String(stats.checkins.total) : UNKNOWN, icon: UserCheck, iconStyle: 'bg-emerald-100 text-emerald-700', note: t('Center {code}').replace('{code}', centerCode) },
+    { label: 'Candidate check-ins', value: stats.checkins ? String(stats.checkins.total) : UNKNOWN, icon: UserCheck, iconStyle: 'bg-brand-100 text-brand-700', note: t('Center {code}').replace('{code}', centerCode) },
     { label: 'Wallet available', value: availableBalance, icon: Wallet, iconStyle: 'bg-violet-100 text-violet-700', note: t('Available for withdrawal request') },
   ];
 
@@ -153,7 +153,7 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-600">{t(metric.label)}</p>
-                  <p className="mt-2 truncate text-2xl font-black tracking-tight text-[#0B2E59]">{metric.value}</p>
+                  <p className="mt-2 truncate text-2xl font-black tracking-tight text-eltnoy-navy-800">{metric.value}</p>
                   <p className="mt-2 text-xs text-slate-500">{metric.note}</p>
                 </div>
                 <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl ${metric.iconStyle}`}><Icon className="h-6 w-6" /></span>
@@ -167,7 +167,7 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#0B2E59]"><BarChart3 className="h-5 w-5 text-blue-700" /> {t('Check-in activity')}</h2>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><BarChart3 className="h-5 w-5 text-blue-700" /> {t('Check-in activity')}</h2>
               <p className="mt-1 text-sm text-slate-500">{t('Check-in records last updated by month over the last six months')}</p>
             </div>
             <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600">{t('Recent 6 months')}</span>
@@ -193,11 +193,11 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
 
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-1">
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#0B2E59]"><CheckCircle2 className="h-5 w-5 text-emerald-700" /> {t('Check-in status')}</h2>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><CheckCircle2 className="h-5 w-5 text-brand-700" /> {t('Check-in status')}</h2>
             <p className="mt-1 text-sm text-slate-500">{t('Status of all check-ins recorded at your center')}</p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-5 sm:justify-start xl:justify-center">
               <div className="relative h-36 w-36 shrink-0 rounded-full" style={donutStyle} role="img" aria-label={statusTotal === null ? t('Check-in status is not available') : t('{count} check-in records by status').replace('{count}', String(statusTotal))}>
-                <div className="absolute inset-4 grid place-content-center rounded-full bg-white text-center"><strong className="text-2xl font-black text-[#0B2E59]">{statusTotal ?? UNKNOWN}</strong><span className="text-xs text-slate-500">{t('records')}</span></div>
+                <div className="absolute inset-4 grid place-content-center rounded-full bg-white text-center"><strong className="text-2xl font-black text-eltnoy-navy-800">{statusTotal ?? UNKNOWN}</strong><span className="text-xs text-slate-500">{t('records')}</span></div>
               </div>
               <ul className="space-y-2.5">
                 {statusRows.map((row) => <li key={row.key} className="flex items-center gap-2 text-xs text-slate-700"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: row.color }} /><span>{t(row.label)}</span><strong className="ml-auto pl-2">{row.count ?? UNKNOWN}</strong></li>)}
@@ -206,9 +206,9 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
           </section>
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#0B2E59]"><Plus className="h-5 w-5 text-blue-700" /> {t('Quick actions')}</h2>
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Plus className="h-5 w-5 text-blue-700" /> {t('Quick actions')}</h2>
             <div className="mt-4 grid gap-2">
-              <button type="button" onClick={onOpenForms} className="flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-3 text-left text-sm font-bold text-emerald-950 hover:bg-emerald-100"><span className="flex items-center gap-3"><Plus className="h-5 w-5 text-emerald-700" />{t('Create institute form')}</span><ArrowRight className="h-4 w-4" /></button>
+              <button type="button" onClick={onOpenForms} className="flex items-center justify-between rounded-xl bg-brand-50 px-3 py-3 text-left text-sm font-bold text-brand-950 hover:bg-brand-100"><span className="flex items-center gap-3"><Plus className="h-5 w-5 text-brand-700" />{t('Create institute form')}</span><ArrowRight className="h-4 w-4" /></button>
               <button type="button" onClick={onVerifyCandidate} className="flex items-center justify-between rounded-xl bg-blue-50 px-3 py-3 text-left text-sm font-bold text-blue-950 hover:bg-blue-100"><span className="flex items-center gap-3"><UserCheck className="h-5 w-5 text-blue-700" />{t('Verify candidate')}</span><ArrowRight className="h-4 w-4" /></button>
               <button type="button" onClick={onOpenProfile} className="flex items-center justify-between rounded-xl bg-violet-50 px-3 py-3 text-left text-sm font-bold text-violet-950 hover:bg-violet-100"><span className="flex items-center gap-3"><Building2 className="h-5 w-5 text-violet-700" />{t('Update institute profile')}</span><ArrowRight className="h-4 w-4" /></button>
               <button type="button" onClick={onOpenWallet} className="flex items-center justify-between rounded-xl bg-amber-50 px-3 py-3 text-left text-sm font-bold text-amber-950 hover:bg-amber-100"><span className="flex items-center gap-3"><Wallet className="h-5 w-5 text-amber-700" />{t('Open wallet')}</span><ArrowRight className="h-4 w-4" /></button>
@@ -220,7 +220,7 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(290px,1fr)]">
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
-            <div><h2 className="flex items-center gap-2 text-lg font-extrabold text-[#0B2E59]"><CalendarDays className="h-5 w-5 text-blue-700" /> {t('Recent institute forms')}</h2><p className="mt-1 text-sm text-slate-500">{t('Review publication status and submitted listings')}</p></div>
+            <div><h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><CalendarDays className="h-5 w-5 text-blue-700" /> {t('Recent institute forms')}</h2><p className="mt-1 text-sm text-slate-500">{t('Review publication status and submitted listings')}</p></div>
             <button type="button" onClick={onOpenForms} className="inline-flex items-center gap-1 text-sm font-bold text-blue-800 hover:underline">{t('View all')} <ArrowRight className="h-4 w-4" /></button>
           </div>
           {!formsKnown ? (
@@ -241,14 +241,14 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-extrabold text-[#0B2E59]"><Clock3 className="h-5 w-5 text-blue-700" /> {t('Latest updates')}</h2><p className="mt-1 text-sm text-slate-500">{t('Recent activity in your institute portal')}</p></div><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activity.length}</span></div>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Clock3 className="h-5 w-5 text-blue-700" /> {t('Latest updates')}</h2><p className="mt-1 text-sm text-slate-500">{t('Recent activity in your institute portal')}</p></div><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activity.length}</span></div>
           {activity.length ? <ul className="mt-4 divide-y divide-slate-100">{activity.map((entry, index) => {
             const detail = entry.kind === 'form'
               ? `${readText(entry.row.title, t('Institute form'))} · ${formStatusLabel(readText(entry.row.status, 'pending').toLowerCase())}`
               : `${readText(entry.row.exam_code, t('Candidate check-in'))} · ${checkinStatusLabel(readText(entry.row.status).toLowerCase())}`;
-            return <li key={`${entry.kind}-${readText(entry.row.id, String(index))}`} className="flex gap-3 py-3"><span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${entry.kind === 'form' ? 'bg-violet-600' : 'bg-emerald-600'}`} /><div className="min-w-0"><p className="text-sm font-semibold text-slate-800">{t(entry.kind === 'form' ? 'Institute form updated' : 'Candidate check-in saved')}</p><p className="mt-0.5 truncate text-xs text-slate-500">{detail}</p><p className="mt-1 text-[11px] text-slate-400">{entry.time ? formatDateTime(entry.time) : t('Date unavailable')}</p></div></li>;
+            return <li key={`${entry.kind}-${readText(entry.row.id, String(index))}`} className="flex gap-3 py-3"><span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${entry.kind === 'form' ? 'bg-violet-600' : 'bg-brand-600'}`} /><div className="min-w-0"><p className="text-sm font-semibold text-slate-800">{t(entry.kind === 'form' ? 'Institute form updated' : 'Candidate check-in saved')}</p><p className="mt-0.5 truncate text-xs text-slate-500">{detail}</p><p className="mt-1 text-[11px] text-slate-400">{entry.time ? formatDateTime(entry.time) : t('Date unavailable')}</p></div></li>;
           })}</ul> : <p role={activityLoading ? 'status' : undefined} className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">{activityLoading ? t('Loading…') : t('New form submissions and saved check-ins will appear here.')}</p>}
-          <div className="mt-3 rounded-xl bg-[#F3F6FB] p-3 text-xs leading-5 text-slate-600">{t('Candidate applications are completed through the institute’s external application process.')}</div>
+          <div className="mt-3 rounded-xl bg-eltnoy-surface-muted p-3 text-xs leading-5 text-slate-600">{t('Candidate applications are completed through the institute’s external application process.')}</div>
         </section>
       </div>
     </section>

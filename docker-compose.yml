@@ -71,6 +71,9 @@ services:
       ADMIN_BIND_ADDRESS: ${ADMIN_BIND_ADDRESS:?Set ADMIN_BIND_ADDRESS to the WireGuard wg0 interface address}
       WIREGUARD_INTERFACE_ADDRESS: ${WIREGUARD_INTERFACE_ADDRESS:?Set WIREGUARD_INTERFACE_ADDRESS to the address assigned to the host wg0 interface}
       INSTITUTION_DOCUMENT_STORAGE_DIR: /var/lib/eltnoy/documents
+      # Settings & Support (2026-11-29): empty or "disabled" keeps Institute document uploads and support
+      # attachments off; "enabled" turns them on (10 MB, PDF/JPEG/PNG, versioned re-upload). Any other value stops the API.
+      INSTITUTION_DOCUMENT_UPLOADS: ${INSTITUTION_DOCUMENT_UPLOADS:-}
       # Optional. Unset or empty keeps automatic online-exam recovery disabled. When set, it must be
       # an ISO-8601 time with an explicit offset (for example 2026-11-05T09:00:00Z); an invalid value
       # stops the API at startup. Attempts that expired before it are never scored automatically.
@@ -203,6 +206,9 @@ services:
       ADMIN_BIND_ADDRESS: ${ADMIN_BIND_ADDRESS:?Set ADMIN_BIND_ADDRESS to the WireGuard wg0 interface address}
       WIREGUARD_INTERFACE_ADDRESS: ${WIREGUARD_INTERFACE_ADDRESS:?Set WIREGUARD_INTERFACE_ADDRESS to the address assigned to the host wg0 interface}
       INSTITUTION_DOCUMENT_STORAGE_DIR: /var/lib/eltnoy/documents
+      # Settings & Support (2026-11-29): empty or "disabled" keeps Institute document uploads and support
+      # attachments off; "enabled" turns them on (10 MB, PDF/JPEG/PNG, versioned re-upload). Any other value stops the API.
+      INSTITUTION_DOCUMENT_UPLOADS: ${INSTITUTION_DOCUMENT_UPLOADS:-}
     command:
       - sh
       - -ec

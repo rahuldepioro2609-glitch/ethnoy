@@ -224,7 +224,7 @@ for (const [label, method, path, body, what] of [
   ['application (exam)', 'post', '/center/applications', { candidateName: 'Synthetic Candidate', examId: FOREIGN }, 'Examination'],
   ['admit-card template', 'post', '/center/admit-cards/templates', { templateName: 'Synthetic template', headerTitle: 'Synthetic header', examId: FOREIGN }, 'Examination'],
   ['paper blueprint', 'post', '/center/paper-blueprints', { title: 'Synthetic blueprint', durationMinutes: 60, questionIds: ['00000000-0000-4000-8000-0000000000a1'], examId: FOREIGN }, 'Examination'],
-  ['attendance mark', 'post', '/center/attendance/mark', { rollNumber: 'R-1', candidateName: 'Synthetic Candidate', status: 'present', reason: 'Synthetic manual mark', examId: FOREIGN }, 'Examination'],
+  // The attendance mark checks its examination with its own query (exam code and state): see server/attendanceRoutes.test.ts.
   ['training session', 'post', '/center/training/sessions', { title: 'Synthetic session', sessionDate: '2026-12-01', sessionTime: '10:00', courseId: FOREIGN }, 'Course'],
   ['training enrollment', 'post', '/center/training/enrollments', { courseId: FOREIGN, learnerName: 'Synthetic Learner' }, 'Course'],
 ] as const) {
@@ -354,29 +354,12 @@ test('applications: a review is scoped, changes the status, keeps a released car
 // Settings & Support: no controls for features that do not exist
 // ---------------------------------------------------------------------------
 
-test('settings: only real integration status and support tickets; no stored toggles and no update route', async () => {
-  const result = await call('get', '/center/settings', { handler: (text) => (text.includes('institute_support_tickets') ? { rows: [{ id: 't1' }] } : undefined) });
-  assert.equal(result.status, 200);
-  assert.deepEqual(Object.keys(result.body!).sort(), ['integrations', 'tickets']);
-  const names = (result.body!.integrations as Array<{ name: string; status: string }>).map((item) => item.name);
-  assert.deepEqual(names, ['Transactional Email', 'SMS Provider', 'Google Sign-In', 'Payment Gateway']);
-  assert.equal((result.body!.integrations as Array<{ name: string; status: string }>).find((item) => item.name === 'Payment Gateway')!.status, 'Not configured');
-  assert.ok(result.queries.every((q) => !q.text.includes('institute_settings')));
-
-  const router = createInstituteWorkspaceRouter();
-  const putSettings = (router.stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>).some((item) => item.route?.path === '/center/settings' && item.route.methods.put);
-  assert.equal(putSettings, false, 'no route stores settings');
-  const { readFile } = await import('node:fs/promises');
-  const migration = await readFile(new URL('./instituteWorkspaceMigration.sql', import.meta.url), 'utf8');
-  assert.doesNotMatch(migration, /institute_settings|webhook|audit_retention/i, 'no table for unimplemented settings');
-});
-
-// ---------------------------------------------------------------------------
-// Attendance marking
-// ---------------------------------------------------------------------------
-
+// Settings & Support moved to server/instituteSettings.ts (tested in server/instituteSettingsRoutes.test.ts).
 test('attendance: manual marks only, always with a reason; each mark is a new row under the session Institute', async () => {
-  const base = { rollNumber: 'r-1', candidateName: 'Synthetic Candidate', status: 'present', reason: 'Seen at gate' };
+  const { ATTENDANCE_SQL } = await import('./instituteWorkspace.js');
+  const base = { examId: EXAM, rollNumber: 'r-1', candidateName: 'Synthetic Candidate', centerName: 'Main Center', sessionName: 'Morning', status: 'present', reason: 'Seen at gate' };
+  const handler: Handler = (text, values) => (text === ATTENDANCE_SQL.exam ? { rows: [{ id: EXAM, exam_code: 'DEMO-1', lifecycle_status: 'approved' }] }
+    : text === ATTENDANCE_SQL.ticketCount ? { rows: [{ n: 0 }] } : text === ATTENDANCE_SQL.insert ? { rows: [{ id: 'm1', roll_number: values[3], status: values[7] }] } : undefined);
   for (const source of ['qr_scan', 'import']) {
     const refused = await call('post', '/center/attendance/mark', { body: { ...base, source } });
     assert.equal(refused.status, 400, `${source} cannot be claimed from a browser`);
@@ -386,16 +369,14 @@ test('attendance: manual marks only, always with a reason; each mark is a new ro
   assert.deepEqual([noReason.status, noReason.body?.error], [400, 'A reason is required for manual attendance marking.']);
   const extra = await call('post', '/center/attendance/mark', { body: { ...base, actorId: 'someone-else' } });
   assert.equal(extra.status, 400, 'unknown fields are refused');
-
-  const ok = await call('post', '/center/attendance/mark', {
-    body: base, handler: (text) => (text.includes('INSERT INTO institute_attendance_logs') ? { rows: [{ id: 'm1', roll_number: 'R-1', status: 'present' }] } : undefined),
-  });
+  const ok = await call('post', '/center/attendance/mark', { body: base, handler });
   assert.equal(ok.status, 201);
-  const insert = ok.queries.find((q) => q.text.includes('INSERT INTO institute_attendance_logs'))!;
-  assert.match(insert.text, /VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$2\)/, 'the actor is the session Institute');
-  assert.deepEqual([insert.values[1], insert.values[3], insert.values[8]], [INSTITUTE, 'R-1', 'manual']);
-  assert.ok(!ok.queries.some((q) => /UPDATE|DELETE/.test(q.text)), 'marks are never edited or deleted');
+  const insert = ok.queries.find((q) => q.text === ATTENDANCE_SQL.insert)!;
+  assert.match(insert.text, /VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, 'manual', \$9, \$2\)/, 'the actor is the session Institute; the source is always manual');
+  assert.deepEqual([insert.values[1], insert.values[3]], [INSTITUTE, 'R-1']);
+  assert.ok(!ok.queries.some((q) => /^\s*(UPDATE|DELETE)/.test(q.text)), 'marks are never edited or deleted');
 });
+
 
 // ---------------------------------------------------------------------------
 // Question Bank: well-formed questions, a moderation state machine, approved-only papers
@@ -717,13 +698,9 @@ test('admit cards: a cancelled or archived exam takes no new draft cards', async
   }
 });
 
-test('broadcasts and support tickets are refused: nothing delivers or reads them', async () => {
+test('broadcasts are refused: nothing delivers them', async () => {
   const broadcast = await call('post', '/center/exams/:id/broadcasts', { params: { id: EXAM }, body: { audience: 'all_registered', subject: 'Synthetic', message: 'Synthetic message', channel: 'sms' } });
   assert.deepEqual([broadcast.status, broadcast.body?.code, broadcast.queries.length], [409, 'BROADCASTS_NOT_AVAILABLE', 0]);
-  const ticket = await call('post', '/center/tickets', { body: { category: 'Payment', subject: 'Synthetic', description: 'Synthetic description text', priority: 'critical' } });
-  assert.deepEqual([ticket.status, ticket.body?.code, ticket.queries.length], [409, 'SUPPORT_TICKETS_NOT_AVAILABLE', 0]);
-  const resolve = await call('patch', '/center/tickets/:id', { params: { id: 't1' }, body: { status: 'resolved' } });
-  assert.deepEqual([resolve.status, resolve.queries.length], [403, 0], 'an Institute cannot resolve a ticket');
 });
 
 test('refunds: an Institute may only withdraw its request; approving or marking processed is refused (no money moves)', async () => {
@@ -890,7 +867,7 @@ test('A-11: each audited Institute action writes one event, for this Institute, 
     ['CBT incident reviewed', 'post', '/center/cbt-incidents/:id/review', { id: ID }, { reviewStatus: 'dismissed', reviewReason: 'Synthetic blip' }, returning({}), 'workspace_cbt_incident.reviewed', { review_status: 'dismissed', reason_text: 'Synthetic blip' }],
     ['result written', 'post', '/center/results', {}, { examId: EXAM, rollNumber: 'r-9', candidateName: 'Synthetic Person', rawScore: 40, maxScore: 100 }, returning({ roll_number: 'R-9', version: 1, inserted: true }), 'workspace_results.written', { roll_number: 'R-9', version: 1, corrected: false }],
     ['result marked ready', 'patch', '/center/results/:id/status', { id: ID }, { evaluationStatus: 'moderated' }, returning({ roll_number: 'R-9' }), 'workspace_results.marked_ready', { roll_number: 'R-9', new_status: 'moderated' }],
-    ['attendance marked', 'post', '/center/attendance/mark', {}, { rollNumber: 'R-9', candidateName: 'Synthetic Person', status: 'absent', reason: 'Synthetic absence' }, returning({ status: 'absent', reason: 'Synthetic absence' }), 'workspace_attendance.marked', { status: 'absent', reason_text: 'Synthetic absence' }],
+    ['attendance marked', 'post', '/center/attendance/mark', {}, { examId: EXAM, rollNumber: 'R-9', candidateName: 'Synthetic Person', centerName: 'Main Center', sessionName: 'Evening', status: 'absent', reason: 'Synthetic absence' }, (text, values) => (/^SELECT id, exam_code, lifecycle_status FROM institute_exams/.test(text) ? { rows: [{ id: EXAM, exam_code: 'DEMO-1', lifecycle_status: 'approved' }] } : /FROM institute_hall_tickets WHERE institute_id = \$1 AND exam_id = \$2 AND release_status <> 'revoked'$/.test(text) ? { rows: [{ n: 0 }] } : returning({ status: 'absent', reason: 'Synthetic absence' })(text, values)), 'workspace_attendance.marked', { exam_code: 'DEMO-1', status: 'absent', reason_text: 'Synthetic absence' }],
     ['course created', 'post', '/center/training/courses', {}, { title: 'Synthetic Course', moduleCount: 4 }, returning({ module_count: 4 }), 'workspace_training.course_created', { module_count: 4 }],
     ['session scheduled', 'post', '/center/training/sessions', {}, { title: 'Synthetic Session', sessionDate: '2099-02-01', sessionTime: '10:00' }, returning({ session_date: '2099-02-01' }), 'workspace_training.session_scheduled', { scheduled_date: '2099-02-01' }],
     ['learner enrolled', 'post', '/center/training/enrollments', {}, { courseId: ID, learnerName: 'Synthetic Learner', learnerEmail: 'learner@example.test' }, returning({}), 'workspace_training.learner_enrolled', {}],
@@ -929,13 +906,15 @@ test('A-11: D-02 refusals are recorded as denied; nothing changed is recorded as
     const mutableConnect = pool as unknown as { connect: () => Promise<unknown> };
     mutableConnect.connect = async () => ({
       query: async (text: string) => {
-        statements.push(text === AUDIT_INSERT_SQL ? 'AUDIT' : /^\s*INSERT INTO institute_attendance_logs/.test(text) ? 'MARK' : text);
+        if (/^(BEGIN|ROLLBACK|COMMIT)$/.test(text) || text === AUDIT_INSERT_SQL || /^\s*INSERT INTO institute_attendance_logs/.test(text)) statements.push(text === AUDIT_INSERT_SQL ? 'AUDIT' : /^\s*INSERT/.test(text) ? 'MARK' : text);
         if (text === AUDIT_INSERT_SQL) throw new Error('synthetic audit failure');
+        if (/^SELECT id, exam_code, lifecycle_status FROM institute_exams/.test(text)) return { rows: [{ id: EXAM, exam_code: 'DEMO-1', lifecycle_status: 'approved' }], rowCount: 1 };
+        if (/count\(\*\)::int AS n FROM institute_hall_tickets/.test(text)) return { rows: [{ n: 0 }], rowCount: 1 };
         return { rows: /INSERT INTO institute_attendance_logs/.test(text) ? [{ id: ID, status: 'present', reason: 'Synthetic' }] : [], rowCount: 1 };
       },
       release() {},
     });
-    return call('post', '/center/attendance/mark', { body: { rollNumber: 'R-1', candidateName: 'Synthetic Person', status: 'present', reason: 'Synthetic' } });
+    return call('post', '/center/attendance/mark', { body: { examId: EXAM, rollNumber: 'R-1', candidateName: 'Synthetic Person', centerName: 'Main Center', sessionName: 'Morning', status: 'present', reason: 'Synthetic' } });
   }), /synthetic audit failure/);
   assert.deepEqual(statements, ['BEGIN', 'MARK', 'AUDIT', 'ROLLBACK'], 'no attendance mark without its audit event');
 });
@@ -1001,9 +980,9 @@ test('A-11 coverage: every Institute write route is either audited or refused ou
     .filter((layer) => layer.route && (layer.route.methods.post || layer.route.methods.patch || layer.route.methods.put || layer.route.methods.delete))
     .map((layer) => `${Object.keys(layer.route!.methods).find((m) => m !== '_all')!.toUpperCase()} ${layer.route!.path}`).sort();
   // Refused before any write (nothing to record, or recorded as a D-02 refusal).
-  const REFUSED = ['PATCH /center/admit-cards/:id/release', 'POST /center/tenders/:id/questions/review', 'POST /center/exams/:id/broadcasts', 'POST /center/tickets', 'PATCH /center/tickets/:id', 'POST /center/training/enrollments/:id/certificate'];
+  const REFUSED = ['PATCH /center/admit-cards/:id/release', 'POST /center/tenders/:id/questions/review', 'POST /center/exams/:id/broadcasts', 'POST /center/training/enrollments/:id/certificate'];
   const AUDITED = [
-    'POST /center/branches', 'PATCH /center/branches/:id', 'POST /center/exams', 'PATCH /center/exams/:id', 'POST /center/questions/bulk', 'POST /center/questions/import', 'POST /center/papers', 'PATCH /center/papers/:id', 'POST /center/papers/:id/builds', 'POST /center/papers/:id/builds/:buildId/finalize', 'POST /center/question-sets', 'PATCH /center/question-sets/:id', 'POST /center/question-sets/:id/status', 'POST /center/question-sets/:id/questions', 'POST /center/question-sets/:id/questions/remove', 'PATCH /center/questions/:id', 'POST /center/exams/:id/transition', 'POST /center/tenders', 'PATCH /center/tenders/:id', 'POST /center/tenders/:id/transition', 'POST /center/tenders/:id/questions', 'POST /center/tenders/:id/papers', 'POST /center/tenders/:id/papers/:paperId/finalize', 'POST /center/app-forms', 'PATCH /center/app-forms/:id',
+    'POST /center/branches', 'PATCH /center/branches/:id', 'POST /center/exams', 'PATCH /center/exams/:id', 'POST /center/questions/bulk', 'POST /center/questions/import', 'POST /center/record-lists', 'PATCH /center/record-lists/:id', 'POST /center/record-lists/:id/records', 'POST /center/record-lists/:id/records/remove', 'PATCH /center/record-lists/:id/records/:recordId', 'POST /center/record-lists/:id/import', 'POST /center/record-lists/:id/merit', 'POST /center/record-lists/:id/status', 'POST /center/papers', 'PATCH /center/papers/:id', 'POST /center/papers/:id/builds', 'POST /center/papers/:id/builds/:buildId/finalize', 'POST /center/question-sets', 'PATCH /center/question-sets/:id', 'POST /center/question-sets/:id/status', 'POST /center/question-sets/:id/questions', 'POST /center/question-sets/:id/questions/remove', 'PATCH /center/questions/:id', 'POST /center/exams/:id/transition', 'POST /center/tenders', 'PATCH /center/tenders/:id', 'POST /center/tenders/:id/transition', 'POST /center/tenders/:id/questions', 'POST /center/tenders/:id/papers', 'POST /center/tenders/:id/papers/:paperId/finalize', 'POST /center/app-forms', 'PATCH /center/app-forms/:id',
     'POST /center/applications', 'POST /center/applications/:id/review', 'POST /center/payments/refunds', 'PATCH /center/payments/refunds/:id',
     'POST /center/admit-cards/templates', 'POST /center/admit-cards/generate', 'POST /center/questions', 'PATCH /center/questions/:id/moderate',
     'POST /center/paper-blueprints', 'POST /center/paper-blueprints/:id/lock', 'POST /center/cbt-incidents/:id/review', 'POST /center/results',

@@ -51,8 +51,8 @@ export const ApplicantFormPreview: React.FC<{ config: ExamConfig; title: string;
   const aadhaar = config.form.sections.flatMap((section) => section.fields).find((field) => field.key === 'aadhaar_number' && field.enabled);
   return (
     <div className="rounded-2xl border border-slate-200 bg-white shadow-sm" aria-label="Applicant form preview">
-      <div className="rounded-t-2xl bg-[#0B2E59] px-4 py-3 text-white">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">Applicant view · preview only</p>
+      <div className="rounded-t-2xl bg-eltnoy-navy-800 px-4 py-3 text-white">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-brand-200">Applicant view · preview only</p>
         <p className="text-sm font-extrabold">{title || 'Examination application form'}</p>
       </div>
       <div className={`space-y-4 p-4 ${compact ? 'max-h-[70vh] overflow-y-auto' : ''}`}>
@@ -62,7 +62,7 @@ export const ApplicantFormPreview: React.FC<{ config: ExamConfig; title: string;
         {sections.length === 0 && <p className="text-xs text-slate-500">No sections are switched on.</p>}
         {sections.map((section, index) => (
           <fieldset key={section.key} disabled className="rounded-xl border border-slate-200 p-3">
-            <legend className="px-1 text-xs font-extrabold text-[#0B2E59]">{index + 1}. {section.title}</legend>
+            <legend className="px-1 text-xs font-extrabold text-eltnoy-navy-800">{index + 1}. {section.title}</legend>
             {section.kind === 'fields' && (
               section.fields.some((field) => field.enabled) ? (
                 <div className="grid gap-3 sm:grid-cols-2">

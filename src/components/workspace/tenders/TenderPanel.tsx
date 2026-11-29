@@ -55,8 +55,8 @@ const TenderFormView: React.FC<{ exams: ExamOption[]; editing: { id: string; exp
   };
   const label = 'text-xs font-bold text-slate-700';
   return (
-    <section className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:p-5" aria-label={editing ? 'Edit tender' : 'Create tender'}>
-      <h3 className="text-base font-extrabold text-[#0B2E59]">{editing ? 'Edit draft tender' : 'Create tender'}</h3>
+    <section className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5" aria-label={editing ? 'Edit tender' : 'Create tender'}>
+      <h3 className="text-base font-extrabold text-eltnoy-navy-800">{editing ? 'Edit draft tender' : 'Create tender'}</h3>
       <p className="text-xs text-slate-500">A tender specifies the questions your institute needs for one examination. It can be edited only while it is a draft.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className={`${label} sm:col-span-2`}>Examination<span className="text-rose-600">*</span>
@@ -85,7 +85,7 @@ const TenderFormView: React.FC<{ exams: ExamOption[]; editing: { id: string; exp
           <legend className={label}>Languages<span className="text-rose-600">*</span></legend>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             {TENDER_LANGUAGES.map((language) => (
-              <label key={language} className="flex items-center gap-1 text-sm text-slate-700"><input type="checkbox" className="accent-emerald-700" checked={form.languages.includes(language)} onChange={(event) => set({ languages: event.target.checked ? [...form.languages, language] : form.languages.filter((item) => item !== language) })} />{language}</label>
+              <label key={language} className="flex items-center gap-1 text-sm text-slate-700"><input type="checkbox" className="accent-brand-700" checked={form.languages.includes(language)} onChange={(event) => set({ languages: event.target.checked ? [...form.languages, language] : form.languages.filter((item) => item !== language) })} />{language}</label>
             ))}
           </div>
         </fieldset>
@@ -96,7 +96,7 @@ const TenderFormView: React.FC<{ exams: ExamOption[]; editing: { id: string; exp
       {issues.length > 0 && <ul className="mt-3 list-disc space-y-0.5 rounded-lg bg-amber-50 p-3 pl-7 text-xs text-amber-900">{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
       {error && <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
       <div className="mt-3 flex gap-2">
-        <button type="button" disabled={busy || issues.length > 0} onClick={() => void save()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : editing ? 'Save draft' : 'Create draft tender'}</button>
+        <button type="button" disabled={busy || issues.length > 0} onClick={() => void save()} className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : editing ? 'Save draft' : 'Create draft tender'}</button>
         <button type="button" disabled={busy} onClick={onCancel} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700">Cancel</button>
       </div>
     </section>
@@ -139,12 +139,12 @@ export const TenderPanel: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-extrabold text-[#0B2E59]">Tender to Question Paper</h3>
+          <h3 className="text-lg font-extrabold text-eltnoy-navy-800">Tender to Question Paper</h3>
           <p className="text-sm text-slate-600">Create tenders, collect and review questions, and generate question papers for your examinations.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={list.reload} aria-label="Refresh tenders" className="rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 hover:bg-slate-50"><RefreshCw className={`h-4 w-4 ${list.state.status === 'loading' ? 'animate-spin' : ''}`} aria-hidden="true" /></button>
-          <button type="button" disabled={examList.length === 0} onClick={() => { setForm('new'); setNotice(null); }} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50"><Plus className="h-4 w-4" aria-hidden="true" />Create tender</button>
+          <button type="button" disabled={examList.length === 0} onClick={() => { setForm('new'); setNotice(null); }} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50"><Plus className="h-4 w-4" aria-hidden="true" />Create tender</button>
         </div>
       </div>
       <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
@@ -157,7 +157,7 @@ export const TenderPanel: React.FC = () => {
         <Stat label="Open for questions" value={counts?.open} icon={<ClipboardList className="h-4 w-4" />} tone="bg-sky-50 text-sky-700" />
         <Stat label="Questions submitted" value={counts?.questions} icon={<Users className="h-4 w-4" />} tone="bg-violet-50 text-violet-700" />
         <Stat label="Paper generated" value={counts?.with_paper} icon={<CheckCircle2 className="h-4 w-4" />} tone="bg-emerald-50 text-emerald-700" />
-        <Stat label="Paper finalized" value={counts?.finalized} icon={<CheckCircle2 className="h-4 w-4" />} tone="bg-emerald-600 text-white" />
+        <Stat label="Paper finalized" value={counts?.finalized} icon={<CheckCircle2 className="h-4 w-4" />} tone="bg-brand-600 text-white" />
         <Stat label="Drafts" value={counts?.draft} icon={<FileText className="h-4 w-4" />} tone="bg-slate-100 text-slate-700" />
       </div>
 

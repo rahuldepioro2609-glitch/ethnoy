@@ -45,7 +45,7 @@ test('the institute header, menu and section titles in RolePortal are translated
   const strings = [...definitions.matchAll(/(?:label: |'institute-[a-z]+': )'([^']+)'/g)].map((match) => match[1]);
   assert.ok(strings.length >= 14, `expected menu labels and descriptions, found ${strings.length}`);
   for (const text of [...strings, 'Examination portal', 'Institute workspace', 'Institute Dashboard', 'Welcome back, {name}',
-    'Verify candidate', 'Open institute profile', 'Institute sections', 'Open institute workspace menu',
+    'Open institute profile', 'Institute sections', 'Open institute workspace menu',
     'Close institute workspace menu', 'Candidate check-ins could not be loaded',
     'Institute forms, profile and wallet could not be loaded',
     'Figures that depend on this data show “—” until it loads. Please try again.', 'Try again']) {

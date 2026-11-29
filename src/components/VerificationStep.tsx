@@ -111,7 +111,7 @@ export const VerificationStep: React.FC<VerificationStepProps> = ({ challenge: i
   return (
     <div className="space-y-5" aria-live="polite">
       <div>
-        <h2 className="text-xl font-extrabold text-[#0B2E59]">
+        <h2 className="text-xl font-extrabold text-eltnoy-navy-800">
           {challenge.channel === 'sms' ? 'Verify your mobile number' : 'Verify your email address'}
         </h2>
         <p className="mt-1 text-sm text-slate-600">
@@ -130,23 +130,23 @@ export const VerificationStep: React.FC<VerificationStepProps> = ({ challenge: i
           {challenge.channel === 'email' ? (
             <>
               <label htmlFor="verification-email" className="block text-sm font-semibold text-slate-700">Email address</label>
-              <input id="verification-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/15" />
+              <input id="verification-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-600/15" />
             </>
           ) : (
             <>
               <label htmlFor="verification-mobile" className="block text-sm font-semibold text-slate-700">Mobile number</label>
-              <input id="verification-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={16} value={mobile} onChange={(event) => setMobile(event.target.value)} placeholder="10-digit mobile number" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/15" />
+              <input id="verification-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" required maxLength={16} value={mobile} onChange={(event) => setMobile(event.target.value)} placeholder="10-digit mobile number" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-600/15" />
             </>
           )}
-          <button type="submit" disabled={busy} className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Please wait…' : 'Send code'}</button>
+          <button type="submit" disabled={busy} className="w-full rounded-lg bg-brand-700 px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Please wait…' : 'Send code'}</button>
         </form>
       ) : (
         <form className="space-y-4" onSubmit={(event) => void submitCode(event)}>
           <label htmlFor="verification-code" className="block text-sm font-semibold text-slate-700">One-time code</label>
-          <input id="verification-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-600/15" />
+          <input id="verification-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-center font-mono text-lg tracking-[0.4em] outline-none focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-600/15" />
           <p className="text-xs text-slate-500">{challenge.attemptsRemaining} attempt{challenge.attemptsRemaining === 1 ? '' : 's'} left · Expires {new Date(challenge.expiresAt).toLocaleTimeString()}</p>
-          <button type="submit" disabled={busy || code.length !== 6} className="w-full rounded-lg bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Verifying…' : 'Verify code'}</button>
-          <button type="button" disabled={busy || wait > 0} onClick={() => void resend()} className="w-full text-center text-sm font-bold text-emerald-800 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline">
+          <button type="submit" disabled={busy || code.length !== 6} className="w-full rounded-lg bg-brand-700 px-4 py-3 text-sm font-bold text-white hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60">{busy ? 'Verifying…' : 'Verify code'}</button>
+          <button type="button" disabled={busy || wait > 0} onClick={() => void resend()} className="w-full text-center text-sm font-bold text-brand-800 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline">
             {wait > 0 ? `Resend code in ${wait}s` : 'Resend code'}
           </button>
         </form>

@@ -179,7 +179,7 @@ export class MemoryOrgStaffStore implements OrgStaffStore {
   async listMembers(organizationId: string, now: Date) {
     return [...this.members.values()].filter((m) => m.organizationId === organizationId).map((m) => this.view(m, now));
   }
-  async createInvitation(organizationId: string, input: { staffId: string; displayName: string; codeHash: string; expiresAt: Date }, ownerId: string) {
+  async createInvitation(organizationId: string, input: { staffId: string; displayName: string; codeHash: string; expiresAt: Date; email?: string; mobile?: string; departmentId?: string | null; designation?: string }, ownerId: string) {
     if ([...this.members.values()].some((m) => m.organizationId === organizationId && m.staffId === input.staffId)) throw new StaffConflictError('That Staff ID is already used in this organization.');
     const member: OrgMember = { id: randomUUID(), organizationId, staffId: input.staffId, displayName: input.displayName, passwordHash: null, status: 'invited', acceptedAt: null, verifiedAt: null, activatedBy: null, roles: [], createdAt: new Date() };
     this.members.set(member.id, member);
@@ -187,8 +187,9 @@ export class MemoryOrgStaffStore implements OrgStaffStore {
     this.record({ organizationId, actorKind: 'organization_owner', actorId: ownerId, action: 'member.invited', targetMemberId: member.id, details: { staffId: input.staffId } });
     return this.view(member, new Date());
   }
-  async setMemberRoles(organizationId: string, memberId: string, roleCodes: OrgStaffRoleCode[], ownerId: string) {
+  async setMemberRoles(organizationId: string, memberId: string, roleCodes: OrgStaffRoleCode[], ownerId: string, customRoleIds: string[] = []) {
     const member = this.memberInOrg(organizationId, memberId);
+    if (customRoleIds.length) throw new StaffNotFoundError('A custom role was not found in your organization or is archived.');
     if (member.status === 'removed') throw new StaffConflictError('Roles cannot be assigned to a removed member.');
     const before = [...member.roles];
     member.roles = [...roleCodes];

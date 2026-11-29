@@ -32,8 +32,8 @@ export const StepDetails: React.FC<{
                 key={type} type="button" role="radio" aria-checked={selected} onClick={() => onChooseType(type)}
                 className={`relative flex flex-col items-center gap-1 rounded-xl border p-3 text-center transition ${selected ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-200' : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'}`}
               >
-                <span className={selected ? 'text-emerald-700' : 'text-[#0B2E59]'} aria-hidden="true">{TYPE_ICON[type]}</span>
-                <span className={`text-xs font-bold ${selected ? 'text-emerald-800' : 'text-slate-800'}`}>{EXAM_TYPE_INFO[type].label}</span>
+                <span className={selected ? 'text-brand-700' : 'text-eltnoy-navy-800'} aria-hidden="true">{TYPE_ICON[type]}</span>
+                <span className={`text-xs font-bold ${selected ? 'text-brand-800' : 'text-slate-800'}`}>{EXAM_TYPE_INFO[type].label}</span>
                 <span className="text-[10px] leading-tight text-slate-500">{EXAM_TYPE_INFO[type].description}</span>
               </button>
             );
@@ -58,7 +58,7 @@ export const StepDetails: React.FC<{
           <div className="flex flex-wrap gap-2">
             {EXAM_MODES.map((mode) => (
               <label key={mode} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm ${basics.mode === mode ? 'border-emerald-600 bg-emerald-50 font-semibold text-emerald-800' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>
-                <input type="radio" name="exam-mode" className="accent-emerald-700" checked={basics.mode === mode} onChange={() => updateBasics({ mode })} />
+                <input type="radio" name="exam-mode" className="accent-brand-700" checked={basics.mode === mode} onChange={() => updateBasics({ mode })} />
                 {EXAM_MODE_INFO[mode].label}
               </label>
             ))}

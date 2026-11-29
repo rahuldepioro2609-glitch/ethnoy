@@ -55,7 +55,7 @@ export const AdmitCardDrawer: React.FC<{ row: AdmitRow; exam: PreviewExam & { li
       <button type="button" aria-label="Close applicant details" className="absolute inset-0 cursor-default bg-slate-900/30" onClick={onClose} />
       <aside className="relative flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
         <header className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <h2 id="admit-drawer-title" className="text-lg font-extrabold text-[#0B2E59]">Applicant details</h2>
+          <h2 id="admit-drawer-title" className="text-lg font-extrabold text-eltnoy-navy-800">Applicant details</h2>
           <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
         </header>
         <section className="flex items-start gap-3 border-b border-slate-100 px-5 py-4">
@@ -68,7 +68,7 @@ export const AdmitCardDrawer: React.FC<{ row: AdmitRow; exam: PreviewExam & { li
         </section>
         <div role="tablist" aria-label="Applicant sections" className="flex border-b border-slate-200 px-3">
           {([['details', 'Details', <UserRound key="i" className="h-4 w-4" />], ['card', 'Admit card', <CreditCard key="i" className="h-4 w-4" />], ['history', 'History', <History key="i" className="h-4 w-4" />]] as const).map(([key, label, icon]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)} className={`flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
               <span aria-hidden="true">{icon}</span>{label}
             </button>
           ))}

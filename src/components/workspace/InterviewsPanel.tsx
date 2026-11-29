@@ -107,13 +107,13 @@ const ChangeForm: React.FC<{ interview: InterviewRow; mode: 'cancel' | 'reschedu
             ? <p>Cancel the interview of <strong>{interview.candidate_name}</strong> on {dateLabel(interview.scheduled_date)}, {interview.start_time}–{interview.end_time} IST? This cannot be undone; to meet the candidate later, schedule a new interview.</p>
             : <p>Move the interview of <strong>{interview.candidate_name}</strong> from {slotLabel({ scheduledDate: interview.scheduled_date, startTime: interview.start_time, endTime: interview.end_time, panelName: interview.panel_name, panelistNames: interview.panelist_names })} to <strong>{slotLabel({ ...slot, panelName: slot.panelName.trim(), panelistNames: slot.panelistNames.trim() })}</strong>?</p>}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => void submit()} disabled={saving} className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 ${mode === 'cancel' ? 'bg-rose-700' : 'bg-[#0B2E59]'}`}>{saving ? 'Saving…' : mode === 'cancel' ? 'Yes, cancel the interview' : 'Yes, reschedule'}</button>
+            <button type="button" onClick={() => void submit()} disabled={saving} className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 ${mode === 'cancel' ? 'bg-rose-700' : 'bg-eltnoy-navy-800'}`}>{saving ? 'Saving…' : mode === 'cancel' ? 'Yes, cancel the interview' : 'Yes, reschedule'}</button>
             <button type="button" onClick={() => setConfirming(false)} disabled={saving} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Go back</button>
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap gap-2 sm:col-span-4">
-          <button type="button" onClick={() => setConfirming(true)} disabled={!ready} className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 ${mode === 'cancel' ? 'bg-rose-700' : 'bg-[#0B2E59]'}`}>{mode === 'cancel' ? 'Cancel interview…' : 'Review new time…'}</button>
+          <button type="button" onClick={() => setConfirming(true)} disabled={!ready} className={`rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50 ${mode === 'cancel' ? 'bg-rose-700' : 'bg-eltnoy-navy-800'}`}>{mode === 'cancel' ? 'Cancel interview…' : 'Review new time…'}</button>
           <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">Close</button>
         </div>
       )}
@@ -159,7 +159,7 @@ const ScorecardForm: React.FC<{ interview: InterviewRow; onSaved: (message: stri
         </label>
       ))}
       <label className="text-xs font-semibold text-slate-700 sm:col-span-4">Remarks (optional)<textarea className={inputClass} value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} maxLength={1000} /></label>
-      <div className="sm:col-span-4"><button type="submit" disabled={saving || !ready} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save scorecard'}</button></div>
+      <div className="sm:col-span-4"><button type="submit" disabled={saving || !ready} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : 'Save scorecard'}</button></div>
       {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 sm:col-span-4">{error}</p>}
     </form>
   );
@@ -270,7 +270,7 @@ export const InterviewsPanel: React.FC = () => {
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="workspace-interviews-heading">
-      <h2 id="workspace-interviews-heading" className="text-lg font-extrabold text-[#0B2E59]">Interviews</h2>
+      <h2 id="workspace-interviews-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Interviews</h2>
       <p className="mt-1 text-sm text-slate-600">Schedule interviews with your panels and record each panelist's scorecard. A panel or panelist cannot be booked twice for overlapping times. Interviews not yet held can be rescheduled or cancelled with a reason; earlier times stay in the history.</p>
       <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">ELTNOY does not host video calls or record interviews; arrange the call yourself.</p>
 
@@ -286,7 +286,7 @@ export const InterviewsPanel: React.FC = () => {
           <select className={inputClass} value={form.mode} onChange={field('mode')}>{Object.entries(INTERVIEW_MODE_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
         </label>
         {form.endTime <= form.startTime && <p className="text-xs text-amber-800 sm:col-span-4">The end time must be after the start time.</p>}
-        <div className="sm:col-span-4"><button type="submit" disabled={saving || !ready} className="rounded-lg bg-[#0B2E59] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Scheduling…' : 'Schedule interview'}</button></div>
+        <div className="sm:col-span-4"><button type="submit" disabled={saving || !ready} className="rounded-lg bg-eltnoy-navy-800 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving ? 'Scheduling…' : 'Schedule interview'}</button></div>
         {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 sm:col-span-4">{error}</p>}
       </form>
 

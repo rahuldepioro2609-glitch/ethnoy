@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { auditActor, recordAuditEvent, recordRefusedAuditEvent, type AuditAction } from './audit.js';
 import { pool } from './db.js';
-import { isValidExamTransition } from './instituteWorkspace.js';
+import { LIST_COLUMNS, RECORD_COLUMNS, RECORD_SQL, isValidExamTransition } from './instituteWorkspace.js';
 import { OFFICIAL_EXAM_STATES, isOfficialExamState } from '../src/utils/workspaceExams.js';
 
 const GUARDS = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
@@ -55,6 +55,30 @@ export const ADMIT_CARD_DECISIONS = Object.freeze({
 } as const);
 
 const OFFICIAL_EXAM_GUARD = `EXISTS (SELECT 1 FROM institute_exams e WHERE e.id = $1 AND e.lifecycle_status IN (${OFFICIAL_EXAM_STATES.map((state) => `'${state}'`).join(', ')}))`;
+
+/** Results & Records review (D-02): ELTNOY approves, returns with a reason, or publishes an Institute's record list. */
+export const RECORD_REVIEW_SQL = Object.freeze({
+  queue: `SELECT ${LIST_COLUMNS}, l.institute_id, u.display_name AS institute_name,
+         (SELECT count(*) FROM institute_records c WHERE c.list_id = l.id AND c.institute_id = l.institute_id AND c.removed_at IS NULL)::int AS record_count
+       FROM institute_record_lists l JOIN users u ON u.id = l.institute_id
+       WHERE l.status = $1 AND ($2::text IS NULL OR l.title ILIKE $2 OR u.display_name ILIKE $2)
+       ORDER BY COALESCE(l.submitted_at, l.updated_at), l.id LIMIT $3 OFFSET $4`,
+  queueTotal: `SELECT count(*)::int AS total FROM institute_record_lists l JOIN users u ON u.id = l.institute_id
+       WHERE l.status = $1 AND ($2::text IS NULL OR l.title ILIKE $2 OR u.display_name ILIKE $2)`,
+  counts: `SELECT count(*) FILTER (WHERE status = 'submitted')::int AS submitted, count(*) FILTER (WHERE status = 'approved')::int AS approved,
+         count(*) FILTER (WHERE status = 'returned')::int AS returned, count(*) FILTER (WHERE status = 'published')::int AS published FROM institute_record_lists`,
+  one: `SELECT ${LIST_COLUMNS}, l.institute_id, u.display_name AS institute_name FROM institute_record_lists l JOIN users u ON u.id = l.institute_id WHERE l.id = $1`,
+  lock: 'SELECT id, institute_id, status, version FROM institute_record_lists WHERE id = $1 FOR UPDATE',
+  records: `SELECT ${RECORD_COLUMNS} FROM institute_records r WHERE r.list_id = $1 AND r.institute_id = $2 AND r.removed_at IS NULL ORDER BY r.created_at, r.id LIMIT 5000`,
+  merit: `SELECT id, version, criterion, category_filter, list_version, entries_json, unranked_json, ranked_count, tie_groups, created_at
+       FROM institute_record_merit_lists WHERE id = $1 AND list_id = $2 AND institute_id = $3`,
+  approve: `UPDATE institute_record_lists l SET status = 'approved', version = version + 1, decided_at = now(), decided_by = $3, return_reason = '', updated_at = now()
+       WHERE l.id = $1 AND l.version = $2 AND l.status = 'submitted' RETURNING ${LIST_COLUMNS}, l.institute_id`,
+  returnList: `UPDATE institute_record_lists l SET status = 'returned', version = version + 1, decided_at = now(), decided_by = $3, return_reason = $4, submitted_merit_id = NULL, updated_at = now()
+       WHERE l.id = $1 AND l.version = $2 AND l.status IN ('submitted', 'approved') RETURNING ${LIST_COLUMNS}, l.institute_id`,
+  publish: `UPDATE institute_record_lists l SET status = 'published', version = version + 1, published_at = now(), published_by = $3, updated_at = now()
+       WHERE l.id = $1 AND l.version = $2 AND l.status = 'approved' RETURNING ${LIST_COLUMNS}, l.institute_id`,
+});
 
 export const WORKSPACE_ADMIN_SQL = Object.freeze({
   queueExams: `SELECT e.id, e.institute_id, u.display_name AS institute_name, e.exam_code, e.title, e.category, e.mode,
@@ -308,6 +332,57 @@ export function createInstituteWorkspaceAdminRouter(): Router {
       pool.query(WORKSPACE_ADMIN_SQL.questionQueueCounts),
     ]);
     response.json({ questions: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: counts.rows[0] });
+  }));
+
+  router.get('/admin/institute-workspace/record-lists', ...GUARDS, route(async (request, response) => {
+    const parsed = z.object({ status: z.enum(['submitted', 'approved', 'returned', 'published']).default('submitted'), search: z.string().trim().max(100).default(''), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query ?? {});
+    if (!parsed.success) { response.status(400).json({ error: 'Invalid filters.' }); return; }
+    const q = parsed.data;
+    const pattern = q.search ? `%${q.search.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%` : null;
+    const [rows, total, counts] = await Promise.all([
+      pool.query(RECORD_REVIEW_SQL.queue, [q.status, pattern, 20, (q.page - 1) * 20]),
+      pool.query(RECORD_REVIEW_SQL.queueTotal, [q.status, pattern]),
+      pool.query(RECORD_REVIEW_SQL.counts),
+    ]);
+    response.json({ lists: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: 20, counts: counts.rows[0] });
+  }));
+
+  router.get('/admin/institute-workspace/record-lists/:id', ...GUARDS, route(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { response.status(404).json({ error: 'Record list not found.' }); return; }
+    const { rows } = await pool.query(RECORD_REVIEW_SQL.one, [request.params.id]);
+    if (!rows[0]) { response.status(404).json({ error: 'Record list not found.' }); return; }
+    const list = rows[0];
+    const [records, merit, events] = await Promise.all([
+      pool.query(RECORD_REVIEW_SQL.records, [list.id, list.institute_id]),
+      list.submitted_merit_id ? pool.query(RECORD_REVIEW_SQL.merit, [list.submitted_merit_id, list.id, list.institute_id]) : Promise.resolve({ rows: [] }),
+      pool.query(RECORD_SQL.events, [list.institute_id, list.id, 50, 0]),
+    ]);
+    response.json({ list, records: records.rows, merit: merit.rows[0] ?? null, events: events.rows });
+  }));
+
+  // Approve exactly the version reviewed; return (with a reason) a submitted or approved list; publish an approved one.
+  router.post('/admin/institute-workspace/record-lists/:id/decision', ...GUARDS, route(async (request, response) => {
+    const parsed = z.object({ decision: z.enum(['approve', 'return', 'publish']), expectedVersion: z.number().int().min(1), reason: z.string().trim().max(500).default('') }).strict().safeParse(request.body ?? {});
+    if (!parsed.success || !z.string().uuid().safeParse(request.params.id).success) { response.status(400).json({ error: 'Choose approve, return or publish for the version you reviewed.' }); return; }
+    const d = parsed.data;
+    if (d.decision === 'return' && d.reason.length < 5) { response.status(400).json({ error: 'Give the Institute a reason of at least 5 characters.', code: 'REASON_REQUIRED' }); return; }
+    const result = await withTransaction(async (client) => {
+      const { rows: current } = await client.query(RECORD_REVIEW_SQL.lock, [request.params.id]);
+      if (!current[0]) return { status: 404, body: { error: 'Record list not found.' } };
+      const sql = d.decision === 'approve' ? RECORD_REVIEW_SQL.approve : d.decision === 'publish' ? RECORD_REVIEW_SQL.publish : RECORD_REVIEW_SQL.returnList;
+      const values = d.decision === 'return' ? [request.params.id, d.expectedVersion, superAdminId(request), d.reason] : [request.params.id, d.expectedVersion, superAdminId(request)];
+      const { rows } = await client.query(sql, values);
+      if (!rows[0]) return { status: 409, body: { error: 'This list changed after you opened it, or is not in a state for this decision. Nothing was changed; open it again.', code: 'LIST_CHANGED' } };
+      const list = rows[0];
+      const { rows: count } = await client.query('SELECT count(*)::int AS n FROM institute_records WHERE list_id = $1 AND institute_id = $2 AND removed_at IS NULL', [list.id, list.institute_id]);
+      const to = String(list.status);
+      const from = String(current[0].status);
+      await client.query(RECORD_SQL.event, [randomUUID(), list.institute_id, list.id, d.decision === 'approve' ? 'approved' : d.decision === 'publish' ? 'published' : 'returned', 'eltnoy', from, to, Number(count[0].n), d.decision === 'return' ? d.reason : '']);
+      await recordAuditEvent(client, { action: 'record_review.decided', actor: auditActor(request), organizationId: String(list.institute_id), resourceId: String(list.id),
+        metadata: { previous_status: from, new_status: to, row_count: Number(count[0].n), reason_text: d.decision === 'return' ? d.reason : undefined } });
+      return { status: 200, body: { list } };
+    });
+    response.status(result.status).json(result.body);
   }));
 
   router.post('/admin/institute-workspace/questions/decision', ...GUARDS, route(async (request, response) => {

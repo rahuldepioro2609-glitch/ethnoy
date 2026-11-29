@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api';
 import { examStatusLabel } from '../../utils/workspaceExams';
-import { ATTENDANCE_LABEL } from './AttendancePanel';
+import { ATTENDANCE_LABEL } from '../../utils/attendanceView';
 import { REVIEW_LABEL } from './ApplicationsPanel';
 import { RESULT_STATUS_LABEL } from './ResultsPanel';
 import { sendWorkspaceWrite } from './useWorkspaceResource';
@@ -97,7 +97,7 @@ export const ReportsPanel: React.FC = () => {
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="workspace-reports-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="workspace-reports-heading" className="text-lg font-extrabold text-[#0B2E59]">Workspace records</h2>
+          <h2 id="workspace-reports-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Workspace records</h2>
           <p className="mt-1 text-sm text-slate-600">Your institute's own records, read from the server each time. Results are grouped by examination, newest examination first; everything else is newest first. Downloading or exporting reports is not available.</p>
         </div>
         <button type="button" onClick={() => setAttempt((value) => value + 1)} disabled={state.status === 'loading'} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 disabled:opacity-50">Refresh</button>
@@ -105,7 +105,7 @@ export const ReportsPanel: React.FC = () => {
 
       <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Choose a report">
         {(Object.keys(REPORTS) as ReportDataset[]).map((key) => (
-          <button key={key} type="button" onClick={() => setDataset(key)} aria-pressed={dataset === key} className={`rounded-full px-3 py-1.5 text-xs font-bold ${dataset === key ? 'bg-[#0B2E59] text-white' : 'bg-slate-100 text-slate-700'}`}>{REPORTS[key].title}</button>
+          <button key={key} type="button" onClick={() => setDataset(key)} aria-pressed={dataset === key} className={`rounded-full px-3 py-1.5 text-xs font-bold ${dataset === key ? 'bg-eltnoy-navy-800 text-white' : 'bg-slate-100 text-slate-700'}`}>{REPORTS[key].title}</button>
         ))}
       </div>
 

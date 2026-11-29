@@ -59,9 +59,9 @@ export const ImportPanel: React.FC<{ onDone: (message: string) => void; onCancel
   const issueTotal = refused?.total ?? check?.issueCount ?? 0;
   const label = 'text-xs font-bold text-slate-700';
   return (
-    <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Import questions">
+    <section className="space-y-4 rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5" aria-label="Import questions">
       <div>
-        <h3 className="text-base font-extrabold text-[#0B2E59]">Import questions from Excel or CSV</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">Import questions from Excel or CSV</h3>
         <p className="text-xs text-slate-500">Up to {IMPORT_MAX_ROWS} questions per file (5 MB). The file is checked first; then every row is imported, or none if any row has a problem. Questions already in your bank are not imported twice.</p>
       </div>
 
@@ -86,13 +86,13 @@ export const ImportPanel: React.FC<{ onDone: (message: string) => void; onCancel
           <input id="qb-import-file" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(event) => { choose(event.target.files?.[0] ?? null); event.target.value = ''; }} />
           <label htmlFor="qb-import-file" className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800"><FileSpreadsheet className="h-4 w-4" aria-hidden="true" />Choose file</label>
           <span className="min-w-0 truncate text-xs text-slate-600">{file ? `${file.name} (${Math.max(1, Math.round(file.size / 1024)).toLocaleString('en-IN')} KB)` : 'No file chosen'}</span>
-          <button type="button" disabled={!file || busy !== null} onClick={() => void run('check')} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy === 'check' ? 'Checking…' : 'Check file'}</button>
+          <button type="button" disabled={!file || busy !== null} onClick={() => void run('check')} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy === 'check' ? 'Checking…' : 'Check file'}</button>
         </div>
       </div>
 
       {check && (
         <div className="space-y-3" aria-live="polite">
-          <p className="text-sm text-slate-800"><span className="font-bold">{check.total.toLocaleString('en-IN')}</span> question{check.total === 1 ? '' : 's'} found · <span className="font-bold text-emerald-800">{check.valid.toLocaleString('en-IN')} ready</span>{check.issueCount > 0 && <> · <span className="font-bold text-rose-700">{check.issueCount.toLocaleString('en-IN')} problem{check.issueCount === 1 ? '' : 's'}</span></>}</p>
+          <p className="text-sm text-slate-800"><span className="font-bold">{check.total.toLocaleString('en-IN')}</span> question{check.total === 1 ? '' : 's'} found · <span className="font-bold text-brand-800">{check.valid.toLocaleString('en-IN')} ready</span>{check.issueCount > 0 && <> · <span className="font-bold text-rose-700">{check.issueCount.toLocaleString('en-IN')} problem{check.issueCount === 1 ? '' : 's'}</span></>}</p>
           {check.preview.length > 0 && (
             <ul className="space-y-1 text-xs text-slate-700">
               {check.preview.map((row) => <li key={row.row} className="truncate rounded-lg bg-slate-50 px-3 py-1.5"><span className="font-semibold">Row {row.row}</span> · {row.subject} · {QUESTION_TYPE_LABEL[row.questionType as keyof typeof QUESTION_TYPE_LABEL] ?? row.questionType} · {DIFFICULTY_LABEL[row.difficulty]} — {row.text}</li>)}
@@ -113,8 +113,8 @@ export const ImportPanel: React.FC<{ onDone: (message: string) => void; onCancel
       {check && check.issueCount === 0 && check.valid > 0 && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
           <p className="text-sm font-bold text-slate-800">3. Import</p>
-          <label className="mt-2 flex items-start gap-2 text-sm text-slate-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-emerald-700" checked={submit} onChange={(event) => setSubmit(event.target.checked)} />Submit all {check.valid.toLocaleString('en-IN')} for ELTNOY review now (otherwise they are saved as drafts you can edit first)</label>
-          <button type="button" disabled={busy !== null} onClick={() => void run('save')} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"><Upload className="h-4 w-4" aria-hidden="true" />{busy === 'save' ? 'Importing…' : `Import ${check.valid.toLocaleString('en-IN')} question${check.valid === 1 ? '' : 's'}`}</button>
+          <label className="mt-2 flex items-start gap-2 text-sm text-slate-800"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-700" checked={submit} onChange={(event) => setSubmit(event.target.checked)} />Submit all {check.valid.toLocaleString('en-IN')} for ELTNOY review now (otherwise they are saved as drafts you can edit first)</label>
+          <button type="button" disabled={busy !== null} onClick={() => void run('save')} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"><Upload className="h-4 w-4" aria-hidden="true" />{busy === 'save' ? 'Importing…' : `Import ${check.valid.toLocaleString('en-IN')} question${check.valid === 1 ? '' : 's'}`}</button>
         </div>
       )}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}

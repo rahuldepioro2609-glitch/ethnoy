@@ -95,11 +95,9 @@ export const AdmitCardsPanel: React.FC = () => {
   const generateValid = generating !== null && generating.centerCode.trim().length >= 2 && generating.centerName.trim().length >= 2;
 
   return (
-    <section className="space-y-4" aria-labelledby="admit-heading">
+    <section className="space-y-4" aria-label="Admit Cards">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-slate-500">Institute Workspace › Admit Cards</p>
-          <h2 id="admit-heading" className="text-2xl font-black text-[#0B2E59]">Admit Cards</h2>
           <p className="text-sm text-slate-600">Prepare and manage admit cards for verified applicants across your examinations.</p>
         </div>
         <button type="button" onClick={() => { exams.reload(); list.reload(); }} aria-label="Refresh admit cards" className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">
@@ -120,7 +118,7 @@ export const AdmitCardsPanel: React.FC = () => {
           {exams.state.status === 'error' && <p role="alert" className="mt-1 text-xs text-rose-800">{exams.state.message}</p>}
         </div>
         <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm">
-          <CalendarDays className="h-4 w-4 text-[#0B2E59]" aria-hidden="true" />
+          <CalendarDays className="h-4 w-4 text-eltnoy-navy-800" aria-hidden="true" />
           <span>Exam date: <strong>{data ? `${indianDate(`${data.exam.exam_date}T12:00:00+05:30`)}, ${examTimeLabel(data.exam.exam_time)}` : '—'}</strong></span>
         </div>
         <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
@@ -131,7 +129,7 @@ export const AdmitCardsPanel: React.FC = () => {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5" aria-live="polite">
         <Stat label="Total applications" value={counts?.applications} tone="bg-blue-50 text-blue-700" icon={<Users className="h-5 w-5" />} />
-        <Stat label="Verified / eligible" value={counts?.verified} tone="bg-emerald-600 text-white" icon={<CheckCircle2 className="h-5 w-5" />} />
+        <Stat label="Verified / eligible" value={counts?.verified} tone="bg-brand-600 text-white" icon={<CheckCircle2 className="h-5 w-5" />} />
         <Stat label="Draft admit cards" value={counts ? counts.drafts + counts.held : undefined} tone="bg-violet-50 text-violet-700" icon={<CreditCard className="h-5 w-5" />} />
         <Stat label="Released by ELTNOY" value={counts?.released} tone="bg-amber-400 text-white" icon={<Send className="h-5 w-5" />} />
         <Stat label="Not eligible / rejected" value={counts?.rejected} tone="bg-rose-600 text-white" icon={<XCircle className="h-5 w-5" />} />
@@ -139,8 +137,8 @@ export const AdmitCardsPanel: React.FC = () => {
 
       {data && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3">
-          <p className="text-sm text-emerald-950"><strong>{counts?.eligible ?? 0}</strong> verified application{counts?.eligible === 1 ? '' : 's'} without an admit card.{counts && counts.held > 0 ? ` ${counts.held} draft${counts.held === 1 ? ' is' : 's are'} held because the application is no longer verified.` : ''}</p>
-          <button type="button" disabled={closed || !counts || counts.eligible === 0 || busy} onClick={() => { setGenerating({ centerCode: '', centerName: '' }); setError(null); setNotice(null); }} className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+          <p className="text-sm text-brand-950"><strong>{counts?.eligible ?? 0}</strong> verified application{counts?.eligible === 1 ? '' : 's'} without an admit card.{counts && counts.held > 0 ? ` ${counts.held} draft${counts.held === 1 ? ' is' : 's are'} held because the application is no longer verified.` : ''}</p>
+          <button type="button" disabled={closed || !counts || counts.eligible === 0 || busy} onClick={() => { setGenerating({ centerCode: '', centerName: '' }); setError(null); setNotice(null); }} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50">
             <ClipboardList className="h-4 w-4" aria-hidden="true" />Generate drafts{counts && counts.eligible > 0 ? ` for ${counts.eligible}` : ''}
           </button>
         </div>
@@ -154,7 +152,7 @@ export const AdmitCardsPanel: React.FC = () => {
             <label className="text-xs font-bold">Centre name<input className={`${selectClass} mt-1`} maxLength={150} value={generating.centerName} onChange={(event) => setGenerating({ ...generating, centerName: event.target.value })} placeholder="e.g. Indore Examination Centre" /></label>
           </div>
           <div className="mt-3 flex gap-2">
-            <button type="button" disabled={!generateValid || busy} onClick={() => void generate()} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Generating…' : 'Confirm and generate'}</button>
+            <button type="button" disabled={!generateValid || busy} onClick={() => void generate()} className="rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Generating…' : 'Confirm and generate'}</button>
             <button type="button" disabled={busy} onClick={() => setGenerating(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-bold">Cancel</button>
           </div>
         </div>
@@ -167,7 +165,7 @@ export const AdmitCardsPanel: React.FC = () => {
           <div role="tablist" aria-label="Admit card workflow" className="flex gap-1 overflow-x-auto border-b border-slate-200 px-3">
             {ADMIT_TABS.filter((item) => !item.hideWhenEmpty || (counts && item.count(counts) > 0) || tab === item.key).map((item) => (
               <button key={item.key} type="button" role="tab" aria-selected={tab === item.key} onClick={() => { setTab(item.key); setPage(1); }}
-                className={`shrink-0 border-b-2 px-3 py-3 text-sm font-semibold ${tab === item.key ? 'border-emerald-600 text-emerald-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
+                className={`shrink-0 border-b-2 px-3 py-3 text-sm font-semibold ${tab === item.key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>
                 {item.label}{counts && <span className="ml-1 text-slate-500">({item.count(counts).toLocaleString('en-IN')})</span>}
               </button>
             ))}

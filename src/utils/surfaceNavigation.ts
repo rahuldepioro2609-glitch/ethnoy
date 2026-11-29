@@ -51,6 +51,8 @@ export function surfaceForRole(role: PortalRole): PortalSurface {
 
 export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (pathname === '/' || pathname === '/index.html') return 'marketing';
+  // Settings & Support: public certificate check (owner decision 2026-11-29).
+  if (/^\/verify-certificate\/?$/.test(pathname)) return 'marketing';
   // SM-1 Platform Staff sign-in and dashboard (src/utils/staffAccess.ts) belong to the Admin surface.
   if (/^\/(?:login|dashboard)\/platform-staff\/*$/.test(pathname)) return 'admin';
   const role = pathname.match(/^\/(?:login|dashboard)\/(candidate|center|official)(?:\/|$)/)?.[1] as PortalRole | undefined;

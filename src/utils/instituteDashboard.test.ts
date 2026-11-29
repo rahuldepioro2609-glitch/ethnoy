@@ -119,22 +119,20 @@ test('the six months are IST months, oldest first, across a year boundary', () =
 test('Attendance register shows the check-in time from the server row (updated_at), never a blank "—"', async () => {
   const React = (await import('react')).default;
   const { renderToStaticMarkup } = await import('react-dom/server');
-  const { InstituteAdvancedSection } = await import('../components/InstituteAdvancedSection.tsx');
+  const { CheckinTable } = await import('../components/workspace/attendance/AttendanceTabs.tsx');
   // Exactly the columns centerCheckinsQuery returns (server/authorizationQueries.ts).
   const row = {
     id: 'c1', status: 'verified', note: null, updated_at: '2026-11-23T04:15:00Z',
     application_number: 'APP100001', candidate_name: 'Synthetic Candidate', exam_code: 'DEMO-EXAM-1', roll_number: 'R5000',
   };
-  const html = renderToStaticMarkup(React.createElement(InstituteAdvancedSection, {
-    sectionId: 'institute-attendance', centerCode: 'DEMO-CENTER-01', forms: [], checkins: [row], summary: undefined,
-    workspaceState: 'success', checkinsState: 'success', onCreateForm: () => undefined, onOpenCheckins: () => undefined,
-  }));
+  const html = renderToStaticMarkup(React.createElement(CheckinTable, { rows: [row] }));
   const cells = [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((match) => match[1].replace(/<[^>]+>/g, ''));
-  const time = cells[3];
+  const time = cells[4];
   assert.notEqual(time, '—', 'the check-in time is shown');
-  assert.match(time, /23 Nov 2026/);
+  assert.match(time, /23\/11\/2026/);
   assert.match(time, /09:45/, '04:15 UTC is 09:45 in India');
 });
+
 
 test('no Institute section renders built-in sample data: with no server rows every section is empty or explains what is unavailable', async () => {
   const React = (await import('react')).default;

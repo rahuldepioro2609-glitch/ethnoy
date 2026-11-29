@@ -180,11 +180,14 @@ BEGIN
     -- SM-1 Organization Staff. Predefined role templates are migration-seeded and API read-only.
     -- SMS verification remains unavailable until an approved provider is configured.
     ('org_staff_role_templates',            'SELECT',                 NULL),
-    ('org_staff_members',                  'SELECT, INSERT',         ARRAY['password_hash', 'accepted_at', 'status', 'activated_at', 'activated_by']),
-    ('org_staff_invitations',              'SELECT, INSERT',         ARRAY['used_at']),
+    ('org_staff_members',                  'SELECT, INSERT',         ARRAY['password_hash', 'accepted_at', 'status', 'activated_at', 'activated_by', 'email', 'mobile', 'department_id', 'designation', 'status_reason', 'suspended_at', 'removed_at', 'version', 'updated_at']),
+    ('org_staff_invitations',              'SELECT, INSERT',         ARRAY['used_at', 'revoked_at']),
     ('org_staff_member_roles',             'SELECT, INSERT',         ARRAY['revoked_at', 'revoked_by']),
     ('org_staff_sessions',                 'SELECT, INSERT',         ARRAY['revoked_at']),
     ('org_staff_audit_events',             'SELECT, INSERT',         NULL),
+    ('org_staff_departments',              'SELECT, INSERT',         ARRAY['name', 'description', 'head_member_id', 'status', 'version', 'updated_at']),
+    ('org_staff_custom_roles',             'SELECT, INSERT',         ARRAY['name', 'description', 'permissions', 'status', 'version', 'updated_at']),
+    ('org_staff_member_custom_roles',      'SELECT, INSERT',         ARRAY['revoked_at', 'revoked_by']),
     -- Institute Workspace (Sections 01-17).
     ('institute_branches',                 'SELECT, INSERT',         ARRAY['status', 'coordinator_name', 'coordinator_email', 'updated_at']),
     -- D-02 (2026-11-27): approval and publication columns (approved_by, release_status, released_at,
@@ -206,6 +209,10 @@ BEGIN
     ('institute_question_set_items',       'SELECT, INSERT',         ARRAY['position', 'added_at', 'removed_at']),
     ('institute_section_papers',           'SELECT, INSERT',         ARRAY['exam_id', 'title', 'duration_minutes', 'instructions', 'sections_json', 'status', 'version', 'finalized_at', 'updated_at']),
     ('institute_section_paper_builds',     'SELECT, INSERT',         ARRAY['status', 'finalized_at']),
+    ('institute_record_lists',             'SELECT, INSERT',         ARRAY['title', 'session_label', 'department', 'exam_id', 'eligibility_criteria', 'description', 'status', 'version', 'return_reason', 'submitted_merit_id', 'submitted_at', 'decided_at', 'decided_by', 'published_at', 'published_by', 'updated_at']),
+    ('institute_records',                  'SELECT, INSERT',         ARRAY['candidate_name', 'student_id', 'application_id', 'roll_number', 'department', 'category', 'outcome', 'remarks', 'marks', 'max_marks', 'percentage', 'score', 'grade', 'selection_priority', 'selection_category', 'amount', 'award_title', 'position_text', 'certificate_number', 'organization', 'result_date', 'version', 'removed_at', 'updated_at']),
+    ('institute_record_merit_lists',       'SELECT, INSERT',         NULL),
+    ('institute_record_list_events',       'SELECT, INSERT',         NULL),
     ('institute_tenders',                  'SELECT, INSERT',         ARRAY['subject', 'question_type', 'required_count', 'easy_count', 'medium_count', 'hard_count', 'marks_per_question', 'negative_marks', 'deadline', 'topics', 'instructions', 'languages', 'setter_requirements', 'status', 'status_reason', 'updated_at']),
     ('institute_tender_events',            'SELECT, INSERT',         NULL),
     ('institute_paper_versions',           'SELECT, INSERT',         ARRAY['status', 'finalized_at']),
@@ -222,7 +229,13 @@ BEGIN
     ('institute_training_courses',         'SELECT, INSERT',         NULL),
     ('institute_training_sessions',        'SELECT, INSERT',         NULL),
     ('institute_training_enrollments',     'SELECT, INSERT',         NULL),  -- certificates refused until verifiable (R-13)
-    ('institute_support_tickets',          'SELECT, INSERT',         NULL),  -- tickets refused until an ELTNOY queue reads them
+    ('institute_support_tickets',          'SELECT, INSERT',         ARRAY['status', 'priority', 'updated_at']),  -- status set by ELTNOY support; an Institute reply reopens
+    ('institute_support_messages',         'SELECT, INSERT',         NULL),  -- append-only conversation and status history
+    ('institute_support_attachments',      'SELECT, INSERT',         NULL),
+    ('institute_verification_certificates', 'SELECT, INSERT',        ARRAY['status', 'revoked_at', 'revoked_by', 'revoke_reason']),  -- revoke only (trigger)
+    ('institute_compliance_records',       'SELECT, INSERT',         NULL),  -- append-only
+    ('institute_identity_profiles',        'SELECT, INSERT',         ARRAY['institute_type', 'recognition_authority', 'registration_date', 'authorized_person_name', 'authorized_person_designation', 'source_change_id', 'updated_at']),
+    ('platform_support_settings',          'SELECT, INSERT',         ARRAY['support_email', 'support_phone', 'faq_url', 'guides_url', 'videos_url', 'updated_by', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

@@ -157,7 +157,7 @@ export const CreateExamWizard: React.FC<{ examId: string | null; onClose: () => 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold text-slate-500">Examinations › {draft.examId ? 'Edit examination' : 'Create examination'}</p>
-          <h2 id="create-exam-heading" className="text-2xl font-black text-[#0B2E59]">{draft.examId ? 'Edit Examination' : 'Create Examination'}</h2>
+          <h2 id="create-exam-heading" className="text-2xl font-black text-eltnoy-navy-800">{draft.examId ? 'Edit Examination' : 'Create Examination'}</h2>
           <p className="text-sm text-slate-600">Configure a new examination / admission / recruitment and design the application form.</p>
         </div>
         <div className="flex items-center gap-2">
@@ -222,11 +222,11 @@ export const CreateExamWizard: React.FC<{ examId: string | null; onClose: () => 
             <Save className="h-4 w-4" aria-hidden="true" />{saving === 'draft' ? 'Saving…' : <><span className="sm:hidden">Save</span><span className="hidden sm:inline">Save as draft</span></>}
           </button>
           {step !== 'preview' ? (
-            <button type="button" disabled={busy} onClick={() => void saveAndNext()} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50 sm:px-4">
+            <button type="button" disabled={busy} onClick={() => void saveAndNext()} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50 sm:px-4">
               {saving === 'next' ? 'Saving…' : 'Save & next'}<ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           ) : (
-            <button type="button" disabled={busy} onClick={() => void save('submit')} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-600 disabled:opacity-50 sm:px-4">
+            <button type="button" disabled={busy} onClick={() => void save('submit')} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-50 sm:px-4">
               <Send className="h-4 w-4" aria-hidden="true" />{saving === 'submit' ? 'Submitting…' : <><span className="sm:hidden">Submit</span><span className="hidden sm:inline">Submit for ELTNOY review</span></>}
             </button>
           )}

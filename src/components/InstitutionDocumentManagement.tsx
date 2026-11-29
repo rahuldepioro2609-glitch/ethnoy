@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { apiRequest } from '../api';
 import { SUPER_ADMIN_ONLY_TEXT } from '../utils/adminPermissions';
 import {
+  ALL_DOCUMENT_CATEGORIES,
   INSTITUTION_DOCUMENT_CATEGORIES,
   type InstitutionDocumentCategory,
 } from '../utils/institutionDocuments';
+import { DOCUMENT_STATUS_LABEL, allowedDocumentDecisions, istToday } from '../utils/instituteSettings';
 
 type DocumentPolicy = {
   categories: readonly InstitutionDocumentCategory[];
@@ -21,6 +23,8 @@ type DocumentPolicy = {
 type DocumentReview = {
   id: string;
   decision_code: string | null;
+  decision?: 'under_review' | 'verified' | 'rejected' | null;
+  valid_till?: string | null;
   reviewer_remarks: string;
   reviewed_at: string;
   reviewer_name: string;
@@ -188,7 +192,8 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
 
   const documentsByCategory = useMemo(() => {
     const grouped = new Map<InstitutionDocumentCategory, DocumentVersion[]>();
-    for (const category of INSTITUTION_DOCUMENT_CATEGORIES) grouped.set(category, []);
+    // Every category in the store, including the Workspace's recognition certificate and identity images.
+    for (const category of ALL_DOCUMENT_CATEGORIES) grouped.set(category as InstitutionDocumentCategory, []);
     for (const document of documents) {
       grouped.get(document.category)?.push(document);
     }
@@ -275,6 +280,69 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
     }
   };
 
+  const [verdicts, setVerdicts] = useState<Record<string, { decision: string; reason: string; validTill: string }>>({});
+  const submitDecision = async (versionId: string) => {
+    const verdict = verdicts[versionId];
+    if (!verdict?.decision) return;
+    setSavingReview(versionId);
+    setReviewError(null);
+    setSuccess(null);
+    try {
+      await apiRequest(`/api/admin/institution-documents/versions/${encodeURIComponent(versionId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ decision: verdict.decision, reason: verdict.reason.trim(), ...(verdict.decision === 'verified' && verdict.validTill ? { validTill: verdict.validTill } : {}) }),
+      });
+      setVerdicts((current) => ({ ...current, [versionId]: { decision: '', reason: '', validTill: '' } }));
+      setSuccess('Verification decision recorded. The institute sees it in Settings & Support.');
+      await loadDocuments();
+    } catch (saveError) {
+      setReviewError(saveError instanceof Error ? saveError.message : 'Could not record the decision.');
+    } finally {
+      setSavingReview(null);
+    }
+  };
+  const latestVersionIds = useMemo(() => {
+    const latest = new Map<string, DocumentVersion>();
+    for (const version of documents) {
+      const seen = latest.get(version.document_id);
+      if (!seen || version.version_number > seen.version_number) latest.set(version.document_id, version);
+    }
+    return new Set([...latest.values()].map((version) => version.version_id));
+  }, [documents]);
+
+  const decisionBlock = (version: DocumentVersion) => {
+    const current = version.reviews.find((review) => review.decision)?.decision ?? null;
+    const allowed = latestVersionIds.has(version.version_id) ? allowedDocumentDecisions(current) : [];
+    const verdict = verdicts[version.version_id] ?? { decision: '', reason: '', validTill: '' };
+    const set = (patch: Partial<typeof verdict>) => setVerdicts((all) => ({ ...all, [version.version_id]: { ...verdict, ...patch } }));
+    return (
+      <div className="mt-3 border-t border-slate-100 pt-3">
+        <p className="text-xs font-semibold text-slate-700">Verification status: {current ? DOCUMENT_STATUS_LABEL[current] : 'Submitted (no decision yet)'}</p>
+        {allowed.length === 0 ? (
+          <p className="mt-1 text-xs text-slate-500">{latestVersionIds.has(version.version_id) ? 'Final decision recorded. A new upload by the institute starts a new review.' : 'A newer version exists; decide on that one.'}</p>
+        ) : (
+          <form onSubmit={(event) => { event.preventDefault(); void submitDecision(version.version_id); }} className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label={`Verification decision for ${version.category}`}>
+            <label className="text-xs font-semibold text-slate-700">Decision
+              <select value={verdict.decision} onChange={(event) => set({ decision: event.target.value, validTill: event.target.value === 'verified' ? verdict.validTill : '' })} className="mt-1 block w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="">Choose…</option>
+                {allowed.map((decision) => <option key={decision} value={decision}>{decision === 'under_review' ? 'Mark under review' : decision === 'verified' ? 'Verify' : 'Reject'}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-semibold text-slate-700">Valid till (optional)
+              <input type="date" min={istToday()} disabled={verdict.decision !== 'verified'} value={verdict.validTill} onChange={(event) => set({ validTill: event.target.value })} className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100" />
+            </label>
+            <label className="text-xs font-semibold text-slate-700 sm:col-span-3">Reason ({verdict.decision === 'rejected' ? 'at least 10 characters, shown to the institute' : 'at least 3 characters, shown to the institute'})
+              <textarea rows={2} maxLength={2000} value={verdict.reason} onChange={(event) => set({ reason: event.target.value })} className="mt-1 block w-full rounded border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <div className="sm:col-span-3">
+              <button type="submit" disabled={!verdict.decision || verdict.reason.trim().length < (verdict.decision === 'rejected' ? 10 : 3) || savingReview === version.version_id} className="rounded bg-brand-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Record decision</button>
+            </div>
+          </form>
+        )}
+      </div>
+    );
+  };
+
   const versionCard = (version: DocumentVersion, allowReview: boolean) => (
     <article key={version.version_id} className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -320,6 +388,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
         ) : <p className="mt-2 text-xs text-slate-500">No reviewer activity recorded.</p>}
       </div>
 
+      {allowReview && canRecordReviews && decisionBlock(version)}
       {allowReview && canRecordReviews && (
         <form onSubmit={(event) => { event.preventDefault(); void submitReview(version.version_id); }} className="mt-3 space-y-2 border-t border-slate-100 pt-3">
           <label className="block text-xs font-semibold text-slate-700">
@@ -357,7 +426,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
   return (
     <section className="mt-5 space-y-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-5" aria-labelledby={`institution-documents-${role}`}>
       <div>
-        <h2 id={`institution-documents-${role}`} className="text-lg font-extrabold text-[#0B2E59]">
+        <h2 id={`institution-documents-${role}`} className="text-lg font-extrabold text-eltnoy-navy-800">
           {isOfficial ? 'Institution document review' : 'Institution documents'}
         </h2>
         <p className="mt-1 text-sm text-slate-600">

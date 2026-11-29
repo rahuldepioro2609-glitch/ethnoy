@@ -39,13 +39,13 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
 
   return (
     <footer className="bg-white border-t border-slate-200">
-      <section id="about-eltnoy" className="scroll-mt-56 border-b border-slate-200 bg-[#F7F6F1] px-4 py-12 sm:px-6 lg:px-8">
+      <section id="about-eltnoy" className="scroll-mt-56 border-b border-slate-200 bg-eltnoy-surface-muted px-4 py-12 sm:px-6 lg:px-8">
         <div className="mx-auto max-w-[1440px]">
           <div className="mx-auto max-w-3xl text-center">
-            <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-800">
+            <span className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-white px-3 py-1 text-xs font-bold uppercase tracking-wider text-brand-800">
               <Compass className="h-4 w-4" /> About ELTNOY
             </span>
-            <h2 className="mt-3 text-3xl font-black tracking-tight text-[#0B254E]">A clearer path through every exam step</h2>
+            <h2 className="mt-3 text-3xl font-black tracking-tight text-eltnoy-navy-900">A clearer path through every exam step</h2>
             <p className="mt-3 text-sm leading-6 text-slate-600 sm:text-base">
               ELTNOY brings examination information and candidate services together in one digital portal, with dedicated workspaces for students, approved centers, and administrators.
             </p>
@@ -53,18 +53,18 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
 
           <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="inline-flex rounded-xl bg-emerald-50 p-2.5 text-emerald-700"><Compass className="h-5 w-5" /></div>
-              <h3 className="mt-4 font-extrabold text-[#0B254E]">Our vision</h3>
+              <div className="inline-flex rounded-xl bg-brand-50 p-2.5 text-brand-700"><Compass className="h-5 w-5" /></div>
+              <h3 className="mt-4 font-extrabold text-eltnoy-navy-900">Our vision</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Make examination journeys easier to understand and access through dependable, inclusive digital services.</p>
             </article>
             <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="inline-flex rounded-xl bg-blue-50 p-2.5 text-blue-700"><Target className="h-5 w-5" /></div>
-              <h3 className="mt-4 font-extrabold text-[#0B254E]">Our mission</h3>
+              <h3 className="mt-4 font-extrabold text-eltnoy-navy-900">Our mission</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Connect candidates and examination teams with clear information, secure role-based access, and practical online workflows.</p>
             </article>
             <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="inline-flex rounded-xl bg-sky-50 p-2.5 text-sky-700"><ListChecks className="h-5 w-5" /></div>
-              <h3 className="mt-4 font-extrabold text-[#0B254E]">Our objectives</h3>
+              <h3 className="mt-4 font-extrabold text-eltnoy-navy-900">Our objectives</h3>
               <ul className="mt-2 space-y-1.5 text-sm leading-5 text-slate-600">
                 <li>• Make exam notices and application status easy to find.</li>
                 <li>• Provide candidate access to applications, admit cards, results, and practice.</li>
@@ -73,7 +73,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
             </article>
             <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="inline-flex rounded-xl bg-amber-50 p-2.5 text-amber-700"><Scale className="h-5 w-5" /></div>
-              <h3 className="mt-4 font-extrabold text-[#0B254E]">Our principles</h3>
+              <h3 className="mt-4 font-extrabold text-eltnoy-navy-900">Our principles</h3>
               <p className="mt-2 text-sm leading-6 text-slate-600">Accuracy, accessibility, privacy, fairness, and clear responsibility guide how portal features should be used.</p>
             </article>
           </div>
@@ -89,10 +89,10 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
         <div className="max-w-[1440px] mx-auto flex flex-col xl:flex-row items-center justify-between gap-6">
           {/* Left Title: Trophy + Why Choose ELTNOY? */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="w-8 h-8 rounded-full bg-emerald-100 text-[#16A34A] flex items-center justify-center">
-              <Trophy className="w-4 h-4 text-[#16A34A]" />
+            <div className="w-8 h-8 rounded-full bg-brand-100 text-brand-600 flex items-center justify-center">
+              <Trophy className="w-4 h-4 text-brand-600" />
             </div>
-            <h3 className="text-base sm:text-lg font-extrabold text-[#0B254E] tracking-tight">
+            <h3 className="text-base sm:text-lg font-extrabold text-eltnoy-navy-900 tracking-tight">
               Why Choose ELTNOY?
             </h3>
           </div>
@@ -101,8 +101,8 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 flex-1 w-full xl:w-auto xl:pl-8 xl:border-l xl:border-slate-200">
             {/* 1. Secure & Fair */}
             <div className="flex items-start gap-2.5">
-              <div className="p-1.5 rounded-lg bg-emerald-50 text-[#16A34A] mt-0.5">
-                <ShieldCheck className="w-5 h-5 text-[#16A34A]" />
+              <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600 mt-0.5">
+                <ShieldCheck className="w-5 h-5 text-brand-600" />
               </div>
               <div>
                 <div className="text-xs font-bold text-slate-900 leading-tight">
@@ -116,8 +116,8 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
 
             {/* 2. User Friendly */}
             <div className="flex items-start gap-2.5">
-              <div className="p-1.5 rounded-lg bg-blue-50 text-[#0284C7] mt-0.5">
-                <Users className="w-5 h-5 text-[#0284C7]" />
+              <div className="p-1.5 rounded-lg bg-blue-50 text-brand-600 mt-0.5">
+                <Users className="w-5 h-5 text-brand-600" />
               </div>
               <div>
                 <div className="text-xs font-bold text-slate-900 leading-tight">
@@ -163,16 +163,16 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
       </div>
 
       {/* Main Footer Directory */}
-      <div id="footer-contact" className="bg-[#0B254E] text-slate-300 py-10 px-4 sm:px-6 lg:px-8 text-xs">
+      <div id="footer-contact" className="bg-eltnoy-navy-900 text-slate-300 py-10 px-4 sm:px-6 lg:px-8 text-xs">
         <div className="max-w-[1440px] mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* Col 1: ELTNOY Brand */}
           <div className="space-y-3">
             <div className="flex items-center gap-2">
-              <div className="w-9 h-9 rounded-lg bg-emerald-600/20 flex items-center justify-center">
-                <GraduationCap className="w-5 h-5 text-[#16A34A]" />
+              <div className="w-9 h-9 rounded-lg bg-brand-600/20 flex items-center justify-center">
+                <GraduationCap className="w-5 h-5 text-brand-600" />
               </div>
               <div className="text-xl font-black text-white">
-                <span className="text-[#16A34A]">ELT</span>
+                <span className="text-brand-600">ELT</span>
                 <span>NOY</span>
               </div>
             </div>
@@ -234,7 +234,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
             </h4>
             <div className="space-y-1.5 text-slate-400 text-xs">
               <p>For assistance, submit a message through the candidate helpdesk.</p>
-              <button onClick={onOpenGrievance} className="text-emerald-300 hover:text-white transition-colors">
+              <button onClick={onOpenGrievance} className="text-brand-300 hover:text-white transition-colors">
                 Open candidate helpdesk
               </button>
             </div>

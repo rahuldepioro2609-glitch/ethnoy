@@ -63,9 +63,9 @@ export const PaperPlanEditor: React.FC<{ initial: PaperForm; editing: { id: stri
     );
   }
   return (
-    <section className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm sm:p-5" aria-label={editing ? 'Edit paper plan' : 'New paper'}>
+    <section className="space-y-4 rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5" aria-label={editing ? 'Edit paper plan' : 'New paper'}>
       <div>
-        <h3 className="text-base font-extrabold text-[#0B2E59]">{editing ? 'Edit paper plan' : 'Build a question paper'}</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">{editing ? 'Edit paper plan' : 'Build a question paper'}</h3>
         <p className="text-xs text-slate-500">Plan the paper in sections. Each section draws approved questions from one question set. Saving does not pick questions; generating a version does, and each version is kept unchanged.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -115,7 +115,7 @@ export const PaperPlanEditor: React.FC<{ initial: PaperForm; editing: { id: stri
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700">Cancel</button>
-        <button type="button" disabled={busy || issues.length > 0} onClick={() => void save()} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : editing ? 'Save plan' : 'Save paper plan'}</button>
+        <button type="button" disabled={busy || issues.length > 0} onClick={() => void save()} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : editing ? 'Save plan' : 'Save paper plan'}</button>
       </div>
     </section>
   );

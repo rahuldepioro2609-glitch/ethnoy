@@ -5,10 +5,14 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
 import { auditActor, recordAuditEvent, recordRefusedAuditEvent, type AuditAction } from './audit.js';
-import { providerStatus } from './verificationProviders.js';
 import { questionShapeError } from '../src/utils/workspaceQuestions.js';
-import { IMPORT_COLUMN_HELP, IMPORT_COLUMNS, IMPORT_MAX_ROWS, IMPORT_SHEET, checkImportTable, normalizeQuestionText, parseCsv, type ImportIssue } from '../src/utils/questionImport.js';
+import { IMPORT_COLUMN_HELP, IMPORT_COLUMNS, IMPORT_MAX_ROWS, IMPORT_SHEET, checkImportTable, normalizeQuestionText, parseCsv, toCsv, type ImportIssue } from '../src/utils/questionImport.js';
 import { WORKBOOK_MIME_TYPE, addWorkbookSheet, readWorkbookTable } from './adminWorkbook.js';
+import {
+  NEGATIVE_OUTCOMES, PENDING_OUTCOMES, POSITIVE_OUTCOMES, RECORD_IMPORT_MAX_ROWS, RECORD_IMPORT_SHEET, RECORD_INPUT_KEYS, RECORD_TYPES, OUTCOMES,
+  checkRecordInput, checkRecordTable, importColumnsFor, meritCriteriaFor, normalizeSession, orderForMerit, recordIdentityKeys, recordImportHelp, recordsExportCsv,
+  type MeritCriterion, type RecordImportIssue, type RecordType, type RecordValue,
+} from '../src/utils/recordTypes.js';
 import { isValidTimeZone } from '../src/utils/examSchedule.js';
 import { isInstituteEditableExam } from '../src/utils/workspaceExams.js';
 import { examCategoryFor, examConfigDateIssues, examDbModeFor, examConfigSchema, examConfigTooLarge } from '../src/utils/examConfig.js';
@@ -42,6 +46,8 @@ export function canonicalJson(value: unknown): string {
   }
   return JSON.stringify(value ?? null);
 }
+
+class RecordsChangedError extends Error {}
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23505';
@@ -615,6 +621,250 @@ export const PAPER_SQL = Object.freeze({
        WHERE p.id = $1 AND p.institute_id = $2 AND p.status = 'draft' RETURNING ${PAPER_COLUMNS}`,
 });
 
+/** Results & Records: universal record lists (D-02: Institutes prepare and submit; ELTNOY approves and publishes). */
+const LIST_CODE = `'RL-' || upper(left(replace(l.id, '-', ''), 8))`;
+const RECORD_CODE = `'REC-' || upper(left(replace(r.id, '-', ''), 8))`;
+export const LIST_COLUMNS = `l.id, ${LIST_CODE} AS list_code, l.record_type, l.title, l.session_label, l.department, l.exam_id, l.eligibility_criteria, l.description,
+  l.status, l.version, l.return_reason, l.submitted_merit_id, l.submitted_at, l.decided_at, l.published_at, l.created_at, l.updated_at`;
+export const RECORD_COLUMNS = `r.id, ${RECORD_CODE} AS record_code, r.list_id, r.candidate_name, r.student_id, r.application_id, r.roll_number, r.department, r.category, r.outcome, r.remarks,
+  r.marks::text AS marks, r.max_marks::text AS max_marks, r.percentage::text AS percentage, r.score::text AS score, r.grade, r.selection_priority, r.selection_category,
+  r.amount::text AS amount, r.award_title, r.position_text AS position, r.certificate_number, r.organization, to_char(r.result_date, 'YYYY-MM-DD') AS result_date, r.version, r.created_at, r.updated_at`;
+const RECORD_COUNT = '(SELECT count(*) FROM institute_records c WHERE c.list_id = l.id AND c.institute_id = l.institute_id AND c.removed_at IS NULL)::int';
+const OUTCOME_GROUPS: Readonly<Record<string, readonly string[]>> = { positive: POSITIVE_OUTCOMES, negative: NEGATIVE_OUTCOMES, pending: PENDING_OUTCOMES };
+const sessionParam = z.string().trim().max(20).transform((value, ctx) => { const session = normalizeSession(value); if (!session) { ctx.addIssue({ code: 'custom', message: 'Session must look like 2025-26 or FY 2025-26.' }); return z.NEVER; } return session; });
+export const recordListBodySchema = z.object({
+  recordType: z.enum(RECORD_TYPES),
+  title: z.string().trim().min(3).max(160),
+  session: sessionParam,
+  department: z.string().trim().max(80).default(''),
+  examId: z.string().uuid().nullable().default(null),
+  eligibilityCriteria: z.string().trim().max(200).default(''),
+  description: z.string().trim().max(500).default(''),
+}).strict();
+export const recordSearchSchema = z.object({
+  search: z.string().trim().max(100).default(''),
+  recordType: z.union([z.literal('all'), z.enum(RECORD_TYPES)]).default('all'),
+  listId: z.string().uuid().optional(),
+  session: z.string().trim().max(20).optional(),
+  department: z.string().trim().max(80).optional(),
+  category: z.string().trim().max(40).optional(),
+  outcome: z.union([z.enum(['all', 'positive', 'negative', 'pending']), z.enum(OUTCOMES)]).default('all'),
+  listStatus: z.enum(['all', 'draft', 'submitted', 'returned', 'approved', 'published']).default('all'),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+}).strict();
+/** $1 institute … $10 list status; see RECORD_SQL.page. */
+export function recordSearchValues(instituteId: string, q: z.infer<typeof recordSearchSchema>): unknown[] {
+  const code = /^REC-?([0-9A-F]{4,32})$/i.exec(q.search);
+  const outcomes = q.outcome === 'all' ? null : OUTCOME_GROUPS[q.outcome] ? [...OUTCOME_GROUPS[q.outcome]] : [q.outcome];
+  return [instituteId, q.search && !code ? `%${likeEscape(q.search)}%` : null, code ? `${code[1].toLowerCase()}%` : null, q.recordType, q.listId ?? null,
+    q.session || null, q.department || null, q.category || null, outcomes, q.listStatus];
+}
+const RECORD_FILTERS = `r.institute_id = $1 AND r.removed_at IS NULL
+         AND ($2::text IS NULL OR r.candidate_name ILIKE $2 OR r.student_id ILIKE $2 OR r.application_id ILIKE $2 OR r.roll_number ILIKE $2)
+         AND ($3::text IS NULL OR replace(r.id, '-', '') LIKE $3)
+         AND ($4 = 'all' OR l.record_type = $4) AND ($5::text IS NULL OR r.list_id = $5) AND ($6::text IS NULL OR l.session_label = $6)
+         AND ($7::text IS NULL OR r.department = $7) AND ($8::text IS NULL OR r.category = $8) AND ($9::text[] IS NULL OR r.outcome = ANY($9::text[]))
+         AND ($10 = 'all' OR l.status = $10)`;
+const RECORD_FROM = 'FROM institute_records r JOIN institute_record_lists l ON l.id = r.list_id AND l.institute_id = r.institute_id';
+
+export const RECORD_SQL = Object.freeze({
+  page: `SELECT ${RECORD_COLUMNS}, l.record_type, l.title AS list_title, l.session_label, l.status AS list_status ${RECORD_FROM} WHERE ${RECORD_FILTERS}
+       ORDER BY r.created_at DESC, r.id LIMIT $11 OFFSET $12`,
+  total: `SELECT count(*)::int AS total ${RECORD_FROM} WHERE ${RECORD_FILTERS}`,
+  // $2 record type ('all'), $3 positive, $4 negative, $5 pending outcomes.
+  summary: `SELECT count(*)::int AS total,
+         count(*) FILTER (WHERE l.status IN ('draft', 'returned'))::int AS draft, count(*) FILTER (WHERE l.status = 'submitted')::int AS submitted,
+         count(*) FILTER (WHERE l.status = 'approved')::int AS approved, count(*) FILTER (WHERE l.status = 'published')::int AS published,
+         count(*) FILTER (WHERE r.outcome = ANY($3::text[]))::int AS positive, count(*) FILTER (WHERE r.outcome = ANY($4::text[]))::int AS negative,
+         count(*) FILTER (WHERE r.outcome = ANY($5::text[]))::int AS pending
+       ${RECORD_FROM} WHERE r.institute_id = $1 AND r.removed_at IS NULL AND ($2 = 'all' OR l.record_type = $2)`,
+  options: `SELECT
+         ARRAY(SELECT DISTINCT session_label FROM institute_record_lists WHERE institute_id = $1 ORDER BY session_label DESC LIMIT 50) AS sessions,
+         ARRAY(SELECT DISTINCT department FROM institute_records WHERE institute_id = $1 AND removed_at IS NULL AND department <> '' ORDER BY department LIMIT 100) AS departments,
+         ARRAY(SELECT DISTINCT category FROM institute_records WHERE institute_id = $1 AND removed_at IS NULL AND category <> '' ORDER BY category LIMIT 50) AS categories`,
+  lists: `SELECT ${LIST_COLUMNS}, ${RECORD_COUNT} AS record_count, e.exam_code
+       FROM institute_record_lists l LEFT JOIN institute_exams e ON e.id = l.exam_id AND e.institute_id = l.institute_id
+       WHERE l.institute_id = $1 AND ($2 = 'all' OR l.record_type = $2) AND ($3 = 'all' OR l.status = $3) AND ($4::text IS NULL OR l.title ILIKE $4)
+       ORDER BY l.updated_at DESC, l.id LIMIT $5 OFFSET $6`,
+  listsTotal: `SELECT count(*)::int AS total FROM institute_record_lists l
+       WHERE l.institute_id = $1 AND ($2 = 'all' OR l.record_type = $2) AND ($3 = 'all' OR l.status = $3) AND ($4::text IS NULL OR l.title ILIKE $4)`,
+  listCounts: `SELECT count(*) FILTER (WHERE status = 'draft')::int AS draft, count(*) FILTER (WHERE status = 'submitted')::int AS submitted,
+         count(*) FILTER (WHERE status = 'returned')::int AS returned, count(*) FILTER (WHERE status = 'approved')::int AS approved,
+         count(*) FILTER (WHERE status = 'published')::int AS published FROM institute_record_lists WHERE institute_id = $1`,
+  list: `SELECT ${LIST_COLUMNS}, ${RECORD_COUNT} AS record_count, e.exam_code FROM institute_record_lists l
+       LEFT JOIN institute_exams e ON e.id = l.exam_id AND e.institute_id = l.institute_id WHERE l.id = $1 AND l.institute_id = $2`,
+  lock: `SELECT ${LIST_COLUMNS} FROM institute_record_lists l WHERE l.id = $1 AND l.institute_id = $2 FOR UPDATE`,
+  insertList: `INSERT INTO institute_record_lists AS l (id, institute_id, record_type, title, session_label, department, exam_id, eligibility_criteria, description)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${LIST_COLUMNS}`,
+  updateList: `UPDATE institute_record_lists l SET title = $4, session_label = $5, department = $6, exam_id = $7, eligibility_criteria = $8, description = $9,
+         version = version + 1, updated_at = now()
+       WHERE l.id = $1 AND l.institute_id = $2 AND l.version = $3 AND l.status IN ('draft', 'returned') RETURNING ${LIST_COLUMNS}`,
+  bump: `UPDATE institute_record_lists l SET version = version + 1, updated_at = now() WHERE l.id = $1 AND l.institute_id = $2 RETURNING ${LIST_COLUMNS}`,
+  submit: `UPDATE institute_record_lists l SET status = 'submitted', version = version + 1, submitted_at = now(), submitted_merit_id = $4, updated_at = now()
+       WHERE l.id = $1 AND l.institute_id = $2 AND l.version = $3 AND l.status IN ('draft', 'returned') RETURNING ${LIST_COLUMNS}`,
+  withdraw: `UPDATE institute_record_lists l SET status = 'draft', version = version + 1, submitted_merit_id = NULL, updated_at = now()
+       WHERE l.id = $1 AND l.institute_id = $2 AND l.version = $3 AND l.status = 'submitted' RETURNING ${LIST_COLUMNS}`,
+  records: `SELECT ${RECORD_COLUMNS} FROM institute_records r WHERE r.list_id = $1 AND r.institute_id = $2 AND r.removed_at IS NULL ORDER BY r.created_at, r.id LIMIT 5000`,
+  identities: `SELECT lower(student_id) AS student_id, lower(application_id) AS application_id, lower(roll_number) AS roll_number
+       FROM institute_records WHERE list_id = $1 AND institute_id = $2 AND removed_at IS NULL`,
+  insertRecord: `INSERT INTO institute_records (id, institute_id, list_id, candidate_name, student_id, application_id, roll_number, department, category, outcome, remarks,
+         marks, max_marks, percentage, score, grade, selection_priority, selection_category, amount, award_title, position_text, certificate_number, organization, result_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id`,
+  updateRecord: `UPDATE institute_records SET candidate_name = $5, student_id = $6, application_id = $7, roll_number = $8, department = $9, category = $10, outcome = $11, remarks = $12,
+         marks = $13, max_marks = $14, percentage = $15, score = $16, grade = $17, selection_priority = $18, selection_category = $19, amount = $20, award_title = $21,
+         position_text = $22, certificate_number = $23, organization = $24, result_date = $25, version = version + 1, updated_at = now()
+       WHERE id = $1 AND list_id = $2 AND institute_id = $3 AND version = $4 AND removed_at IS NULL RETURNING id, version`,
+  removeRecords: `UPDATE institute_records SET removed_at = now(), version = version + 1, updated_at = now()
+       WHERE list_id = $1 AND institute_id = $2 AND id = ANY($3::text[]) AND removed_at IS NULL RETURNING id`,
+  meritSource: `SELECT r.id, r.candidate_name, r.student_id, r.application_id, r.category, r.marks::float8 AS marks, r.percentage::float8 AS percentage,
+         r.score::float8 AS score, r.selection_priority::float8 AS selection_priority
+       FROM institute_records r WHERE r.list_id = $1 AND r.institute_id = $2 AND r.removed_at IS NULL AND ($3::text IS NULL OR r.category = $3)`,
+  nextMerit: 'SELECT COALESCE(max(version), 0)::int + 1 AS next FROM institute_record_merit_lists WHERE list_id = $1 AND institute_id = $2',
+  insertMerit: `INSERT INTO institute_record_merit_lists (id, institute_id, list_id, version, criterion, category_filter, list_version, entries_json, unranked_json, ranked_count, tie_groups)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11) RETURNING id, version, criterion, category_filter, list_version, ranked_count, tie_groups, created_at`,
+  merits: `SELECT id, version, criterion, category_filter, list_version, ranked_count, tie_groups, jsonb_array_length(unranked_json) AS unranked_count, created_at
+       FROM institute_record_merit_lists WHERE list_id = $1 AND institute_id = $2 ORDER BY version DESC LIMIT 50`,
+  merit: `SELECT id, version, criterion, category_filter, list_version, entries_json, unranked_json, ranked_count, tie_groups, created_at
+       FROM institute_record_merit_lists WHERE id = $1 AND list_id = $2 AND institute_id = $3`,
+  event: `INSERT INTO institute_record_list_events (id, institute_id, list_id, action, actor_role, from_status, to_status, record_count, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+  events: `SELECT ev.id, ev.list_id, ev.action, ev.actor_role, ev.from_status, ev.to_status, ev.record_count, ev.detail, ev.created_at, l.title AS list_title, l.record_type
+       FROM institute_record_list_events ev JOIN institute_record_lists l ON l.id = ev.list_id AND l.institute_id = ev.institute_id
+       WHERE ev.institute_id = $1 AND ($2::text IS NULL OR ev.list_id = $2) ORDER BY ev.created_at DESC, ev.id LIMIT $3 OFFSET $4`,
+  eventsTotal: 'SELECT count(*)::int AS total FROM institute_record_list_events WHERE institute_id = $1 AND ($2::text IS NULL OR list_id = $2)',
+  // Reports. $2 positive, $3 negative, $4 pending outcomes.
+  reportByType: `SELECT l.record_type, count(*)::int AS total, count(*) FILTER (WHERE r.outcome = ANY($2::text[]))::int AS positive,
+         count(*) FILTER (WHERE r.outcome = ANY($3::text[]))::int AS negative, count(*) FILTER (WHERE r.outcome = ANY($4::text[]))::int AS pending,
+         COALESCE(sum(r.amount) FILTER (WHERE r.outcome = ANY($2::text[])), 0)::text AS amount
+       ${RECORD_FROM} WHERE r.institute_id = $1 AND r.removed_at IS NULL GROUP BY l.record_type ORDER BY l.record_type`,
+  reportBySession: `SELECT l.session_label, count(*)::int AS total, count(*) FILTER (WHERE r.outcome = ANY($2::text[]))::int AS positive
+       ${RECORD_FROM} WHERE r.institute_id = $1 AND r.removed_at IS NULL GROUP BY l.session_label ORDER BY l.session_label DESC LIMIT 20`,
+  reportByDepartment: `SELECT COALESCE(NULLIF(r.department, ''), '(not given)') AS department, count(*)::int AS total, count(*) FILTER (WHERE r.outcome = ANY($2::text[]))::int AS positive
+       ${RECORD_FROM} WHERE r.institute_id = $1 AND r.removed_at IS NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 20`,
+  reportMerit: `SELECT count(*)::int AS snapshots, count(DISTINCT list_id)::int AS lists FROM institute_record_merit_lists WHERE institute_id = $1`,
+});
+
+export const RECORD_EVENT_LABEL_KEYS = ['created', 'edited', 'record_added', 'record_edited', 'records_removed', 'imported', 'merit_generated', 'submitted', 'withdrawn', 'approved', 'returned', 'published', 'exported'] as const;
+
+/** Values for insertRecord ($4…$24) / updateRecord ($5…$25) in column order. */
+export function recordColumnValues(v: RecordValue): unknown[] {
+  return [v.candidateName, v.studentId, v.applicationId, v.rollNumber, v.department, v.category, v.outcome, v.remarks, v.marks, v.maxMarks, v.percentage, v.score,
+    v.grade, v.selectionPriority, v.selectionCategory, v.amount, v.awardTitle, v.position, v.certificateNumber, v.organization, v.resultDate];
+}
+const recordBodySchema = z.object(Object.fromEntries(RECORD_INPUT_KEYS.map((key) => [key, z.union([z.string().max(1000), z.number()]).optional()])) as Record<string, z.ZodOptional<z.ZodUnion<[z.ZodString, z.ZodNumber]>>>);
+export const recordCreateSchema = recordBodySchema.strict();
+export const recordEditSchema = recordBodySchema.extend({ expectedVersion: z.number().int().min(1) }).strict();
+const DUPLICATE_MESSAGE: Readonly<Record<string, string>> = {
+  institute_records_student_uidx: 'Another record in this list has the same Student ID.',
+  institute_records_application_uidx: 'Another record in this list has the same Application ID.',
+  institute_records_roll_uidx: 'Another record in this list has the same roll number.',
+  institute_record_lists_name_uidx: 'You already have a list of this type with this name for the session.',
+};
+const constraintOf = (error: unknown) => (typeof error === 'object' && error !== null && 'constraint' in error ? String((error as { constraint: unknown }).constraint) : '');
+/** Marks import rows whose Student ID, Application ID or roll number is already in the list. */
+export function markExistingRecords(rows: Array<{ row: number; value: RecordValue | null }>, existing: ReadonlySet<string>, issues: RecordImportIssue[]): void {
+  for (const entry of rows) {
+    if (entry.value && recordIdentityKeys(entry.value).some((key) => existing.has(key))) {
+      issues.push({ row: entry.row, column: '', message: 'A record with this Student ID, Application ID or roll number is already in the list.' });
+      entry.value = null;
+    }
+  }
+  issues.sort((a, b) => a.row - b.row);
+}
+
+/** Exam Attendance Management. A mark is permanent; a candidate's current status is their latest mark per exam. */
+export const MAIN_CENTRE = 'Main Center';
+export const ATTENDANCE_SESSIONS = ['Morning', 'Afternoon', 'Evening'] as const;
+export const ATTENDANCE_STATUSES = ['present', 'absent', 'late', 'exception'] as const;
+/** "2025-26" → the Indian academic year 1 April 2025 to 31 March 2026 (IST), as [from, to) ISO dates. */
+export function academicYearRange(label: string): [string, string] | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(label);
+  if (!match) return null;
+  const start = Number(match[1]);
+  if ((start + 1) % 100 !== Number(match[2]) || start < 2000 || start > 2100) return null;
+  return [`${start}-04-01`, `${start + 1}-04-01`];
+}
+export const attendanceFilterSchema = z.object({
+  examId: z.string().uuid().optional(),
+  academicYear: z.string().regex(/^\d{4}-\d{2}$/).refine((value) => academicYearRange(value) !== null, 'Academic year must look like 2025-26.').optional(),
+}).strict();
+const CURRENT_MARKS = `SELECT DISTINCT ON (a.exam_id, a.roll_number) a.*
+       FROM institute_attendance_logs a
+       WHERE a.institute_id = $1 AND ($2::text IS NULL OR a.exam_id = $2)
+         AND ($3::date IS NULL OR a.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Kolkata'))
+         AND ($4::date IS NULL OR a.created_at < ($4::date::timestamp AT TIME ZONE 'Asia/Kolkata'))
+       ORDER BY a.exam_id, a.roll_number, a.created_at DESC, a.id DESC`;
+const ATTENDED = "count(*) FILTER (WHERE status IN ('present', 'late'))";
+export const ATTENDANCE_SQL = Object.freeze({
+  // $1 institute, $2 exam or null, $3 / $4 academic-year bounds or null.
+  totals: `SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'present')::int AS present, count(*) FILTER (WHERE status = 'absent')::int AS absent,
+         count(*) FILTER (WHERE status = 'late')::int AS late, count(*) FILTER (WHERE status = 'exception')::int AS exception, ${ATTENDED}::int AS attended
+       FROM (${CURRENT_MARKS}) c`,
+  trend: `SELECT to_char(created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS month, count(*)::int AS total, ${ATTENDED}::int AS attended
+       FROM (${CURRENT_MARKS}) c GROUP BY 1 ORDER BY 1 DESC LIMIT 12`,
+  byCentre: `SELECT COALESCE(NULLIF(center_name, ''), 'Not recorded') AS name, count(*)::int AS total, ${ATTENDED}::int AS attended
+       FROM (${CURRENT_MARKS}) c GROUP BY 1 ORDER BY 2 DESC LIMIT 12`,
+  bySession: `SELECT COALESCE(NULLIF(session_name, ''), 'Not recorded') AS name, count(*)::int AS total, ${ATTENDED}::int AS attended
+       FROM (${CURRENT_MARKS}) c GROUP BY 1 ORDER BY 1`,
+  byExam: `SELECT e.id, e.exam_code, e.title, e.lifecycle_status,
+         (SELECT count(*) FROM institute_hall_tickets h WHERE h.exam_id = e.id AND h.institute_id = e.institute_id AND h.release_status <> 'revoked')::int AS registered,
+         count(c.id)::int AS total, count(c.id) FILTER (WHERE c.status = 'present')::int AS present, count(c.id) FILTER (WHERE c.status = 'absent')::int AS absent,
+         count(c.id) FILTER (WHERE c.status = 'late')::int AS late, count(c.id) FILTER (WHERE c.status = 'exception')::int AS exception,
+         count(c.id) FILTER (WHERE c.status IN ('present', 'late'))::int AS attended
+       FROM (${CURRENT_MARKS}) c JOIN institute_exams e ON e.id = c.exam_id AND e.institute_id = c.institute_id
+       GROUP BY e.id ORDER BY max(c.created_at) DESC LIMIT 20`,
+  recent: `SELECT a.id, a.roll_number, a.candidate_name, a.center_name, a.session_name, a.status, a.reason, a.created_at, e.exam_code
+       FROM institute_attendance_logs a LEFT JOIN institute_exams e ON e.id = a.exam_id AND e.institute_id = a.institute_id
+       WHERE a.institute_id = $1 AND ($2::text IS NULL OR a.exam_id = $2) ORDER BY a.created_at DESC, a.id DESC LIMIT 6`,
+  years: `SELECT DISTINCT CASE WHEN extract(month FROM created_at AT TIME ZONE 'Asia/Kolkata') >= 4 THEN extract(year FROM created_at AT TIME ZONE 'Asia/Kolkata')::int
+         ELSE extract(year FROM created_at AT TIME ZONE 'Asia/Kolkata')::int - 1 END AS start_year FROM institute_attendance_logs WHERE institute_id = $1 ORDER BY 1 DESC LIMIT 10`,
+  // $5 view ('current' | 'history'), $6 search pattern, $7 status, $8 centre, $9 session.
+  records: `WITH marks AS (
+         SELECT a.*, (a.id = first_value(a.id) OVER (PARTITION BY a.exam_id, a.roll_number ORDER BY a.created_at DESC, a.id DESC)) AS is_current
+         FROM institute_attendance_logs a
+         WHERE a.institute_id = $1 AND ($2::text IS NULL OR a.exam_id = $2)
+           AND ($3::date IS NULL OR a.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Kolkata'))
+           AND ($4::date IS NULL OR a.created_at < ($4::date::timestamp AT TIME ZONE 'Asia/Kolkata')))
+       SELECT m.id, m.exam_id, e.exam_code, e.title AS exam_title, m.roll_number, m.candidate_name, m.center_name, m.session_name, m.status, m.source, m.reason, m.created_at, m.is_current
+       FROM marks m LEFT JOIN institute_exams e ON e.id = m.exam_id AND e.institute_id = m.institute_id
+       WHERE ($5 = 'history' OR m.is_current) AND ($6::text IS NULL OR m.roll_number ILIKE $6 OR m.candidate_name ILIKE $6)
+         AND ($7 = 'all' OR m.status = $7) AND ($8::text IS NULL OR m.center_name = $8) AND ($9::text IS NULL OR m.session_name = $9)
+       ORDER BY m.created_at DESC, m.id DESC LIMIT $10 OFFSET $11`,
+  recordsTotal: `WITH marks AS (
+         SELECT a.*, (a.id = first_value(a.id) OVER (PARTITION BY a.exam_id, a.roll_number ORDER BY a.created_at DESC, a.id DESC)) AS is_current
+         FROM institute_attendance_logs a
+         WHERE a.institute_id = $1 AND ($2::text IS NULL OR a.exam_id = $2)
+           AND ($3::date IS NULL OR a.created_at >= ($3::date::timestamp AT TIME ZONE 'Asia/Kolkata'))
+           AND ($4::date IS NULL OR a.created_at < ($4::date::timestamp AT TIME ZONE 'Asia/Kolkata')))
+       SELECT count(*)::int AS total FROM marks m
+       WHERE ($5 = 'history' OR m.is_current) AND ($6::text IS NULL OR m.roll_number ILIKE $6 OR m.candidate_name ILIKE $6)
+         AND ($7 = 'all' OR m.status = $7) AND ($8::text IS NULL OR m.center_name = $8) AND ($9::text IS NULL OR m.session_name = $9)`,
+  ticket: `SELECT roll_number, candidate_name, center_name, release_status FROM institute_hall_tickets
+       WHERE institute_id = $1 AND exam_id = $2 AND roll_number = $3 AND release_status <> 'revoked'`,
+  ticketCount: "SELECT count(*)::int AS n FROM institute_hall_tickets WHERE institute_id = $1 AND exam_id = $2 AND release_status <> 'revoked'",
+  current: `SELECT id, status, center_name, session_name, reason, created_at FROM institute_attendance_logs
+       WHERE institute_id = $1 AND exam_id = $2 AND roll_number = $3 ORDER BY created_at DESC, id DESC LIMIT 1`,
+  centres: "SELECT name, code, city FROM institute_branches WHERE institute_id = $1 AND status = 'active' ORDER BY name LIMIT 200",
+  exam: 'SELECT id, exam_code, lifecycle_status FROM institute_exams WHERE id = $1 AND institute_id = $2',
+  lock: "SELECT pg_advisory_xact_lock(hashtext('attendance:' || $1 || ':' || $2 || ':' || $3))",
+  insert: `INSERT INTO institute_attendance_logs (id, institute_id, exam_id, roll_number, candidate_name, center_name, session_name, status, source, reason, actor_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'manual', $9, $2) RETURNING *`,
+  export: `SELECT c.roll_number, c.candidate_name, e.exam_code, c.center_name, c.session_name, c.status, c.reason, c.created_at
+       FROM (${CURRENT_MARKS}) c LEFT JOIN institute_exams e ON e.id = c.exam_id AND e.institute_id = c.institute_id ORDER BY e.exam_code NULLS LAST, c.roll_number LIMIT 20000`,
+});
+export const attendanceMarkSchema = z.object({
+  examId: z.string().uuid(),
+  rollNumber: z.string().trim().min(2).max(60).regex(/^[A-Za-z0-9/._-]+$/, 'Roll number: letters, digits, / . _ or - only.').transform((value) => value.toUpperCase()),
+  candidateName: z.string().trim().min(2).max(120),
+  centerName: z.string().trim().min(2).max(150),
+  sessionName: z.enum(ATTENDANCE_SESSIONS),
+  status: z.enum(ATTENDANCE_STATUSES),
+  // Only manual marks can come from an Institute: no QR scanner or import pipeline exists (2026-11-28).
+  source: z.literal('manual').default('manual'),
+  reason: z.string().trim().max(500).default(''),
+}).strict();
+
 export const BULK_QUESTION_MOVES = Object.freeze({
   submit: { to: 'in_review', from: ['draft'] },
   withdraw: { to: 'draft', from: ['in_review'] },
@@ -1027,7 +1277,7 @@ async function auditedQuery(request: Request, sql: string, values: unknown[], de
 }
 
 /** D-02: an Institute's attempt to approve, publish or release, recorded as denied on its own transaction. */
-async function auditPublicationRefused(request: Request, target: 'exam' | 'result' | 'admit_card' | 'question', requestedStatus: string, resourceId: string | null): Promise<void> {
+async function auditPublicationRefused(request: Request, target: 'exam' | 'result' | 'admit_card' | 'question' | 'record_list', requestedStatus: string, resourceId: string | null): Promise<void> {
   await recordRefusedAuditEvent(pool, {
     action: 'workspace_publication.refused', actor: auditActor(request), outcome: 'denied', reasonCode: 'publication_requires_super_admin',
     organizationId: instituteIdOf(request), resourceId, metadata: { target, requested_status: requestedStatus },
@@ -2602,6 +2852,393 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
+  // Results & Records (universal module). D-02: Institutes prepare and submit record lists; ELTNOY Super Admins
+  // approve, return or publish them (server/instituteWorkspaceAdmin.ts). Records change only while their list is a
+  // draft or returned (also enforced by a trigger). Every write is audited with counts and statuses only.
+  type Outcome_ = { status: number; body: Record<string, unknown> };
+  const listEvent = (client: import('pg').PoolClient, instituteId: string, listId: string, action: string, from: string, to: string, count: number, detail = '') =>
+    client.query(RECORD_SQL.event, [randomUUID(), instituteId, listId, action, 'institute', from, to, count, detail.slice(0, 500)]);
+  const positiveArgs = () => [[...POSITIVE_OUTCOMES], [...NEGATIVE_OUTCOMES], [...PENDING_OUTCOMES]];
+  /** Locks an editable list of this Institute inside a transaction, or says why it cannot change. */
+  const lockEditableList = async (client: import('pg').PoolClient, listId: string, instituteId: string): Promise<{ list: Record<string, unknown> } | Outcome_> => {
+    const { rows } = await client.query(RECORD_SQL.lock, [listId, instituteId]);
+    if (!rows[0]) return { status: 404, body: { error: 'Record list not found.' } };
+    if (!['draft', 'returned'].includes(String(rows[0].status))) return { status: 409, body: { error: 'This list is with ELTNOY or published. Records can change only while it is a draft or returned for correction.', code: 'LIST_LOCKED' } };
+    return { list: rows[0] };
+  };
+
+  router.get('/center/records/summary', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ recordType: z.union([z.literal('all'), z.enum(RECORD_TYPES)]).default('all') }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const [summary, lists, options] = await Promise.all([
+      pool.query(RECORD_SQL.summary, [instituteId, parsed.data.recordType, ...positiveArgs()]),
+      pool.query(RECORD_SQL.listCounts, [instituteId]),
+      pool.query(RECORD_SQL.options, [instituteId]),
+    ]);
+    response.json({ summary: summary.rows[0], lists: lists.rows[0], options: options.rows[0] });
+  }));
+
+  router.get('/center/records', ...guards, asyncRoute(async (request, response) => {
+    const parsed = recordSearchSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const values = recordSearchValues(instituteIdOf(request), q);
+    const [rows, total] = await Promise.all([pool.query(RECORD_SQL.page, [...values, q.pageSize, (q.page - 1) * q.pageSize]), pool.query(RECORD_SQL.total, values)]);
+    response.json({ records: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize });
+  }));
+
+  router.get('/center/records/import-template', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ type: z.enum(RECORD_TYPES) }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const workbook = new ExcelJS.Workbook();
+    addWorkbookSheet(workbook, RECORD_IMPORT_SHEET, importColumnsFor(parsed.data.type));
+    addWorkbookSheet(workbook, 'Instructions', ['column', 'what to enter'], recordImportHelp(parsed.data.type).map(([column, text]) => ({ column, 'what to enter': text })));
+    const buffer = await workbook.xlsx.writeBuffer();
+    response.type(WORKBOOK_MIME_TYPE);
+    response.setHeader('Content-Disposition', `attachment; filename="eltnoy-${parsed.data.type.replace(/_/g, '-')}-template.xlsx"`);
+    response.setHeader('Cache-Control', 'no-store');
+    response.send(Buffer.from(buffer));
+  }));
+
+  router.get('/center/records/history', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ listId: z.string().uuid().optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const [rows, total] = await Promise.all([
+      pool.query(RECORD_SQL.events, [instituteId, parsed.data.listId ?? null, 20, (parsed.data.page - 1) * 20]),
+      pool.query(RECORD_SQL.eventsTotal, [instituteId, parsed.data.listId ?? null]),
+    ]);
+    response.json({ events: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: 20 });
+  }));
+
+  router.get('/center/records/reports', ...guards, asyncRoute(async (request, response) => {
+    if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'This report takes no filters.' }); return; }
+    const instituteId = instituteIdOf(request);
+    const [positive, negative, pending] = positiveArgs();
+    const [byType, bySession, byDepartment, merit, lists] = await Promise.all([
+      pool.query(RECORD_SQL.reportByType, [instituteId, positive, negative, pending]),
+      pool.query(RECORD_SQL.reportBySession, [instituteId, positive]),
+      pool.query(RECORD_SQL.reportByDepartment, [instituteId, positive]),
+      pool.query(RECORD_SQL.reportMerit, [instituteId]),
+      pool.query(RECORD_SQL.listCounts, [instituteId]),
+    ]);
+    response.json({ byType: byType.rows, bySession: bySession.rows, byDepartment: byDepartment.rows, merit: merit.rows[0], lists: lists.rows[0] });
+  }));
+
+  router.get('/center/record-lists', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({
+      recordType: z.union([z.literal('all'), z.enum(RECORD_TYPES)]).default('all'),
+      status: z.enum(['all', 'draft', 'submitted', 'returned', 'approved', 'published']).default('all'),
+      search: z.string().trim().max(100).default(''),
+      page: z.coerce.number().int().min(1).max(10_000).default(1),
+      pageSize: z.coerce.number().int().refine((value) => [10, 50].includes(value), 'Page size must be 10 or 50.').default(10),
+    }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const filters = [instituteIdOf(request), q.recordType, q.status, q.search ? `%${likeEscape(q.search)}%` : null];
+    const [rows, total] = await Promise.all([pool.query(RECORD_SQL.lists, [...filters, q.pageSize, (q.page - 1) * q.pageSize]), pool.query(RECORD_SQL.listsTotal, filters)]);
+    response.json({ lists: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize });
+  }));
+
+  router.post('/center/record-lists', ...guards, asyncRoute(async (request, response) => {
+    const parsed = recordListBodySchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const instituteId = instituteIdOf(request);
+    if (d.examId && d.recordType !== 'examination_result') { response.status(400).json({ error: 'Only an examination result list can be linked to an examination.' }); return; }
+    if (!(await ownsRow('exam', d.examId, instituteId))) { sendNotFound(response, 'Examination'); return; }
+    try {
+      const list = await withTransaction(async (client) => {
+        const { rows } = await client.query(RECORD_SQL.insertList, [randomUUID(), instituteId, d.recordType, d.title, d.session, d.department, d.examId, d.eligibilityCriteria, d.description]);
+        await listEvent(client, instituteId, String(rows[0].id), 'created', '', 'draft', 0);
+        await auditWorkspace(client, request, { action: 'workspace_record_list.created', resourceId: String(rows[0].id), metadata: { record_type: d.recordType } });
+        return rows[0];
+      });
+      response.status(201).json({ list });
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: DUPLICATE_MESSAGE[constraintOf(error)] ?? 'This list already exists.', code: 'DUPLICATE_LIST' }); return; }
+      throw error;
+    }
+  }));
+
+  router.get('/center/record-lists/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows } = await pool.query(RECORD_SQL.list, [request.params.id, instituteId]);
+    if (!rows[0]) { sendNotFound(response, 'Record list'); return; }
+    const [merits, events] = await Promise.all([pool.query(RECORD_SQL.merits, [request.params.id, instituteId]), pool.query(RECORD_SQL.events, [instituteId, request.params.id, 50, 0])]);
+    response.json({ list: rows[0], merits: merits.rows, events: events.rows });
+  }));
+
+  router.patch('/center/record-lists/:id', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    const parsed = recordListBodySchema.omit({ recordType: true }).extend({ expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const instituteId = instituteIdOf(request);
+    if (!(await ownsRow('exam', d.examId, instituteId))) { sendNotFound(response, 'Examination'); return; }
+    try {
+      const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+        const { rows: current } = await client.query(RECORD_SQL.lock, [request.params.id, instituteId]);
+        if (!current[0]) return { status: 404, body: { error: 'Record list not found.' } };
+        if (d.examId && current[0].record_type !== 'examination_result') return { status: 400, body: { error: 'Only an examination result list can be linked to an examination.' } };
+        const { rows } = await client.query(RECORD_SQL.updateList, [request.params.id, instituteId, d.expectedVersion, d.title, d.session, d.department, d.examId, d.eligibilityCriteria, d.description]);
+        if (!rows[0]) return { status: 409, body: { error: 'This list changed or is with ELTNOY. Reload it and try again.', code: 'LIST_CHANGED' } };
+        await listEvent(client, instituteId, request.params.id, 'edited', String(rows[0].status), String(rows[0].status), 0);
+        await auditWorkspace(client, request, { action: 'workspace_record_list.edited', resourceId: request.params.id, metadata: { version: Number(rows[0].version) } });
+        return { status: 200, body: { list: rows[0] } };
+      });
+      response.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: DUPLICATE_MESSAGE[constraintOf(error)] ?? 'This list already exists.', code: 'DUPLICATE_LIST' }); return; }
+      throw error;
+    }
+  }));
+
+  router.post('/center/record-lists/:id/records', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    const parsed = recordCreateSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    try {
+      const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+        const locked = await lockEditableList(client, request.params.id, instituteId);
+        if (!('list' in locked)) return locked;
+        const checked = checkRecordInput(locked.list.record_type as RecordType, parsed.data);
+        if (!checked.value) return { status: 400, body: { error: checked.issues[0].message, issues: checked.issues } };
+        const { rows } = await client.query(RECORD_SQL.insertRecord, [randomUUID(), instituteId, request.params.id, ...recordColumnValues(checked.value)]);
+        const { rows: list } = await client.query(RECORD_SQL.bump, [request.params.id, instituteId]);
+        await listEvent(client, instituteId, request.params.id, 'record_added', String(list[0].status), String(list[0].status), 1);
+        await auditWorkspace(client, request, { action: 'workspace_record_list.records_changed', resourceId: request.params.id, metadata: { change: 'added', row_count: 1 } });
+        return { status: 201, body: { recordId: rows[0].id, list: list[0] } };
+      });
+      response.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: DUPLICATE_MESSAGE[constraintOf(error)] ?? 'This record is already in the list.', code: 'DUPLICATE_RECORD' }); return; }
+      throw error;
+    }
+  }));
+
+  router.patch('/center/record-lists/:id/records/:recordId', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.recordId).success) { sendNotFound(response, 'Record'); return; }
+    const parsed = recordEditSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const { expectedVersion, ...input } = parsed.data;
+    const instituteId = instituteIdOf(request);
+    try {
+      const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+        const locked = await lockEditableList(client, request.params.id, instituteId);
+        if (!('list' in locked)) return locked;
+        const checked = checkRecordInput(locked.list.record_type as RecordType, input);
+        if (!checked.value) return { status: 400, body: { error: checked.issues[0].message, issues: checked.issues } };
+        const { rows } = await client.query(RECORD_SQL.updateRecord, [request.params.recordId, request.params.id, instituteId, expectedVersion, ...recordColumnValues(checked.value)]);
+        if (!rows[0]) return { status: 409, body: { error: 'This record changed or was removed. Reload it and edit again.', code: 'RECORD_CHANGED' } };
+        const { rows: list } = await client.query(RECORD_SQL.bump, [request.params.id, instituteId]);
+        await listEvent(client, instituteId, request.params.id, 'record_edited', String(list[0].status), String(list[0].status), 1);
+        await auditWorkspace(client, request, { action: 'workspace_record_list.records_changed', resourceId: request.params.id, metadata: { change: 'edited', row_count: 1 } });
+        return { status: 200, body: { record: rows[0], list: list[0] } };
+      });
+      response.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: DUPLICATE_MESSAGE[constraintOf(error)] ?? 'This record is already in the list.', code: 'DUPLICATE_RECORD' }); return; }
+      throw error;
+    }
+  }));
+
+  router.post('/center/record-lists/:id/records/remove', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    const parsed = z.object({ recordIds: z.array(z.string().uuid()).min(1).max(500).refine((ids) => new Set(ids).size === ids.length, 'A record is listed twice.') }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+      const locked = await lockEditableList(client, request.params.id, instituteId);
+      if (!('list' in locked)) return locked;
+      const { rows } = await client.query(RECORD_SQL.removeRecords, [request.params.id, instituteId, parsed.data.recordIds]);
+      if (rows.length !== parsed.data.recordIds.length) throw new RecordsChangedError();
+      const { rows: list } = await client.query(RECORD_SQL.bump, [request.params.id, instituteId]);
+      await listEvent(client, instituteId, request.params.id, 'records_removed', String(list[0].status), String(list[0].status), rows.length);
+      await auditWorkspace(client, request, { action: 'workspace_record_list.records_changed', resourceId: request.params.id, metadata: { change: 'removed', row_count: rows.length } });
+      return { status: 200, body: { removed: rows.length, list: list[0] } };
+    }).catch((error) => { if (error instanceof RecordsChangedError) return { status: 409, body: { error: 'Some of these records were already removed. Nothing was changed; reload the list.', code: 'RECORDS_CHANGED' } }; throw error; });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  // Bulk import. "check" never writes. "save" imports every row, or, only when validOnly=1 is sent after the
+  // Institute confirmed it, just the valid rows; the skipped rows are reported and counted in the history.
+  const recordImportBody = express.raw({ type: [WORKBOOK_MIME_TYPE, 'text/csv'], limit: '5mb' });
+  router.post('/center/record-lists/:id/import', ...guards, recordImportBody, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    const parsed = z.object({
+      mode: z.enum(['check', 'save']), source: z.enum(['csv', 'xlsx']),
+      fileName: z.string().trim().max(120).regex(/^[^\\/<>:"|?*\u0000-\u001f]*$/, 'The file name has characters that are not allowed.').default(''),
+      validOnly: z.enum(['0', '1']).default('0'),
+    }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const xlsx = q.source === 'xlsx';
+    if (!Buffer.isBuffer(request.body) || request.body.length === 0 || !request.is(xlsx ? WORKBOOK_MIME_TYPE : 'text/csv')) {
+      response.status(400).json({ error: xlsx ? 'Upload an Excel (.xlsx) file made from the template.' : 'Upload a CSV file made from the template.' });
+      return;
+    }
+    const instituteId = instituteIdOf(request);
+    const { rows: lists } = await pool.query(RECORD_SQL.list, [request.params.id, instituteId]);
+    if (!lists[0]) { sendNotFound(response, 'Record list'); return; }
+    let table: string[][];
+    try {
+      table = xlsx ? await readWorkbookTable(request.body, RECORD_IMPORT_SHEET, RECORD_IMPORT_MAX_ROWS) : parseCsv(new TextDecoder('utf-8', { fatal: true }).decode(request.body));
+    } catch (error) {
+      response.status(400).json({ error: error instanceof TypeError ? 'Save the CSV file as UTF-8 and try again.' : error instanceof Error ? error.message : 'The file could not be read.' });
+      return;
+    }
+    const type = lists[0].record_type as RecordType;
+    const check = checkRecordTable(type, table);
+    if (check.fileError) { response.status(400).json({ error: check.fileError }); return; }
+    const existingKeys = async (client: { query: typeof pool.query }) => {
+      const { rows } = await client.query(RECORD_SQL.identities, [request.params.id, instituteId]);
+      return new Set(rows.flatMap((row) => [row.student_id && `s:${row.student_id}`, row.application_id && `a:${row.application_id}`, row.roll_number && `r:${row.roll_number}`].filter(Boolean) as string[]));
+    };
+    const issues = [...check.issues];
+    markExistingRecords(check.rows, await existingKeys(pool), issues);
+    const valid = check.rows.filter((entry) => entry.value);
+    const invalidRows = new Set(issues.map((issue) => issue.row)).size;
+    if (q.mode === 'check') {
+      response.json({ total: check.rows.length, valid: valid.length, invalidRows, issueCount: issues.length, issues: issues.slice(0, 1000), preview: valid.slice(0, 5).map((entry) => ({ row: entry.row, name: entry.value!.candidateName, outcome: entry.value!.outcome })) });
+      return;
+    }
+    if (issues.length > 0 && q.validOnly !== '1') {
+      response.status(422).json({ error: `${invalidRows} row${invalidRows === 1 ? ' has' : 's have'} problems. Correct them, or confirm importing only the ${valid.length} valid row${valid.length === 1 ? '' : 's'}.`, code: 'IMPORT_HAS_ERRORS', issueCount: issues.length, issues: issues.slice(0, 1000) });
+      return;
+    }
+    if (valid.length === 0) { response.status(422).json({ error: 'No row is valid. Nothing was imported.', code: 'IMPORT_HAS_ERRORS', issueCount: issues.length, issues: issues.slice(0, 1000) }); return; }
+    try {
+      const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+        const locked = await lockEditableList(client, request.params.id, instituteId);
+        if (!('list' in locked)) return locked;
+        const again = await existingKeys(client as unknown as { query: typeof pool.query });
+        if (valid.some((entry) => recordIdentityKeys(entry.value!).some((key) => again.has(key)))) return { status: 409, body: { error: 'Records were added to this list meanwhile. Check the file again.', code: 'IMPORT_CHANGED' } };
+        for (const entry of valid) await client.query(RECORD_SQL.insertRecord, [randomUUID(), instituteId, request.params.id, ...recordColumnValues(entry.value!)]);
+        const { rows: list } = await client.query(RECORD_SQL.bump, [request.params.id, instituteId]);
+        const skipped = check.rows.length - valid.length;
+        await listEvent(client, instituteId, request.params.id, 'imported', String(list[0].status), String(list[0].status), valid.length, `${q.source.toUpperCase()}${q.fileName ? ` ${q.fileName}` : ''}: ${valid.length} imported${skipped ? `, ${skipped} skipped with problems` : ''}`);
+        await auditWorkspace(client, request, { action: 'workspace_record_list.records_changed', resourceId: request.params.id, metadata: { change: 'imported', row_count: valid.length, skipped_count: skipped } });
+        return { status: 201, body: { imported: valid.length, skipped, list: list[0], issues: issues.slice(0, 1000) } };
+      });
+      response.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      if (isUniqueViolation(error)) { response.status(409).json({ error: 'Records were added to this list meanwhile. Check the file again.', code: 'IMPORT_CHANGED' }); return; }
+      throw error;
+    }
+  }));
+
+  // Merit order: by one criterion the type records; ties stay unresolved groups (ML-1, ML-2 are open). Each
+  // generation is an append-only version tied to the list version it was made from.
+  router.post('/center/record-lists/:id/merit', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    const parsed = z.object({ criterion: z.enum(['marks', 'percentage', 'score', 'selection_priority']), category: z.string().trim().max(40).default(''), expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const instituteId = instituteIdOf(request);
+    const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+      const locked = await lockEditableList(client, request.params.id, instituteId);
+      if (!('list' in locked)) return locked;
+      const list = locked.list;
+      if (Number(list.version) !== d.expectedVersion) return { status: 409, body: { error: 'The list changed since you opened it. Reload it and try again.', code: 'LIST_CHANGED' } };
+      if (!meritCriteriaFor(list.record_type as RecordType).includes(d.criterion as MeritCriterion)) return { status: 400, body: { error: 'This record type does not record that value, so it cannot be ordered by it.', code: 'CRITERION_NOT_RECORDED' } };
+      const { rows } = await client.query(RECORD_SQL.meritSource, [request.params.id, instituteId, d.category || null]);
+      if (rows.length === 0) return { status: 400, body: { error: d.category ? `No records in category ${d.category}.` : 'This list has no records yet.', code: 'NO_RECORDS' } };
+      const ordered = orderForMerit(rows.map((row) => ({ id: String(row.id), name: String(row.candidate_name), value: row[d.criterion] === null ? null : Number(row[d.criterion]) })), d.criterion as MeritCriterion);
+      if (ordered.entries.length === 0) return { status: 400, body: { error: 'No record has a value for this criterion, so nothing can be ordered.', code: 'NOTHING_TO_RANK' } };
+      const byId = new Map(rows.map((row) => [String(row.id), row]));
+      const entries = ordered.entries.map((entry) => { const row = byId.get(entry.id)!; return { ...entry, studentId: String(row.student_id), applicationId: String(row.application_id), category: String(row.category) }; });
+      const tieGroups = new Set(entries.filter((entry) => entry.tie).map((entry) => entry.from)).size;
+      const { rows: next } = await client.query(RECORD_SQL.nextMerit, [request.params.id, instituteId]);
+      const { rows: merit } = await client.query(RECORD_SQL.insertMerit, [randomUUID(), instituteId, request.params.id, Number(next[0].next), d.criterion, d.category, Number(list.version), JSON.stringify(entries), JSON.stringify(ordered.unranked), entries.length, tieGroups]);
+      await listEvent(client, instituteId, request.params.id, 'merit_generated', String(list.status), String(list.status), entries.length, `Merit order version ${next[0].next}: ${d.criterion}${d.category ? `, category ${d.category}` : ''}`);
+      await auditWorkspace(client, request, { action: 'workspace_record_list.merit_generated', resourceId: request.params.id, metadata: { version: Number(next[0].next), row_count: entries.length, criterion: d.criterion } });
+      return { status: 201, body: { merit: { ...merit[0], unranked_count: ordered.unranked.length } } };
+    });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  router.get('/center/record-lists/:id/merit/:meritId', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.meritId).success) { sendNotFound(response, 'Merit order'); return; }
+    const { rows } = await pool.query(RECORD_SQL.merit, [request.params.meritId, request.params.id, instituteIdOf(request)]);
+    if (!rows[0]) { sendNotFound(response, 'Merit order'); return; }
+    response.json({ merit: rows[0] });
+  }));
+
+  // The Institute submits a list for ELTNOY review or withdraws it. Approving, returning and publishing are
+  // ELTNOY decisions (D-02): asked for here, they are refused and recorded.
+  router.post('/center/record-lists/:id/status', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ status: z.enum(['submitted', 'draft', 'approved', 'returned', 'published']), expectedVersion: z.number().int().min(1), meritId: z.string().uuid().optional() }).strict().safeParse(request.body);
+    const validId = z.string().uuid().safeParse(request.params.id).success;
+    if (!parsed.success || !validId) { if (!parsed.success) sendValidationError(response, parsed.error); else sendNotFound(response, 'Record list'); return; }
+    const d = parsed.data;
+    if (d.status === 'approved' || d.status === 'returned' || d.status === 'published') {
+      await auditPublicationRefused(request, 'record_list', d.status, request.params.id);
+      sendPublicationForbidden(response, 'record');
+      return;
+    }
+    const instituteId = instituteIdOf(request);
+    const outcome = await withTransaction(async (client): Promise<Outcome_> => {
+      const { rows: current } = await client.query(RECORD_SQL.lock, [request.params.id, instituteId]);
+      if (!current[0]) return { status: 404, body: { error: 'Record list not found.' } };
+      const list = current[0];
+      const from = String(list.status);
+      if (Number(list.version) !== d.expectedVersion) return { status: 409, body: { error: 'The list changed since you opened it. Reload it and try again.', code: 'LIST_CHANGED' } };
+      const { rows: count } = await client.query(RECORD_SQL.identities, [request.params.id, instituteId]);
+      if (d.status === 'submitted') {
+        if (!['draft', 'returned'].includes(from)) return { status: 409, body: { error: 'Only a draft or returned list can be submitted.', code: 'LIST_LOCKED' } };
+        if (count.length === 0) return { status: 400, body: { error: 'Add records before submitting the list.', code: 'NO_RECORDS' } };
+        if (d.meritId) {
+          const { rows: merit } = await client.query(RECORD_SQL.merit, [d.meritId, request.params.id, instituteId]);
+          if (!merit[0]) return { status: 404, body: { error: 'Merit order not found.' } };
+          if (Number(merit[0].list_version) !== Number(list.version)) return { status: 409, body: { error: 'The records changed after this merit order was generated. Generate it again before submitting.', code: 'MERIT_STALE' } };
+        }
+      } else if (from !== 'submitted') return { status: 409, body: { error: 'Only a submitted list can be withdrawn.', code: 'LIST_LOCKED' } };
+      const { rows } = d.status === 'submitted'
+        ? await client.query(RECORD_SQL.submit, [request.params.id, instituteId, d.expectedVersion, d.meritId ?? null])
+        : await client.query(RECORD_SQL.withdraw, [request.params.id, instituteId, d.expectedVersion]);
+      if (!rows[0]) return { status: 409, body: { error: 'The list changed since you opened it. Reload it and try again.', code: 'LIST_CHANGED' } };
+      await listEvent(client, instituteId, request.params.id, d.status === 'submitted' ? 'submitted' : 'withdrawn', from, d.status, count.length);
+      await auditWorkspace(client, request, { action: 'workspace_record_list.status_changed', resourceId: request.params.id, metadata: { previous_status: from, new_status: d.status, row_count: count.length } });
+      return { status: 200, body: { list: rows[0] } };
+    });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  // Export of a published list (the Institute's own official records); every export is recorded before data is sent.
+  router.get('/center/record-lists/:id/export', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'The export takes no options.' }); return; }
+    const instituteId = instituteIdOf(request);
+    const outcome = await withTransaction(async (client): Promise<Outcome_ | { csv: string; name: string }> => {
+      const { rows: lists } = await client.query(RECORD_SQL.list, [request.params.id, instituteId]);
+      if (!lists[0]) return { status: 404, body: { error: 'Record list not found.' } };
+      if (lists[0].status !== 'published') return { status: 409, body: { error: 'Only a list ELTNOY has published can be exported.', code: 'NOT_PUBLISHED' } };
+      const { rows } = await client.query(RECORD_SQL.records, [request.params.id, instituteId]);
+      await client.query(RECORD_SQL.event, [randomUUID(), instituteId, request.params.id, 'exported', 'institute', 'published', 'published', rows.length, '']);
+      await auditWorkspace(client, request, { action: 'workspace_record_list.exported', resourceId: request.params.id, metadata: { row_count: rows.length } });
+      return { csv: recordsExportCsv(lists[0].record_type as RecordType, rows), name: `${String(lists[0].list_code)}.csv` };
+    });
+    if ('status' in outcome) { response.status(outcome.status).json(outcome.body); return; }
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    response.setHeader('Content-Disposition', `attachment; filename="${outcome.name}"`);
+    response.setHeader('Cache-Control', 'no-store');
+    response.send(`\uFEFF${outcome.csv}`);
+  }));
+
+  router.get('/center/record-lists/:id/records', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
+    if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'Use /center/records to search.' }); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows: lists } = await pool.query(RECORD_SQL.list, [request.params.id, instituteId]);
+    if (!lists[0]) { sendNotFound(response, 'Record list'); return; }
+    const { rows } = await pool.query(RECORD_SQL.records, [request.params.id, instituteId]);
+    response.json({ list: lists[0], records: rows });
+  }));
+
   router.get('/center/questions/:id', ...guards, asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question'); return; }
     const instituteId = instituteIdOf(request);
@@ -3194,36 +3831,105 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ records: rows });
   }));
 
+  // Marks for the Institute's own examinations: always a new, permanent row with a reason. The examination must be
+  // the Institute's; when it has admit cards, the roll number must be on one (and the name comes from it); the centre
+  // is the main centre or one of the Institute's active branches; re-marking the identical current status is refused.
   router.post('/center/attendance/mark', ...guards, asyncRoute(async (request, response) => {
-    const parsed = z.object({
-      examId: z.string().uuid().optional().nullable(),
-      rollNumber: z.string().trim().min(2).max(60),
-      candidateName: z.string().trim().min(2).max(120),
-      centerName: z.string().trim().max(150).default('Main Center'),
-      sessionName: z.string().trim().max(60).default('Morning'),
-      status: z.enum(['present', 'absent', 'late', 'exception']),
-      // Only manual marks can come from an Institute: no QR scanner or import pipeline exists, so a
-      // browser-supplied 'qr_scan' or 'import' would be false provenance (2026-11-28).
-      source: z.literal('manual').default('manual'),
-      reason: z.string().trim().max(500).default(''),
-    }).strict().safeParse(request.body);
-    if (!parsed.success) {
-      sendValidationError(response, parsed.error);
-      return;
-    }
-    if (parsed.data.reason.length < 3) {
-      response.status(400).json({ error: 'A reason is required for manual attendance marking.' });
-      return;
-    }
+    const parsed = attendanceMarkSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    if (d.reason.length < 3) { response.status(400).json({ error: 'A reason is required for manual attendance marking.' }); return; }
     const instituteId = instituteIdOf(request);
-    if (!(await ownsRow('exam', parsed.data.examId, instituteId))) { sendNotFound(response, 'Examination'); return; }
-    const rows = await auditedQuery(request,
-      `INSERT INTO institute_attendance_logs (id, institute_id, exam_id, roll_number, candidate_name, center_name, session_name, status, source, reason, actor_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$2) RETURNING *`,
-      [randomUUID(), instituteId, parsed.data.examId ?? null, parsed.data.rollNumber.toUpperCase(), parsed.data.candidateName, parsed.data.centerName, parsed.data.sessionName, parsed.data.status, parsed.data.source, parsed.data.reason],
-      (row) => ({ action: 'workspace_attendance.marked', resourceId: String(row.id), metadata: { status: String(row.status), reason_text: String(row.reason) } }),
-    );
-    response.status(201).json({ record: rows[0] });
+    type Outcome = { status: number; body: Record<string, unknown> };
+    const outcome = await withTransaction(async (client): Promise<Outcome> => {
+      const { rows: exams } = await client.query(ATTENDANCE_SQL.exam, [d.examId, instituteId]);
+      if (!exams[0]) return { status: 404, body: { error: 'Examination not found.' } };
+      if (CLOSED_EXAM_STATES.has(String(exams[0].lifecycle_status))) return { status: 409, body: { error: 'This examination is cancelled or archived; attendance cannot be marked.', code: 'EXAM_CLOSED' } };
+      if (d.centerName !== MAIN_CENTRE) {
+        const { rows: centres } = await client.query(ATTENDANCE_SQL.centres, [instituteId]);
+        if (!centres.some((centre) => centre.name === d.centerName)) return { status: 400, body: { error: 'Choose your main centre or one of your active branches as the centre.', code: 'UNKNOWN_CENTRE' } };
+      }
+      await client.query(ATTENDANCE_SQL.lock, [instituteId, d.examId, d.rollNumber]);
+      let candidateName = d.candidateName;
+      const { rows: count } = await client.query(ATTENDANCE_SQL.ticketCount, [instituteId, d.examId]);
+      if (Number(count[0].n) > 0) {
+        const { rows: ticket } = await client.query(ATTENDANCE_SQL.ticket, [instituteId, d.examId, d.rollNumber]);
+        if (!ticket[0]) return { status: 404, body: { error: 'No admit card of this examination has that roll number.', code: 'UNKNOWN_ROLL' } };
+        candidateName = String(ticket[0].candidate_name);
+      }
+      const { rows: current } = await client.query(ATTENDANCE_SQL.current, [instituteId, d.examId, d.rollNumber]);
+      if (current[0] && current[0].status === d.status && current[0].center_name === d.centerName && current[0].session_name === d.sessionName) {
+        return { status: 409, body: { error: `This candidate is already marked ${d.status} for this centre and session. Nothing was recorded.`, code: 'ALREADY_CURRENT' } };
+      }
+      const { rows } = await client.query(ATTENDANCE_SQL.insert, [randomUUID(), instituteId, d.examId, d.rollNumber, candidateName, d.centerName, d.sessionName, d.status, d.reason]);
+      await auditWorkspace(client, request, { action: 'workspace_attendance.marked', resourceId: String(rows[0].id), metadata: { exam_code: String(exams[0].exam_code), status: d.status, reason_text: d.reason } });
+      return { status: 201, body: { record: rows[0], replaced: current[0] ? String(current[0].status) : null } };
+    });
+    response.status(outcome.status).json(outcome.body);
+  }));
+
+  const attendanceFilters = (instituteId: string, q: z.infer<typeof attendanceFilterSchema>) => {
+    const range = q.academicYear ? academicYearRange(q.academicYear) : null;
+    return [instituteId, q.examId ?? null, range?.[0] ?? null, range?.[1] ?? null];
+  };
+  router.get('/center/attendance/overview', ...guards, asyncRoute(async (request, response) => {
+    const parsed = attendanceFilterSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const filters = attendanceFilters(instituteId, parsed.data);
+    const [totals, trend, byCentre, bySession, byExam, recent, years, centres] = await Promise.all([
+      pool.query(ATTENDANCE_SQL.totals, filters), pool.query(ATTENDANCE_SQL.trend, filters), pool.query(ATTENDANCE_SQL.byCentre, filters),
+      pool.query(ATTENDANCE_SQL.bySession, filters), pool.query(ATTENDANCE_SQL.byExam, filters), pool.query(ATTENDANCE_SQL.recent, [instituteId, parsed.data.examId ?? null]),
+      pool.query(ATTENDANCE_SQL.years, [instituteId]), pool.query(ATTENDANCE_SQL.centres, [instituteId]),
+    ]);
+    response.json({
+      totals: totals.rows[0], trend: [...trend.rows].reverse(), byCentre: byCentre.rows, bySession: bySession.rows, byExam: byExam.rows, recent: recent.rows,
+      academicYears: years.rows.map((row) => `${row.start_year}-${String((Number(row.start_year) + 1) % 100).padStart(2, '0')}`),
+      centres: [{ name: MAIN_CENTRE, code: '', city: '', main: true }, ...centres.rows.map((row) => ({ ...row, main: false }))], sessions: ATTENDANCE_SESSIONS,
+    });
+  }));
+
+  router.get('/center/attendance/records', ...guards, asyncRoute(async (request, response) => {
+    const parsed = attendanceFilterSchema.extend({
+      view: z.enum(['current', 'history']).default('current'), search: z.string().trim().max(100).default(''),
+      status: z.union([z.literal('all'), z.enum(ATTENDANCE_STATUSES)]).default('all'), centre: z.string().trim().max(150).optional(), session: z.enum(ATTENDANCE_SESSIONS).optional(),
+      page: z.coerce.number().int().min(1).max(100_000).default(1),
+      pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
+    }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const q = parsed.data;
+    const values = [...attendanceFilters(instituteIdOf(request), q), q.view, q.search ? `%${likeEscape(q.search)}%` : null, q.status, q.centre || null, q.session ?? null];
+    const [rows, total] = await Promise.all([pool.query(ATTENDANCE_SQL.records, [...values, q.pageSize, (q.page - 1) * q.pageSize]), pool.query(ATTENDANCE_SQL.recordsTotal, values)]);
+    response.json({ records: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, view: q.view });
+  }));
+
+  router.get('/center/attendance/candidate', ...guards, asyncRoute(async (request, response) => {
+    const parsed = z.object({ examId: z.string().uuid(), rollNumber: attendanceMarkSchema.shape.rollNumber }).strict().safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows: exams } = await pool.query(ATTENDANCE_SQL.exam, [parsed.data.examId, instituteId]);
+    if (!exams[0]) { sendNotFound(response, 'Examination'); return; }
+    const [count, ticket, current] = await Promise.all([
+      pool.query(ATTENDANCE_SQL.ticketCount, [instituteId, parsed.data.examId]), pool.query(ATTENDANCE_SQL.ticket, [instituteId, parsed.data.examId, parsed.data.rollNumber]),
+      pool.query(ATTENDANCE_SQL.current, [instituteId, parsed.data.examId, parsed.data.rollNumber]),
+    ]);
+    response.json({ examHasAdmitCards: Number(count.rows[0].n) > 0, admitCard: ticket.rows[0] ?? null, current: current.rows[0] ?? null });
+  }));
+
+  router.get('/center/attendance/export', ...guards, asyncRoute(async (request, response) => {
+    const parsed = attendanceFilterSchema.safeParse(request.query);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const instituteId = instituteIdOf(request);
+    const csv = await withTransaction(async (client) => {
+      const { rows } = await client.query(ATTENDANCE_SQL.export, attendanceFilters(instituteId, parsed.data));
+      await auditWorkspace(client, request, { action: 'workspace_attendance.exported', resourceId: parsed.data.examId ?? null, metadata: { row_count: rows.length, exam_code: parsed.data.examId ? String(rows[0]?.exam_code ?? '') || undefined : undefined } });
+      return toCsv([['roll_number', 'candidate_name', 'exam_code', 'centre', 'session', 'status', 'reason', 'marked_at'],
+        ...rows.map((row) => [String(row.roll_number), String(row.candidate_name), String(row.exam_code ?? ''), String(row.center_name), String(row.session_name), String(row.status), String(row.reason), new Date(String(row.created_at)).toISOString()])]);
+    });
+    response.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    response.setHeader('Content-Disposition', 'attachment; filename="attendance.csv"');
+    response.setHeader('Cache-Control', 'no-store');
+    response.send(`\uFEFF${csv}`);
   }));
 
   // -------------------------------------------------------------------------
@@ -3485,35 +4191,9 @@ export function createInstituteWorkspaceRouter(): Router {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // Section 17: Settings & Support – Configuration & Helpdesk
-  // -------------------------------------------------------------------------
-  // Settings & Support: integration status read from the real provider configuration, and support
-  // tickets. There are no stored Institute settings: the earlier toggles (staff MFA, candidate alerts,
-  // payment webhook verification, bulk export restriction, audit retention, academic year) changed
-  // nothing in the system, and audit retention contradicts A-13, so they were removed (2026-11-28).
-  router.get('/center/settings', ...guards, asyncRoute(async (request, response) => {
-    const instituteId = instituteIdOf(request);
-    const ticketsRes = await pool.query('SELECT * FROM institute_support_tickets WHERE institute_id = $1 ORDER BY created_at DESC LIMIT 100', [instituteId]);
-    const providers = providerStatus();
-    const integrations = [
-      { name: 'Transactional Email', status: providers.email.available ? 'Healthy' : 'Not configured' },
-      { name: 'SMS Provider', status: providers.sms.available ? 'Healthy' : 'Not configured' },
-      { name: 'Google Sign-In', status: providers.google.available ? 'Healthy' : 'Not configured' },
-      { name: 'Payment Gateway', status: 'Not configured' },
-    ];
-    response.json({ integrations, tickets: ticketsRes.rows });
-  }));
-
-  // Support tickets are refused: no ELTNOY queue or screen reads institute_support_tickets, so a ticket
-  // would look accepted by support when nobody can see it, and an Institute could resolve its own ticket
-  // (review 2026-11-28). Contact routes stay as they are elsewhere in the portal.
-  router.post('/center/tickets', ...guards, (_request: Request, response: Response) => {
-    response.status(409).json({ error: 'Support tickets are not available yet: no ELTNOY support queue reads them.', code: 'SUPPORT_TICKETS_NOT_AVAILABLE' });
-  });
-  router.patch('/center/tickets/:id', ...guards, (_request: Request, response: Response) => {
-    response.status(403).json({ error: 'Support ticket status is set by ELTNOY support, not by the Institute.', code: 'SUPPORT_TICKETS_NOT_AVAILABLE' });
-  });
+  // Section 17 (Settings & Support) moved to server/instituteSettings.ts (2026-11-29): documents, verification,
+  // identity, compliance and a real support queue. The earlier read-only integration list and the refused
+  // ticket routes (/center/settings, /center/tickets) are removed; no screen used them.
 
   return router;
 }

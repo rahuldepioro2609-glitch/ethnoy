@@ -7,7 +7,7 @@ import { pageButtons, pageCount } from '../../../utils/applicantsView';
 export const Kpi: React.FC<{ label: string; value: string; note?: React.ReactNode; tone: 'blue' | 'amber' | 'green' | 'red' | 'navy' | 'emerald'; icon: React.ReactNode; hint?: string }> = ({ label, value, note, tone, icon, hint }) => {
   const tones = {
     blue: 'bg-blue-50 text-blue-700', amber: 'bg-amber-50 text-amber-700', green: 'bg-emerald-50 text-emerald-700',
-    red: 'bg-rose-50 text-rose-700', navy: 'bg-slate-100 text-[#0B2E59]', emerald: 'bg-emerald-600 text-white',
+    red: 'bg-rose-50 text-rose-700', navy: 'bg-slate-100 text-eltnoy-navy-800', emerald: 'bg-brand-600 text-white',
   } as const;
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" title={hint}>
@@ -25,7 +25,7 @@ export const Panel: React.FC<React.PropsWithChildren<{ title: string; descriptio
   <section className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${className}`}>
     <div className={`flex flex-wrap items-start justify-between gap-2 ${padded ? 'px-4 pt-4 sm:px-5' : 'px-4 pt-4'}`}>
       <div>
-        <h3 className="text-base font-extrabold text-[#0B2E59]">{title}</h3>
+        <h3 className="text-base font-extrabold text-eltnoy-navy-800">{title}</h3>
         {description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}
       </div>
       {actions}
@@ -130,11 +130,11 @@ export const Pager: React.FC<{ page: number; pageSize: number; total: number; no
         <button type="button" aria-label="Previous page" disabled={page <= 1 || disabled} onClick={() => onPage(page - 1)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-40"><ChevronLeft className="h-4 w-4" /></button>
         {pageButtons(page, pages).map((item, index) => item === null
           ? <span key={`gap-${index}`} className="px-1 text-slate-400" aria-hidden="true">…</span>
-          : <button key={item} type="button" aria-current={item === page ? 'page' : undefined} disabled={disabled} onClick={() => onPage(item)} className={`min-w-9 rounded-lg px-2.5 py-1.5 text-sm font-bold ${item === page ? 'bg-emerald-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{item}</button>)}
+          : <button key={item} type="button" aria-current={item === page ? 'page' : undefined} disabled={disabled} onClick={() => onPage(item)} className={`min-w-9 rounded-lg px-2.5 py-1.5 text-sm font-bold ${item === page ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{item}</button>)}
         <button type="button" aria-label="Next page" disabled={page >= pages || disabled} onClick={() => onPage(page + 1)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-40"><ChevronRight className="h-4 w-4" /></button>
       </div>
     </nav>
   );
 };
 
-export const selectClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100';
+export const selectClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100';

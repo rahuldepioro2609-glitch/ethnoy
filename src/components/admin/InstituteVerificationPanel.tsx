@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../api';
 import { Button, Card, DataTable, EmptyState, ErrorState, LoadingState, StatusBadge, TextField } from '../ui';
 import { availableDecisions, type InstitutionalDecision } from '../../utils/instituteVerification';
+import { InstituteSettingsAdminPanel } from './InstituteSettingsAdminPanel';
 
 type Decision = InstitutionalDecision;
 
@@ -39,6 +40,7 @@ export const InstituteVerificationPanel: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ row: InstituteRow; decision: Decision; reason: string } | null>(null);
+  const [settingsFor, setSettingsFor] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -141,11 +143,15 @@ export const InstituteVerificationPanel: React.FC = () => {
                       {DECISION_LABELS[decision]}
                     </Button>
                   ))}
+                  <Button size="sm" variant="ghost" onClick={() => setSettingsFor(settingsFor === row.institutionId ? null : row.institutionId)}>
+                    {settingsFor === row.institutionId ? 'Hide certificates & compliance' : 'Certificates & compliance'}
+                  </Button>
                 </div>
               ),
             },
           ]}
         />
+        {settingsFor && <div className="mt-4"><InstituteSettingsAdminPanel key={settingsFor} institutionId={settingsFor} onClose={() => setSettingsFor(null)} /></div>}
         {pending && (
           <form
             className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"

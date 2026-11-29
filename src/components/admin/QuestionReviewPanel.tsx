@@ -57,7 +57,7 @@ export const QuestionReviewPanel: React.FC = () => {
   return (
     <section className="space-y-4" aria-labelledby="question-review-heading">
       <div>
-        <h2 id="question-review-heading" className="text-xl font-black text-[#0B2E59]">Question review</h2>
+        <h2 id="question-review-heading" className="text-xl font-black text-eltnoy-navy-800">Question review</h2>
         <p className="text-sm text-slate-600">Questions Institutes submitted for ELTNOY approval. Approved questions can enter their papers; rejected or returned ones go back to the Institute with your reason. Questions and answers are confidential.</p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -73,7 +73,7 @@ export const QuestionReviewPanel: React.FC = () => {
       {status === 'in_review' && selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-sm">
           <span className="font-semibold">{selected.size} selected</span>
-          <button type="button" disabled={busy} onClick={() => setPending({ decision: 'approve', reason: '' })} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white">Approve</button>
+          <button type="button" disabled={busy} onClick={() => setPending({ decision: 'approve', reason: '' })} className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Approve</button>
           <button type="button" disabled={busy} onClick={() => setPending({ decision: 'return', reason: '' })} className="rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-bold text-sky-900">Return for correction</button>
           <button type="button" disabled={busy} onClick={() => setPending({ decision: 'reject', reason: '' })} className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700">Reject</button>
         </div>
@@ -82,7 +82,7 @@ export const QuestionReviewPanel: React.FC = () => {
         <div role="alertdialog" aria-label="Confirm decision" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-bold">{pending.decision === 'approve' ? 'Approve' : pending.decision === 'reject' ? 'Reject' : 'Return for correction'} {selected.size} question{selected.size === 1 ? '' : 's'}?</p>
           {needsReason && <label className="mt-2 block text-xs font-bold">Reason shown to the Institute (at least 5 characters)<textarea className={`${selectClass} mt-1`} rows={2} maxLength={500} value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} /></label>}
-          <div className="mt-2 flex gap-2"><button type="button" disabled={busy || Boolean(needsReason && pending.reason.trim().length < 5)} onClick={() => void decide()} className="rounded-lg bg-[#0B2E59] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Confirm'}</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
+          <div className="mt-2 flex gap-2"><button type="button" disabled={busy || Boolean(needsReason && pending.reason.trim().length < 5)} onClick={() => void decide()} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Confirm'}</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
         </div>
       )}
       {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-lg p-2 text-sm ${message.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{message.text}</p>}
@@ -91,13 +91,13 @@ export const QuestionReviewPanel: React.FC = () => {
       {data && (data.questions.length === 0 ? <Empty>{status === 'in_review' ? 'No questions are waiting for review.' : 'Nothing in this list.'}</Empty> : (
         <ul className="space-y-3">
           {data.questions.map((row) => (
-            <li key={row.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${selected.has(row.id) ? 'border-emerald-400' : 'border-slate-200'}`}>
+            <li key={row.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${selected.has(row.id) ? 'border-brand-400' : 'border-slate-200'}`}>
               <div className="flex items-start gap-3">
-                {status === 'in_review' && <input type="checkbox" aria-label={`Select ${row.question_number}`} className="mt-1 h-4 w-4 accent-emerald-700" checked={selected.has(row.id)} onChange={(event) => { const next = new Set(selected); if (event.target.checked) next.add(row.id); else next.delete(row.id); setSelected(next); }} />}
+                {status === 'in_review' && <input type="checkbox" aria-label={`Select ${row.question_number}`} className="mt-1 h-4 w-4 accent-brand-700" checked={selected.has(row.id)} onChange={(event) => { const next = new Set(selected); if (event.target.checked) next.add(row.id); else next.delete(row.id); setSelected(next); }} />}
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500"><span className="font-mono font-bold text-slate-800">{row.question_number}</span><span>{row.institute_name}</span><span>· {row.subject}{row.topic ? ` / ${row.topic}` : ''}</span><Badge tone="slate">{QUESTION_TYPE_LABEL[row.question_type as keyof typeof QUESTION_TYPE_LABEL] ?? row.question_type}</Badge><Badge tone={row.difficulty === 'easy' ? 'green' : row.difficulty === 'hard' ? 'red' : 'amber'}>{DIFFICULTY_LABEL[row.difficulty]}</Badge>{row.tender_id && <Badge tone="blue">Tender</Badge>}</div>
                   <p className="mt-1 whitespace-pre-line font-semibold text-slate-900">{row.question_text}</p>
-                  {Object.keys(row.options_json ?? {}).length > 0 && <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-2">{Object.entries(row.options_json).map(([key, value]) => <li key={key} className={row.correct_answer.split(',').includes(key) ? 'font-semibold text-emerald-800' : 'text-slate-700'}><span className="font-bold">{key}.</span> {value}</li>)}</ul>}
+                  {Object.keys(row.options_json ?? {}).length > 0 && <ul className="mt-1 grid gap-1 text-sm sm:grid-cols-2">{Object.entries(row.options_json).map(([key, value]) => <li key={key} className={row.correct_answer.split(',').includes(key) ? 'font-semibold text-brand-800' : 'text-slate-700'}><span className="font-bold">{key}.</span> {value}</li>)}</ul>}
                   <p className="mt-1 text-xs text-slate-600">Answer: <span className="font-mono font-bold">{row.correct_answer || '—'}</span> · {Number(row.marks)} marks{Number(row.negative_marks) ? `, −${Number(row.negative_marks)}` : ''}{row.language ? ` · ${row.language}` : ''} · submitted {indianDateTime(row.updated_at)}</p>
                   {row.explanation && <p className="mt-1 text-xs text-slate-600">Explanation: {row.explanation}</p>}
                   {row.moderation_reason && <p className="mt-1 text-xs text-rose-800">Reason: {row.moderation_reason}</p>}

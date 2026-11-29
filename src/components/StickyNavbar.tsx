@@ -128,7 +128,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                   onSelectExamFilter(undefined);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="flex shrink-0 items-center rounded-lg p-0.5 text-left focus-visible:outline-emerald-600"
+                className="flex shrink-0 items-center rounded-lg p-0.5 text-left focus-visible:outline-brand-600"
                 aria-label={`ELTNOY ${t('Examination Portal Home')}`}
               >
                 <BrandLogo />
@@ -139,16 +139,16 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                   onClick={onOpenLogin}
                   title={`${account.name} · ${account.role === 'center' ? 'Institute' : account.role === 'candidate' ? 'Student' : 'Admin'}`}
                   aria-label={`${account.name}, open dashboard`}
-                  className="inline-flex max-w-[130px] items-center gap-1.5 overflow-hidden rounded-full border border-emerald-200 bg-emerald-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-emerald-950 transition hover:bg-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 sm:max-w-[260px]"
+                  className="inline-flex max-w-[130px] items-center gap-1.5 overflow-hidden rounded-full border border-brand-200 bg-brand-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-brand-950 transition hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:max-w-[260px]"
                 >
-                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${account.role === 'center' ? 'bg-sky-700' : account.role === 'candidate' ? 'bg-emerald-700' : 'bg-blue-800'}`}>
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${account.role === 'center' ? 'bg-sky-700' : account.role === 'candidate' ? 'bg-brand-700' : 'bg-blue-800'}`}>
                     {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
                   </span>
                   <span className="truncate">{account.name}</span>
                   <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">
                     {account.role === 'center' ? 'Institute' : account.role === 'candidate' ? 'Student' : 'Admin'}
                   </span>
-                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-brand-700" />
                 </button>
               ) : instituteReturn ? (
                 <a
@@ -167,14 +167,14 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-emerald-50 hover:text-emerald-800 xl:px-2.5 xl:text-xs"
+                className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-brand-50 hover:text-brand-800 xl:px-2.5 xl:text-xs"
               >
-                <CalendarDays className="h-4 w-4 text-emerald-700" />
+                <CalendarDays className="h-4 w-4 text-brand-700" />
                 {t('Exam Calendar')}
               </button>
               <button
                 type="button"
-                onClick={() => document.querySelector('[aria-label="Latest portal updates"]')?.scrollIntoView({ behavior: 'smooth' })}
+                onClick={() => document.getElementById('public-notices')?.scrollIntoView({ behavior: 'smooth' })}
                 className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-amber-50 hover:text-amber-800 xl:px-2.5 xl:text-xs"
               >
                 <FileCheck className="h-4 w-4 text-amber-600" />
@@ -227,7 +227,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="flex items-center gap-1.5 rounded-lg bg-[#16A34A] px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#15803D] sm:px-4 sm:text-sm"
+                className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-brand-700 sm:px-4 sm:text-sm"
                 aria-label={t('Login')}
               >
                 <User className="h-4 w-4 stroke-[2.2]" />
@@ -262,7 +262,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 {t('Home')}
               </button>
               {activeNavTab === 'Home' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#16A34A] rounded-full" />
+                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
               )}
             </div>
 
@@ -272,7 +272,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 onClick={() => toggleDropdown('exams')}
                 className={`flex items-center gap-1 transition-colors pb-1 ${
                   activeDropdown === 'exams' || activeNavTab === 'Examinations'
-                    ? 'text-[#16A34A] font-bold'
+                    ? 'text-brand-600 font-bold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 aria-expanded={activeDropdown === 'exams'}
@@ -289,7 +289,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
                       setActiveDropdown(null);
                     }}
-                    className="w-full border-b border-slate-100 px-3 py-2 text-left text-xs font-bold text-emerald-800 hover:bg-emerald-50"
+                    className="w-full border-b border-slate-100 px-3 py-2 text-left text-xs font-bold text-brand-800 hover:bg-brand-50"
                   >
                     {t('View exam calendar and application windows →')}
                   </button>
@@ -303,7 +303,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                         onSelectExamFilter(exam.id);
                         setActiveDropdown(null);
                       }}
-                      className="w-full text-left px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:text-[#16A34A] flex flex-col"
+                      className="w-full text-left px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:text-brand-600 flex flex-col"
                     >
                       <span className="font-semibold text-slate-900">{exam.name}</span>
                       <span className="text-[11px] text-slate-500">{exam.code} · {t('Apply until')} {exam.regEnd}</span>
@@ -326,7 +326,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               >
                 {t('Public Notices')}
               </button>
-              {activeNavTab === 'Public Notices' && <div className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#16A34A]" />}
+              {activeNavTab === 'Public Notices' && <div className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-brand-600" />}
             </div>
 
             {/* 3. Student Zone Dropdown */}
@@ -335,7 +335,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 onClick={() => toggleDropdown('student')}
                 className={`flex items-center gap-1 transition-colors pb-1 ${
                   activeDropdown === 'student' || activeNavTab === 'Student Zone'
-                    ? 'text-[#16A34A] font-bold'
+                    ? 'text-brand-600 font-bold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 aria-expanded={activeDropdown === 'student'}
@@ -351,9 +351,9 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       onOpenAdmitCard();
                       setActiveDropdown(null);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-[#16A34A] flex items-center gap-2.5"
+                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand-600 flex items-center gap-2.5"
                   >
-                    <FileCheck className="w-4 h-4 text-[#16A34A]" />
+                    <FileCheck className="w-4 h-4 text-brand-600" />
                     <span className="font-semibold">{t('Download Admit Card')}</span>
                   </button>
                   <button
@@ -381,9 +381,9 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       onOpenResultsPortal();
                       setActiveDropdown(null);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-emerald-700 flex items-center gap-2.5"
+                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand-700 flex items-center gap-2.5"
                   >
-                    <Award className="w-4 h-4 text-emerald-600" />
+                    <Award className="w-4 h-4 text-brand-600" />
                     <span className="font-semibold">{t('Candidate Result & Rank Card')}</span>
                   </button>
                 </div>
@@ -396,7 +396,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 onClick={() => toggleDropdown('institute')}
                 className={`flex items-center gap-1 transition-colors pb-1 ${
                   activeDropdown === 'institute' || activeNavTab === 'Institute Zone'
-                    ? 'text-[#16A34A] font-bold'
+                    ? 'text-brand-600 font-bold'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
                 aria-expanded={activeDropdown === 'institute'}
@@ -412,10 +412,10 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       onOpenInstituteDashboard();
                       setActiveDropdown(null);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-[#16A34A]"
+                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand-600"
                   >
                     <div className="font-semibold flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-[#16A34A]" />
+                      <Building2 className="w-4 h-4 text-brand-600" />
                       <span>{t('Institute Administration Dashboard')}</span>
                     </div>
                     <div className="text-[11px] text-slate-500 pl-6">{t('Slots, Biometrics & Proctors')}</div>
@@ -440,7 +440,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 {t('Results')}
               </button>
               {activeNavTab === 'Results' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#16A34A] rounded-full" />
+                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
               )}
             </div>
 
@@ -461,7 +461,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 {t('Contact Us')}
               </button>
               {activeNavTab === 'Contact Us' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#16A34A] rounded-full" />
+                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
               )}
             </div>
 
@@ -482,7 +482,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 {t('About Us')}
               </button>
               {activeNavTab === 'About Us' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#16A34A] rounded-full" />
+                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
               )}
             </div>
           </nav>
@@ -497,10 +497,10 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 type="button"
                 onClick={item.onClick}
                 aria-current={item.activeTab === activeNavTab ? 'page' : undefined}
-                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 ${
+                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
                   item.activeTab === activeNavTab
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-200 hover:bg-emerald-50'
+                    ? 'border-brand-200 bg-brand-50 text-brand-800'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-brand-50'
                 }`}
               >
                 {t(item.label)}

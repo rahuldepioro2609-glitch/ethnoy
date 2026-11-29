@@ -3,7 +3,7 @@ import React, { useEffect, useId, useRef } from 'react';
 import { Check } from 'lucide-react';
 import { WIZARD_STEPS, type WizardStepKey } from '../../../utils/examWizard';
 
-export const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100 disabled:bg-slate-100 disabled:text-slate-500';
+export const inputClass = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100 disabled:bg-slate-100 disabled:text-slate-500';
 
 export const Stepper: React.FC<{ current: WizardStepKey; done: ReadonlySet<WizardStepKey>; onSelect: (step: WizardStepKey) => void }> = ({ current, done, onSelect }) => {
   const navRef = useRef<HTMLElement>(null);
@@ -31,7 +31,7 @@ export const Stepper: React.FC<{ current: WizardStepKey; done: ReadonlySet<Wizar
                 {complete ? <Check className="h-4 w-4" aria-hidden="true" /> : index + 1}
               </span>
               <span className="min-w-0">
-                <span className={`block text-xs font-bold leading-tight ${active ? 'text-emerald-800' : 'text-slate-800'}`}>{step.title}</span>
+                <span className={`block text-xs font-bold leading-tight ${active ? 'text-brand-800' : 'text-slate-800'}`}>{step.title}</span>
                 <span className="block text-[11px] leading-tight text-slate-500">{step.subtitle}</span>
               </span>
             </button>
@@ -48,9 +48,9 @@ export const Panel: React.FC<React.PropsWithChildren<{ title: string; icon?: Rea
   <section className={`rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 ${className}`}>
     <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
       <div className="flex items-start gap-2">
-        {icon && <span className="mt-0.5 text-emerald-700" aria-hidden="true">{icon}</span>}
+        {icon && <span className="mt-0.5 text-brand-700" aria-hidden="true">{icon}</span>}
         <div>
-          <h3 className="text-base font-extrabold text-[#0B2E59]">{title}</h3>
+          <h3 className="text-base font-extrabold text-eltnoy-navy-800">{title}</h3>
           {description && <p className="mt-0.5 text-xs text-slate-500">{description}</p>}
         </div>
       </div>
@@ -127,7 +127,7 @@ export const Toggle: React.FC<{ checked: boolean; onChange: (value: boolean) => 
   <label className={`inline-flex items-center gap-2 ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
     <span className="relative inline-flex">
       <input type="checkbox" role="switch" className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} aria-label={showLabel ? undefined : label} />
-      <span className="h-5 w-9 rounded-full bg-slate-300 transition peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300" />
+      <span className="h-5 w-9 rounded-full bg-slate-300 transition peer-checked:bg-brand-600 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-300" />
       <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition peer-checked:translate-x-4" />
     </span>
     {showLabel && <span className="text-sm text-slate-700">{label}</span>}
@@ -136,7 +136,7 @@ export const Toggle: React.FC<{ checked: boolean; onChange: (value: boolean) => 
 
 export const CheckOption: React.FC<{ checked: boolean; onChange: (value: boolean) => void; label: string; disabled?: boolean; hint?: string }> = ({ checked, onChange, label, disabled, hint }) => (
   <label className={`flex items-start gap-2 text-sm text-slate-700 ${disabled ? 'opacity-60' : ''}`}>
-    <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-emerald-700" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+    <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-brand-700" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
     <span>{label}{hint && <span className="block text-[11px] text-slate-500">{hint}</span>}</span>
   </label>
 );

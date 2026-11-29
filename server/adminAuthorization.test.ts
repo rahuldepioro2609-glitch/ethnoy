@@ -362,6 +362,23 @@ const MATRIX: MatrixEntry[] = [
   { method: 'get', path: '/api/admin/institute-workspace/review-queue', policy: 'super_admin', ref: 'D-02 (Super Admin reviews Institute drafts)' },
   { method: 'get', path: '/api/admin/institute-workspace/questions', policy: 'super_admin', ref: 'Product Owner 2026-11-29: ELTNOY reviews Institute questions' },
   { method: 'post', path: '/api/admin/institute-workspace/questions/decision', policy: 'super_admin', ref: 'Product Owner 2026-11-29: ELTNOY approves, rejects or returns questions' },
+  { method: 'get', path: '/api/admin/institute-workspace/record-lists', policy: 'super_admin', ref: 'D-02: ELTNOY reviews Institute record lists' },
+  { method: 'get', path: '/api/admin/institute-workspace/record-lists/:id', policy: 'super_admin', ref: 'D-02: ELTNOY reviews Institute record lists' },
+  { method: 'post', path: '/api/admin/institute-workspace/record-lists/:id/decision', policy: 'super_admin', ref: 'D-02 / A-04: ELTNOY approves, returns or publishes record lists' },
+  // Settings & Support (2026-11-29): owner decision "Super Admin only" (A-09 documents, A-14 helpdesk).
+  { method: 'post', path: '/api/admin/institution-documents/versions/:versionId/decision', policy: 'super_admin', ref: 'A-09: document verification decisions' },
+  { method: 'get', path: '/api/admin/institute-support/tickets', policy: 'super_admin', ref: 'A-14: Institute support queue' },
+  { method: 'get', path: '/api/admin/institute-support/tickets/:ticketId', policy: 'super_admin', ref: 'A-14: Institute support queue' },
+  { method: 'post', path: '/api/admin/institute-support/tickets/:ticketId/messages', policy: 'super_admin', ref: 'A-14: support replies' },
+  { method: 'post', path: '/api/admin/institute-support/tickets/:ticketId/status', policy: 'super_admin', ref: 'A-14: support ticket status' },
+  { method: 'post', path: '/api/admin/institute-support/tickets/:ticketId/attachments', policy: 'super_admin', ref: 'A-14: support attachments' },
+  { method: 'get', path: '/api/admin/institute-support/attachments/:attachmentId/content', policy: 'super_admin', ref: 'A-14 / A-09: support attachment content' },
+  { method: 'get', path: '/api/admin/support-settings', policy: 'super_admin', ref: 'Settings & Support: support contact settings' },
+  { method: 'put', path: '/api/admin/support-settings', policy: 'super_admin', ref: 'Settings & Support: support contact settings' },
+  { method: 'get', path: '/api/admin/institute-settings/:institutionId', policy: 'super_admin', ref: 'Settings & Support: one institute\'s documents, certificates, compliance' },
+  { method: 'post', path: '/api/admin/institute-settings/:institutionId/certificates', policy: 'super_admin', ref: 'Settings & Support: verification certificates' },
+  { method: 'post', path: '/api/admin/institute-certificates/:certificateId/revoke', policy: 'super_admin', ref: 'Settings & Support: verification certificates' },
+  { method: 'post', path: '/api/admin/institute-settings/:institutionId/compliance', policy: 'super_admin', ref: 'Settings & Support: compliance records' },
   { method: 'get', path: '/api/admin/institute-workspace/exams/:id', policy: 'super_admin', ref: 'D-02 (Super Admin reviews the exam and its configuration)', params: { id: OPAQUE_ID } },
   { method: 'post', path: '/api/admin/institute-workspace/exams/:id/decision', policy: 'super_admin', ref: 'D-02 (exam approval and publication)', params: { id: OPAQUE_ID } },
   { method: 'get', path: '/api/admin/institute-workspace/exams/:id/results', policy: 'super_admin', ref: 'D-02 / A-04', params: { id: OPAQUE_ID } },
@@ -423,6 +440,7 @@ const DOCUMENTED_NON_ADMIN_ROUTES: Array<{ method: Method; path: string; policy:
   { method: 'get', path: '/api/candidate/portal', policy: 'candidate', note: "the candidate's own applications and published results" },
   { method: 'post', path: '/api/center/withdrawals', policy: 'center', note: 'an institute requests a withdrawal; approval and payment are A-03' },
   { method: 'get', path: '/api/center/documents/versions/:versionId/content', policy: 'center', note: "an institution's own documents only" },
+  { method: 'get', path: '/api/public/certificates/:code', policy: 'public', note: 'Settings & Support: public certificate check (name, status, dates only)' },
 ];
 
 function isAdminPath(path: string): boolean {
@@ -1307,4 +1325,37 @@ test('withdrawals: a duplicate transfer reference answers 409, writes no debit a
       { action: 'withdrawal.payment_failed', result: 'failed', reasonCode: 'duplicate_transfer_reference', resourceId: 'withdrawal-1' },
     ]);
   });
+});
+
+// Settings & Support → Identity & Registration (2026-11-29): identity changes go through the existing
+// profile-change review; nothing replaces verified details until an approval, which then writes them.
+test('identity changes: requested as a profile change (field names audited, values not); applied only on approval', async () => {
+  const body = {
+    displayName: 'Synthetic Institute A', contactEmail: 'office@synthetic.test', registrationNumber: 'REG/2021/001', registeredAddress: 'Synthetic Road, Synthetic City',
+    instituteType: 'Govt. Recognized / Registered', recognitionAuthority: 'Synthetic Board', registrationDate: '2021-01-10', authorizedPersonName: 'Synthetic Principal',
+  };
+  const requested = await withDatabase((text, values) => (text.includes('INSERT INTO institute_profile_changes')
+    ? { rows: [{ id: values[0], status: 'pending' }], rowCount: 1 } : undefined), async (db) => ({ outcome: await invoke('post', '/api/center/profile-changes', { account: 'center', body }), db }));
+  assert.equal(requested.outcome.status, 201);
+  const insert = requested.db.calls.find((c) => c.text.includes('INSERT INTO institute_profile_changes'))!;
+  assert.deepEqual(insert.values.slice(7), ['Govt. Recognized / Registered', 'Synthetic Board', '2021-01-10', 'Synthetic Principal', null]);
+  assert.ok(!requested.db.calls.some((c) => /UPDATE users|institute_identity_profiles/.test(c.text)), 'nothing is replaced at request time');
+  const audit = requested.db.audits()[0];
+  assert.deepEqual(audit.metadata.changed_fields, ['display_name', 'contact_email', 'registration_number', 'registered_address', 'website', 'institute_type', 'recognition_authority', 'registration_date', 'authorized_person_name']);
+  assert.ok(!JSON.stringify(audit.metadata).includes('Synthetic Board'));
+  for (const bad of [{ ...body, registrationDate: '2999-01-01' }, { ...body, instituteType: 'x' }]) {
+    assert.equal((await withDatabase(undefined, () => invoke('post', '/api/center/profile-changes', { account: 'center', body: bad }))).status, 400);
+  }
+
+  const change = { id: 'change-1', institute_id: 'synthetic-center', display_name: 'Synthetic Institute A', contact_email: 'office@synthetic.test', registration_number: 'REG/2021/001',
+    registered_address: 'Synthetic Road, Synthetic City', website: null, institute_type: 'Govt. Recognized / Registered', recognition_authority: null, registration_date: null,
+    authorized_person_name: 'Synthetic Principal', authorized_person_designation: null };
+  const approved = await withDatabase((text) => (text.includes('FROM institute_profile_changes WHERE id = $1') ? { rows: [change], rowCount: 1 } : undefined),
+    async (db) => ({ outcome: await invoke('patch', '/api/admin/institute-profile-changes/:id', { account: 'superA', params: { id: 'change-1' }, body: { status: 'approved' } }), db }));
+  assert.equal(approved.outcome.status, 200);
+  const apply = approved.db.calls.find((c) => c.text.includes('INSERT INTO institute_identity_profiles'))!;
+  assert.deepEqual(apply.values, ['synthetic-center', 'Govt. Recognized / Registered', null, null, 'Synthetic Principal', null, 'change-1'], 'absent fields keep their current values (COALESCE)');
+  const rejected = await withDatabase((text) => (text.includes('FROM institute_profile_changes WHERE id = $1') ? { rows: [change], rowCount: 1 } : undefined),
+    async (db) => ({ outcome: await invoke('patch', '/api/admin/institute-profile-changes/:id', { account: 'superA', params: { id: 'change-1' }, body: { status: 'rejected' } }), db }));
+  assert.ok(!rejected.db.calls.some((c) => /institute_identity_profiles|UPDATE users/.test(c.text)), 'a rejection changes nothing');
 });
