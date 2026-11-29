@@ -29,6 +29,9 @@ const INSTITUTE_ID = z.string().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/);
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const MAX_GALLERY = 12;
 
+/** 42P01 undefined table, 42703 undefined column: the release's migration has not been applied. */
+export const isSchemaMissing = (error: unknown) => typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code));
+
 class HttpError extends Error { constructor(public readonly status: number, message: string, public readonly code: string, public readonly extra: Row = {}) { super(message); } }
 function route(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next: NextFunction) => {
@@ -37,6 +40,10 @@ function route(handler: (request: Request, response: Response) => Promise<void>)
       if (error instanceof DocumentHttpError) { response.status(error.status).json({ error: error.message }); return; }
       if (typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505') {
         response.status(409).json({ error: 'This username is already taken. Choose another.', code: 'USERNAME_TAKEN' }); return;
+      }
+      if (isSchemaMissing(error)) {
+        console.error('My Website: database schema is missing an object; run the migrations.', (error as { message?: string }).message);
+        response.status(503).json({ error: 'My Website is not available yet: the database update for this feature has not been applied on this server.', code: 'SCHEMA_NOT_INSTALLED' }); return;
       }
       next(error);
     });
@@ -122,7 +129,8 @@ export const WEBSITE_SQL = Object.freeze({
   publicExams: `SELECT id, exam_code, title, category, mode, app_open_date, app_close_date, exam_date, fee_paise, lifecycle_status
        FROM institute_exams WHERE institute_id = $1 AND lifecycle_status IN ('published', 'registration_open', 'closed')
       ORDER BY exam_date DESC LIMIT 50`,
-  publicListings: `SELECT id, form_type, title, description, eligibility, application_deadline, external_url, contact_email
+  // institute_forms has no contact column; listings without an apply link point to the institute's approved e-mail.
+  publicListings: `SELECT id, form_type, title, description, eligibility, application_deadline, external_url
        FROM institute_forms WHERE institute_id = $1 AND status = 'approved'
          AND (application_deadline IS NULL OR application_deadline >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
       ORDER BY created_at DESC LIMIT 50`,
@@ -168,7 +176,7 @@ export function publicExam(row: Row) {
 export function publicListing(row: Row) {
   return {
     id: String(row.id), type: String(row.form_type), title: String(row.title), description: String(row.description ?? ''), eligibility: String(row.eligibility ?? ''),
-    deadline: day(row.application_deadline), applyUrl: row.external_url ? String(row.external_url) : null, contactEmail: row.contact_email ? String(row.contact_email) : null,
+    deadline: day(row.application_deadline), applyUrl: row.external_url ? String(row.external_url) : null,
   };
 }
 

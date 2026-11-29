@@ -17,7 +17,7 @@ const site: SiteData = {
   media: { logo: null, banner: 'b1', gallery: [] },
   notices: [{ id: 'n1', title: 'Synthetic admission notice', body: 'Details', linkUrl: '', publishedAt: '2026-11-20T06:00:00Z' }],
   examinations: [{ id: 'e1', code: 'RV-2027', title: 'Synthetic Admission Test', category: 'Admission', mode: 'Offline', applicationOpens: '2027-01-01', applicationCloses: '2027-01-31', examDate: '2027-02-15', feeRupees: 500, status: 'registration_open', section: 'admissions' }],
-  listings: [{ id: 'l1', type: 'teacher_recruitment', title: 'Synthetic teacher vacancy', description: '', eligibility: 'B.Ed', deadline: '2027-01-10', applyUrl: 'https://apply.example/rv', contactEmail: null }],
+  listings: [{ id: 'l1', type: 'teacher_recruitment', title: 'Synthetic teacher vacancy', description: '', eligibility: 'B.Ed', deadline: '2027-01-10', applyUrl: 'https://apply.example/rv' }],
 };
 
 test('My Institute: four tabs and no profile values before the server answers', () => {

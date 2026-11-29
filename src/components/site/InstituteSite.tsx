@@ -10,7 +10,7 @@ import { SECTION_LABEL, type SectionKey } from '../../utils/instituteWebsite';
 import { dateText } from '../../utils/settingsView';
 
 export interface SiteExam { id: string; code: string; title: string; category: string; mode: string; applicationOpens: string | null; applicationCloses: string | null; examDate: string | null; feeRupees: number; status: string; section: string }
-export interface SiteListing { id: string; type: string; title: string; description: string; eligibility: string; deadline: string | null; applyUrl: string | null; contactEmail: string | null }
+export interface SiteListing { id: string; type: string; title: string; description: string; eligibility: string; deadline: string | null; applyUrl: string | null }
 export interface SiteData {
   site: { username: string; title: string; tagline: string; about: string; socialLinks: Record<string, string>; importantLinks: Array<{ label: string; url: string }>; showSections: Record<string, boolean> };
   institute: { name: string; type: string; registrationNumber: string; affiliation: string; address: string; state: string; district: string; pinCode: string; email: string; phone: string; website: string; head: { name: string; designation: string } | null } | null;
@@ -63,7 +63,7 @@ export const InstituteSite: React.FC<{ data: SiteData; mediaUrl: (id: string) =>
           {listing.eligibility && <p className="mt-1 text-xs text-slate-600"><span className="font-semibold">Eligibility:</span> {listing.eligibility}</p>}
           {listing.deadline && <p className="text-xs text-slate-600"><span className="font-semibold">Last date:</span> {dateText(listing.deadline)}</p>}
           {listing.applyUrl ? <a href={listing.applyUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-800">Apply online <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /></a>
-            : listing.contactEmail ? <a href={`mailto:${listing.contactEmail}`} className="mt-3 inline-flex rounded-lg border border-brand-300 px-3 py-1.5 text-xs font-bold text-brand-800">Contact the institute</a> : null}
+            : data.institute?.email ? <a href={`mailto:${data.institute.email}`} className="mt-3 inline-flex rounded-lg border border-brand-300 px-3 py-1.5 text-xs font-bold text-brand-800">Contact the institute</a> : null}
         </li>
       ))}
     </ul>
