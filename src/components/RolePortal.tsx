@@ -78,6 +78,11 @@ import { SettingsSupportSection } from './workspace/settings/SettingsSupportSect
 import { InstituteSupportQueue } from './admin/InstituteSupportQueue';
 import { PaymentsFeesPanel } from './workspace/PaymentsFeesPanel';
 import { InstituteAdvancedSection, type InstituteAdvancedSectionId } from './InstituteAdvancedSection';
+import { CentralApprovalQueue } from './admin/CentralApprovalQueue';
+import { InstituteWalletLedger } from './InstituteWalletLedger';
+import { InstituteApprovalSubmissionPanel } from './InstituteApprovalSubmissionPanel';
+import { InstituteExamOperations } from './InstituteExamOperations';
+import { TrainingLibrary } from './TrainingLibrary';
 import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
@@ -638,7 +643,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'exams' | 'institutes' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'approvals' | 'exams' | 'institutes' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'training' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -1267,7 +1272,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     );
   });
   const navTabs: { id: DashboardTab; label: string }[] = user.role === 'official'
-    ? [{ id: 'overview', label: 'Overview' }, { id: 'institutes', label: 'Institute approvals & wallet' }, { id: 'institution-documents', label: 'Institution documents' }, { id: 'exams', label: 'Exam forms' }, { id: 'notices', label: 'Latest updates' }, { id: 'admit-cards', label: 'Admit cards' }, { id: 'online-exams', label: 'Online exams' }, { id: 'answer-keys', label: 'Answer keys' }, { id: 'applications', label: 'Applications' }, { id: 'feedback', label: 'Helpdesk' }, { id: 'attempts', label: 'Mock tests' }, { id: 'results', label: 'Results' }, { id: 'data-export', label: 'Excel data' }, { id: 'platform-staff', label: 'Staff management' }, { id: 'institute-verification', label: 'Institutional verification' }, { id: 'merit-lists', label: 'Merit lists' }, { id: 'audit-log', label: 'Audit log' }, { id: 'institute-reviews', label: 'Institute reviews' }, { id: 'question-review', label: 'Question review' }, { id: 'record-review', label: 'Results & records review' }]
+    ? [{ id: 'overview', label: 'Overview' }, { id: 'approvals', label: 'Central approval queue' }, { id: 'institutes', label: 'Institute approvals & wallet' }, { id: 'institution-documents', label: 'Institution documents' }, { id: 'exams', label: 'Exam forms' }, { id: 'notices', label: 'Latest updates' }, { id: 'admit-cards', label: 'Admit cards' }, { id: 'online-exams', label: 'Online exams' }, { id: 'answer-keys', label: 'Answer keys' }, { id: 'applications', label: 'Applications' }, { id: 'feedback', label: 'Helpdesk' }, { id: 'attempts', label: 'Mock tests' }, { id: 'results', label: 'Results' }, { id: 'training', label: 'Training videos' }, { id: 'data-export', label: 'Excel data' }, { id: 'platform-staff', label: 'Staff management' }, { id: 'institute-verification', label: 'Institutional verification' }, { id: 'merit-lists', label: 'Merit lists' }, { id: 'audit-log', label: 'Audit log' }, { id: 'institute-reviews', label: 'Institute reviews' }, { id: 'question-review', label: 'Question review' }, { id: 'record-review', label: 'Results & records review' }]
     : [{ id: 'overview', label: 'Overview' }];
   const permissions = adminPermissions(user);
   const visibleNavTabs = navTabs.filter((item) => canSeeAdminTab(user, item.id));
@@ -1884,6 +1889,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </section>
             )}
 
+            {user.role === 'official' && user.isSuperAdmin && tab === 'approvals' && <CentralApprovalQueue />}
+            {user.role === 'official' && tab === 'training' && <TrainingLibrary role="official" canReview={user.isSuperAdmin} />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'platform-staff' && <PlatformStaffAdminPanel />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'institute-verification' && <InstituteVerificationPanel />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'audit-log' && <AuditLogPanel />}
@@ -2120,6 +2127,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 })}</div>
                 <h3 className="mt-6 font-bold text-slate-800">Withdrawal requests</h3>
                 {list('withdrawals').length ? <div className="mt-3 space-y-3">{list('withdrawals').map((withdrawal) => <article key={String(withdrawal.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2"><div><strong>{String(withdrawal.institute_name)} · {String(withdrawal.login_id)}</strong><p className="text-sm">{formatPaise(withdrawal.amount_paise)} · <span className="capitalize">{String(withdrawal.status)}</span></p></div><span className="text-xs text-slate-500">{new Date(String(withdrawal.created_at)).toLocaleDateString()}</span></div>{permissions.canManageWithdrawals && withdrawal.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'approved')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white">Approve</button><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'rejected')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}{permissions.canManageWithdrawals && withdrawal.status === 'approved' && (() => { const paymentState = withdrawalPaymentState(user, withdrawal); return <div className="mt-3 flex flex-wrap gap-2">{paymentState === 'allowed' ? <><input value={transferReferences[String(withdrawal.id)] || ''} onChange={(event) => setTransferReferences((refs) => ({ ...refs, [String(withdrawal.id)]: event.target.value }))} required minLength={3} maxLength={120} pattern="[A-Za-z0-9._/-]+" placeholder="Manual transfer reference" aria-label={`Manual transfer reference for ${String(withdrawal.login_id)}`} className="min-w-60 rounded-lg border border-slate-300 px-3 py-2 text-sm" /><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'paid')} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white">Mark paid</button></> : <p role="note" className="basis-full text-xs text-amber-800">{paymentState === 'maker_checker' ? SUPER_ADMIN_ONLY_TEXT.makerChecker : SUPER_ADMIN_ONLY_TEXT.approverUnknown}</p>}<button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'rejected')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Cancel approval</button></div>; })()}</article>)}</div> : <p className="mt-2 text-sm text-slate-500">No withdrawal requests.</p>}
+                {user.isSuperAdmin && <div className="mt-6 border-t border-slate-200 pt-5"><InstituteWalletLedger entries={[]} endpoint="/api/admin/institute-wallet/ledger" title="Institute wallet ledger" /></div>}
               </section>
               </div>
             )}
@@ -2263,8 +2271,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"><div className="flex items-start gap-3"><CalendarCheck className="mt-1 h-6 w-6 text-blue-700" /><div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Exam attendance</h2><p className="mt-2 text-sm leading-6 text-slate-600">Candidate attendance records are not currently exposed in the student account API. Your exam check-in is recorded by the assigned center; ask the examination team if you need an attendance confirmation.</p><button type="button" onClick={() => openCandidateSection('helpdesk')} className="mt-4 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800">Contact support</button></div></div></section>
             )}
 
-            {user.role === 'candidate' && ['interview', 'training'].includes(activeCandidateSection) && (
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"><div className="flex items-start gap-3">{activeCandidateSection === 'interview' ? <UserRound className="mt-1 h-6 w-6 text-blue-700" /> : <GraduationCap className="mt-1 h-6 w-6 text-blue-700" />}<div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">{activeCandidateSection === 'interview' ? 'Online interview' : 'Online training'}</h2><p className="mt-2 text-sm leading-6 text-slate-600">{activeCandidateSection === 'interview' ? 'Interview schedules, panel details and join links are not yet provided by the current student services API. Any official schedule will be shown when the exam team publishes it.' : 'There are no course enrollment or learning progress services connected to student accounts yet. Published training options will appear here when available.'}</p><button type="button" onClick={() => openCandidateSection('helpdesk')} className="mt-4 rounded-lg border border-blue-700 px-4 py-2.5 text-sm font-bold text-blue-800 hover:bg-blue-50">Ask the helpdesk</button></div></div></section>
+            {user.role === 'candidate' && activeCandidateSection === 'interview' && (
+              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"><div className="flex items-start gap-3"><UserRound className="mt-1 h-6 w-6 text-purple-700" /><div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Online interview</h2><p className="mt-2 text-sm leading-6 text-slate-600">Interview schedules, panel details and join links are shown here once published by the exam team.</p><button type="button" onClick={() => openCandidateSection('helpdesk')} className="mt-4 rounded-lg border border-purple-700 px-4 py-2.5 text-sm font-bold text-purple-800 hover:bg-purple-50">Ask the helpdesk</button></div></div></section>
+            )}
+            {user.role === 'candidate' && activeCandidateSection === 'training' && (
+              <TrainingLibrary role="candidate" />
             )}
 
             {user.role === 'candidate' && activeCandidateSection === 'helpdesk' && (
@@ -2346,6 +2357,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">My submitted forms</h2>
                   {list('forms').length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{list('forms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex justify-between gap-2"><h3 className="font-bold text-slate-900">{String(form.title)}</h3><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-1 text-xs text-slate-500">{form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'} · Submitted {new Date(String(form.created_at)).toLocaleDateString()}</p><p className="mt-2 text-sm text-slate-600">{String(form.description)}</p></article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted yet.</p>}
                 </section>}
+                {activeInstituteSection === 'institute-forms' && <InstituteApprovalSubmissionPanel />}
               </div>
             )}
 
@@ -2361,10 +2373,16 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
             {user.role === 'center' && activeInstituteSection === 'institute-settings' && <div id="institute-settings" className="scroll-mt-28"><SettingsSupportSection onOpenMyInstitute={() => jumpToInstituteSection('institute-profile')} /></div>}
 
+            {user.role === 'center' && activeInstituteSection === 'institute-interviews' && (
+              <InstituteExamOperations view="interviews" onOpenCheckins={() => jumpToInstituteSection('institute-checkins')} />
+            )}
+            {user.role === 'center' && activeInstituteSection === 'institute-training' && (
+              <TrainingLibrary role="center" />
+            )}
             {user.role === 'center' && [
               'institute-exam-management', 'institute-applications', 'institute-admit-cards',
               'institute-question-bank', 'institute-cbt-center', 'institute-results',
-              'institute-reports', 'institute-attendance', 'institute-interviews', 'institute-training',
+              'institute-reports', 'institute-attendance',
             ].includes(activeInstituteSection) && (
               <InstituteAdvancedSection
                 sectionId={activeInstituteSection as InstituteAdvancedSectionId}

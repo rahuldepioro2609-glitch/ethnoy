@@ -5,6 +5,8 @@
 
 import { InstituteSitePage } from './components/site/InstituteSitePage';
 import { PublicHome } from './components/PublicHome';
+import { MetricsBanner } from './components/MetricsBanner';
+import { ThreeColumnDataGrid } from './components/ThreeColumnDataGrid';
 import { CertificateCheckPage } from './components/CertificateCheckPage';
 import React, { useState, useEffect } from 'react';
 import { TopUtilityBar } from './components/TopUtilityBar';
@@ -581,6 +583,27 @@ export default function App() {
           onCandidateEntry={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
           onInstituteEntry={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
           onNavigate={navigate}
+        />
+
+        {/* Restored from Option 3 (origin/main) and retinted to ELTNOY Purple Design System */}
+        <MetricsBanner />
+        <ThreeColumnDataGrid
+          examinations={publishedExams}
+          notices={portalNotices}
+          filterExamId={selectedExamFilter}
+          isAuthenticated={Boolean(loggedInUser)}
+          onOpenNotice={(notice) => setActiveNotice(notice)}
+          onOpenExamApply={handleOpenExamApply}
+          onQuickLinkAction={(actionId) => {
+            if (actionId === 'admit-card') handleOpenAdmitCard();
+            else if (actionId === 'results') handleOpenResults();
+            else if (actionId === 'answer-key') handleOpenAnswerKey();
+            else if (actionId === 'mock-test') handleOpenMockExam();
+            else if (actionId === 'center-locator') handleOpenCenterLocator();
+            else if (actionId === 'institute') navigate('/login/center');
+            else if (actionId === 'candidate') navigate('/login/candidate');
+            else handleOpenGrievance();
+          }}
         />
 
         {/* FREQUENTLY ASKED QUESTIONS (FAQ) ACCORDION */}
