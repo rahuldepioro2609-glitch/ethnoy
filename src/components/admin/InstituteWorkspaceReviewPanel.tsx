@@ -9,6 +9,7 @@ import { examStatusLabel, isOfficialExamState } from '../../utils/workspaceExams
 import { draftFromExam, type ExamForEdit, type WizardDraft } from '../../utils/examWizard';
 import { ApplicantFormPreview } from '../workspace/examWizard/ApplicantFormPreview';
 import { NoticePreview } from '../workspace/examWizard/StepPreview';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface QueueExam { id: string; institute_name: string; exam_code: string; title: string; category: string; mode: string; lifecycle_status: string; exam_date: string; updated_at: string }
 interface QueueResultGroup { exam_id: string; exam_code: string; title: string; institute_name: string; ready_for_review: number; approved: number; published: number; exam_status: string }
@@ -144,6 +145,9 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
   if (!queue) return null;
 
   const needsReason = pending?.kind === 'exam' && pending.decision === 'request_changes';
+  const resultsAwaitingReview = queue.results.reduce((total, group) => total + group.ready_for_review, 0);
+  const admitCardsAwaitingReview = queue.admitCards.reduce((total, group) => total + group.drafts, 0);
+  const approvedResults = queue.results.reduce((total, group) => total + group.approved, 0);
   return (
     <div className="space-y-5">
       <Card
@@ -169,6 +173,12 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
         )}
       </Card>
 
+      <LiveMetricStrip items={[
+        { label: 'Examinations in queue', value: queue.exams.length },
+        { label: 'Results awaiting review', value: resultsAwaitingReview },
+        { label: 'Admit cards in draft', value: admitCardsAwaitingReview },
+        { label: 'Approved results', value: approvedResults },
+      ]} />
       <Card title="Examinations" headingLevel={3} description="Awaiting review, or approved and waiting for publication." padded={false}>
         {queue.exams.length === 0 ? <EmptyState title="No examinations waiting" /> : (
           <DataTable

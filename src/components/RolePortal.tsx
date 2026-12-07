@@ -38,6 +38,7 @@ import {
   UserRound,
   Wallet,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from '../api';
 import { VerificationStep } from './VerificationStep';
@@ -685,6 +686,40 @@ const emptyExamDraft: ExamDraft = {
   shifts: '',
 };
 
+interface ExcelUploadDropzoneProps {
+  busy: boolean;
+  disabled?: boolean;
+  onFile: (file?: File) => void;
+}
+
+const ExcelUploadDropzone = ({ busy, disabled = false, onFile }: ExcelUploadDropzoneProps) => (
+  <div
+    onDragOver={(event) => event.preventDefault()}
+    onDrop={(event) => {
+      event.preventDefault();
+      if (!disabled && !busy) onFile(event.dataTransfer.files.item(0) ?? undefined);
+    }}
+    className={`mt-4 rounded-2xl border-2 border-dashed border-brand-200 bg-brand-50/50 p-5 text-center transition hover:border-brand-400 ${disabled || busy ? 'opacity-60' : ''}`}
+  >
+    <Upload className="mx-auto h-6 w-6 text-brand-700" aria-hidden="true" />
+    <p className="mt-2 text-sm font-bold text-eltnoy-navy-800">Drag &amp; Drop Excel File Here</p>
+    <p className="mt-1 text-xs text-slate-500">Excel workbook (.xlsx)</p>
+    <label className={`mt-3 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600 ${disabled || busy ? 'pointer-events-none' : ''}`}>
+      {busy ? 'Uploading…' : 'Upload File'}
+      <input
+        type="file"
+        accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        className="sr-only"
+        disabled={disabled || busy}
+        onChange={(event) => {
+          onFile(event.target.files?.[0]);
+          event.target.value = '';
+        }}
+      />
+    </label>
+  </div>
+);
+
 interface NoticeDraft {
   title: string;
   category: 'Registration' | 'Admit Card' | 'Answer Key' | 'Result' | 'Circular';
@@ -746,6 +781,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const { t } = useLanguage();
   const [data, setData] = useState<PortalData>({});
   const [tab, setTab] = useState<DashboardTab>('overview');
+  const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
+  const [adminSectionSearch, setAdminSectionSearch] = useState('');
   const [activeCandidateSection, setActiveCandidateSection] = useState('dashboard');
   const [isCandidateMenuOpen, setIsCandidateMenuOpen] = useState(false);
   const [candidateExamSearch, setCandidateExamSearch] = useState('');
@@ -1271,13 +1308,77 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       </button>
     );
   });
-  const navTabs: { id: DashboardTab; label: string }[] = user.role === 'official'
-    ? [{ id: 'overview', label: 'Overview' }, { id: 'approvals', label: 'Central approval queue' }, { id: 'institutes', label: 'Institute approvals & wallet' }, { id: 'institution-documents', label: 'Institution documents' }, { id: 'exams', label: 'Exam forms' }, { id: 'notices', label: 'Latest updates' }, { id: 'admit-cards', label: 'Admit cards' }, { id: 'online-exams', label: 'Online exams' }, { id: 'answer-keys', label: 'Answer keys' }, { id: 'applications', label: 'Applications' }, { id: 'feedback', label: 'Helpdesk' }, { id: 'attempts', label: 'Mock tests' }, { id: 'results', label: 'Results' }, { id: 'training', label: 'Training videos' }, { id: 'data-export', label: 'Excel data' }, { id: 'platform-staff', label: 'Staff management' }, { id: 'institute-verification', label: 'Institutional verification' }, { id: 'merit-lists', label: 'Merit lists' }, { id: 'audit-log', label: 'Audit log' }, { id: 'institute-reviews', label: 'Institute reviews' }, { id: 'question-review', label: 'Question review' }, { id: 'record-review', label: 'Results & records review' }]
-    : [{ id: 'overview', label: 'Overview' }];
+  const navTabs: { id: DashboardTab; label: string; icon: LucideIcon }[] = user.role === 'official'
+    ? [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'approvals', label: 'Central approval queue', icon: ClipboardCheck },
+      { id: 'institutes', label: 'Institute approvals & wallet', icon: Building2 },
+      { id: 'institution-documents', label: 'Institution documents', icon: FolderOpen },
+      { id: 'exams', label: 'Exam forms', icon: ClipboardList },
+      { id: 'notices', label: 'Latest updates', icon: FileText },
+      { id: 'admit-cards', label: 'Admit cards', icon: Award },
+      { id: 'online-exams', label: 'Online exams', icon: BookOpen },
+      { id: 'answer-keys', label: 'Answer keys', icon: ShieldCheck },
+      { id: 'applications', label: 'Applications', icon: FileText },
+      { id: 'feedback', label: 'Helpdesk', icon: LifeBuoy },
+      { id: 'attempts', label: 'Mock tests', icon: ClipboardList },
+      { id: 'results', label: 'Results', icon: CheckCircle2 },
+      { id: 'training', label: 'Training videos', icon: Award },
+      { id: 'data-export', label: 'Excel data', icon: Download },
+      { id: 'platform-staff', label: 'Staff management', icon: UserRound },
+      { id: 'institute-verification', label: 'Institutional verification', icon: ShieldCheck },
+      { id: 'merit-lists', label: 'Merit lists', icon: Award },
+      { id: 'audit-log', label: 'Audit log', icon: ClipboardList },
+      { id: 'institute-reviews', label: 'Institute reviews', icon: Building2 },
+      { id: 'question-review', label: 'Question review', icon: BookOpen },
+      { id: 'record-review', label: 'Results & records review', icon: FileText },
+    ]
+    : [{ id: 'overview', label: 'Overview', icon: LayoutDashboard }];
   const permissions = adminPermissions(user);
   const visibleNavTabs = navTabs.filter((item) => canSeeAdminTab(user, item.id));
+  const activeAdminTab = visibleNavTabs.find((item) => item.id === tab);
+  const activeAdminTitle = tab === 'overview'
+    ? t('Super Admin Dashboard')
+    : t(activeAdminTab?.label ?? 'Super Admin Dashboard');
+  const openAdminTab = (nextTab: string) => {
+    const permittedTab = visibleNavTabs.find((item) => item.id === nextTab);
+    if (!permittedTab) return;
+    setTab(permittedTab.id);
+    setIsAdminMenuOpen(false);
+    setAdminSectionSearch('');
+    setError(null);
+    setNotice(null);
+  };
+  const renderAdminNavItems = () => visibleNavTabs.map((item) => {
+    const Icon = item.icon;
+    const active = tab === item.id;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        aria-current={active ? 'page' : undefined}
+        onClick={() => openAdminTab(item.id)}
+        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${
+          active
+            ? 'bg-brand-600 font-bold text-white shadow-sm'
+            : 'font-semibold text-slate-200 hover:bg-white/10'
+        }`}
+      >
+        <Icon className="h-4 w-4 shrink-0" />
+        <span className="min-w-0 flex-1">{t(item.label)}</span>
+      </button>
+    );
+  });
 
   const list = (key: string) => Array.isArray(data[key]) ? data[key] as Record<string, unknown>[] : [];
+  const filteredList = (key: string) => {
+    const rows = list(key);
+    const query = adminSectionSearch.trim().toLowerCase();
+    if (user.role !== 'official' || tab === 'overview' || !query) return rows;
+    return rows.filter((item) => Object.values(item).some((value) => (
+      (typeof value === 'string' || typeof value === 'number') && String(value).toLowerCase().includes(query)
+    )));
+  };
   const record = (key: string) => typeof data[key] === 'object' && data[key] !== null
     ? data[key] as Record<string, unknown>
     : {};
@@ -1287,7 +1388,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     : user.name;
   const openWallet = () => {
     if (user.role === 'official') {
-      setTab('institutes');
+      openAdminTab('institutes');
       window.setTimeout(() => document.getElementById('admin-institute-wallet')?.scrollIntoView({ behavior: 'smooth' }), 100);
       return;
     }
@@ -1310,10 +1411,257 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const currentSectionStatuses = Object.entries(sectionStatuses).filter(
     ([key]) => key.startsWith(`${user.role}:`),
   );
+  const failedAdminSections = user.role === 'official'
+    ? currentSectionStatuses.flatMap(([key, status]) => status.state === 'error'
+      ? [{ key, error: status.error }]
+      : [])
+    : [];
+  const adminDataStatus = failedAdminSections.length > 0
+    ? `${failedAdminSections.length} section${failedAdminSections.length === 1 ? '' : 's'} need attention`
+    : isLoading || currentSectionStatuses.length === 0
+      ? 'Syncing live data'
+      : 'Live data synced';
   const dashboardStats = record('stats');
   const count = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
     ? value
     : '—';
+  const adminSectionLoaded = (section: string) => sectionStatuses[`official:${section}`]?.state === 'success';
+  const adminMetric = (value: number, loaded: boolean) => loaded
+    ? new Intl.NumberFormat('en-IN').format(value)
+    : '—';
+  const pendingApprovalCount = [
+    ...list('institutes').filter((item) => item.account_status === 'pending'),
+    ...list('instituteForms').filter((item) => item.status === 'pending' || item.status === 'pending_review'),
+    ...list('withdrawals').filter((item) => item.status === 'pending'),
+  ].length;
+  const pendingApprovalSourcesLoaded = ['institutes', 'institute-management'].every(adminSectionLoaded);
+  const publishedContentCount = [
+    ...list('exams').filter((item) => item.isPublished === true),
+    ...list('notices').filter((item) => item.is_published === true),
+    ...list('results').filter((item) => item.is_published === true),
+  ].length;
+  const publishedContentSourcesLoaded = ['exams', 'notices', 'results'].every(adminSectionLoaded);
+  const approvalDistribution = (() => {
+    const records = [
+      ...list('institutes'),
+      ...list('instituteForms'),
+      ...list('withdrawals'),
+    ];
+    return records.reduce<{ approved: number; pending: number; rejected: number }>((counts, item) => {
+      const status = String(item.account_status ?? item.status ?? '').toLowerCase();
+      if (['approved', 'published', 'paid'].includes(status)) counts.approved += 1;
+      else if (['pending', 'pending_review', 'under_review', 'changes_requested'].includes(status)) counts.pending += 1;
+      else if (status === 'rejected') counts.rejected += 1;
+      return counts;
+    }, { approved: 0, pending: 0, rejected: 0 });
+  })();
+  const approvalSourcesLoaded = ['institutes', 'institute-management'].every(adminSectionLoaded);
+  const adminTrendRows = useMemo(() => {
+    const monthKey = (row: Record<string, unknown>, fields: string[]) => {
+      const value = fields.map((field) => row[field]).find((candidate) => typeof candidate === 'string' || typeof candidate === 'number');
+      if (value === undefined) return null;
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? null : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    };
+    const now = new Date();
+    const months = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1);
+      return {
+        key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
+        label: date.toLocaleDateString('en-IN', { month: 'short' }),
+        applications: 0,
+        exams: 0,
+        results: 0,
+      };
+    });
+    const monthByKey = new Map(months.map((month) => [month.key, month]));
+    for (const application of list('applications')) {
+      const month = monthByKey.get(monthKey(application, ['created_at', 'createdAt']) ?? '');
+      if (month) month.applications += 1;
+    }
+    for (const exam of list('exams')) {
+      const month = monthByKey.get(monthKey(exam, ['created_at', 'createdAt', 'published_at']) ?? '');
+      if (month) month.exams += 1;
+    }
+    for (const result of list('results')) {
+      const month = monthByKey.get(monthKey(result, ['created_at', 'createdAt', 'published_at']) ?? '');
+      if (month) month.results += 1;
+    }
+    return months;
+  }, [data.applications, data.exams, data.results]);
+  const adminTrendSourcesLoaded = ['applications', 'exams', 'results'].every(adminSectionLoaded);
+  const adminTrendHasRecords = adminTrendRows.some((month) => month.applications + month.exams + month.results > 0);
+  const adminTrendMaximum = Math.max(1, ...adminTrendRows.flatMap((month) => [month.applications, month.exams, month.results]));
+  const approvalTotal = approvalDistribution.approved + approvalDistribution.pending + approvalDistribution.rejected;
+  const recentApprovalSourcesLoaded = ['institutes', 'institute-management'].every(adminSectionLoaded);
+  const recentApprovalRows = [
+    ...list('institutes').map((item) => ({
+      id: `institute-${String(item.id ?? item.login_id ?? '')}`,
+      type: 'Institute',
+      name: String(item.display_name ?? item.login_id ?? 'Institute'),
+      institute: String(item.login_id ?? '—'),
+      submittedAt: String(item.created_at ?? ''),
+      status: String(item.account_status ?? '—'),
+      tab: 'institutes',
+    })),
+    ...list('instituteForms').map((item) => ({
+      id: `form-${String(item.id ?? '')}`,
+      type: 'Institute form',
+      name: String(item.title ?? 'Institute form'),
+      institute: String(item.institute_name ?? item.login_id ?? '—'),
+      submittedAt: String(item.created_at ?? ''),
+      status: String(item.status ?? '—'),
+      tab: 'institutes',
+    })),
+    ...list('withdrawals').map((item) => ({
+      id: `withdrawal-${String(item.id ?? '')}`,
+      type: 'Withdrawal',
+      name: String(item.login_id ?? item.institute_name ?? 'Withdrawal request'),
+      institute: String(item.institute_name ?? item.login_id ?? '—'),
+      submittedAt: String(item.created_at ?? ''),
+      status: String(item.status ?? '—'),
+      tab: 'institutes',
+    })),
+  ].sort((a, b) => {
+    const dateA = Date.parse(a.submittedAt);
+    const dateB = Date.parse(b.submittedAt);
+    return (Number.isNaN(dateB) ? 0 : dateB) - (Number.isNaN(dateA) ? 0 : dateA);
+  }).slice(0, 8);
+  const adminTabSummary = (() => {
+    const statusCards = (rows: Record<string, unknown>[], source: string, noun: string, field = 'status') => {
+      const stateValues = rows.map((row) => String(row[field] ?? '').toLowerCase());
+      const hasPublicationFlag = rows.some((row) => typeof row.is_published === 'boolean' || typeof row.isPublished === 'boolean');
+      const published = rows.filter((row, index) => (
+        row.is_published === true || row.isPublished === true || ['approved', 'published', 'paid'].includes(stateValues[index])
+      )).length;
+      const pending = stateValues.filter((status) => ['pending', 'pending_review', 'under_review', 'submitted', 'pending_approval', 'in_review', 'changes_requested'].includes(status)).length;
+      const rejectedOrDraft = rows.filter((row, index) => (
+        stateValues[index] === 'rejected'
+        || stateValues[index] === 'draft'
+        || row.is_published === false
+        || row.isPublished === false
+      )).length;
+      const loaded = adminSectionLoaded(source);
+      return {
+        loaded,
+        cards: [
+          { label: `Total ${noun}`, value: adminMetric(rows.length, loaded) },
+          { label: 'Pending', value: adminMetric(pending, loaded) },
+          { label: hasPublicationFlag ? 'Published / Approved' : 'Approved', value: adminMetric(published, loaded) },
+          { label: hasPublicationFlag ? 'Draft / Rejected' : 'Rejected', value: adminMetric(rejectedOrDraft, loaded) },
+        ],
+      };
+    };
+    const statsValue = (value: unknown) => {
+      const parsed = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
+      return Number.isFinite(parsed) ? adminMetric(parsed, adminSectionLoaded('stats')) : '—';
+    };
+    switch (tab) {
+      case 'institutes': {
+        const summary = statusCards(filteredList('institutes'), 'institutes', 'Institutes', 'account_status');
+        return { ...summary, searchKeys: ['institutes', 'instituteForms', 'withdrawals', 'institutionSubmissionCycles'] };
+      }
+      case 'applications':
+        return { ...statusCards(filteredList('applications'), 'applications', 'Applications'), searchKeys: ['applications'] };
+      case 'feedback':
+        return { ...statusCards(filteredList('feedback'), 'feedback', 'Tickets'), searchKeys: ['feedback'] };
+      case 'results': {
+        const rows = filteredList('results');
+        const loaded = adminSectionLoaded('results');
+        return {
+          loaded,
+          searchKeys: ['results'],
+          cards: [
+            { label: 'Total Results', value: adminMetric(rows.length, loaded) },
+            { label: 'Published', value: adminMetric(rows.filter((row) => row.is_published === true).length, loaded) },
+            { label: 'Drafts', value: adminMetric(rows.filter((row) => row.is_published === false).length, loaded) },
+            { label: 'Examinations', value: adminMetric(new Set(rows.map((row) => String(row.exam_code ?? '')).filter(Boolean)).size, loaded) },
+          ],
+        };
+      }
+      case 'exams':
+      case 'notices':
+      case 'online-exams':
+      case 'answer-keys': {
+        const key = tab === 'exams' ? 'exams' : tab === 'notices' ? 'notices' : tab === 'online-exams' ? 'onlineExams' : 'answerKeys';
+        const source = tab === 'online-exams' ? 'online-exams' : tab === 'answer-keys' ? 'answer-keys' : tab;
+        const noun = tab === 'exams' ? 'Exam Forms' : tab === 'notices' ? 'Updates' : tab === 'online-exams' ? 'Online Exams' : 'Answer Keys';
+        return { ...statusCards(filteredList(key), source, noun, tab === 'exams' ? 'isPublished' : 'is_published'), searchKeys: [key] };
+      }
+      case 'admit-cards': {
+        const rows = filteredList('applications');
+        const loaded = adminSectionLoaded('applications');
+        return {
+          loaded,
+          searchKeys: ['applications'],
+          cards: [
+            { label: 'Applications', value: adminMetric(rows.length, loaded) },
+            { label: 'Cards Published', value: adminMetric(rows.filter((row) => row.admit_card_published === true).length, loaded) },
+            { label: 'Awaiting Publication', value: adminMetric(rows.filter((row) => row.admit_card_published !== true).length, loaded) },
+            { label: 'Examinations', value: adminMetric(new Set(rows.map((row) => String(row.exam_code ?? '')).filter(Boolean)).size, loaded) },
+          ],
+        };
+      }
+      case 'attempts': {
+        const rows = filteredList('attempts');
+        const loaded = adminSectionLoaded('attempts');
+        const percentages = rows.map((row) => Number(row.percentage)).filter(Number.isFinite);
+        const average = percentages.length ? `${(percentages.reduce((sum, value) => sum + value, 0) / percentages.length).toFixed(1)}%` : '—';
+        const accounts = new Set(rows.map((row) => String(row.login_id ?? row.display_name ?? '')).filter(Boolean)).size;
+        return {
+          loaded,
+          searchKeys: ['attempts'],
+          cards: [
+            { label: 'Total Attempts', value: adminMetric(rows.length, loaded) },
+            { label: 'Accounts', value: adminMetric(accounts, loaded) },
+            { label: 'Average Score', value: loaded ? average : '—' },
+            { label: 'Highest Score', value: loaded && percentages.length ? `${Math.max(...percentages).toFixed(1)}%` : '—' },
+          ],
+        };
+      }
+      case 'institution-documents': {
+        const rows = filteredList('institutionSubmissionCycles');
+        const loaded = adminSectionLoaded('institution-cycles');
+        const withCycle = rows.filter((row) => Boolean(row.cycle_id)).length;
+        const missing = rows.reduce((total, row) => total + (Array.isArray(row.missing_categories) ? row.missing_categories.length : 0), 0);
+        return {
+          loaded,
+          searchKeys: ['institutionSubmissionCycles'],
+          cards: [
+            { label: 'Institutes Listed', value: adminMetric(rows.length, loaded) },
+            { label: 'Cycles Recorded', value: adminMetric(withCycle, loaded) },
+            { label: 'No Cycle Recorded', value: adminMetric(rows.length - withCycle, loaded) },
+            { label: 'Missing Categories', value: adminMetric(missing, loaded) },
+          ],
+        };
+      }
+      case 'approvals':
+        return {
+          loaded: adminSectionLoaded('stats'),
+          searchKeys: [],
+          cards: [
+            { label: 'Pending Approvals', value: statsValue(dashboardStats.pending_approvals) },
+            { label: 'Approved Content', value: statsValue(dashboardStats.approved_content) },
+            { label: 'Rejected Items', value: statsValue(dashboardStats.rejected_items) },
+            { label: 'Total Institutes', value: statsValue(dashboardStats.total_institutes) },
+          ],
+        };
+      case 'data-export':
+        return {
+          loaded: adminSectionLoaded('stats'),
+          searchKeys: [],
+          cards: [
+            { label: 'Applications', value: statsValue(dashboardStats.applications) },
+            { label: 'Institutes', value: statsValue(dashboardStats.total_institutes) },
+            { label: 'Mock Attempts', value: statsValue(dashboardStats.mockExamAttempts) },
+            { label: 'Published Results', value: statsValue(dashboardStats.publishedResults) },
+          ],
+        };
+      default:
+        return null;
+    }
+  })();
+  const adminTabSearchCount = adminTabSummary?.searchKeys.reduce((total, key) => total + filteredList(key).length, 0) ?? 0;
   const candidateSectionState = (section: string) => getDashboardSectionContentState(
     sectionStatuses[`candidate:${section}`],
   );
@@ -1552,13 +1900,25 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           </div>
         </div>
       )}
-      <header className={`${user.role !== 'official' ? 'sticky top-0 z-40 bg-white text-slate-900 border-b border-slate-200 shadow-sm' : 'bg-gradient-to-r ' + theme.header + ' text-white shadow-md'}`}>
+      <header className={`${user.role !== 'official' ? 'sticky top-0 z-40 border-b border-slate-200 bg-white text-slate-900 shadow-sm' : 'sticky top-0 z-40 border-b border-eltnoy-border bg-white text-slate-900 shadow-sm'}`}>
         {/* Student and institute headers keep navigation reachable on small screens. */}
         <div className={user.role !== 'official'
           ? 'relative mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6'
-          : 'mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6'}
+          : 'mx-auto flex w-full max-w-[1920px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6'}
         >
           <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+            {user.role === 'official' && (
+              <button
+                type="button"
+                aria-label={t(isAdminMenuOpen ? 'Close admin navigation' : 'Open admin navigation')}
+                aria-controls="admin-mobile-navigation"
+                aria-expanded={isAdminMenuOpen}
+                onClick={() => setIsAdminMenuOpen((isOpen) => !isOpen)}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:hidden"
+              >
+                {isAdminMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+            )}
             {user.role === 'center' && (
               <button
                 ref={instituteMenuButtonRef}
@@ -1585,8 +1945,15 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 {isCandidateMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
               </button>
             )}
-            {user.role !== 'official' ? <BrandLogo compact /> : <BrandLogo compact light />}
-            <div className={`min-w-0 ${user.role !== 'official' ? 'hidden lg:block' : ''}`}><p className="truncate font-black tracking-wide">{user.role === 'center' ? t('Institute Dashboard') : user.role === 'candidate' ? t('Student Dashboard') : `${t(detail.label)} ${t('Portal')}`}</p><p className={`truncate text-xs ${user.role !== 'official' ? 'text-slate-500' : 'text-slate-300'}`}>{user.role === 'center' ? instituteDisplayName : user.name} · {user.id}</p></div>
+            <BrandLogo compact />
+            {user.role === 'official' ? (
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-slate-500">{t('Super Admin Dashboard')}</p>
+                <h1 className="truncate text-base font-extrabold text-eltnoy-navy-800 sm:text-lg">{activeAdminTitle}</h1>
+              </div>
+            ) : (
+              <div className="hidden min-w-0 lg:block"><p className="truncate font-black tracking-wide">{user.role === 'center' ? t('Institute Dashboard') : t('Student Dashboard')}</p><p className="truncate text-xs text-slate-500">{user.role === 'center' ? instituteDisplayName : user.name} · {user.id}</p></div>
+            )}
           </div>
           {user.role === 'center' ? (
             <div className="flex shrink-0 items-center gap-2">
@@ -1609,15 +1976,25 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               <button type="button" onClick={() => void onLogout()} aria-label={t('Sign out')} className="grid h-10 w-10 place-items-center rounded-lg bg-blue-700 text-white hover:bg-blue-800"><LogOut className="h-4 w-4" /></button>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
-              <button onClick={onHome} className="rounded-lg px-3 py-2 text-sm text-slate-200 hover:bg-white/10">{t('Public website')}</button>
-              {user.role === 'official' && user.isSuperAdmin && <NotificationBell onOpenSection={() => setTab('institutes')} />}
-              {user.role === 'official' && (
-                <button onClick={openWallet} className="inline-flex items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-3 py-2 text-sm font-bold text-white hover:bg-white/20">
-                  <Wallet className="h-4 w-4" /> {t('Wallet')}
-                </button>
-              )}
-              <button onClick={() => void onLogout()} className="flex items-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-bold hover:bg-brand-500"><LogOut className="h-4 w-4" /> {t('Sign out')}</button>
+            <div className="flex min-w-0 items-center justify-end gap-1.5 sm:gap-2">
+              <span role="status" className={`hidden items-center gap-2 rounded-full px-2.5 py-1.5 text-xs font-bold md:inline-flex ${failedAdminSections.length ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>
+                <span className={`h-2 w-2 rounded-full ${failedAdminSections.length ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                {t(adminDataStatus)}
+              </span>
+              <button type="button" onClick={() => void refresh()} disabled={isLoading} aria-label={t('Refresh dashboard data')} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 sm:px-3">
+                <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">{t('Refresh')}</span>
+              </button>
+              {user.role === 'official' && user.isSuperAdmin && <NotificationBell onOpenSection={() => openAdminTab('institutes')} />}
+              <button type="button" onClick={openWallet} aria-label={t('Open institute wallet')} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
+                <Wallet className="h-4 w-4 text-brand-700" /><span className="hidden sm:inline">{t('Wallet')}</span>
+              </button>
+              <span className="hidden max-w-48 truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 xl:inline-flex" title={`${user.name} · ${user.id}`}>
+                <UserRound className="mr-2 h-4 w-4 shrink-0 text-brand-700" />{user.name} · {user.id}
+              </span>
+              <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 lg:inline-flex">{t('Public website')}</button>
+              <button type="button" onClick={() => void onLogout()} className="inline-flex h-10 items-center gap-2 rounded-lg bg-brand-700 px-2.5 text-sm font-bold text-white hover:bg-brand-600 sm:px-3">
+                <LogOut className="h-4 w-4" /><span className="hidden sm:inline">{t('Sign out')}</span>
+              </button>
             </div>
           )}
           {user.role === 'center' && (
@@ -1661,7 +2038,41 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           )}
         </div>
       </header>
-      <div className={`mx-auto flex w-full gap-5 px-4 py-7 sm:px-6 ${user.role !== 'official' ? 'max-w-[1600px]' : 'max-w-7xl'}`}>
+      {user.role === 'official' && isAdminMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button type="button" aria-label={t('Close admin navigation')} onClick={() => setIsAdminMenuOpen(false)} className="absolute inset-0 bg-slate-950/50" />
+          <aside className="relative flex h-full w-[min(86vw,320px)] flex-col overflow-hidden bg-gradient-to-b from-eltnoy-navy-900 to-eltnoy-navy-950 text-white shadow-2xl">
+            <div className="border-b border-white/10 px-4 py-5">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-purple-200">ELTNOY Super Admin</p>
+              <p className="mt-1 text-xs text-purple-100/70">{user.name} · {user.id}</p>
+            </div>
+            <nav id="admin-mobile-navigation" aria-label={t('Admin navigation')} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+              {renderAdminNavItems()}
+            </nav>
+            <div className="border-t border-white/10 p-3">
+              <button type="button" onClick={() => { setIsAdminMenuOpen(false); onHome(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
+                <Home className="h-4 w-4" />{t('Public website')}
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+      <div className={`mx-auto flex w-full ${user.role === 'official' ? 'max-w-[1920px] gap-0' : 'max-w-[1600px] gap-5 px-4 py-7 sm:px-6'}`}>
+        {user.role === 'official' && (
+          <aside aria-label={t('Admin sections')} className="sticky top-[64px] hidden h-[calc(100vh-64px)] w-[260px] shrink-0 self-start flex-col overflow-hidden bg-gradient-to-b from-eltnoy-navy-900 to-eltnoy-navy-950 text-white shadow-lg lg:flex">
+            <div className="border-b border-white/10 px-4 py-5">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-purple-200">ELTNOY Super Admin</p>
+              <p className="mt-1 text-[11px] text-purple-100/70">Review · Approve · Publish</p>
+            </div>
+            <nav aria-label={t('Admin navigation')} className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+              {renderAdminNavItems()}
+            </nav>
+            <div className="border-t border-white/10 px-4 py-3">
+              <p className="truncate text-xs font-bold">{user.name}</p>
+              <p className="mt-0.5 truncate text-[10px] text-purple-100/70">{user.id}</p>
+            </div>
+          </aside>
+        )}
         {user.role === 'center' && (
           <aside aria-label={t('Institute sections')} className="sticky top-[112px] hidden h-[calc(100vh-128px)] w-[252px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b from-eltnoy-navy-900 to-eltnoy-navy-950 text-white shadow-lg lg:flex">
             <div className="border-b border-white/10 px-4 py-4">
@@ -1692,13 +2103,13 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             </div>
           </aside>
         )}
-        <div className="min-w-0 flex-1">
+        <div className={`min-w-0 flex-1 ${user.role === 'official' ? 'px-4 py-5 sm:px-6 sm:py-7 lg:px-8' : ''}`}>
         {/* One page heading per section. The Create Examination wizard brings its own heading (it is the same wizard as
             Exam Management's), so the shell header is not repeated above it. */}
-        {!(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
+        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
           <div>
             <p className={`text-xs font-bold uppercase tracking-[0.16em] ${
-              user.role === 'official' || user.role === 'candidate' ? 'text-blue-800' : 'text-sky-800'
+              user.role === 'candidate' ? 'text-blue-800' : 'text-sky-800'
             }`}>{t(theme.eyebrow)}</p>
             <h1 className="mt-1 text-2xl font-black text-eltnoy-navy-800 sm:text-3xl">{user.role === 'center' ? activeInstituteSection === 'institute-overview' ? t('Welcome back, {name}').replace('{name}', instituteDisplayName) : t(selectedInstituteSection.label) : user.role === 'candidate' ? activeCandidateSection === 'dashboard' ? `Welcome back, ${user.name}` : t(selectedCandidateSection.label) : `${t(detail.title.replace('Login', '').trim())} ${t('Dashboard')}`}</h1>
             {/* Sections with their own header row show their own description and actions (no second description). */}
@@ -1732,39 +2143,46 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             ))}
           </div>
         )}
-        {user.role === 'official' && currentSectionStatuses.length > 0 && (
-          <section aria-label="Dashboard data loading status" className="mb-5 rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="font-bold text-slate-800">{t('Dashboard data status')}</h2>
-            <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {currentSectionStatuses.map(([key, status]) => {
-                const name = key.slice(user.role.length + 1).replaceAll('-', ' ');
-                return (
-                  <li key={key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
-                    <span className="capitalize font-medium text-slate-700">{t(name)}</span>
-                    {status.state === 'loading'
-                      ? <span role="status" className="text-slate-500">{t('Loading…')}</span>
-                      : status.state === 'success'
-                        ? <span className="text-brand-700">{t('Loaded')}</span>
-                        : <span className="flex flex-wrap items-center gap-2 text-rose-700">
-                            <span role="alert">{status.error}</span>
-                            <button
-                              type="button"
-                              onClick={() => void retryLoadRef.current[key]?.()}
-                              className="rounded border border-rose-300 bg-white px-2 py-1 font-semibold"
-                            >
-                              {t('Retry')}
-                            </button>
-                          </span>}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+        {failedAdminSections.length > 0 && (
+          <div className="mb-5 space-y-3">
+            {failedAdminSections.map(({ key, error: sectionError }) => {
+              const section = key.slice('official:'.length);
+              const title = navTabs.find((item) => item.id === section)?.label ?? section.replaceAll('-', ' ');
+              return (
+                <ErrorState
+                  key={key}
+                  title={`${t(title)} ${t('could not be loaded')}`}
+                  description={sectionError}
+                  retryLabel={t('Retry')}
+                  onRetry={() => { void retryLoadRef.current[key]?.(); }}
+                />
+              );
+            })}
+          </div>
         )}
-        {user.role === 'official' && (
-          <nav aria-label="Dashboard sections" className="mb-5 flex flex-wrap gap-2">
-            {visibleNavTabs.map((item) => <button key={item.id} type="button" aria-current={tab === item.id ? 'page' : undefined} onClick={() => setTab(item.id)} className={`rounded-lg px-4 py-2 text-sm font-bold ${tab === item.id ? 'bg-gradient-to-r from-brand-800 to-brand-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:bg-brand-50'}`}>{t(item.label)}</button>)}
-          </nav>
+        {user.role === 'official' && tab !== 'overview' && adminTabSummary && (
+          <section aria-label={`${activeAdminTitle} live summary`} className="mb-5 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {adminTabSummary.cards.map((item, index) => (
+                <article key={item.label} className="rounded-2xl border border-eltnoy-border bg-white p-4 shadow-sm">
+                  <p className="text-xs font-bold text-slate-500">{item.label}</p>
+                  <p className={`mt-2 text-2xl font-black ${index === 1 ? 'text-amber-800' : index === 2 ? 'text-emerald-800' : 'text-eltnoy-navy-800'}`}>{item.value}</p>
+                </article>
+              ))}
+            </div>
+            {adminTabSummary.searchKeys.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-eltnoy-border bg-white p-3 shadow-sm">
+                <label className="relative min-w-[220px] flex-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <span className="sr-only">Search {activeAdminTitle}</span>
+                  <input type="search" value={adminSectionSearch} onChange={(event) => setAdminSectionSearch(event.target.value)} maxLength={120} placeholder={`Search ${activeAdminTitle.toLowerCase()}`} className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-3 text-sm focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100" />
+                </label>
+                <span className="text-xs font-semibold text-slate-500">
+                  {adminTabSummary.loaded ? `${adminTabSearchCount} matching live record${adminTabSearchCount === 1 ? '' : 's'}` : 'Live record count unavailable'}
+                </span>
+              </div>
+            )}
+          </section>
         )}
         {user.role === 'official' && tab === 'institution-documents' && (
           <InstitutionDocumentManagement role="official" canOpenDocuments={permissions.canOpenInstitutionDocuments} canReviewDocuments={permissions.canReviewInstitutionDocuments} />
@@ -1804,7 +2222,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Published and unpublished updates</h2>
                     <p className="text-sm text-slate-600">Unpublished notices are hidden from the public site.</p>
                   </div>
-                  {list('notices').length ? list('notices').map((item) => (
+                  {filteredList('notices').length ? filteredList('notices').map((item) => (
                     <article key={String(item.id)} className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
@@ -1832,12 +2250,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <p className="mt-1 text-sm text-slate-600">Upload an Excel workbook with an AdmitCards worksheet. Rows are matched to existing applications and published immediately; the whole upload rolls back if any row is invalid.</p>
                     {!permissions.canWriteAdmitCards && <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{SUPER_ADMIN_ONLY_TEXT.admitCards}</p>}
                     {permissions.canWriteAdmitCards && <>
-                    <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-blue-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
-                    <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-semibold text-slate-700 hover:bg-blue-50">
-                      <Upload className="h-5 w-5" />
-                      {uploading === 'admit-cards' ? 'Uploading…' : 'Choose admit-card workbook (.xlsx)'}
-                      <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={uploading !== null} onChange={(event) => { void uploadWorkbook('admit-cards', event.target.files?.[0]); event.target.value = ''; }} />
-                    </label>
+                    <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-brand-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
+                    <ExcelUploadDropzone busy={uploading === 'admit-cards'} disabled={uploading !== null} onFile={(file) => { void uploadWorkbook('admit-cards', file); }} />
                     <p className="mt-2 text-xs text-slate-500">Required columns are provided in the template. A successful upload publishes cards so candidates can look them up.</p>
                     </>}
                   </div>
@@ -1851,17 +2265,13 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Create online exam from Excel</h2>
                   <p className="mt-1 text-sm text-slate-600">Upload one exam per workbook. Questions and correct answers are stored server-side; candidates never receive the answer key. New or replaced rows stay unpublished until reviewed.</p>
                   {!permissions.canCorrectPublishedContent && <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{SUPER_ADMIN_ONLY_TEXT.draftImports} {SUPER_ADMIN_ONLY_TEXT.publishing}</p>}
-                  <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-blue-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
-                  <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-semibold text-slate-700 hover:bg-blue-50">
-                    <Upload className="h-5 w-5" />
-                    {uploading === 'online-exams' ? 'Uploading…' : 'Choose online-exam question workbook (.xlsx)'}
-                    <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={uploading !== null} onChange={(event) => { void uploadWorkbook('online-exams', event.target.files?.[0]); event.target.value = ''; }} />
-                  </label>
+                  <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-brand-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
+                  <ExcelUploadDropzone busy={uploading === 'online-exams'} disabled={uploading !== null} onFile={(file) => { void uploadWorkbook('online-exams', file); }} />
                 </div>
                 <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                   <table className="w-full min-w-[640px] text-left text-sm">
                     <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Exam</th><th className="p-4">Questions</th><th className="p-4">Duration</th><th className="p-4">Status</th><th className="p-4">Action</th></tr></thead>
-                    <tbody className="divide-y divide-slate-100">{list('onlineExams').map((exam) => <tr key={String(exam.exam_code)}><td className="p-4 font-bold">{String(exam.exam_name)}<span className="block text-xs text-slate-500">{String(exam.exam_code)}</span></td><td className="p-4">{String(exam.question_count)}</td><td className="p-4">{String(exam.duration_minutes)} min</td><td className="p-4">{exam.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{permissions.canPublishOnlineExams ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/online-exams/${encodeURIComponent(String(exam.exam_code))}`, !Boolean(exam.is_published), 'Online exam')} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white">{exam.is_published ? 'Unpublish' : 'Publish exam'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody>
+                    <tbody className="divide-y divide-slate-100">{filteredList('onlineExams').map((exam) => <tr key={String(exam.exam_code)}><td className="p-4 font-bold">{String(exam.exam_name)}<span className="block text-xs text-slate-500">{String(exam.exam_code)}</span></td><td className="p-4">{String(exam.question_count)}</td><td className="p-4">{String(exam.duration_minutes)} min</td><td className="p-4">{exam.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{permissions.canPublishOnlineExams ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/online-exams/${encodeURIComponent(String(exam.exam_code))}`, !Boolean(exam.is_published), 'Online exam')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">{exam.is_published ? 'Unpublish' : 'Publish exam'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody>
                   </table>
                 </section>
               </section>
@@ -1873,17 +2283,13 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Upload official answer keys</h2>
                   <p className="mt-1 text-sm text-slate-600">Import exam-specific questions and correct options from the AnswerKeys worksheet. Imports remain drafts; publish only after verification.</p>
                   {!permissions.canCorrectPublishedContent && <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{SUPER_ADMIN_ONLY_TEXT.draftImports} {SUPER_ADMIN_ONLY_TEXT.publishing}</p>}
-                  <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-blue-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
-                  <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-semibold text-slate-700 hover:bg-blue-50">
-                    <Upload className="h-5 w-5" />
-                    {uploading === 'answer-keys' ? 'Uploading…' : 'Choose answer-key workbook (.xlsx)'}
-                    <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={uploading !== null} onChange={(event) => { void uploadWorkbook('answer-keys', event.target.files?.[0]); event.target.value = ''; }} />
-                  </label>
+                  <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-brand-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
+                  <ExcelUploadDropzone busy={uploading === 'answer-keys'} disabled={uploading !== null} onFile={(file) => { void uploadWorkbook('answer-keys', file); }} />
                 </div>
                 <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                   <table className="w-full min-w-[600px] text-left text-sm">
                     <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Exam</th><th className="p-4">Questions</th><th className="p-4">Status</th><th className="p-4">Action</th></tr></thead>
-                    <tbody className="divide-y divide-slate-100">{list('answerKeys').map((exam) => <tr key={String(exam.exam_code)}><td className="p-4 font-bold">{String(exam.exam_code)}</td><td className="p-4">{String(exam.question_count)}</td><td className="p-4">{exam.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{permissions.canPublishAnswerKeys ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/answer-keys/${encodeURIComponent(String(exam.exam_code))}`, !Boolean(exam.is_published), 'Answer key')} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white">{exam.is_published ? 'Unpublish' : 'Publish key'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody>
+                    <tbody className="divide-y divide-slate-100">{filteredList('answerKeys').map((exam) => <tr key={String(exam.exam_code)}><td className="p-4 font-bold">{String(exam.exam_code)}</td><td className="p-4">{String(exam.question_count)}</td><td className="p-4">{exam.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{permissions.canPublishAnswerKeys ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/answer-keys/${encodeURIComponent(String(exam.exam_code))}`, !Boolean(exam.is_published), 'Answer key')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">{exam.is_published ? 'Unpublish' : 'Publish key'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody>
                   </table>
                 </section>
               </section>
@@ -1907,7 +2313,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Download complete admin data</h2>
                     <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">Export operational records into one Excel workbook with separate worksheets for accounts, applications, exams, notices, admit cards, check-ins, helpdesk, practice attempts, results, answer keys, and online exams.</p>
                     <p className="mt-2 text-xs text-slate-500">Passwords, password hashes, session tokens, and session records are never included. Applicant personal details in the workbook must be handled securely.</p>
-                    <button type="button" onClick={() => void downloadAdminWorkbook()} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800"><Download className="h-4 w-4" /> Download Excel workbook</button>
+                    <button type="button" onClick={() => void downloadAdminWorkbook()} className="mt-5 inline-flex items-center gap-2 rounded-lg bg-brand-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-brand-600"><Download className="h-4 w-4" /> Download Excel workbook</button>
                   </div>
                 </div>
               </section>
@@ -1977,11 +2383,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="mb-4 flex items-center justify-between gap-3">
                     <div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Exam forms</h2><p className="text-xs text-slate-500">Only published forms appear on the public website.</p></div>
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">{list('exams').length} total</span>
+                    <span className="rounded-full bg-brand-50 px-3 py-1 text-xs font-bold text-brand-800">{filteredList('exams').length} shown</span>
                   </div>
-                  {list('exams').length ? (
+                  {filteredList('exams').length ? (
                     <div className="space-y-3">
-                      {list('exams').map((exam) => (
+                      {filteredList('exams').map((exam) => (
                         <article key={String(exam.id)} className="rounded-lg border border-slate-200 p-4">
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
@@ -2007,9 +2413,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Pending document-submission cycles</h2>
                 <p className="mt-1 text-sm text-slate-500">Review visibility only. Category counts do not satisfy or enforce an approval gate; document uploads and completeness policy remain disabled.</p>
-                {list('institutionSubmissionCycles').length ? (
+                {filteredList('institutionSubmissionCycles').length ? (
                   <div className="mt-3 space-y-3">
-                    {list('institutionSubmissionCycles').map((submission) => {
+                    {filteredList('institutionSubmissionCycles').map((submission) => {
                       const counts = submission.category_counts && typeof submission.category_counts === 'object'
                         ? submission.category_counts as Record<string, unknown>
                         : {};
@@ -2049,9 +2455,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Institute registration requests</h2>
                   <p className="mt-1 text-sm text-slate-500">Approve access only after independently verifying the institute. Institute forms, profile changes, credits, and withdrawals are managed separately below.</p>
                 </div>
-                {list('institutes').length ? (
+                {filteredList('institutes').length ? (
                   <div className="space-y-3">
-                    {list('institutes').map((institute) => (
+                    {filteredList('institutes').map((institute) => (
                       <article key={String(institute.id)} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 p-4">
                         <div>
                           <h3 className="font-bold text-slate-900">{String(institute.display_name)}</h3>
@@ -2111,7 +2517,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Institute form review</h2>
-                {list('instituteForms').length ? <div className="mt-3 space-y-3">{list('instituteForms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">{String(form.title)}</h3><p className="text-xs text-slate-500">{String(form.institute_name)} · {String(form.login_id)} · {form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</p></div><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-2 text-sm text-slate-700">{String(form.description)}</p><p className="mt-1 text-xs text-slate-500">Eligibility: {String(form.eligibility)}{form.application_deadline ? ` · Deadline: ${String(form.application_deadline).slice(0, 10)}` : ''}</p>{typeof form.external_url === 'string' && <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-blue-800 underline">Application link</a>}{form.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'approved', 'Institute form approved and published.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white">Approve and publish</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'rejected', 'Institute form rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted.</p>}
+                {filteredList('instituteForms').length ? <div className="mt-3 space-y-3">{filteredList('instituteForms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">{String(form.title)}</h3><p className="text-xs text-slate-500">{String(form.institute_name)} · {String(form.login_id)} · {form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</p></div><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-2 text-sm text-slate-700">{String(form.description)}</p><p className="mt-1 text-xs text-slate-500">Eligibility: {String(form.eligibility)}{form.application_deadline ? ` · Deadline: ${String(form.application_deadline).slice(0, 10)}` : ''}</p>{typeof form.external_url === 'string' && <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-brand-800 underline">Application link</a>}{form.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'approved', 'Institute form approved and published.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">Approve and publish</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'rejected', 'Institute form rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted.</p>}
               </section>
 
               {/* Institute profile update requests and websites: Super Admin only (server-enforced). */}
@@ -2121,12 +2527,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Wallet className="h-5 w-5" /> Institute wallet management</h2>
                 <p className="mt-1 text-sm text-slate-500">Before recording a credit, independently verify the application-fee payment. This does not connect to a payment gateway.</p>
                 {!permissions.canCreditWallets && <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{SUPER_ADMIN_ONLY_TEXT.wallet}</p>}
-                <div className="mt-3 space-y-3">{list('institutes').filter((institute) => institute.account_status === 'approved').map((institute) => {
+                <div className="mt-3 space-y-3">{filteredList('institutes').filter((institute) => institute.account_status === 'approved').map((institute) => {
                   const balance = list('walletBalances').find((item) => item.institute_id === institute.id);
                   return <article key={String(institute.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-bold">{String(institute.display_name)}</h3><p className="text-xs text-slate-500">{String(institute.login_id)}</p></div><strong>{formatPaise(balance?.balance_paise ?? 0)}</strong></div>{permissions.canCreditWallets && <form onSubmit={(event) => void recordInstituteCredit(event, String(institute.id))} className="mt-3 grid gap-2 sm:grid-cols-[140px_1fr_1fr_auto]"><input name="amount" required inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="Amount ₹" aria-label="Credit amount in rupees" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /><input name="paymentReference" required minLength={3} maxLength={120} pattern="[A-Za-z0-9._/-]+" placeholder="Verified payment reference" aria-label="Verified payment reference" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /><input name="description" required minLength={3} maxLength={300} placeholder="Reason / fee details" aria-label="Credit description" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" /><button type="submit" className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white">Record credit</button></form>}</article>;
                 })}</div>
                 <h3 className="mt-6 font-bold text-slate-800">Withdrawal requests</h3>
-                {list('withdrawals').length ? <div className="mt-3 space-y-3">{list('withdrawals').map((withdrawal) => <article key={String(withdrawal.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2"><div><strong>{String(withdrawal.institute_name)} · {String(withdrawal.login_id)}</strong><p className="text-sm">{formatPaise(withdrawal.amount_paise)} · <span className="capitalize">{String(withdrawal.status)}</span></p></div><span className="text-xs text-slate-500">{new Date(String(withdrawal.created_at)).toLocaleDateString()}</span></div>{permissions.canManageWithdrawals && withdrawal.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'approved')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white">Approve</button><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'rejected')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}{permissions.canManageWithdrawals && withdrawal.status === 'approved' && (() => { const paymentState = withdrawalPaymentState(user, withdrawal); return <div className="mt-3 flex flex-wrap gap-2">{paymentState === 'allowed' ? <><input value={transferReferences[String(withdrawal.id)] || ''} onChange={(event) => setTransferReferences((refs) => ({ ...refs, [String(withdrawal.id)]: event.target.value }))} required minLength={3} maxLength={120} pattern="[A-Za-z0-9._/-]+" placeholder="Manual transfer reference" aria-label={`Manual transfer reference for ${String(withdrawal.login_id)}`} className="min-w-60 rounded-lg border border-slate-300 px-3 py-2 text-sm" /><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'paid')} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white">Mark paid</button></> : <p role="note" className="basis-full text-xs text-amber-800">{paymentState === 'maker_checker' ? SUPER_ADMIN_ONLY_TEXT.makerChecker : SUPER_ADMIN_ONLY_TEXT.approverUnknown}</p>}<button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'rejected')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Cancel approval</button></div>; })()}</article>)}</div> : <p className="mt-2 text-sm text-slate-500">No withdrawal requests.</p>}
+                {filteredList('withdrawals').length ? <div className="mt-3 space-y-3">{filteredList('withdrawals').map((withdrawal) => <article key={String(withdrawal.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap justify-between gap-2"><div><strong>{String(withdrawal.institute_name)} · {String(withdrawal.login_id)}</strong><p className="text-sm">{formatPaise(withdrawal.amount_paise)} · <span className="capitalize">{String(withdrawal.status)}</span></p></div><span className="text-xs text-slate-500">{new Date(String(withdrawal.created_at)).toLocaleDateString()}</span></div>{permissions.canManageWithdrawals && withdrawal.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'approved')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">Approve</button><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'rejected')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}{permissions.canManageWithdrawals && withdrawal.status === 'approved' && (() => { const paymentState = withdrawalPaymentState(user, withdrawal); return <div className="mt-3 flex flex-wrap gap-2">{paymentState === 'allowed' ? <><input value={transferReferences[String(withdrawal.id)] || ''} onChange={(event) => setTransferReferences((refs) => ({ ...refs, [String(withdrawal.id)]: event.target.value }))} required minLength={3} maxLength={120} pattern="[A-Za-z0-9._/-]+" placeholder="Manual transfer reference" aria-label={`Manual transfer reference for ${String(withdrawal.login_id)}`} className="min-w-60 rounded-lg border border-slate-300 px-3 py-2 text-sm" /><button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'paid')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">Mark paid</button></> : <p role="note" className="basis-full text-xs text-amber-800">{paymentState === 'maker_checker' ? SUPER_ADMIN_ONLY_TEXT.makerChecker : SUPER_ADMIN_ONLY_TEXT.approverUnknown}</p>}<button type="button" onClick={() => void updateInstituteWithdrawal(String(withdrawal.id), 'rejected')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Cancel approval</button></div>; })()}</article>)}</div> : <p className="mt-2 text-sm text-slate-500">No withdrawal requests.</p>}
                 {user.isSuperAdmin && <div className="mt-6 border-t border-slate-200 pt-5"><InstituteWalletLedger entries={[]} endpoint="/api/admin/institute-wallet/ledger" title="Institute wallet ledger" /></div>}
               </section>
               </div>
@@ -2148,16 +2554,187 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               />
             )}
             {user.role === 'official' && tab === 'overview' && (
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {[
-                  { label: 'Applications', value: count(dashboardStats.applications), icon: FileText },
-                  ...(permissions.canSeeHelpdeskCount ? [{ label: 'Open helpdesk tickets', value: count(dashboardStats.openHelpdesk), icon: ClipboardCheck }] : []),
-                  { label: 'Mock test attempts', value: count(dashboardStats.mockExamAttempts), icon: Award },
-                  { label: 'Published results', value: count(dashboardStats.publishedResults), icon: CheckCircle2 },
-                ].map((item) => {
-                  const CardIcon = item.icon;
-                  return <article key={item.label} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><p className="text-sm font-semibold text-slate-500">{item.label}</p><CardIcon className="h-5 w-5 text-brand-700" /></div><p className="mt-3 text-2xl font-black text-eltnoy-navy-800">{item.value}</p></article>;
-                })}
+              <div className="space-y-5">
+                <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-brand-100 bg-gradient-to-r from-white via-brand-50 to-white p-5 shadow-sm">
+                  <div>
+                    <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-brand-800">Approve · Review · Publish</p>
+                    <h2 className="mt-1 text-xl font-black text-eltnoy-navy-800 sm:text-2xl">Welcome, Super Admin!</h2>
+                    <p className="mt-1 text-sm text-slate-600">Manage institute access and the content shown across ELTNOY.</p>
+                  </div>
+                  <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800">
+                    <span className={`h-2 w-2 rounded-full ${failedAdminSections.length ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                    {t(adminDataStatus)}
+                  </span>
+                </section>
+
+                <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Live platform overview">
+                  {[
+                    { label: 'Pending Approvals', value: adminMetric(pendingApprovalCount, pendingApprovalSourcesLoaded), icon: ClipboardCheck, tone: 'bg-amber-50 text-amber-800', tab: 'approvals', enabled: visibleNavTabs.some((item) => item.id === 'approvals') },
+                    { label: 'Published Content', value: adminMetric(publishedContentCount, publishedContentSourcesLoaded), icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-800', tab: 'notices', enabled: visibleNavTabs.some((item) => item.id === 'notices') },
+                    { label: 'Total Institutes', value: adminMetric(list('institutes').length, adminSectionLoaded('institutes')), icon: Building2, tone: 'bg-brand-50 text-brand-800', tab: 'institutes', enabled: visibleNavTabs.some((item) => item.id === 'institutes') },
+                    { label: 'Total Applications', value: adminSectionLoaded('stats') && Number.isFinite(Number(dashboardStats.applications)) ? adminMetric(Number(dashboardStats.applications), true) : '—', icon: FileText, tone: 'bg-violet-50 text-violet-800', tab: 'applications', enabled: visibleNavTabs.some((item) => item.id === 'applications') },
+                  ].map((item) => {
+                    const CardIcon = item.icon;
+                    return (
+                      <button key={item.label} type="button" disabled={!item.enabled} onClick={() => openAdminTab(item.tab)} className="rounded-2xl border border-eltnoy-border bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md disabled:cursor-default disabled:hover:translate-y-0 disabled:hover:border-eltnoy-border disabled:hover:shadow-sm">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="text-sm font-bold text-slate-600">{item.label}</p>
+                          <span className={`grid h-10 w-10 place-items-center rounded-xl ${item.tone}`}><CardIcon className="h-5 w-5" /></span>
+                        </div>
+                        <p className="mt-3 text-2xl font-black tracking-tight text-eltnoy-navy-800">{item.value}</p>
+                      </button>
+                    );
+                  })}
+                </section>
+
+                <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(300px,0.75fr)]">
+                  <section className="rounded-2xl border border-eltnoy-border bg-white p-5 shadow-sm sm:p-6" aria-labelledby="admin-platform-overview">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h3 id="admin-platform-overview" className="text-lg font-extrabold text-eltnoy-navy-800">Platform Overview</h3>
+                        <p className="mt-1 text-sm text-slate-500">Applications, exam forms, and results recorded by month.</p>
+                      </div>
+                      <div className="flex flex-wrap gap-3 text-xs font-semibold text-slate-600">
+                        {[['Applications', '#6D28D9'], ['Exams', '#15803D'], ['Results', '#D97706']].map(([label, color]) => <span key={label} className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} />{label}</span>)}
+                      </div>
+                    </div>
+                    {!adminTrendSourcesLoaded ? (
+                      <p role="status" className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-600">
+                        {isLoading ? 'Loading live activity records…' : 'Trend unavailable until all source records are loaded.'}
+                      </p>
+                    ) : !adminTrendHasRecords ? (
+                      <p className="mt-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-600">No application, exam, or result records were created in the last six months.</p>
+                    ) : (
+                      <svg className="mt-4 h-56 w-full" viewBox="0 0 600 220" role="img" aria-labelledby="admin-trend-title admin-trend-description">
+                        <title id="admin-trend-title">Platform records by month</title>
+                        <desc id="admin-trend-description">Monthly counts of applications, exam forms, and results from live API records.</desc>
+                        {[0, 1, 2, 3].map((line) => {
+                          const y = 170 - line * 42;
+                          return <line key={line} x1="30" y1={y} x2="590" y2={y} stroke="#E6E1F2" strokeDasharray={line === 0 ? undefined : '3 4'} />;
+                        })}
+                        {adminTrendRows.map((month, index) => {
+                          const plotLeft = 34;
+                          const groupWidth = 92;
+                          const barWidth = 14;
+                          const gap = 4;
+                          const startX = plotLeft + index * groupWidth + (groupWidth - (barWidth * 3 + gap * 2)) / 2;
+                          const values = [
+                            { count: month.applications, color: '#6D28D9', label: 'applications' },
+                            { count: month.exams, color: '#15803D', label: 'exam forms' },
+                            { count: month.results, color: '#D97706', label: 'results' },
+                          ];
+                          return (
+                            <g key={month.key}>
+                              {values.map((series, seriesIndex) => {
+                                const height = (series.count / adminTrendMaximum) * 126;
+                                return <rect key={series.label} x={startX + seriesIndex * (barWidth + gap)} y={170 - height} width={barWidth} height={height} rx="3" fill={series.color}><title>{`${month.label}: ${series.count} ${series.label}`}</title></rect>;
+                              })}
+                              <text x={plotLeft + index * groupWidth + groupWidth / 2} y="196" textAnchor="middle" fill="#5E5878" fontSize="11" fontWeight="600">{month.label}</text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                    )}
+                  </section>
+
+                  <section className="rounded-2xl border border-eltnoy-border bg-white p-5 shadow-sm sm:p-6" aria-labelledby="admin-approval-status">
+                    <div>
+                      <h3 id="admin-approval-status" className="text-lg font-extrabold text-eltnoy-navy-800">Approval Status</h3>
+                      <p className="mt-1 text-sm text-slate-500">Institute registrations, forms, and withdrawals.</p>
+                    </div>
+                    <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row xl:flex-col 2xl:flex-row">
+                      <svg viewBox="0 0 200 200" className="h-44 w-44 shrink-0" role="img" aria-label={`Approval status: ${approvalDistribution.approved} approved, ${approvalDistribution.pending} pending, ${approvalDistribution.rejected} rejected`}>
+                        <circle cx="100" cy="100" r="68" fill="none" stroke="#E6E1F2" strokeWidth="22" />
+                        {approvalSourcesLoaded && approvalTotal > 0 && [
+                          { label: 'Approved', value: approvalDistribution.approved, color: '#15803D' },
+                          { label: 'Pending', value: approvalDistribution.pending, color: '#D97706' },
+                          { label: 'Rejected', value: approvalDistribution.rejected, color: '#BE123C' },
+                        ].map((segment, index, segments) => {
+                          const circumference = 2 * Math.PI * 68;
+                          const dashLength = (segment.value / approvalTotal) * circumference;
+                          const offset = -segments.slice(0, index).reduce((sum, previous) => sum + (previous.value / approvalTotal) * circumference, 0);
+                          return <circle key={segment.label} cx="100" cy="100" r="68" fill="none" stroke={segment.color} strokeWidth="22" strokeDasharray={`${dashLength} ${circumference - dashLength}`} strokeDashoffset={offset} transform="rotate(-90 100 100)" />;
+                        })}
+                        <text x="100" y="95" textAnchor="middle" fill="#2A1B6B" fontSize="29" fontWeight="800">{approvalSourcesLoaded ? approvalTotal : '—'}</text>
+                        <text x="100" y="118" textAnchor="middle" fill="#5E5878" fontSize="11" fontWeight="600">total records</text>
+                      </svg>
+                      <ul className="w-full space-y-3">
+                        {[
+                          { label: 'Approved', value: approvalDistribution.approved, color: '#15803D' },
+                          { label: 'Pending', value: approvalDistribution.pending, color: '#D97706' },
+                          { label: 'Rejected', value: approvalDistribution.rejected, color: '#BE123C' },
+                        ].map((item) => (
+                          <li key={item.label} className="flex items-center justify-between gap-3 text-sm">
+                            <span className="inline-flex items-center gap-2 font-semibold text-slate-600"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />{item.label}</span>
+                            <strong className="text-eltnoy-navy-800">{adminMetric(item.value, approvalSourcesLoaded)}</strong>
+                          </li>
+                        ))}
+                        {approvalSourcesLoaded && approvalTotal === 0 && <li className="text-xs text-slate-500">No approval records are available yet.</li>}
+                      </ul>
+                    </div>
+                  </section>
+                </div>
+
+                <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
+                  <section className="rounded-2xl border border-eltnoy-border bg-white shadow-sm" aria-labelledby="admin-recent-approvals">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
+                      <div><h3 id="admin-recent-approvals" className="text-lg font-extrabold text-eltnoy-navy-800">Recent Approvals</h3><p className="mt-1 text-sm text-slate-500">Latest institute, form, and withdrawal records.</p></div>
+                      {visibleNavTabs.some((item) => item.id === 'approvals') && <button type="button" onClick={() => openAdminTab('approvals')} className="text-sm font-bold text-brand-800 hover:underline">Review queue <ArrowRight className="ml-1 inline h-4 w-4" /></button>}
+                    </div>
+                    {!recentApprovalSourcesLoaded ? (
+                      <p role="status" className="p-5 text-sm text-slate-600">{isLoading ? 'Loading live approval records…' : 'Approval records are unavailable until their source data loads.'}</p>
+                    ) : recentApprovalRows.length === 0 ? (
+                      <p className="p-5 text-sm text-slate-600">No institute, form, or withdrawal records are available yet.</p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[760px] text-left text-sm">
+                          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Type</th><th className="p-3">Name</th><th className="p-3">Institute</th><th className="p-3">Submitted On</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {recentApprovalRows.map((item) => {
+                              const normalizedStatus = item.status.toLowerCase();
+                              const statusTone = ['approved', 'published', 'paid'].includes(normalizedStatus)
+                                ? 'bg-emerald-50 text-emerald-800'
+                                : normalizedStatus === 'rejected'
+                                  ? 'bg-rose-50 text-rose-800'
+                                  : 'bg-amber-50 text-amber-800';
+                              const submitted = Date.parse(item.submittedAt);
+                              return (
+                                <tr key={item.id}>
+                                  <td className="p-3 text-slate-600">{item.type}</td>
+                                  <td className="max-w-48 truncate p-3 font-semibold text-slate-800">{item.name}</td>
+                                  <td className="max-w-48 truncate p-3 text-slate-600">{item.institute}</td>
+                                  <td className="whitespace-nowrap p-3 text-slate-500">{Number.isNaN(submitted) ? '—' : new Date(submitted).toLocaleDateString('en-IN')}</td>
+                                  <td className="p-3"><span className={`rounded-full px-2.5 py-1 text-xs font-bold capitalize ${statusTone}`}>{item.status.replaceAll('_', ' ')}</span></td>
+                                  <td className="p-3"><button type="button" onClick={() => openAdminTab(item.tab)} className="rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-brand-50">View</button></td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </section>
+
+                  <section className="rounded-2xl border border-eltnoy-border bg-white p-5 shadow-sm" aria-labelledby="admin-quick-actions">
+                    <h3 id="admin-quick-actions" className="text-lg font-extrabold text-eltnoy-navy-800">Quick Actions</h3>
+                    <p className="mt-1 text-sm text-slate-500">Jump to your authorized admin workflows.</p>
+                    <div className="mt-4 grid grid-cols-2 gap-2">
+                      {[
+                        { label: 'Review Approvals', tab: 'approvals', icon: ShieldCheck },
+                        { label: 'View All Applications', tab: 'applications', icon: FileText },
+                        { label: 'Check Wallet', tab: 'institutes', icon: Wallet },
+                        { label: 'Publish Content', tab: 'notices', icon: Eye },
+                      ].filter((item) => visibleNavTabs.some((navItem) => navItem.id === item.tab)).map((item) => {
+                        const ActionIcon = item.icon;
+                        return (
+                          <button key={item.tab} type="button" onClick={() => item.tab === 'institutes' ? openWallet() : openAdminTab(item.tab)} className="flex min-h-24 flex-col items-start justify-between rounded-xl border border-brand-100 bg-brand-50/70 p-3 text-left text-xs font-bold text-eltnoy-navy-800 transition hover:bg-brand-100 sm:text-sm">
+                            <ActionIcon className="h-5 w-5 text-brand-700" />{item.label}<ArrowRight className="h-4 w-4 self-end" />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </div>
               </div>
             )}
             {user.role === 'candidate' && activeCandidateSection === 'dashboard' && (
@@ -2397,12 +2974,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               />
             )}
 
-            {user.role === 'official' && tab === 'applications' && <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Application</th><th className="p-4">Candidate / exam</th><th className="p-4">Submitted</th><th className="p-4">Status</th><th className="p-4">Admit card</th></tr></thead><tbody className="divide-y divide-slate-100">{list('applications').map((item) => <tr key={String(item.id)}><td className="p-4 font-mono font-bold">{String(item.application_number)}</td><td className="p-4">{String(item.candidate_name)}<span className="block text-xs text-slate-500">{String(item.exam_code)}</span></td><td className="p-4 text-slate-500">{new Date(String(item.created_at)).toLocaleDateString()}</td><td className="p-4"><select aria-label={`Status for ${String(item.application_number)}`} value={String(item.status)} onChange={(event) => void updateApplication(String(item.id), event.target.value)} className="rounded-md border border-slate-300 px-2 py-1"><option value="submitted">Submitted</option><option value="under_review">Under review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></td><td className="p-4 text-xs">{item.admit_card_published ? 'Published' : 'Not published'}</td></tr>)}</tbody></table></section>}
+            {user.role === 'official' && tab === 'applications' && <section className="overflow-x-auto rounded-2xl border border-eltnoy-border bg-white shadow-sm"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-brand-50 text-xs uppercase text-brand-900"><tr><th className="p-4">Application</th><th className="p-4">Candidate / exam</th><th className="p-4">Submitted</th><th className="p-4">Status</th><th className="p-4">Admit card</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredList('applications').map((item) => <tr key={String(item.id)}><td className="p-4 font-mono font-bold">{String(item.application_number)}</td><td className="p-4">{String(item.candidate_name)}<span className="block text-xs text-slate-500">{String(item.exam_code)}</span></td><td className="p-4 text-slate-500">{new Date(String(item.created_at)).toLocaleDateString()}</td><td className="p-4"><select aria-label={`Status for ${String(item.application_number)}`} value={String(item.status)} onChange={(event) => void updateApplication(String(item.id), event.target.value)} className="rounded-md border border-slate-300 px-2 py-1"><option value="submitted">Submitted</option><option value="under_review">Under review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></td><td className="p-4 text-xs">{item.admit_card_published ? 'Published' : 'Not published'}</td></tr>)}</tbody></table></section>}
 
             {user.role === 'official' && tab === 'feedback' && permissions.canAccessHelpdesk && <InstituteSupportQueue />}
-            {user.role === 'official' && tab === 'feedback' && permissions.canAccessHelpdesk && <section className="space-y-3">{list('feedback').length ? list('feedback').map((item) => <article key={String(item.id)} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-eltnoy-navy-800">{String(item.title)}</p><p className="mt-1 text-xs text-slate-500">{String(item.id)} · {String(item.type)} · {String(item.priority)}</p></div><select aria-label={`Status for ${String(item.id)}`} value={String(item.status)} onChange={(event) => void updateFeedback(String(item.id), event.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm"><option value="under_review">Under review</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></div><p className="mt-3 text-sm text-slate-700">{String(item.description)}</p></article>) : <p className="rounded-xl bg-white p-6 text-sm text-slate-500">No helpdesk tickets have been submitted.</p>}</section>}
+            {user.role === 'official' && tab === 'feedback' && permissions.canAccessHelpdesk && <section className="space-y-3">{filteredList('feedback').length ? filteredList('feedback').map((item) => <article key={String(item.id)} className="rounded-2xl border border-eltnoy-border bg-white p-4 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-bold text-eltnoy-navy-800">{String(item.title)}</p><p className="mt-1 text-xs text-slate-500">{String(item.id)} · {String(item.type)} · {String(item.priority)}</p></div><select aria-label={`Status for ${String(item.id)}`} value={String(item.status)} onChange={(event) => void updateFeedback(String(item.id), event.target.value)} className="rounded-md border border-slate-300 px-2 py-1 text-sm"><option value="under_review">Under review</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></div><p className="mt-3 text-sm text-slate-700">{String(item.description)}</p></article>) : <p className="rounded-2xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No helpdesk tickets have been submitted.</p>}</section>}
 
-            {user.role === 'official' && tab === 'attempts' && <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Account</th><th className="p-4">Submitted</th><th className="p-4">Questions</th><th className="p-4">Score</th></tr></thead><tbody className="divide-y divide-slate-100">{list('attempts').map((item) => <tr key={String(item.id)}><td className="p-4">{String(item.display_name ?? item.login_id ?? 'Guest')}<span className="block text-xs text-slate-500">{String(item.login_id ?? '')}</span></td><td className="p-4">{new Date(String(item.submitted_at)).toLocaleString()}</td><td className="p-4">{String(item.correct)} / {String(item.total_questions)}</td><td className="p-4 font-bold">{String(item.percentage)}%</td></tr>)}</tbody></table></section>}
+            {user.role === 'official' && tab === 'attempts' && <section className="overflow-x-auto rounded-2xl border border-eltnoy-border bg-white shadow-sm"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-brand-50 text-xs uppercase text-brand-900"><tr><th className="p-4">Account</th><th className="p-4">Submitted</th><th className="p-4">Questions</th><th className="p-4">Score</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredList('attempts').map((item) => <tr key={String(item.id)}><td className="p-4">{String(item.display_name ?? item.login_id ?? 'Guest')}<span className="block text-xs text-slate-500">{String(item.login_id ?? '')}</span></td><td className="p-4">{new Date(String(item.submitted_at)).toLocaleString()}</td><td className="p-4">{String(item.correct)} / {String(item.total_questions)}</td><td className="p-4 font-bold">{String(item.percentage)}%</td></tr>)}</tbody></table></section>}
 
             {user.role === 'official' && tab === 'results' && (
               <section className="space-y-5">
@@ -2410,15 +2987,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Bulk result upload</h2>
                   <p className="mt-1 text-sm text-slate-600">Import verified scorecards from the Results worksheet. They remain unpublished until a Super Admin explicitly publishes them below.</p>
                   {!permissions.canCorrectPublishedContent && <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{SUPER_ADMIN_ONLY_TEXT.draftImports} {SUPER_ADMIN_ONLY_TEXT.publishing}</p>}
-                  <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-blue-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
-                  <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm font-semibold text-slate-700 hover:bg-blue-50">
-                    <Upload className="h-5 w-5" />
-                    {uploading === 'results' ? 'Uploading…' : 'Choose result workbook (.xlsx)'}
-                    <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" disabled={uploading !== null} onChange={(event) => { void uploadWorkbook('results', event.target.files?.[0]); event.target.value = ''; }} />
-                  </label>
+                  <button type="button" onClick={downloadUploadTemplates} className="mt-3 inline-flex items-center gap-2 text-sm font-bold text-brand-800 hover:underline"><Download className="h-4 w-4" /> Download Excel templates</button>
+                  <ExcelUploadDropzone busy={uploading === 'results'} disabled={uploading !== null} onFile={(file) => { void uploadWorkbook('results', file); }} />
                   <p className="mt-2 text-xs text-slate-500">The template uses a scorecardJson column containing the complete scorecard JSON for each row.</p>
                 </div>
-                <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Application</th><th className="p-4">Roll number</th><th className="p-4">Exam</th><th className="p-4">Status</th><th className="p-4">Published</th><th className="p-4">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{list('results').map((item) => <tr key={String(item.id)}><td className="p-4 font-mono">{String(item.application_number)}</td><td className="p-4">{String(item.roll_number)}</td><td className="p-4">{String(item.exam_code)}</td><td className="p-4">{item.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{new Date(String(item.published_at)).toLocaleString()}</td><td className="p-4">{permissions.canPublishResults ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/results/${encodeURIComponent(String(item.id))}`, !Boolean(item.is_published), 'Result')} className="rounded-lg bg-blue-900 px-3 py-2 text-xs font-bold text-white">{item.is_published ? 'Unpublish' : 'Publish result'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody></table></section>
+                <section className="overflow-x-auto rounded-2xl border border-eltnoy-border bg-white shadow-sm"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-brand-50 text-xs uppercase text-brand-900"><tr><th className="p-4">Application</th><th className="p-4">Roll number</th><th className="p-4">Exam</th><th className="p-4">Status</th><th className="p-4">Published</th><th className="p-4">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredList('results').map((item) => <tr key={String(item.id)}><td className="p-4 font-mono">{String(item.application_number)}</td><td className="p-4">{String(item.roll_number)}</td><td className="p-4">{String(item.exam_code)}</td><td className="p-4">{item.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{new Date(String(item.published_at)).toLocaleString()}</td><td className="p-4">{permissions.canPublishResults ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/results/${encodeURIComponent(String(item.id))}`, !Boolean(item.is_published), 'Result')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">{item.is_published ? 'Unpublish' : 'Publish result'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody></table></section>
               </section>
             )}
         </div>

@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../../api';
 import { Button, Card, DataTable, ErrorState, SelectField, StatusBadge, TextField } from '../ui';
 import { auditSearchParams, initialAuditFilters as initialFilters, type AuditFilters as Filters } from '../../utils/auditLogSearch';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface AuditEventView {
   id: string;
@@ -61,6 +62,9 @@ export const AuditLogPanel: React.FC = () => {
     event.preventDefault();
     setApplied({ ...filters });
   };
+  const succeededCount = events.filter((event) => event.outcome === 'succeeded').length;
+  const deniedCount = events.filter((event) => event.outcome === 'denied').length;
+  const failedCount = events.filter((event) => event.outcome === 'failed').length;
 
   return (
     <div className="space-y-5">
@@ -84,6 +88,12 @@ export const AuditLogPanel: React.FC = () => {
         </form>
       </Card>
 
+      {!loading && !error && <LiveMetricStrip items={[
+        { label: 'Loaded audit events', value: events.length },
+        { label: 'Succeeded (loaded)', value: succeededCount },
+        { label: 'Denied (loaded)', value: deniedCount },
+        { label: 'Failed (loaded)', value: failedCount },
+      ]} />}
       {error ? <ErrorState description={error} onRetry={() => void load(applied, null)} /> : (
         <Card padded={false}>
           <DataTable

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, BookOpen, CheckCircle2, Clock3, GraduationCap, PlayCircle, RefreshCw, ShieldCheck, Upload, Video } from 'lucide-react';
 import { ApiError, apiRequest } from '../api';
+import { LiveMetricStrip } from './admin/LiveMetricStrip';
 
 type TrainingRole = 'candidate' | 'center' | 'official';
 interface TrainingVideo {
@@ -132,6 +133,12 @@ export const TrainingLibrary: React.FC<{ role: TrainingRole; canReview?: boolean
       {error && <p role="alert" className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertTriangle className="h-4 w-4 shrink-0" />{error}</p>}
       {notice && <p role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><CheckCircle2 className="h-4 w-4 shrink-0" />{notice}</p>}
 
+      {role === 'official' && !loading && !error && <LiveMetricStrip items={[
+        { label: 'Videos', value: videos.length },
+        { label: 'Published', value: videos.filter((video) => video.status === 'published').length },
+        { label: 'Pending review', value: videos.filter((video) => video.status === 'pending_review').length },
+        { label: 'Rejected', value: videos.filter((video) => video.status === 'rejected').length },
+      ]} />}
       {canUpload && <form onSubmit={(event) => void uploadVideo(event)} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-start gap-3"><span className="rounded-lg bg-violet-50 p-2 text-violet-700"><Upload className="h-5 w-5" /></span><div><h3 className="font-extrabold text-[#2A1B6B]">Add a training video</h3><p className="mt-1 text-sm text-slate-500">MP4, WebM or MOV · up to 200 MB</p></div></div>
         <div className="mt-4 grid gap-4 md:grid-cols-2"><label className="text-sm font-semibold text-slate-700">Video title<input required minLength={3} maxLength={140} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm" placeholder="e.g. Quantitative aptitude: number systems" /></label><label className="text-sm font-semibold text-slate-700">Exam code (optional)<input maxLength={50} value={examCode} onChange={(event) => setExamCode(event.target.value.toUpperCase())} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm" placeholder="e.g. ENT-2026" /></label>

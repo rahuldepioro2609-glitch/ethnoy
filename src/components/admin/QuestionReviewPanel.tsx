@@ -7,6 +7,7 @@ import { ApiError, apiRequest } from '../../api';
 import { indianDateTime } from '../../utils/applicantsView';
 import { DIFFICULTY_LABEL, QUESTION_TYPE_LABEL } from '../../utils/workspaceQuestions';
 import { Badge, Empty, ErrorBox, Pager, Skeleton, selectClass } from '../workspace/finance/parts';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface QueueRow { id: string; question_number: string; institute_name: string; subject: string; topic: string; difficulty: string; question_type: string; question_text: string; options_json: Record<string, string>; correct_answer: string; explanation: string; marks: string; negative_marks: string; language: string; moderation_reason: string; tender_id: string | null; updated_at: string }
 interface Queue { questions: QueueRow[]; total: number; page: number; pageSize: number; counts: { in_review: number; approved: number; rejected: number } }
@@ -60,6 +61,12 @@ export const QuestionReviewPanel: React.FC = () => {
         <h2 id="question-review-heading" className="text-xl font-black text-eltnoy-navy-800">Question review</h2>
         <p className="text-sm text-slate-600">Questions Institutes submitted for ELTNOY approval. Approved questions can enter their papers; rejected or returned ones go back to the Institute with your reason. Questions and answers are confidential.</p>
       </div>
+      {data && <LiveMetricStrip items={[
+        { label: 'Matching questions', value: data.total },
+        { label: 'Awaiting review', value: data.counts.in_review },
+        { label: 'Approved', value: data.counts.approved },
+        { label: 'Rejected', value: data.counts.rejected },
+      ]} />}
       <div className="flex flex-wrap items-end gap-3">
         <div role="tablist" aria-label="Question status" className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
           {([['in_review', 'Awaiting review'], ['approved', 'Approved'], ['rejected', 'Rejected']] as const).map(([key, label]) => (

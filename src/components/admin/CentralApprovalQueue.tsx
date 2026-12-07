@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../../api';
 import { CheckCircle2, Clock3, RefreshCw, Send, XCircle } from 'lucide-react';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 type ApprovalItem = {
   id: string;
@@ -111,6 +112,10 @@ export function CentralApprovalQueue() {
     }
   };
 
+  const pendingOnPage = items.filter((item) => item.status === 'pending_review' || item.status === 'under_review').length;
+  const approvedOnPage = items.filter((item) => item.status === 'approved').length;
+  const publishedOnPage = items.filter((item) => item.published_version != null).length;
+
   const verifyPayment = async (event: React.FormEvent<HTMLFormElement>, item: ApprovalItem) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -155,7 +160,13 @@ export function CentralApprovalQueue() {
       </header>
       {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
       {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-      <form onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_180px_180px_auto]">
+      {!loading && !error && <LiveMetricStrip items={[
+        { label: 'Matching submissions', value: total },
+        { label: 'Pending on this page', value: pendingOnPage },
+        { label: 'Approved on this page', value: approvedOnPage },
+        { label: 'Published on this page', value: publishedOnPage },
+      ]} />}
+      <form onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }} className="grid gap-2 rounded-2xl border border-eltnoy-border bg-white p-4 shadow-sm sm:grid-cols-[1fr_180px_180px_auto]">
         <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} maxLength={120} placeholder="Search institute, submission, or reference" aria-label="Search approval queue" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
         <select value={moduleFilter} onChange={(event) => { setModuleFilter(event.target.value); setPage(1); }} aria-label="Filter by submission type" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
           <option value="">All submission types</option>
@@ -165,7 +176,7 @@ export function CentralApprovalQueue() {
           <option value="">All statuses</option>
           {['pending_review','under_review','approved','rejected','changes_requested','published'].map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
         </select>
-        <button type="submit" className="rounded-lg bg-[#2A1B6B] px-4 py-2 text-sm font-bold text-white">Search</button>
+        <button type="submit" className="rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white hover:bg-brand-600">Search</button>
       </form>
       {loading ? <p role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">Loading approval items…</p>
         : items.length === 0 ? <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">There are no approval items.</p>

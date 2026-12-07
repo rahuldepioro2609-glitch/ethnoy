@@ -5,6 +5,7 @@
 import React, { useCallback, useState } from 'react';
 import { ApiError, apiRequest } from '../../api';
 import { Button, Card, DataTable, EmptyState, ErrorState, StatusBadge, TextField } from '../ui';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface Entry {
   resultId: string; applicationNumber: string; rollNumber: string; isPublished: boolean; totalMarks: number; maxMarks: number;
@@ -98,6 +99,12 @@ export const MeritListPanel: React.FC = () => {
 
       {preview && (
         <>
+          <LiveMetricStrip items={[
+            { label: 'Result records', value: preview.summary.resultCount },
+            { label: 'Ordered', value: preview.summary.orderedCount },
+            { label: 'Excluded for review', value: preview.summary.excludedCount },
+            { label: 'Tie groups', value: preview.summary.tieGroupCount },
+          ]} />
           <Card
             title={`${preview.examCode}: current order`}
             headingLevel={3}

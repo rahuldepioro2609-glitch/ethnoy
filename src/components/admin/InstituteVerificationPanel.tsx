@@ -6,6 +6,7 @@ import { ApiError, apiRequest } from '../../api';
 import { Button, Card, DataTable, EmptyState, ErrorState, LoadingState, StatusBadge, TextField } from '../ui';
 import { availableDecisions, type InstitutionalDecision } from '../../utils/instituteVerification';
 import { InstituteSettingsAdminPanel } from './InstituteSettingsAdminPanel';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 type Decision = InstitutionalDecision;
 
@@ -94,6 +95,9 @@ export const InstituteVerificationPanel: React.FC = () => {
   if (loadError) return <ErrorState description={loadError} onRetry={() => void load()} />;
 
   const nameOf = (id: string | null) => institutes.find((row) => row.institutionId === id)?.name ?? id ?? '—';
+  const pendingCount = institutes.filter((row) => row.institutionalVerification === 'pending').length;
+  const verifiedCount = institutes.filter((row) => row.institutionalVerification === 'verified').length;
+  const suspendedCount = institutes.filter((row) => row.suspended).length;
 
   return (
     <div className="space-y-6">
@@ -109,6 +113,12 @@ export const InstituteVerificationPanel: React.FC = () => {
         {notice && <p role="status" className="mt-4 rounded-lg bg-slate-100 p-3 text-sm text-slate-800">{notice}</p>}
       </Card>
 
+      <LiveMetricStrip items={[
+        { label: 'Total institutes', value: institutes.length },
+        { label: 'Pending verification', value: pendingCount },
+        { label: 'Verified', value: verifiedCount },
+        { label: 'Suspended', value: suspendedCount },
+      ]} />
       <Card title="Institutes" headingLevel={3}>
         <DataTable
           caption="Institutes and their verification state"

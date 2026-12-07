@@ -7,6 +7,7 @@ import { indianDateTime } from '../../utils/applicantsView';
 import { MERIT_CRITERION_LABEL, OUTCOME_LABEL, RECORD_TYPE_LABEL, outcomeTone, positionLabel, type MeritCriterion, type Outcome } from '../../utils/recordTypes';
 import { EVENT_LABEL, LIST_STATUS_LABEL, LIST_STATUS_TONE, headlineValue, type RecordListRow, type RecordRow } from '../../utils/recordsView';
 import { Badge, Empty, ErrorBox, Pager, Skeleton, selectClass } from '../workspace/finance/parts';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 type QueueStatus = 'submitted' | 'approved' | 'returned' | 'published';
 interface Queue { lists: RecordListRow[]; total: number; page: number; pageSize: number; counts: Record<QueueStatus, number> }
@@ -86,6 +87,12 @@ export const RecordReviewPanel: React.FC = () => {
   return (
     <section className="space-y-4" aria-labelledby="record-review-heading">
       <div><h2 id="record-review-heading" className="text-xl font-black text-eltnoy-navy-800">Results &amp; records review</h2><p className="text-sm text-slate-600">Record lists Institutes submitted: scholarships, selections, competitions, examinations and other official records. Approve the version you reviewed, return it with a reason, or publish an approved list. Records hold personal data; handle them confidentially.</p></div>
+      {data && <LiveMetricStrip items={[
+        { label: 'Matching lists', value: data.total },
+        { label: 'Awaiting review', value: data.counts.submitted },
+        { label: 'Approved, to publish', value: data.counts.approved },
+        { label: 'Published', value: data.counts.published },
+      ]} />}
       <div className="flex flex-wrap items-end gap-3">
         <div role="tablist" aria-label="List status" className="flex gap-1 rounded-xl border border-slate-200 bg-white p-1">
           {([['submitted', 'Awaiting review'], ['approved', 'Approved, to publish'], ['returned', 'Returned'], ['published', 'Published']] as const).map(([key, label]) => (

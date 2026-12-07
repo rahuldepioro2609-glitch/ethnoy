@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiRequest } from '../../api';
 import { Button, Card, Checkbox, DataTable, EmptyState, ErrorState, LoadingState, SelectField, StatusBadge, TextField } from '../ui';
+import { LiveMetricStrip } from '../admin/LiveMetricStrip';
 
 interface Account {
   id: string; staffId: string; displayName: string; status: 'active' | 'deactivated'; mustChangePassword: boolean;
@@ -99,6 +100,12 @@ export const PlatformStaffAdminPanel: React.FC = () => {
         {notice && <p role="status" className="mt-4 rounded-lg bg-slate-100 p-3 text-sm text-slate-800">{notice}</p>}
       </Card>
 
+      <LiveMetricStrip items={[
+        { label: 'Staff accounts', value: accounts.length },
+        { label: 'Active staff', value: accounts.filter((account) => account.status === 'active').length },
+        { label: 'Deactivated staff', value: accounts.filter((account) => account.status === 'deactivated').length },
+        { label: 'Configured roles', value: roles.length },
+      ]} />
       <Card title="Create a staff account" headingLevel={3} description="Give the initial password to the staff member securely. They must replace it at first sign-in.">
         <form
           className="grid gap-4 md:grid-cols-2"
