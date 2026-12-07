@@ -4,6 +4,7 @@ import { apiRequest } from '../../api';
 import { WEBSITE_STATUSES, WEBSITE_STATUS_LABEL, sitePath, type WebsiteStatus } from '../../utils/instituteWebsite';
 import { dateTimeText } from '../../utils/settingsView';
 import { Badge } from '../workspace/finance/parts';
+import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface Row { instituteId: string; instituteName: string; instituteLoginId: string; username: string | null; requestedUsername: string | null; status: WebsiteStatus; updatedAt: string | null }
 const TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
@@ -31,9 +32,16 @@ export const WebsiteQueue: React.FC = () => {
       setPending(null); await load();
     } catch (e) { setNotice({ ok: false, text: errorText(e) }); }
   };
+  const count = (key: string) => data?.counts[key] ?? 0;
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="websites-heading">
       <div><h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute websites</h2><p className="text-sm text-slate-600">A website goes live, or changes its username, only after your approval. Live sites are served at /i/&lt;username&gt; with the shared ELTNOY template.</p></div>
+      {data && <LiveMetricStrip items={[
+        { label: 'Total websites', value: WEBSITE_STATUSES.reduce((total, key) => total + count(key), 0) },
+        { label: 'Pending approval', value: count('pending_approval') + count('username_change') },
+        { label: 'Active', value: count('active') },
+        { label: 'Suspended', value: count('suspended') },
+      ]} />}
       <div className="flex flex-wrap gap-2">
         <label className="text-xs font-bold text-slate-700">Status<select className={input} value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option>{WEBSITE_STATUSES.map((s) => <option key={s} value={s}>{WEBSITE_STATUS_LABEL[s]} ({data?.counts[s] ?? 0})</option>)}<option value="username_change">Username change requested ({data?.counts.username_change ?? 0})</option></select></label>
         <label className="text-xs font-bold text-slate-700">Search<input className={input} value={search} maxLength={80} placeholder="Institute, ID or username" onChange={(e) => setSearch(e.target.value)} /></label>

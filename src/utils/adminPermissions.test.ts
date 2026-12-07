@@ -54,12 +54,21 @@ test('ordinary Officials never see the helpdesk tab or request helpdesk data (P3
   assert.equal(canLoadAdminSection(superAdmin, 'feedback'), true);
 });
 
-test('only the helpdesk and data-export tabs are hidden from ordinary Officials', () => {
+test('Super Admin-only tabs are hidden from ordinary Officials', () => {
   const hidden = ADMIN_DASHBOARD_TABS.filter((tab) => !canSeeAdminTab(ordinaryOfficial, tab));
-  assert.deepEqual(hidden, ['approvals', 'feedback', 'data-export', 'platform-staff', 'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review', 'record-review']);
+  assert.deepEqual(hidden, ['website-management', 'profile-requests', 'feedback', 'data-export', 'platform-staff', 'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review', 'record-review']);
   assert.deepEqual(ADMIN_DASHBOARD_TABS.filter((tab) => !canSeeAdminTab(superAdmin, tab)), []);
   for (const section of ['applications', 'attempts', 'results', 'stats', 'institutes', 'institute-management']) {
     assert.equal(canLoadAdminSection(ordinaryOfficial, section), true, section);
+  }
+});
+
+test('website management and profile requests are Super Admin-only tabs', () => {
+  for (const tab of ['website-management', 'profile-requests'] as const) {
+    assert.equal(canSeeAdminTab(superAdmin, tab), true, tab);
+    for (const user of [ordinaryOfficial, candidate, center, flaggedCenter, null]) {
+      assert.equal(canSeeAdminTab(user, tab), false, `${tab} for ${JSON.stringify(user)}`);
+    }
   }
 });
 
