@@ -70,6 +70,37 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   return null;
 }
 
+const FALLBACK_NAV_COLORS = [
+  'bg-[#2563EB] hover:bg-[#1E40AF]',
+  'bg-[#0891B2] hover:bg-[#0E7490]',
+  'bg-[#7C3AED] hover:bg-[#6D28D9]',
+  'bg-[#EA580C] hover:bg-[#C2410C]',
+  'bg-[#059669] hover:bg-[#047857]',
+  'bg-[#D97706] hover:bg-[#B45309]',
+  'bg-[#DB2777] hover:bg-[#BE185D]',
+  'bg-[#4F46E5] hover:bg-[#4338CA]',
+  'bg-[#0284C7] hover:bg-[#0369A1]',
+];
+
+function navTabColorClass(page: NgoPageId | null, idx: number): string {
+  switch (page) {
+    case 'home': return 'bg-[#229954] hover:bg-[#1E8449]';
+    case 'about': return 'bg-[#2563EB] hover:bg-[#1E40AF]';
+    case 'projects': return 'bg-[#0891B2] hover:bg-[#0E7490]';
+    case 'impact': return 'bg-[#7C3AED] hover:bg-[#6D28D9]';
+    case 'scholarship': return 'bg-[#EA580C] hover:bg-[#C2410C]';
+    case 'free-education': return 'bg-[#059669] hover:bg-[#047857]';
+    case 'volunteer': return 'bg-[#D97706] hover:bg-[#B45309]';
+    case 'gallery': return 'bg-[#DB2777] hover:bg-[#BE185D]';
+    case 'notices': return 'bg-[#4F46E5] hover:bg-[#4338CA]';
+    case 'contact': return 'bg-[#0284C7] hover:bg-[#0369A1]';
+    case 'donate': return 'bg-rose-600 hover:bg-rose-700';
+    case 'apply-job': return 'bg-[#0284C7] hover:bg-[#0369A1]';
+    case 'become-member': return 'bg-[#7E22CE] hover:bg-[#6B21A8]';
+    default: return FALLBACK_NAV_COLORS[idx % FALLBACK_NAV_COLORS.length];
+  }
+}
+
 export const NgoSiteTemplate: React.FC<{
   data: SiteData;
   mediaUrl: (id: string) => string;
@@ -369,13 +400,14 @@ export const NgoSiteTemplate: React.FC<{
         </div>
       </div>
 
-      {/* 3. Deep Purple Navigation Bar (Editable Tabs + Donate + Login) */}
+      {/* 3. Deep Purple Navigation Bar (Colorful Buttons + Donate + Login) */}
       <header className="sticky top-0 z-30 bg-[#2E1065] text-white shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-          <nav aria-label="Primary navigation" className="hidden flex-wrap items-center gap-1 lg:flex">
-            {navTabs.map((tab) => {
+          <nav aria-label="Primary navigation" className="hidden flex-wrap items-center gap-1.5 lg:flex">
+            {navTabs.map((tab, idx) => {
               const targetPage = mapHrefToPage(tab.href, tab.id);
               const isCurrent = targetPage ? activePage === targetPage : false;
+              const colorCls = navTabColorClass(targetPage, idx);
               return (
                 <a
                   key={tab.id}
@@ -383,9 +415,7 @@ export const NgoSiteTemplate: React.FC<{
                   onClick={handleNavClick(tab)}
                   target={/^https?:\/\//i.test(tab.href) ? '_blank' : undefined}
                   rel={/^https?:\/\//i.test(tab.href) ? 'noopener noreferrer' : undefined}
-                  className={isCurrent
-                    ? 'inline-flex items-center gap-1 rounded-md bg-[#229954] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs'
-                    : 'rounded-md px-2.5 py-1.5 text-xs font-bold text-purple-100 transition hover:bg-white/10 hover:text-white'}
+                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition ${colorCls} ${isCurrent ? 'ring-2 ring-white/80 brightness-110' : ''}`}
                 >
                   {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
                   {tab.label}
@@ -395,13 +425,13 @@ export const NgoSiteTemplate: React.FC<{
           </nav>
 
           {/* Action Controls: Donate Now + Login Dropdown */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => navigatePage('donate')}
               className={activePage === 'donate'
-                ? 'inline-flex items-center gap-1 rounded-md bg-rose-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs ring-2 ring-white/50'
-                : 'inline-flex items-center gap-1 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700'}
+                ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-rose-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs ring-2 ring-white/80'
+                : 'inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700'}
             >
               <Heart className="h-3.5 w-3.5" /> Donate Now
             </button>
@@ -412,7 +442,7 @@ export const NgoSiteTemplate: React.FC<{
                 onClick={() => setLoginMenuOpen((v) => !v)}
                 aria-expanded={loginMenuOpen}
                 aria-haspopup="menu"
-                className="inline-flex items-center gap-1 rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
               >
                 <LogIn className="h-3.5 w-3.5" /> Login <ChevronDown className="h-3.5 w-3.5" />
               </button>
@@ -453,13 +483,23 @@ export const NgoSiteTemplate: React.FC<{
         {mobileNavOpen && (
           <div className="border-t border-white/15 bg-[#240B52] px-4 py-3 lg:hidden">
             <div className="flex flex-wrap gap-2">
-              {navTabs.map((tab) => (
-                <a key={tab.id} href={tab.href} onClick={handleNavClick(tab)} className="rounded-md bg-white/10 px-3 py-1.5 text-xs font-bold text-white">
-                  {tab.label}
-                </a>
-              ))}
+              {navTabs.map((tab, idx) => {
+                const targetPage = mapHrefToPage(tab.href, tab.id);
+                const isCurrent = targetPage ? activePage === targetPage : false;
+                const colorCls = navTabColorClass(targetPage, idx);
+                return (
+                  <a
+                    key={tab.id}
+                    href={tab.href}
+                    onClick={handleNavClick(tab)}
+                    className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition ${colorCls} ${isCurrent ? 'ring-2 ring-white/80' : ''}`}
+                  >
+                    {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
+                    {tab.label}
+                  </a>
+                );
+              })}
               <button type="button" onClick={() => navigatePage('donate')} className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white">Donate Now</button>
-              <button type="button" onClick={() => navigatePage('scholarship')} className="rounded-md bg-[#EA580C] px-3 py-1.5 text-xs font-extrabold text-white">Apply Scholarship</button>
               <button type="button" onClick={() => navigatePage('apply-job')} className="rounded-md bg-[#0284C7] px-3 py-1.5 text-xs font-extrabold text-white">Apply Job</button>
               <button type="button" onClick={() => navigatePage('become-member')} className="rounded-md bg-[#7E22CE] px-3 py-1.5 text-xs font-extrabold text-white">Become Member</button>
               <a href={studentLoginHref} {...applyTargetProps} className="rounded-md bg-[#5B21B6] px-3 py-1.5 text-xs font-extrabold text-white">Student Login</a>
