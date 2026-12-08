@@ -134,7 +134,7 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
             {
               title: t('For Candidates'),
               text: t('Apply, download your admit card, check results, take practice exams and track your applications.'),
-              cta: t('Visit Portal'),
+              cta: t('Student Login'),
               icon: <Users className="h-5 w-5" />,
               image: '/assets/mission-students.png',
               imageAlt: t('Students preparing for examinations on ELTNOY'),
@@ -145,7 +145,7 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
             {
               title: t('For Institutions'),
               text: t('Conduct examinations, manage applicants, admit cards, results, interviews and training on ELTNOY.'),
-              cta: t('Manage Portal'),
+              cta: t('Institute Login'),
               icon: <Building2 className="h-5 w-5" />,
               image: '/assets/eltnoy-institutions.jpg',
               imageAlt: t('Educational institution campus partnered with ELTNOY'),
