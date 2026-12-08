@@ -3,12 +3,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../../api';
 import {
-  SITE_TEMPLATE_META, WEBSITE_STATUSES, WEBSITE_STATUS_LABEL, siteUrl, subdomainUrl,
+  SECTION_KEYS, SITE_TEMPLATE_META, WEBSITE_STATUSES, WEBSITE_STATUS_LABEL, siteUrl, subdomainUrl,
   type SiteTemplate, type WebsiteStatus,
 } from '../../utils/instituteWebsite';
 import { type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { dateTimeText } from '../../utils/settingsView';
 import { Badge } from '../workspace/finance/parts';
+import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../site/InstituteSite';
 import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface Row {
@@ -28,6 +29,41 @@ interface Row {
   updatedAt: string | null;
 }
 
+interface AdminSiteDetail {
+  website: {
+    username: string | null; requestedUsername: string | null; status: WebsiteStatus;
+    title: string; tagline: string; about: string; siteTemplate?: SiteTemplate;
+    customDomain?: string | null; customDomainStatus?: string; brandingRemoved?: boolean;
+    socialLinks: Record<string, string>; importantLinks: Array<{ label: string; url: string }>;
+    showSections: Record<string, boolean>;
+  };
+  media: Array<{ id: string; kind: string }>;
+  notices: Array<{ id: string; title: string; body: string; linkUrl: string; published: boolean; publishedAt: string | null }>;
+  facts: SiteData['institute'];
+  examinations?: SiteExam[];
+  listings?: SiteListing[];
+}
+
+function toAdminPreviewData(detail: AdminSiteDetail): SiteData {
+  const w = detail.website;
+  const media = (kind: string) => detail.media.filter((m) => m.kind === kind);
+  return {
+    site: {
+      username: w.username ?? w.requestedUsername ?? 'preview', title: w.title, tagline: w.tagline, about: w.about,
+      siteTemplate: w.siteTemplate ?? 'institute',
+      customDomain: w.customDomainStatus === 'active' ? (w.customDomain ?? null) : null,
+      brandingRemoved: Boolean(w.brandingRemoved),
+      brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },
+      socialLinks: w.socialLinks ?? {}, importantLinks: w.importantLinks ?? [],
+      showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, w.showSections?.[k] !== false])),
+    },
+    institute: detail.facts,
+    media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id), videos: media('video').map((m) => m.id) },
+    notices: detail.notices.filter((n) => n.published).map((n) => ({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publishedAt: n.publishedAt })),
+    examinations: detail.examinations ?? [], listings: detail.listings ?? [],
+  };
+}
+
 const TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
@@ -41,11 +77,21 @@ export const WebsiteQueue: React.FC = () => {
   const [pending, setPending] = useState<{ row: Row; action: 'approve' | 'reject' | 'suspend' | 'restore'; reason: string } | null>(null);
   const [busyAddon, setBusyAddon] = useState<string | null>(null);
   const [publicHost, setPublicHost] = useState('eltnoy.com');
+  const [previewState, setPreviewState] = useState<{ row: Row; loading: boolean; error: string | null; detail: AdminSiteDetail | null } | null>(null);
   useEffect(() => {
     apiRequest<{ hostnames: DisclosedSurfaceHostnames }>('/api/surface-hostnames')
       .then(({ hostnames }) => { if (hostnames.marketing) setPublicHost(hostnames.marketing); })
       .catch(() => undefined);
   }, []);
+  const openAdminPreview = async (row: Row) => {
+    setPreviewState({ row, loading: true, error: null, detail: null });
+    try {
+      const detail = await apiRequest<AdminSiteDetail>(`/api/admin/websites/${encodeURIComponent(row.instituteId)}`);
+      setPreviewState({ row, loading: false, error: null, detail });
+    } catch (e) {
+      setPreviewState({ row, loading: false, error: errorText(e), detail: null });
+    }
+  };
 
   const load = useCallback(async () => {
     setError(null);
@@ -150,7 +196,8 @@ export const WebsiteQueue: React.FC = () => {
                 <td className="p-3"><Badge tone={TONE[w.status]}>{WEBSITE_STATUS_LABEL[w.status]}</Badge></td>
                 <td className="p-3 text-xs">{dateTimeText(w.updatedAt)}</td>
                 <td className="p-3"><div className="flex flex-wrap gap-1.5 text-xs font-bold">
-                  {w.status === 'active' && w.username && <a href={siteUrl(w.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1">Preview</a>}
+                  <button type="button" onClick={() => void openAdminPreview(w)} className="rounded-lg border border-brand-300 bg-brand-50 px-2 py-1 text-brand-800 hover:bg-brand-100">Preview</button>
+                  {w.status === 'active' && w.username && <a href={siteUrl(w.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1 text-slate-700">Open Live</a>}
                   {(w.status === 'pending_approval' || (w.status === 'active' && w.requestedUsername)) && <>
                     <button type="button" onClick={() => setPending({ row: w, action: 'approve', reason: '' })} className="rounded-lg bg-emerald-700 px-2 py-1 text-white">Approve</button>
                     <button type="button" onClick={() => setPending({ row: w, action: 'reject', reason: '' })} className="rounded-lg border border-rose-300 px-2 py-1 text-rose-700">Reject</button>
@@ -164,10 +211,37 @@ export const WebsiteQueue: React.FC = () => {
       ))}
       {pending && (
         <form className="space-y-2 rounded-xl border border-brand-200 bg-brand-50/40 p-4" onSubmit={(e) => { e.preventDefault(); void decide(); }} aria-label="Confirm website decision">
-          <p className="text-sm font-bold text-eltnoy-navy-800">{pending.action === 'approve' ? `Approve ${pending.row.requestedUsername ?? pending.row.username} for ${pending.row.instituteName}? The website goes live at /i/${pending.row.requestedUsername ?? pending.row.username}.` : `${pending.action[0].toUpperCase()}${pending.action.slice(1)} the website of ${pending.row.instituteName}`}</p>
+          <p className="text-sm font-bold text-eltnoy-navy-800">{pending.action === 'approve' ? `Approve ${pending.row.requestedUsername ?? pending.row.username} for ${pending.row.instituteName}? The website goes live at https://${publicHost}/i/${pending.row.requestedUsername ?? pending.row.username}.` : `${pending.action[0].toUpperCase()}${pending.action.slice(1)} the website of ${pending.row.instituteName}`}</p>
           {pending.action !== 'approve' && <label className="block text-xs font-bold text-slate-700">Reason (10–500 characters, shown to the institute)<textarea className={input} rows={2} value={pending.reason} onChange={(e) => setPending({ ...pending, reason: e.target.value })} /></label>}
           <div className="flex gap-2"><button type="submit" disabled={pending.action !== 'approve' && pending.reason.trim().length < 10} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold">Cancel</button></div>
         </form>
+      )}
+      {previewState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-modal="true" aria-label={`Preview ${previewState.row.instituteName}`}>
+          <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Admin Preview — {previewState.row.instituteName}</h3>
+                <p className="text-xs text-slate-500">{previewState.row.username ? siteUrl(previewState.row.username, publicHost) : 'Not published yet'}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                {previewState.row.status === 'active' && previewState.row.username && (
+                  <a href={siteUrl(previewState.row.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open Live Website</a>
+                )}
+                <button type="button" onClick={() => setPreviewState(null)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">Close</button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto bg-slate-100 p-3">
+              {previewState.loading && <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-600">Loading institute website preview…</div>}
+              {previewState.error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900">{previewState.error}</div>}
+              {previewState.detail && (
+                <div className="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-sm">
+                  <InstituteSite preview data={toAdminPreviewData(previewState.detail)} candidatePortal={`https://${publicHost}/login/candidate`} mediaUrl={(id) => `/api/admin/websites/${encodeURIComponent(previewState.row.instituteId)}/media/${encodeURIComponent(id)}/content`} />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

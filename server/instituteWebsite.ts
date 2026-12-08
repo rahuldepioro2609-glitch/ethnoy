@@ -556,12 +556,14 @@ export function createInstituteWebsiteRouter(
     if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
     const { rows } = await database.query(WEBSITE_SQL.own, [id.data]);
     if (!rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
-    const [events, media, notices, profile] = await Promise.all([
+    const [events, media, notices, profile, exams, listings] = await Promise.all([
       database.query(WEBSITE_SQL.events, [id.data]), database.query(WEBSITE_SQL.media, [id.data]), database.query(WEBSITE_SQL.notices, [id.data]), database.query(PROFILE_SQL.profile, [id.data]),
+      database.query(WEBSITE_SQL.publicExams, [id.data]), database.query(WEBSITE_SQL.publicListings, [id.data]),
     ]);
     response.set('Cache-Control', 'no-store').json({
       website: websiteView(rows[0]), events: events.rows.map(eventView), media: media.rows.map(mediaView), notices: notices.rows.map(noticeView),
       facts: profile.rows[0] ? publicFacts(profile.rows[0]) : null,
+      examinations: exams.rows.map(publicExam), listings: listings.rows.map(publicListing),
     });
   }));
 
