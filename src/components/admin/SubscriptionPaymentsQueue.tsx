@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { FormFeeCouponsPanel } from './FormFeeCouponsPanel';
 import { SubscriptionCouponsPanel } from './SubscriptionCouponsPanel';
+import { SuperAdminPaymentConfigPanel } from './SuperAdminPaymentConfigPanel';
 import {
   formatInrFromPaise,
   type ServicePricingItem,
@@ -681,6 +682,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
       {/* TAB 2: Packages, GST & UPI Settings */}
       {subTab === 'settings' && overview && (
         <div className="space-y-5">
+          <SuperAdminPaymentConfigPanel />
           <form onSubmit={saveSettings} className="bg-white rounded-2xl border border-purple-100 p-5 space-y-4">
             <h3 className="text-sm font-extrabold text-[#1E1038]">Official UPI, GST &amp; Domain Renewal Settings</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">

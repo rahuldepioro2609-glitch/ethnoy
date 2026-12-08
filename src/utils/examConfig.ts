@@ -345,6 +345,7 @@ const hospitalPostSchema = z.object({
 }).strict();
 
 const feeRowSchema = z.object({ fee: paise, lateFee: paise }).strict();
+const otherChargeSchema = z.object({ label: z.string().trim().min(1).max(80), amountPaise: paise }).strict();
 
 export const examConfigSchema = z.object({
   version: z.literal(EXAM_CONFIG_VERSION),
@@ -398,6 +399,7 @@ export const examConfigSchema = z.object({
     categories: z.object(Object.fromEntries(RESERVATION_CATEGORIES.map((key) => [key, feeRowSchema])) as Record<ReservationCategory, typeof feeRowSchema>).strict(),
     correctionFee: paise.nullable(),
     exemptionNotes: text(1000),
+    otherCharges: z.array(otherChargeSchema).max(10).optional(),
   }).strict(),
   documents: z.array(documentSchema).max(20),
   showOnPersonalWebsite: z.boolean().optional(),

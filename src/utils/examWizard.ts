@@ -72,10 +72,25 @@ export function applyExamType(draft: WizardDraft, type: ExamType): WizardDraft {
 
 // --- Server rows ↔ draft -------------------------------------------------------------------------------------
 
+export interface WizardProgressState {
+  currentStep: WizardStepKey;
+  completedSteps: Record<WizardStepKey, boolean>;
+  savedAt: Record<WizardStepKey, string | null>;
+}
+
+export function emptyWizardProgress(): WizardProgressState {
+  return {
+    currentStep: 'details',
+    completedSteps: { details: false, form: false, eligibility: false, setup: false, preview: false },
+    savedAt: { details: null, form: null, eligibility: null, setup: null, preview: null },
+  };
+}
+
 export interface ExamForEdit {
   id: string; exam_code: string; title: string; category: string; mode: string; eligibility: string; academic_year: string;
   app_open_date: string; app_close_date: string; exam_date: string; exam_time: string; duration_minutes: number | string;
   instructions: string; lifecycle_status: string; status_reason?: string; exam_config_json: unknown; updated_at: string;
+  wizard_progress?: WizardProgressState | null;
 }
 
 const LEGACY_TYPE: Readonly<Record<string, ExamType>> = Object.freeze({
@@ -104,13 +119,18 @@ export function draftFromExam(exam: ExamForEdit): WizardDraft {
 }
 
 /** The JSON body for POST /api/center/exams (new) or PATCH /api/center/exams/:id (existing). */
-export function requestBody(draft: WizardDraft, submitForApproval: boolean): Record<string, unknown> {
+export function requestBody(
+  draft: WizardDraft,
+  submitForApproval: boolean,
+  completedStep?: WizardStepKey,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     title: draft.title.trim(), academicYear: draft.academicYear.trim(), appOpenDate: draft.appOpenDate, appCloseDate: draft.appCloseDate,
     examDate: draft.examDate, examTime: draft.examTime, durationMinutes: Number(draft.durationMinutes),
     eligibility: (draft.eligibilitySummary.trim() || eligibilitySummary(draft.config)).slice(0, 300),
     instructions: draft.instructions.trim(), config: draft.config, submitForApproval,
   };
+  if (completedStep) body.completedStep = completedStep;
   if (draft.examId) body.expectedUpdatedAt = draft.expectedUpdatedAt;
   else body.examCode = draft.examCode.trim().toUpperCase();
   return body;
@@ -152,29 +172,76 @@ function issuesUnder(config: ExamConfig, prefixes: string[]): string[] {
   return examConfigIssues(config).filter((item) => prefixes.some((prefix) => item.path === prefix || item.path.startsWith(`${prefix}.`))).map((item) => item.message);
 }
 
+/** Field-level error map for highlighting missing or invalid inputs in each step. */
+export function stepFieldErrors(draft: WizardDraft, step: WizardStepKey): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (step === 'details' || step === 'preview') {
+    if (draft.title.trim().length < 3) errors.title = 'Enter the examination title (at least 3 characters).';
+    if (!draft.examId && !CODE.test(draft.examCode.trim())) errors.examCode = 'Enter an examination code (2–40 letters, digits, hyphens or underscores).';
+    if (draft.config.basics.conductingUnit.trim().length < 2) errors.conductingUnit = 'Enter the conducting institute or department name (at least 2 characters).';
+    if (draft.academicYear.trim().length < 4) errors.academicYear = 'Enter the academic year (e.g. 2026-27).';
+    if (!draft.config.basics.mode) errors.mode = 'Select an examination mode.';
+    if (!draft.appOpenDate) errors.appOpenDate = 'Enter the application start date.';
+    if (!draft.appCloseDate) errors.appCloseDate = 'Enter the application end date.';
+    else if (draft.appOpenDate && draft.appCloseDate < draft.appOpenDate) errors.appCloseDate = 'Application end date must be on or after the start date.';
+    if (!draft.examDate) errors.examDate = 'Enter the tentative examination date.';
+    else if (draft.appCloseDate && draft.examDate < draft.appCloseDate) errors.examDate = 'Examination date must be on or after the application end date.';
+    if (draft.examDate && draft.config.dates.resultDate && draft.config.dates.resultDate < draft.examDate) {
+      errors.resultDate = 'Result declaration date must be on or after the examination date.';
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.examTime)) errors.examTime = 'Enter a valid examination start time.';
+    const minutes = Number(draft.durationMinutes);
+    if (!Number.isInteger(minutes) || minutes < 10 || minutes > 600) errors.durationMinutes = 'Duration must be between 10 and 600 minutes.';
+  }
+  if (step === 'form' || step === 'preview') {
+    const enabledSections = draft.config.form.sections.filter((s) => s.enabled);
+    if (enabledSections.length === 0) errors.formSections = 'Enable at least one application form section.';
+    const enabledFieldCount = enabledSections.flatMap((s) => s.fields.filter((f) => f.enabled)).length;
+    if (enabledFieldCount === 0) errors.formFields = 'Enable at least one applicant form field.';
+  }
+  if (step === 'eligibility' || step === 'preview') {
+    const e = draft.config.eligibility;
+    const hasCriteria =
+      draft.config.qualifications.length > 0
+      || e.requiredQualification.trim().length >= 2
+      || e.minAge !== null
+      || e.maxAge !== null
+      || e.otherCriteria.trim().length >= 3
+      || draft.config.hospitalPosts.length > 0;
+    if (!hasCriteria) {
+      errors.eligibility = 'Configure at least one eligibility criterion (qualification, age limit, or eligibility description).';
+    }
+  }
+  if (step === 'setup' || step === 'preview') {
+    if (!draft.appOpenDate) errors.appOpenDate = 'Enter the application start date.';
+    if (!draft.appCloseDate) errors.appCloseDate = 'Enter the application end date.';
+    if (!draft.examDate) errors.examDate = 'Enter the examination date.';
+    const docsSection = draft.config.form.sections.find((s) => s.kind === 'documents');
+    if (docsSection?.enabled && draft.config.documents.length === 0) {
+      errors.documents = 'Add at least one document rule when the Documents upload section is enabled.';
+    }
+    if (draft.config.form.consentRequired && draft.config.form.declaration.trim().length < 10) {
+      errors.declaration = 'Enter the declaration text (at least 10 characters).';
+    }
+  }
+  return errors;
+}
+
 /** Problems that stop the Institute from leaving a step (or saving, for step 1). */
 export function stepIssues(draft: WizardDraft, step: WizardStepKey): string[] {
   const issues: string[] = [];
+  const fieldErrs = stepFieldErrors(draft, step);
+  issues.push(...Object.values(fieldErrs));
   const datesOk = draft.appOpenDate && draft.appCloseDate && draft.examDate;
   if (step === 'details' || step === 'preview') {
-    if (draft.title.trim().length < 3) issues.push('Enter the examination title (at least 3 characters).');
-    if (!draft.examId && !CODE.test(draft.examCode.trim())) issues.push('Enter an examination code: 2–40 letters, digits, hyphens or underscores.');
-    if (draft.academicYear.trim().length < 4) issues.push('Enter the academic year, for example 2026-27.');
-    if (!datesOk) issues.push('Enter the application start and end dates and the tentative examination date.');
-    else {
-      if (draft.appCloseDate < draft.appOpenDate) issues.push('The application end date must be on or after the start date.');
-      if (draft.examDate < draft.appCloseDate) issues.push('The examination date must be on or after the application end date.');
-    }
-    if (draft.examDate && draft.config.dates.resultDate && draft.config.dates.resultDate < draft.examDate) {
-      issues.push('The result declaration date must be on or after the examination date.');
-    }
-    const minutes = Number(draft.durationMinutes);
-    if (!Number.isInteger(minutes) || minutes < 10 || minutes > 600) issues.push('Duration must be between 10 and 600 minutes.');
-    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.examTime)) issues.push('Enter the examination start time.');
     issues.push(...issuesUnder(draft.config, ['basics']));
   }
-  if (step === 'form' || step === 'preview') issues.push(...issuesUnder(draft.config, ['form']));
-  if (step === 'eligibility' || step === 'preview') issues.push(...issuesUnder(draft.config, ['eligibility', 'qualifications', 'hospitalPosts']));
+  if (step === 'form' || step === 'preview') {
+    issues.push(...issuesUnder(draft.config, ['form']));
+  }
+  if (step === 'eligibility' || step === 'preview') {
+    issues.push(...issuesUnder(draft.config, ['eligibility', 'qualifications', 'hospitalPosts']));
+  }
   if (step === 'setup' || step === 'preview') {
     issues.push(...issuesUnder(draft.config, ['dates', 'fees', 'documents']));
     if (datesOk && examConfigSchema.safeParse(draft.config).success) {
@@ -185,6 +252,17 @@ export function stepIssues(draft: WizardDraft, step: WizardStepKey): string[] {
     issues.push('Some settings are not valid yet. Go back through the steps to fix them.');
   }
   return [...new Set(issues)];
+}
+
+/** Returns the first incomplete or invalid step among steps 1–4, or null when all 4 are complete and valid. */
+export function firstIncompleteStep(
+  draft: WizardDraft,
+  completedSteps: Record<WizardStepKey, boolean>,
+): WizardStepKey | null {
+  for (const key of ['details', 'form', 'eligibility', 'setup'] as const) {
+    if (!completedSteps[key] || stepIssues(draft, key).length > 0) return key;
+  }
+  return null;
 }
 
 /** Saving needs the exam columns the server requires (step 1); the rest can be finished later. */

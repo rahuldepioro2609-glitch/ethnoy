@@ -62,6 +62,7 @@ export const MIGRATION_FILES = [
   'clientFeaturesMigration.sql',
   'websiteBuilderMigration.sql',
   'registrationReviewMigration.sql',
+  'examWizardPaymentConfigMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

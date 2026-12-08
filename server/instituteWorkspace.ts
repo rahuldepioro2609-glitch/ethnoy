@@ -1586,6 +1586,198 @@ export function createInstituteWorkspaceRouter(): Router {
     });
   }));
 
+  const WIZARD_STEP_KEYS = ['details', 'form', 'eligibility', 'setup', 'preview'] as const;
+  type WizardStepKeyServer = (typeof WIZARD_STEP_KEYS)[number];
+
+  interface WizardProgressView {
+    currentStep: WizardStepKeyServer;
+    completedSteps: Record<WizardStepKeyServer, boolean>;
+    savedAt: Record<WizardStepKeyServer, string | null>;
+  }
+
+  function defaultWizardProgress(): WizardProgressView {
+    return {
+      currentStep: 'details',
+      completedSteps: { details: false, form: false, eligibility: false, setup: false, preview: false },
+      savedAt: { details: null, form: null, eligibility: null, setup: null, preview: null },
+    };
+  }
+
+  function mapWizardProgressRow(row: Row | undefined): WizardProgressView {
+    if (!row) return defaultWizardProgress();
+    const toIso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v ? String(v) : null);
+    const stepRaw = String(row.current_step ?? 'details');
+    const currentStep: WizardStepKeyServer = (WIZARD_STEP_KEYS as readonly string[]).includes(stepRaw)
+      ? (stepRaw as WizardStepKeyServer)
+      : 'details';
+    return {
+      currentStep,
+      completedSteps: {
+        details: Boolean(row.details_completed),
+        form: Boolean(row.form_completed),
+        eligibility: Boolean(row.eligibility_completed),
+        setup: Boolean(row.setup_completed),
+        preview: Boolean(row.preview_completed),
+      },
+      savedAt: {
+        details: toIso(row.details_saved_at),
+        form: toIso(row.form_saved_at),
+        eligibility: toIso(row.eligibility_saved_at),
+        setup: toIso(row.setup_saved_at),
+        preview: toIso(row.preview_saved_at),
+      },
+    };
+  }
+
+  async function fetchWizardProgress(
+    db: { query: typeof pool.query },
+    examId: string,
+    instituteId: string,
+  ): Promise<WizardProgressView> {
+    try {
+      const { rows } = await db.query(
+        'SELECT * FROM examination_wizard_progress WHERE exam_id = $1 AND institute_id = $2 LIMIT 1',
+        [examId, instituteId],
+      );
+      return mapWizardProgressRow(rows[0] as Row | undefined);
+    } catch (error) {
+      if (isUndefinedTableError(error)) return defaultWizardProgress();
+      throw error;
+    }
+  }
+
+  async function upsertWizardProgress(
+    client: import('pg').PoolClient,
+    examId: string,
+    instituteId: string,
+    patch: {
+      currentStep?: WizardStepKeyServer;
+      markComplete?: WizardStepKeyServer[];
+      invalidate?: WizardStepKeyServer[];
+    },
+  ): Promise<WizardProgressView> {
+    try {
+      const current = await fetchWizardProgress(client, examId, instituteId);
+      const completed = { ...current.completedSteps };
+      const savedAt = { ...current.savedAt };
+      const nowIso = new Date().toISOString();
+      for (const s of patch.invalidate ?? []) {
+        completed[s] = false;
+      }
+      for (const s of patch.markComplete ?? []) {
+        completed[s] = true;
+        savedAt[s] = nowIso;
+      }
+      const nextStep = patch.currentStep ?? current.currentStep;
+      const { rows } = await client.query(
+        `INSERT INTO examination_wizard_progress (
+           exam_id, institute_id, current_step,
+           details_completed, form_completed, eligibility_completed, setup_completed, preview_completed,
+           details_saved_at, form_saved_at, eligibility_saved_at, setup_saved_at, preview_saved_at,
+           last_validated_at, updated_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now(),now())
+         ON CONFLICT (exam_id) DO UPDATE SET
+           current_step = EXCLUDED.current_step,
+           details_completed = EXCLUDED.details_completed,
+           form_completed = EXCLUDED.form_completed,
+           eligibility_completed = EXCLUDED.eligibility_completed,
+           setup_completed = EXCLUDED.setup_completed,
+           preview_completed = EXCLUDED.preview_completed,
+           details_saved_at = EXCLUDED.details_saved_at,
+           form_saved_at = EXCLUDED.form_saved_at,
+           eligibility_saved_at = EXCLUDED.eligibility_saved_at,
+           setup_saved_at = EXCLUDED.setup_saved_at,
+           preview_saved_at = EXCLUDED.preview_saved_at,
+           last_validated_at = now(),
+           updated_at = now()
+         RETURNING *`,
+        [
+          examId, instituteId, nextStep,
+          completed.details, completed.form, completed.eligibility, completed.setup, completed.preview,
+          savedAt.details, savedAt.form, savedAt.eligibility, savedAt.setup, savedAt.preview,
+        ],
+      );
+      return mapWizardProgressRow(rows[0] as Row | undefined);
+    } catch (error) {
+      if (isUndefinedTableError(error)) return defaultWizardProgress();
+      throw error;
+    }
+  }
+
+  /** Authoritative backend step validator. Never trusts frontend completion flags. */
+  function validateWizardStepServer(
+    step: WizardStepKeyServer,
+    input: {
+      title: string;
+      examCode?: string;
+      academicYear: string;
+      appOpenDate: string;
+      appCloseDate: string;
+      examDate: string;
+      examTime: string;
+      durationMinutes: number;
+      config?: z.infer<typeof examConfigSchema> | null;
+    },
+  ): string[] {
+    const issues: string[] = [];
+    const cfg = input.config ?? null;
+    if (step === 'details' || step === 'preview') {
+      if (input.title.trim().length < 3) issues.push('Examination title must be at least 3 characters.');
+      if (input.examCode !== undefined && !/^[A-Za-z0-9_-]{2,40}$/.test(input.examCode.trim())) {
+        issues.push('Examination code must be 2–40 letters, digits, hyphens or underscores.');
+      }
+      if (cfg && cfg.basics.conductingUnit.trim().length < 2) {
+        issues.push('Conducting institute / department name is required (at least 2 characters).');
+      }
+      if (input.academicYear.trim().length < 4) issues.push('Academic year is required (e.g. 2026-27).');
+      if (!input.appOpenDate || !input.appCloseDate || !input.examDate) {
+        issues.push('Application start date, end date, and examination date are required.');
+      } else {
+        if (input.appCloseDate < input.appOpenDate) issues.push('Application closing date must be on or after the opening date.');
+        if (input.examDate < input.appCloseDate) issues.push('Examination date must be on or after the application closing date.');
+      }
+      if (!CLOCK_TIME.test(input.examTime)) issues.push('A valid examination start time (HH:MM) is required.');
+      if (!Number.isInteger(input.durationMinutes) || input.durationMinutes < 10 || input.durationMinutes > 600) {
+        issues.push('Duration must be between 10 and 600 minutes.');
+      }
+    }
+    if (cfg && (step === 'form' || step === 'preview')) {
+      const enabledSections = cfg.form.sections.filter((s) => s.enabled);
+      if (enabledSections.length === 0) issues.push('Enable at least one application form section.');
+      const enabledFieldCount = enabledSections.flatMap((s) => s.fields.filter((f) => f.enabled)).length;
+      if (enabledFieldCount === 0) issues.push('Enable at least one applicant form field.');
+    }
+    if (cfg && (step === 'eligibility' || step === 'preview')) {
+      const e = cfg.eligibility;
+      const hasCriteria =
+        cfg.qualifications.length > 0
+        || e.requiredQualification.trim().length >= 2
+        || e.minAge !== null
+        || e.maxAge !== null
+        || e.otherCriteria.trim().length >= 3
+        || cfg.hospitalPosts.length > 0;
+      if (!hasCriteria) {
+        issues.push('Configure at least one eligibility criterion (qualification, age limit, or eligibility text).');
+      }
+    }
+    if (cfg && (step === 'setup' || step === 'preview')) {
+      const dateIssues = examConfigDateIssues(cfg, {
+        appOpenDate: input.appOpenDate,
+        appCloseDate: input.appCloseDate,
+        examDate: input.examDate,
+      });
+      issues.push(...dateIssues);
+      const docsSection = cfg.form.sections.find((s) => s.kind === 'documents');
+      if (docsSection?.enabled && cfg.documents.length === 0) {
+        issues.push('Add at least one document rule when the Documents upload section is enabled.');
+      }
+      if (cfg.form.consentRequired && cfg.form.declaration.trim().length < 10) {
+        issues.push('Declaration text is required (at least 10 characters).');
+      }
+    }
+    return [...new Set(issues)];
+  }
+
   // Fields an Institute prepares for an examination. With a wizard configuration (`config`, validated by the
   // shared strict schema in src/utils/examConfig.ts), the existing category, mode and fee columns are derived
   // from it: the nearest existing category for the examination type, the nearest existing mode for the exact
@@ -1606,6 +1798,7 @@ export function createInstituteWorkspaceRouter(): Router {
     instructions: z.string().trim().max(4000).default(''),
     config: examConfigSchema.optional(),
     submitForApproval: z.boolean().optional(),
+    completedStep: z.enum(['details', 'form', 'eligibility', 'setup', 'preview']).optional(),
   };
   const createExamSchema = z.object({
     ...examDetailsShape,
@@ -1656,6 +1849,28 @@ export function createInstituteWorkspaceRouter(): Router {
       response.status(400).json({ error: problem });
       return;
     }
+    const stepToValidate: WizardStepKeyServer = d.submitForApproval ? 'preview' : (d.completedStep ?? 'details');
+    if (d.config) {
+      const wizardIssues = validateWizardStepServer(stepToValidate, {
+        title: d.title,
+        examCode: d.examCode,
+        academicYear: d.academicYear,
+        appOpenDate: d.appOpenDate,
+        appCloseDate: d.appCloseDate,
+        examDate: d.examDate,
+        examTime: d.examTime,
+        durationMinutes: d.durationMinutes,
+        config: d.config,
+      });
+      if (wizardIssues.length > 0) {
+        response.status(400).json({
+          error: wizardIssues[0],
+          code: 'WIZARD_INCOMPLETE',
+          issues: wizardIssues,
+        });
+        return;
+      }
+    }
     const { category, mode, feePaise } = examColumns(d)!;
     const instituteId = instituteIdOf(request);
     // Enforce active, verified institute subscription before creating an examination.
@@ -1676,20 +1891,37 @@ export function createInstituteWorkspaceRouter(): Router {
     }
     const initialStatus = d.submitForApproval ? 'pending_approval' : 'draft';
     try {
-      const rows = await auditedQuery(request,
-        `INSERT INTO institute_exams
-         (id, institute_id, exam_code, title, category, mode, eligibility, academic_year,
-          app_open_date, app_close_date, exam_date, exam_time, duration_minutes, timezone,
-          sessions_info, fee_paise, refund_policy, instructions, approval_mode, lifecycle_status, created_by, exam_config_json)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$2,$21::jsonb)
-         RETURNING *`,
-        [randomUUID(), instituteId, d.examCode.toUpperCase(), d.title, category, mode, d.eligibility,
-          d.academicYear, d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes,
-          d.timezone, d.sessionsInfo, feePaise, d.refundPolicy, d.instructions, d.approvalMode, initialStatus,
-          JSON.stringify(d.config ?? {})],
-        (row) => ({ action: 'workspace_exam.created', resourceId: String(row.id), metadata: { exam_code: String(row.exam_code), new_status: initialStatus, exam_type: d.config?.basics.examType } }),
-      );
-      response.status(201).json({ exam: rows[0] });
+      const created = await withTransaction(async (client) => {
+        const { rows } = await client.query(
+          `INSERT INTO institute_exams
+           (id, institute_id, exam_code, title, category, mode, eligibility, academic_year,
+            app_open_date, app_close_date, exam_date, exam_time, duration_minutes, timezone,
+            sessions_info, fee_paise, refund_policy, instructions, approval_mode, lifecycle_status, created_by, exam_config_json)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$2,$21::jsonb)
+           RETURNING *`,
+          [randomUUID(), instituteId, d.examCode.toUpperCase(), d.title, category, mode, d.eligibility,
+            d.academicYear, d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes,
+            d.timezone, d.sessionsInfo, feePaise, d.refundPolicy, d.instructions, d.approvalMode, initialStatus,
+            JSON.stringify(d.config ?? {})],
+        );
+        const row = rows[0] as Row;
+        const markComplete: WizardStepKeyServer[] = d.submitForApproval
+          ? ['details', 'form', 'eligibility', 'setup', 'preview']
+          : d.completedStep
+            ? [d.completedStep]
+            : ['details'];
+        const progress = await upsertWizardProgress(client, String(row.id), instituteId, {
+          currentStep: d.submitForApproval ? 'preview' : (d.completedStep ?? 'details'),
+          markComplete,
+        });
+        await auditWorkspace(client, request, {
+          action: 'workspace_exam.created',
+          resourceId: String(row.id),
+          metadata: { exam_code: String(row.exam_code), new_status: initialStatus, exam_type: d.config?.basics.examType },
+        });
+        return { ...row, wizard_progress: progress };
+      });
+      response.status(201).json({ exam: created });
     } catch (error) {
       if (isUniqueViolation(error)) {
         response.status(409).json({ error: 'An examination with that exam code already exists.' });
@@ -1710,9 +1942,57 @@ export function createInstituteWorkspaceRouter(): Router {
 
   router.get('/center/exams/:id', ...guards, asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
-    const { rows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteIdOf(request)]);
+    const instituteId = instituteIdOf(request);
+    const { rows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
     if (!rows[0]) { sendNotFound(response, 'Examination'); return; }
-    response.json({ exam: rows[0] });
+    const wizardProgress = await fetchWizardProgress(pool, String(rows[0].id), instituteId);
+    response.json({ exam: { ...rows[0], wizard_progress: wizardProgress } });
+  }));
+
+  // Wizard progress & live server-side validation status per step.
+  router.get('/center/exams/:id/progress', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
+    if (!rows[0]) { sendNotFound(response, 'Examination'); return; }
+    const row = rows[0] as Row;
+    const parsedCfg = examConfigSchema.safeParse(row.exam_config_json);
+    const cfg = parsedCfg.success ? parsedCfg.data : null;
+    const progress = await fetchWizardProgress(pool, String(row.id), instituteId);
+    const stepValidation: Record<WizardStepKeyServer, { valid: boolean; completed: boolean; issues: string[] }> = {
+      details: { valid: false, completed: false, issues: [] },
+      form: { valid: false, completed: false, issues: [] },
+      eligibility: { valid: false, completed: false, issues: [] },
+      setup: { valid: false, completed: false, issues: [] },
+      preview: { valid: false, completed: false, issues: [] },
+    };
+    for (const key of WIZARD_STEP_KEYS) {
+      const issues = validateWizardStepServer(key, {
+        title: String(row.title ?? ''),
+        academicYear: String(row.academic_year ?? ''),
+        appOpenDate: String(row.app_open_date ?? ''),
+        appCloseDate: String(row.app_close_date ?? ''),
+        examDate: String(row.exam_date ?? ''),
+        examTime: String(row.exam_time ?? ''),
+        durationMinutes: Number(row.duration_minutes ?? 0),
+        config: cfg,
+      });
+      stepValidation[key] = {
+        valid: issues.length === 0,
+        completed: Boolean(progress.completedSteps[key]) && issues.length === 0,
+        issues,
+      };
+    }
+    const readyToSubmit = (['details', 'form', 'eligibility', 'setup'] as const).every(
+      (k) => stepValidation[k].completed && stepValidation[k].valid,
+    ) && stepValidation.preview.valid;
+    response.set('Cache-Control', 'no-store').json({
+      examId: String(row.id),
+      lifecycleStatus: String(row.lifecycle_status),
+      progress,
+      steps: stepValidation,
+      readyToSubmit,
+    });
   }));
 
   // Edit an examination while it is still the Institute's to change: a draft, or one ELTNOY returned for
@@ -1742,6 +2022,58 @@ export function createInstituteWorkspaceRouter(): Router {
       return;
     }
     const { category, mode, feePaise } = examColumns(d)!;
+    const nextConfigParsed = d.config ?? (examConfigSchema.safeParse(current.exam_config_json).success ? examConfigSchema.parse(current.exam_config_json) : null);
+    // Validate requested step (or full wizard when submitting for approval).
+    if (d.submitForApproval) {
+      const currentProgress = await fetchWizardProgress(pool, String(current.id), instituteId);
+      const missingSteps: WizardStepKeyServer[] = [];
+      const allIssues: string[] = [];
+      for (const s of ['details', 'form', 'eligibility', 'setup'] as const) {
+        const sIssues = validateWizardStepServer(s, {
+          title: d.title,
+          academicYear: d.academicYear,
+          appOpenDate: d.appOpenDate,
+          appCloseDate: d.appCloseDate,
+          examDate: d.examDate,
+          examTime: d.examTime,
+          durationMinutes: d.durationMinutes,
+          config: nextConfigParsed,
+        });
+        if (sIssues.length > 0 || (d.config && !currentProgress.completedSteps[s] && d.completedStep !== s)) {
+          missingSteps.push(s);
+          allIssues.push(...sIssues);
+        }
+      }
+      if (allIssues.length > 0 || (d.config && missingSteps.length > 0)) {
+        response.status(400).json({
+          error: allIssues[0] ?? `Complete and save all required steps before submitting (incomplete: ${missingSteps.join(', ')}).`,
+          code: 'WIZARD_INCOMPLETE',
+          missingSteps,
+          issues: [...new Set(allIssues)],
+        });
+        return;
+      }
+    } else if (d.completedStep && nextConfigParsed) {
+      const stepErrs = validateWizardStepServer(d.completedStep, {
+        title: d.title,
+        academicYear: d.academicYear,
+        appOpenDate: d.appOpenDate,
+        appCloseDate: d.appCloseDate,
+        examDate: d.examDate,
+        examTime: d.examTime,
+        durationMinutes: d.durationMinutes,
+        config: nextConfigParsed,
+      });
+      if (stepErrs.length > 0) {
+        response.status(400).json({
+          error: stepErrs[0],
+          code: 'STEP_VALIDATION_FAILED',
+          step: d.completedStep,
+          issues: stepErrs,
+        });
+        return;
+      }
+    }
     const next: Record<string, unknown> = {
       title: d.title, category, mode, eligibility: d.eligibility, academic_year: d.academicYear,
       app_open_date: d.appOpenDate, app_close_date: d.appCloseDate, exam_date: d.examDate, exam_time: d.examTime,
@@ -1758,32 +2090,192 @@ export function createInstituteWorkspaceRouter(): Router {
       sendPublicationForbidden(response, 'examination approval and');
       return;
     }
-    if (changedFields.length === 0 && newStatus === currentStatus) {
-      response.json({ exam: current, unchanged: true });
+    if (changedFields.length === 0 && newStatus === currentStatus && !d.completedStep) {
+      const wizardProgress = await fetchWizardProgress(pool, String(current.id), instituteId);
+      response.json({ exam: { ...current, wizard_progress: wizardProgress }, unchanged: true });
       return;
     }
-    const rows = await auditedQuery(request,
-      `UPDATE institute_exams
-       SET title = $5, category = $6, mode = $7, eligibility = $8, academic_year = $9, app_open_date = $10,
-           app_close_date = $11, exam_date = $12, exam_time = $13, duration_minutes = $14, fee_paise = $15,
-           instructions = $16, exam_config_json = $17::jsonb, lifecycle_status = $18, updated_at = now()
-       WHERE id = $1 AND institute_id = $2 AND lifecycle_status = $3
-         AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $4::timestamptz)
-       RETURNING id, exam_code, lifecycle_status`,
-      [current.id, instituteId, currentStatus, d.expectedUpdatedAt, d.title, category, mode, d.eligibility, d.academicYear,
-        d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes, feePaise, d.instructions,
-        JSON.stringify(nextConfig), newStatus],
-      () => ({
-        action: 'workspace_exam.updated', resourceId: String(current.id),
-        metadata: { exam_code: String(current.exam_code), changed_fields: changedFields, previous_status: currentStatus, new_status: newStatus, exam_type: d.config?.basics.examType },
-      }),
-    );
-    if (!rows[0]) {
+    const outcome = await withTransaction(async (client) => {
+      let updatedRow: Row | undefined;
+      if (changedFields.length > 0 || newStatus !== currentStatus) {
+        const { rows } = await client.query(
+          `UPDATE institute_exams
+           SET title = $5, category = $6, mode = $7, eligibility = $8, academic_year = $9, app_open_date = $10,
+               app_close_date = $11, exam_date = $12, exam_time = $13, duration_minutes = $14, fee_paise = $15,
+               instructions = $16, exam_config_json = $17::jsonb, lifecycle_status = $18, updated_at = now()
+           WHERE id = $1 AND institute_id = $2 AND lifecycle_status = $3
+             AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $4::timestamptz)
+           RETURNING id, exam_code, lifecycle_status`,
+          [current.id, instituteId, currentStatus, d.expectedUpdatedAt, d.title, category, mode, d.eligibility, d.academicYear,
+            d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes, feePaise, d.instructions,
+            JSON.stringify(nextConfig), newStatus],
+        );
+        updatedRow = rows[0] as Row | undefined;
+        if (!updatedRow) return null;
+        await auditWorkspace(client, request, {
+          action: 'workspace_exam.updated',
+          resourceId: String(current.id),
+          metadata: { exam_code: String(current.exam_code), changed_fields: changedFields, previous_status: currentStatus, new_status: newStatus, exam_type: d.config?.basics.examType },
+        });
+      }
+      const markComplete: WizardStepKeyServer[] = [];
+      if (d.completedStep) markComplete.push(d.completedStep);
+      if (d.submitForApproval) markComplete.push('preview');
+      const progress = await upsertWizardProgress(client, String(current.id), instituteId, {
+        currentStep: d.submitForApproval ? 'preview' : (d.completedStep ?? undefined),
+        markComplete,
+      });
+      const { rows: fresh } = await client.query(EXAM_FOR_EDIT_SQL, [current.id, instituteId]);
+      return { exam: { ...(fresh[0] ?? current), wizard_progress: progress }, unchanged: !updatedRow };
+    });
+    if (!outcome) {
       response.status(409).json({ error: 'The examination changed since you opened it. Reload it and make your changes again.', code: 'EXAM_CHANGED' });
       return;
     }
-    const { rows: fresh } = await pool.query(EXAM_FOR_EDIT_SQL, [current.id, instituteId]);
-    response.json({ exam: fresh[0] ?? rows[0] });
+    response.json(outcome);
+  }));
+
+  // Dedicated step-save endpoint: validates and saves a single wizard step and updates DB progress.
+  router.post('/center/exams/:id/steps/:step', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
+    const stepParsed = z.enum(['details', 'form', 'eligibility', 'setup']).safeParse(request.params.step);
+    if (!stepParsed.success) {
+      response.status(400).json({ error: 'Invalid wizard step. Expected details, form, eligibility, or setup.' });
+      return;
+    }
+    const step = stepParsed.data;
+    const parsed = updateExamSchema.safeParse(request.body);
+    if (!parsed.success) { sendValidationError(response, parsed.error); return; }
+    const d = parsed.data;
+    const problem = examDetailsProblem(d);
+    if (problem) { response.status(400).json({ error: problem }); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows: currentRows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
+    const current = currentRows[0];
+    if (!current) { sendNotFound(response, 'Examination'); return; }
+    const currentStatus = String(current.lifecycle_status);
+    if (!isInstituteEditableExam(currentStatus)) {
+      response.status(409).json({ error: 'Only a draft, or an examination ELTNOY returned for changes, can be edited.', code: 'EXAM_NOT_EDITABLE' });
+      return;
+    }
+    const nextConfigParsed = d.config ?? (examConfigSchema.safeParse(current.exam_config_json).success ? examConfigSchema.parse(current.exam_config_json) : null);
+    const stepErrs = validateWizardStepServer(step, {
+      title: d.title,
+      academicYear: d.academicYear,
+      appOpenDate: d.appOpenDate,
+      appCloseDate: d.appCloseDate,
+      examDate: d.examDate,
+      examTime: d.examTime,
+      durationMinutes: d.durationMinutes,
+      config: nextConfigParsed,
+    });
+    if (stepErrs.length > 0) {
+      response.status(400).json({ error: stepErrs[0], code: 'STEP_VALIDATION_FAILED', step, issues: stepErrs });
+      return;
+    }
+    const { category, mode, feePaise } = examColumns(d)!;
+    const nextConfig = d.config ?? (current.exam_config_json as Record<string, unknown>);
+    const result = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `UPDATE institute_exams
+         SET title = $5, category = $6, mode = $7, eligibility = $8, academic_year = $9, app_open_date = $10,
+             app_close_date = $11, exam_date = $12, exam_time = $13, duration_minutes = $14, fee_paise = $15,
+             instructions = $16, exam_config_json = $17::jsonb, updated_at = now()
+         WHERE id = $1 AND institute_id = $2 AND lifecycle_status = $3
+           AND date_trunc('milliseconds', updated_at) = date_trunc('milliseconds', $4::timestamptz)
+         RETURNING id`,
+        [current.id, instituteId, currentStatus, d.expectedUpdatedAt, d.title, category, mode, d.eligibility, d.academicYear,
+          d.appOpenDate, d.appCloseDate, d.examDate, d.examTime, d.durationMinutes, feePaise, d.instructions,
+          JSON.stringify(nextConfig)],
+      );
+      if (!rows[0]) return null;
+      const progress = await upsertWizardProgress(client, String(current.id), instituteId, {
+        currentStep: step,
+        markComplete: [step],
+      });
+      await auditWorkspace(client, request, {
+        action: 'workspace_exam.updated',
+        resourceId: String(current.id),
+        metadata: { exam_code: String(current.exam_code), changed_fields: [`step_${step}`], previous_status: currentStatus, new_status: currentStatus },
+      });
+      const { rows: fresh } = await client.query(EXAM_FOR_EDIT_SQL, [current.id, instituteId]);
+      return { exam: { ...(fresh[0] ?? current), wizard_progress: progress }, progress };
+    });
+    if (!result) {
+      response.status(409).json({ error: 'The examination changed since you opened it. Reload it and try again.', code: 'EXAM_CHANGED' });
+      return;
+    }
+    response.json(result);
+  }));
+
+  // Dedicated final submission endpoint: revalidates all 5 steps on backend before moving to pending_approval.
+  router.post('/center/exams/:id/submit', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
+    const instituteId = instituteIdOf(request);
+    const { rows: currentRows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
+    const current = currentRows[0];
+    if (!current) { sendNotFound(response, 'Examination'); return; }
+    const currentStatus = String(current.lifecycle_status);
+    if (!isInstituteEditableExam(currentStatus)) {
+      response.status(409).json({ error: 'Only a draft or returned examination can be submitted for review.', code: 'EXAM_NOT_EDITABLE' });
+      return;
+    }
+    const parsedCfg = examConfigSchema.safeParse(current.exam_config_json);
+    const cfg = parsedCfg.success ? parsedCfg.data : null;
+    const progress = await fetchWizardProgress(pool, String(current.id), instituteId);
+    const missingSteps: WizardStepKeyServer[] = [];
+    const allIssues: string[] = [];
+    for (const s of ['details', 'form', 'eligibility', 'setup'] as const) {
+      const issues = validateWizardStepServer(s, {
+        title: String(current.title ?? ''),
+        academicYear: String(current.academic_year ?? ''),
+        appOpenDate: String(current.app_open_date ?? ''),
+        appCloseDate: String(current.app_close_date ?? ''),
+        examDate: String(current.exam_date ?? ''),
+        examTime: String(current.exam_time ?? ''),
+        durationMinutes: Number(current.duration_minutes ?? 0),
+        config: cfg,
+      });
+      if (issues.length > 0 || !progress.completedSteps[s]) {
+        missingSteps.push(s);
+        allIssues.push(...issues);
+      }
+    }
+    if (missingSteps.length > 0 || allIssues.length > 0) {
+      response.status(400).json({
+        error: allIssues[0] ?? `Complete and save all wizard steps before submitting (incomplete: ${missingSteps.join(', ')}).`,
+        code: 'WIZARD_INCOMPLETE',
+        missingSteps,
+        issues: [...new Set(allIssues)],
+      });
+      return;
+    }
+    const submitted = await withTransaction(async (client) => {
+      const { rows } = await client.query(
+        `UPDATE institute_exams
+         SET lifecycle_status = 'pending_approval', updated_at = now()
+         WHERE id = $1 AND institute_id = $2 AND lifecycle_status = $3
+         RETURNING id`,
+        [current.id, instituteId, currentStatus],
+      );
+      if (!rows[0]) return null;
+      const nextProgress = await upsertWizardProgress(client, String(current.id), instituteId, {
+        currentStep: 'preview',
+        markComplete: ['preview'],
+      });
+      await auditWorkspace(client, request, {
+        action: 'workspace_exam.status_changed',
+        resourceId: String(current.id),
+        metadata: { exam_code: String(current.exam_code), previous_status: currentStatus, new_status: 'pending_approval' },
+      });
+      const { rows: fresh } = await client.query(EXAM_FOR_EDIT_SQL, [current.id, instituteId]);
+      return { exam: { ...(fresh[0] ?? current), wizard_progress: nextProgress }, progress: nextProgress };
+    });
+    if (!submitted) {
+      response.status(409).json({ error: 'The examination changed while submitting. Reload and try again.', code: 'EXAM_CHANGED' });
+      return;
+    }
+    response.json(submitted);
   }));
 
   // Institute permission toggle: decide whether this examination form appears on the institute's personal website.

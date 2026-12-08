@@ -1,13 +1,28 @@
-// Institute Workspace → Payments & Fees. Read-only finance views (GET /api/center/finance/*, /api/center/payments)
-// plus the existing withdrawal request (POST /api/center/withdrawals, Super Admin approval and payment). Nothing
-// here creates money: wallet credits are added only by an ELTNOY Super Admin, and fee collection is not
-// connected (payments, F-6).
-import React, { useState } from 'react';
-import { CalendarDays, FileText, Home, Landmark, ReceiptIndianRupee, RefreshCw, Wallet, ArrowLeftRight } from 'lucide-react';
+// Institute Workspace → Payments & Fees. Shows verification-dependent Super Admin UPI Payment Configuration
+// (GET /api/center/payment-config), read-only finance views (GET /api/center/finance/*, /api/center/payments),
+// and withdrawal requests (POST /api/center/withdrawals). Institutes can never modify Super Admin UPI/QR details.
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowLeftRight,
+  CalendarDays,
+  CheckCircle2,
+  Copy,
+  FileText,
+  Home,
+  IndianRupee,
+  Landmark,
+  Lock,
+  ReceiptIndianRupee,
+  RefreshCw,
+  ShieldAlert,
+  Wallet,
+} from 'lucide-react';
 import { presetRange, rangeLabel, type RangePreset } from '../../utils/financeView';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { useWorkspaceResource } from './useWorkspaceResource';
 import { ExamFeesTab, OverviewTab, ReportsTab, TransactionsTab, WalletTab, WithdrawalsTab, type Overview, type TabKey } from './finance/tabs';
 import { selectClass } from './finance/parts';
+import type { InstitutePaymentConfigResponse } from './examWizard/StepSetup';
 
 const TABS: ReadonlyArray<{ key: TabKey; label: string; icon: React.ReactNode }> = [
   { key: 'overview', label: 'Overview', icon: <Home className="h-4 w-4" /> },
@@ -23,7 +38,25 @@ export const PaymentsFeesPanel: React.FC = () => {
   const [preset, setPreset] = useState<RangePreset>('30');
   const [range, setRange] = useState(() => presetRange('30'));
   const [custom, setCustom] = useState(range);
+  const [payCfg, setPayCfg] = useState<InstitutePaymentConfigResponse | null>(null);
+  const [payCfgLoading, setPayCfgLoading] = useState(true);
+  const [copiedUpi, setCopiedUpi] = useState(false);
   const overview = useWorkspaceResource<Overview>(`/api/center/finance/overview?from=${range.from}&to=${range.to}`);
+
+  const loadPaymentConfig = () => {
+    setPayCfgLoading(true);
+    fetch('/api/center/payment-config', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: InstitutePaymentConfigResponse | null) => {
+        if (data) setPayCfg(data);
+      })
+      .catch(() => undefined)
+      .finally(() => setPayCfgLoading(false));
+  };
+
+  useEffect(() => {
+    loadPaymentConfig();
+  }, []);
 
   const choosePreset = (value: RangePreset) => {
     setPreset(value);
@@ -32,6 +65,100 @@ export const PaymentsFeesPanel: React.FC = () => {
 
   return (
     <section className="space-y-4" aria-label="Payments & Fees">
+      {/* Verification-Dependent Super Admin UPI Payment Configuration Banner */}
+      <div className="rounded-2xl border border-purple-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-eltnoy-navy-800 flex items-center gap-1.5">
+              <IndianRupee className="h-4 w-4 text-purple-700" />
+              Official ELTNOY Super Admin Payment Configuration
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Managed centrally by ELTNOY Super Admin. Institutes configure examination fees only and cannot edit UPI details.
+            </p>
+          </div>
+          {payCfg && (
+            <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+              payCfg.verificationStatus === 'approved' && payCfg.paymentConfigAvailable
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : payCfg.verificationStatus === 'rejected'
+                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                  : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}>
+              {payCfg.verificationStatus === 'approved' && payCfg.paymentConfigAvailable
+                ? <><CheckCircle2 className="h-3.5 w-3.5" /> Verified &amp; Active</>
+                : payCfg.verificationStatus === 'rejected'
+                  ? <><ShieldAlert className="h-3.5 w-3.5" /> Verification Rejected</>
+                  : <><Lock className="h-3.5 w-3.5" /> Verification Pending</>}
+            </span>
+          )}
+        </div>
+
+        <div className="mt-3">
+          {payCfgLoading ? (
+            <p className="text-xs text-slate-500">Checking Super Admin verification status…</p>
+          ) : !payCfg ? (
+            <p className="text-xs text-slate-500">Could not load payment configuration status.</p>
+          ) : payCfg.verificationStatus === 'approved' && payCfg.paymentConfigAvailable && payCfg.paymentConfig ? (
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_160px] items-center rounded-xl border border-purple-100 bg-purple-50/40 p-4">
+              <div className="space-y-2 text-xs">
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Account / Merchant Display Name</span>
+                  <span className="text-sm font-extrabold text-eltnoy-navy-800">{payCfg.paymentConfig.upiPayeeName}</span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500 block">Authorized Super Admin UPI ID (Read-Only)</span>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">
+                      {payCfg.paymentConfig.upiId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(payCfg.paymentConfig!.upiId);
+                        setCopiedUpi(true);
+                        window.setTimeout(() => setCopiedUpi(false), 1800);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-purple-700 hover:bg-purple-50"
+                    >
+                      <Copy className="h-3 w-3" /> {copiedUpi ? 'Copied UPI ID' : 'Copy UPI ID'}
+                    </button>
+                  </div>
+                </div>
+                {payCfg.paymentConfig.paymentInstructions && (
+                  <div className="pt-1">
+                    <span className="text-[11px] text-slate-500 block">Payment Instructions</span>
+                    <p className="mt-0.5 whitespace-pre-line text-slate-700">{payCfg.paymentConfig.paymentInstructions}</p>
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-center">
+                {payCfg.paymentConfig.qrImageUrl ? (
+                  <img src={payCfg.paymentConfig.qrImageUrl} alt="Super Admin Official UPI QR Code" className="h-36 w-36 rounded-xl border border-purple-200 bg-white p-2 object-contain" />
+                ) : (
+                  <div
+                    className="h-36 w-36 rounded-xl border border-purple-200 bg-white p-2 [&>svg]:h-full [&>svg]:w-full"
+                    aria-label="Super Admin Official UPI QR Code"
+                    dangerouslySetInnerHTML={{ __html: generateQrSvgMarkup(payCfg.paymentConfig.upiUri, 3) }}
+                  />
+                )}
+              </div>
+            </div>
+          ) : payCfg.verificationStatus === 'rejected' ? (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
+              <p className="font-bold">Super Admin payment details are hidden because your institute verification was rejected.</p>
+              {payCfg.rejectionReason && <p><strong>Rejection reason:</strong> {payCfg.rejectionReason}</p>}
+              <p className="text-[11px] text-rose-800">Please correct your documents in <strong>My Institute → Documents</strong> and resubmit for Super Admin verification.</p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">
+              <p className="font-bold">{payCfg.message || 'Payment configuration will be available after Super Admin verification.'}</p>
+              {payCfg.rejectionReason && <p className="text-[11px] text-amber-800">Super Admin remarks: {payCfg.rejectionReason}</p>}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm text-slate-600">Examination fees, wallet, withdrawals and financial reports.</p>
@@ -50,7 +177,7 @@ export const PaymentsFeesPanel: React.FC = () => {
               <button type="button" disabled={!custom.from || !custom.to || custom.from > custom.to} onClick={() => setRange(custom)} className="rounded-lg bg-eltnoy-navy-800 px-3 py-2 text-sm font-bold text-white disabled:opacity-50">Apply</button>
             </>
           )}
-          <button type="button" onClick={overview.reload} aria-label="Refresh payments" className="rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={() => { overview.reload(); loadPaymentConfig(); }} aria-label="Refresh payments" className="rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 hover:bg-slate-50">
             <RefreshCw className={`h-4 w-4 ${overview.state.status === 'loading' ? 'animate-spin' : ''}`} aria-hidden="true" />
           </button>
         </div>

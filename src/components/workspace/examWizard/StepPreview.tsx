@@ -97,8 +97,12 @@ export const NoticePreview: React.FC<{ draft: WizardDraft }> = ({ draft }) => {
             </table>
           </div>
           {config.fees.correctionFee !== null && <p className="mt-1 text-xs">Correction fee: {rupees(config.fees.correctionFee)}.</p>}
+          {config.fees.otherCharges && config.fees.otherCharges.length > 0 && (
+            <p className="mt-1 text-xs">
+              Other charges: {config.fees.otherCharges.map((item) => `${item.label} (${rupees(item.amount)})`).join(', ')}.
+            </p>
+          )}
           {config.fees.exemptionNotes && <p className="mt-1 text-xs">{config.fees.exemptionNotes}</p>}
-          <p className="mt-1 text-[11px] text-amber-800">Payment collection is not available on ELTNOY for this examination yet.</p>
         </section>
         <section>
           <h4 className="font-extrabold text-eltnoy-navy-800">Documents required</h4>
@@ -115,17 +119,26 @@ export const NoticePreview: React.FC<{ draft: WizardDraft }> = ({ draft }) => {
   );
 };
 
-export const StepPreview: React.FC<{ draft: WizardDraft; goTo: (step: WizardStepKey) => void }> = ({ draft, goTo }) => {
+export const StepPreview: React.FC<{
+  draft: WizardDraft;
+  done: Set<WizardStepKey>;
+  dirtySteps: Set<WizardStepKey>;
+  goTo: (step: WizardStepKey) => void;
+}> = ({ draft, done, dirtySteps, goTo }) => {
   const [view, setView] = useState<'summary' | 'notice' | 'form'>('summary');
   const { config } = draft;
   const counts = formFieldCounts(config);
-  const issues = stepIssues(draft, 'preview');
+  const validationIssues = stepIssues(draft, 'preview');
   const sectionStatus: Array<{ step: WizardStepKey; label: string; detail: string }> = [
     { step: 'details', label: 'Exam details', detail: `${EXAM_TYPE_INFO[config.basics.examType].label}, ${EXAM_MODE_INFO[config.basics.mode].label}` },
     { step: 'form', label: 'Form configuration', detail: `${config.form.sections.filter((section) => section.enabled).length} sections, ${counts.enabled} fields (${counts.required} required)` },
     { step: 'eligibility', label: 'Eligibility & academic', detail: `${config.qualifications.length} qualification${config.qualifications.length === 1 ? '' : 's'}${config.hospitalPosts.length ? `, ${config.hospitalPosts.length} posts` : ''}` },
     { step: 'setup', label: 'Application setup', detail: `${config.documents.length} documents; fees ${feeLine(config)}` },
   ];
+  const unsavedBlockers = sectionStatus
+    .filter((item) => !done.has(item.step) && stepIssues(draft, item.step).length === 0)
+    .map((item) => `${item.label}: ${dirtySteps.has(item.step) ? 'unsaved changes — save this step before submitting.' : 'not saved to database yet — open this step and click Save & next.'}`);
+  const issues = [...validationIssues, ...unsavedBlockers];
   const aadhaar = config.form.sections.flatMap((section) => section.fields).find((field) => field.key === 'aadhaar_number');
   return (
     <div className="space-y-4">
@@ -150,6 +163,11 @@ export const StepPreview: React.FC<{ draft: WizardDraft; goTo: (step: WizardStep
               <Row label="Examination date">{dateLabel(draft.examDate)} at {draft.examTime} IST</Row>
               <Row label="Academic year">{draft.academicYear}</Row>
               <Row label="Application fee">{feeLine(config)}</Row>
+              {config.fees.otherCharges && config.fees.otherCharges.length > 0 && (
+                <Row label="Other charges">
+                  {config.fees.otherCharges.map((item) => `${item.label}: ${rupees(item.amount)}`).join(', ')}
+                </Row>
+              )}
               <Row label="Aadhaar">{aadhaar?.enabled ? `${aadhaar.required ? 'Required' : 'Optional'}; alternatives: ${config.form.alternativeIds.map((id) => ALTERNATIVE_ID_LABEL[id]).join(', ') || 'none'}` : 'Not asked'}</Row>
               <Row label="Status"><span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">{draft.status ? examStatusLabel(draft.status) : 'Not saved yet'}</span></Row>
             </dl>
@@ -157,11 +175,27 @@ export const StepPreview: React.FC<{ draft: WizardDraft; goTo: (step: WizardStep
           <Panel title="Configured sections">
             <ul className="space-y-2">
               {sectionStatus.map((item) => {
-                const ok = stepIssues(draft, item.step).length === 0;
+                const isComplete = done.has(item.step);
+                const hasErrors = stepIssues(draft, item.step).length > 0;
+                const isDirty = dirtySteps.has(item.step);
                 return (
                   <li key={item.step} className="flex items-start gap-2 rounded-xl border border-slate-100 p-2.5">
-                    {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-label="Complete" /> : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-label="Needs attention" />}
-                    <div className="min-w-0 flex-1"><p className="text-sm font-bold text-slate-800">{item.label}</p><p className="text-xs text-slate-500">{item.detail}</p></div>
+                    {isComplete
+                      ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-label="Complete and saved" />
+                      : <Circle className={`mt-0.5 h-4 w-4 shrink-0 ${hasErrors ? 'text-rose-500' : 'text-amber-500'}`} aria-label="Incomplete" />}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-bold text-slate-800">{item.label}</p>
+                      <p className="text-xs text-slate-500">{item.detail}</p>
+                      {!isComplete && (
+                        <p className={`mt-0.5 text-[11px] font-semibold ${hasErrors ? 'text-rose-700' : 'text-amber-700'}`}>
+                          {hasErrors
+                            ? 'Missing or invalid required fields'
+                            : isDirty
+                              ? 'Unsaved changes — save this step'
+                              : 'Not saved yet — save this step'}
+                        </p>
+                      )}
+                    </div>
                     <button type="button" onClick={() => goTo(item.step)} className="inline-flex items-center gap-1 text-xs font-bold text-brand-800 hover:underline"><Pencil className="h-3.5 w-3.5" aria-hidden="true" />Edit</button>
                   </li>
                 );
@@ -173,7 +207,7 @@ export const StepPreview: React.FC<{ draft: WizardDraft; goTo: (step: WizardStep
       {view === 'notice' && <NoticePreview draft={draft} />}
       {view === 'form' && <ApplicantFormPreview config={config} title={draft.title} />}
 
-      <IssueList issues={issues} title="Before submitting, fix:" />
+      <IssueList issues={issues} title="Before submitting, complete:" />
       <InfoNote>
         After submission, this examination goes to the ELTNOY Super Admin for review (D-02). You can edit it only while it is a draft or after ELTNOY returns it for changes. Your institute cannot publish it directly.
       </InfoNote>

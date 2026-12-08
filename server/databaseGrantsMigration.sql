@@ -245,7 +245,9 @@ BEGIN
     ('platform_support_settings',          'SELECT, INSERT',         ARRAY['support_email', 'support_phone', 'faq_url', 'guides_url', 'videos_url', 'updated_by', 'updated_at']),
     -- Subscription & Payments module (subscriptionMigration.sql, 12 tables).
     ('subscription_packages',              'SELECT, INSERT',         ARRAY['name', 'validity_years', 'base_fee_paise', 'badge_text', 'benefit_highlight', 'future_service_discount_percent', 'is_highlighted', 'is_active', 'updated_by', 'updated_at']),
-    ('subscription_settings',              'SELECT, INSERT',         ARRAY['upi_id', 'upi_payee_name', 'gst_rate_bps', 'domain_renewal_fee_paise', 'updated_by', 'updated_at']),
+    ('subscription_settings',              'SELECT, INSERT',         ARRAY['upi_id', 'upi_payee_name', 'gst_rate_bps', 'domain_renewal_fee_paise', 'payment_instructions', 'is_active', 'qr_image_url', 'updated_by', 'updated_at']),
+    ('superadmin_payment_settings_history', 'SELECT, INSERT',        NULL),
+    ('examination_wizard_progress',        'SELECT, INSERT',         ARRAY['current_step', 'details_completed', 'form_completed', 'eligibility_completed', 'setup_completed', 'preview_completed', 'details_saved_at', 'form_saved_at', 'eligibility_saved_at', 'setup_saved_at', 'preview_saved_at', 'last_validated_at', 'updated_at']),
     ('service_pricing',                    'SELECT, INSERT',         ARRAY['service_name', 'pricing_mode', 'percentage_bps', 'flat_amount_paise', 'gst_applicable', 'display_label', 'is_active', 'updated_by', 'updated_at']),
     ('institute_subscriptions',            'SELECT, INSERT',         ARRAY['package_id', 'package_code', 'package_name', 'validity_years', 'status', 'starts_at', 'expires_at', 'latest_payment_id', 'verified_by', 'verified_at', 'future_service_discount_percent', 'updated_at']),
     ('subscription_payments',              'SELECT, INSERT',         ARRAY['status', 'admin_note', 'rejection_reason', 'verified_by', 'verified_at', 'updated_at']),

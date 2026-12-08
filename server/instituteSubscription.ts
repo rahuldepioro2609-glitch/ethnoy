@@ -22,7 +22,7 @@ import express, { type NextFunction, type Request, type RequestHandler, type Res
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
-import { auditActor, recordAuditEvent, type AuditActor } from './audit.js';
+import { auditActor, recordAuditEvent, recordRefusedAuditEvent, type AuditActor } from './audit.js';
 import { pool } from './db.js';
 import { COUPON_PAYMENT_CHANNELS, generateCouponCode, normalizeCouponCode } from './formFeeCoupons.js';
 import {
@@ -36,6 +36,7 @@ import {
 import { notify } from './instituteProfile.js';
 import {
   INCLUDED_INSTITUTE_FEATURES,
+  buildUpiUri,
   calculateSubscriptionTotals,
   formatServicePricingLabel,
   isValidUtr,
@@ -212,6 +213,9 @@ function mapSettings(row: Row | undefined): SubscriptionSettings {
     gstRateBps: Number(row?.gst_rate_bps ?? 1800),
     domainRenewalFeePaise: Number(row?.domain_renewal_fee_paise ?? 90000),
     maxReceiptBytes: Math.min(Number(row?.max_receipt_bytes ?? 2_097_152), MAX_RECEIPT_BYTES_CAP),
+    paymentInstructions: typeof row?.payment_instructions === 'string' ? row.payment_instructions : '',
+    isActive: row?.is_active === undefined || row?.is_active === null ? true : Boolean(row.is_active),
+    qrImageUrl: row?.qr_image_url ? String(row.qr_image_url) : null,
     updatedAt: iso(row?.updated_at) ?? undefined,
   };
 }
@@ -752,11 +756,31 @@ const rejectBodySchema = z.object({
   adminNote: z.string().trim().max(500).optional().default(''),
 }).strict();
 
+const qrUrlSchema = z.string().trim().max(500_000).refine(
+  (v) => v === '' || v.startsWith('data:image/png;base64,') || v.startsWith('data:image/jpeg;base64,') || v.startsWith('https://'),
+  'QR image must be a valid HTTPS URL or PNG/JPEG data URI.',
+).nullable().optional();
+
 const updateSettingsSchema = z.object({
   upiId: z.string().trim().regex(UPI_ID_REGEX, 'Enter a valid UPI ID (e.g. 8816876007@jio).'),
   upiPayeeName: z.string().trim().min(2).max(60),
   gstRatePercent: z.coerce.number().min(0).max(50),
   domainRenewalFeeInr: z.coerce.number().min(0).max(100_000),
+  paymentInstructions: z.string().trim().max(2000).optional(),
+  isActive: z.boolean().optional(),
+  qrImageUrl: qrUrlSchema,
+}).strict();
+
+const adminPaymentSettingsSchema = z.object({
+  upiId: z.string().trim().regex(UPI_ID_REGEX, 'Enter a valid UPI ID (e.g. 8816876007@jio).'),
+  upiPayeeName: z.string().trim().min(2).max(60),
+  paymentInstructions: z.string().trim().max(2000).optional().default(''),
+  isActive: z.boolean().optional().default(true),
+  qrImageUrl: qrUrlSchema,
+}).strict();
+
+const adminPaymentStatusSchema = z.object({
+  isActive: z.boolean(),
 }).strict();
 
 const updatePackageSchema = z.object({
@@ -1797,6 +1821,276 @@ export function createInstituteSubscriptionRouter(
   router.post('/admin/subscriptions/payments/:paymentId/reject', ...SUPER_ADMIN, decideNegative('rejected'));
   router.post('/admin/subscriptions/payments/:paymentId/request-resubmission', ...SUPER_ADMIN, decideNegative('resubmission_required'));
 
+  // -------------------------------------------------------------------------
+  // Verification-Dependent Institute Payment Config (/api/center/payment-config)
+  // -------------------------------------------------------------------------
+  router.get('/center/payment-config', ...CENTER, route(async (request, response) => {
+    const instituteId = userOf(request).id;
+    const [instRes, settingsRes] = await Promise.all([
+      database.query(
+        `SELECT u.account_status,
+                iv.institutional_status,
+                iv.suspended_at,
+                rr.review_status,
+                rr.admin_remarks,
+                rr.requested_changes,
+                rr.reviewed_at,
+                s.status AS subscription_status,
+                s.expires_at AS subscription_expires_at
+           FROM users u
+           LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
+           LEFT JOIN institute_registration_reviews rr ON rr.institution_id = u.id
+           LEFT JOIN institute_subscriptions s ON s.institute_id = u.id
+          WHERE u.id = $1 AND u.role = 'center'
+          LIMIT 1`,
+        [instituteId],
+      ),
+      database.query("SELECT * FROM subscription_settings WHERE id = 'default' LIMIT 1"),
+    ]);
+    const row = instRes.rows[0];
+    if (!row) throw new HttpError(404, 'Institute not found.', 'NOT_FOUND');
+
+    const accountStatus = String(row.account_status ?? 'pending');
+    const institutionalStatus = row.institutional_status ? String(row.institutional_status) : (accountStatus === 'approved' ? 'verified' : accountStatus === 'rejected' ? 'rejected' : 'pending');
+    const reviewStatus = row.review_status ? String(row.review_status) : (accountStatus === 'approved' ? 'approved' : accountStatus === 'rejected' ? 'rejected' : 'pending_verification');
+    const suspended = Boolean(row.suspended_at);
+    const adminRemarks = row.admin_remarks ? String(row.admin_remarks) : null;
+
+    const isRejected = accountStatus === 'rejected' || institutionalStatus === 'rejected' || reviewStatus === 'rejected';
+    const isApproved = !suspended && !isRejected && accountStatus === 'approved' && (institutionalStatus === 'verified' || reviewStatus === 'approved');
+
+    if (isRejected) {
+      response.set('Cache-Control', 'no-store').json({
+        verificationStatus: 'rejected',
+        paymentConfigAvailable: false,
+        paymentConfig: null,
+        rejectionReason: adminRemarks || 'Your institute verification was rejected by Super Admin. Please correct your documents and resubmit.',
+        canResubmit: true,
+        message: 'Payment configuration is hidden because institute verification was rejected. Please correct your documents and resubmit for verification.',
+      });
+      return;
+    }
+
+    if (!isApproved) {
+      response.set('Cache-Control', 'no-store').json({
+        verificationStatus: reviewStatus === 'changes_requested' ? 'changes_requested' : 'pending',
+        paymentConfigAvailable: false,
+        paymentConfig: null,
+        rejectionReason: reviewStatus === 'changes_requested' ? adminRemarks : null,
+        canResubmit: reviewStatus === 'changes_requested',
+        message: 'Payment configuration will be available after Super Admin verification.',
+      });
+      return;
+    }
+
+    const settings = mapSettings(settingsRes.rows[0]);
+    if (settings.isActive === false) {
+      response.set('Cache-Control', 'no-store').json({
+        verificationStatus: 'approved',
+        paymentConfigAvailable: false,
+        paymentConfig: null,
+        rejectionReason: null,
+        canResubmit: false,
+        message: 'Super Admin payment configuration is currently inactive. Contact ELTNOY Super Admin.',
+      });
+      return;
+    }
+
+    const upiUri = buildUpiUri({
+      upiId: settings.upiId,
+      payeeName: settings.upiPayeeName,
+      amountPaise: 0,
+      note: 'ELTNOY Examination Fee',
+    });
+    response.set('Cache-Control', 'no-store').json({
+      verificationStatus: 'approved',
+      paymentConfigAvailable: true,
+      paymentConfig: {
+        upiId: settings.upiId,
+        upiPayeeName: settings.upiPayeeName,
+        paymentInstructions: settings.paymentInstructions ?? '',
+        isActive: true,
+        qrImageUrl: settings.qrImageUrl ?? null,
+        upiUri,
+        updatedAt: settings.updatedAt ?? null,
+      },
+      rejectionReason: null,
+      canResubmit: false,
+      message: 'Authorized Super Admin payment configuration is active.',
+    });
+  }));
+
+  // Hard RBAC guard: institutes must NEVER modify Super Admin UPI ID or QR configuration.
+  router.put('/center/payment-config', ...CENTER, route(async (request, response) => {
+    await recordRefusedAuditEvent(database as Parameters<typeof recordRefusedAuditEvent>[0], {
+      action: 'subscription.settings_updated',
+      actor: auditActor(request),
+      outcome: 'denied',
+      reasonCode: 'super_admin_only',
+      organizationId: userOf(request).id,
+      resourceId: 'default',
+      metadata: { changed_fields: ['upi_id'] },
+    }).catch(() => undefined);
+    response.status(403).json({
+      error: 'Only ELTNOY Super Admin can create or modify the official UPI ID and payment configuration.',
+      code: 'SUPER_ADMIN_ONLY',
+    });
+  }));
+
+  // -------------------------------------------------------------------------
+  // Super Admin Payment Settings Routes (/api/admin/payment-settings & settings)
+  // -------------------------------------------------------------------------
+  async function recordPaymentSettingsHistory(
+    client: SubscriptionQueryClient,
+    row: Row,
+    action: 'updated' | 'activated' | 'deactivated',
+    adminId: string,
+  ): Promise<void> {
+    try {
+      await client.query(
+        `INSERT INTO superadmin_payment_settings_history (
+           id, settings_id, upi_id, upi_payee_name, payment_instructions, is_active,
+           gst_rate_bps, domain_renewal_fee_paise, qr_image_url, action, updated_by
+         ) VALUES ($1,'default',$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          randomUUID(),
+          String(row.upi_id),
+          String(row.upi_payee_name ?? 'ELTNOY'),
+          typeof row.payment_instructions === 'string' ? row.payment_instructions : '',
+          row.is_active === undefined || row.is_active === null ? true : Boolean(row.is_active),
+          Number(row.gst_rate_bps ?? 1800),
+          Number(row.domain_renewal_fee_paise ?? 90000),
+          row.qr_image_url ? String(row.qr_image_url) : null,
+          action,
+          adminId,
+        ],
+      );
+    } catch (error) {
+      if (!isSubscriptionSchemaMissing(error)) throw error;
+    }
+  }
+
+  router.get('/admin/payment-settings', ...SUPER_ADMIN, route(async (_request, response) => {
+    const [settingsRes, historyRes] = await Promise.all([
+      database.query("SELECT * FROM subscription_settings WHERE id = 'default' LIMIT 1"),
+      database.query(
+        `SELECT h.*, u.display_name AS updated_by_name
+           FROM superadmin_payment_settings_history h
+           LEFT JOIN users u ON u.id = h.updated_by
+          ORDER BY h.created_at DESC
+          LIMIT 50`,
+      ).catch(() => ({ rows: [] as Row[] })),
+    ]);
+    const settings = mapSettings(settingsRes.rows[0]);
+    response.set('Cache-Control', 'no-store').json({
+      settings,
+      upiUri: buildUpiUri({ upiId: settings.upiId, payeeName: settings.upiPayeeName, amountPaise: 0, note: 'ELTNOY Official Payment' }),
+      history: historyRes.rows.map((r) => ({
+        id: String(r.id),
+        upiId: String(r.upi_id),
+        upiPayeeName: String(r.upi_payee_name),
+        paymentInstructions: typeof r.payment_instructions === 'string' ? r.payment_instructions : '',
+        isActive: Boolean(r.is_active),
+        qrImageUrl: r.qr_image_url ? String(r.qr_image_url) : null,
+        action: String(r.action),
+        updatedBy: r.updated_by ? String(r.updated_by) : null,
+        updatedByName: r.updated_by_name ? String(r.updated_by_name) : null,
+        createdAt: iso(r.created_at),
+      })),
+    });
+  }));
+
+  router.get('/admin/payment-settings/history', ...SUPER_ADMIN, route(async (_request, response) => {
+    const { rows } = await database.query(
+      `SELECT h.*, u.display_name AS updated_by_name
+         FROM superadmin_payment_settings_history h
+         LEFT JOIN users u ON u.id = h.updated_by
+        ORDER BY h.created_at DESC
+        LIMIT 100`,
+    ).catch(() => ({ rows: [] as Row[] }));
+    response.set('Cache-Control', 'no-store').json({
+      history: rows.map((r) => ({
+        id: String(r.id),
+        upiId: String(r.upi_id),
+        upiPayeeName: String(r.upi_payee_name),
+        paymentInstructions: typeof r.payment_instructions === 'string' ? r.payment_instructions : '',
+        isActive: Boolean(r.is_active),
+        qrImageUrl: r.qr_image_url ? String(r.qr_image_url) : null,
+        action: String(r.action),
+        updatedBy: r.updated_by ? String(r.updated_by) : null,
+        updatedByName: r.updated_by_name ? String(r.updated_by_name) : null,
+        createdAt: iso(r.created_at),
+      })),
+    });
+  }));
+
+  router.put('/admin/payment-settings', ...SUPER_ADMIN, route(async (request, response) => {
+    const data = parseBody(adminPaymentSettingsSchema, request);
+    const admin = userOf(request);
+    const updated = await inTransaction(database, async (client) => {
+      const { rows } = await client.query(
+        `UPDATE subscription_settings
+            SET upi_id = $1,
+                upi_payee_name = $2,
+                payment_instructions = $3,
+                is_active = $4,
+                qr_image_url = $5,
+                updated_by = $6,
+                updated_at = NOW()
+          WHERE id = 'default'
+          RETURNING *`,
+        [data.upiId, data.upiPayeeName, data.paymentInstructions ?? '', data.isActive, data.qrImageUrl || null, admin.id],
+      );
+      if (!rows[0]) throw new HttpError(404, 'Payment settings row not found.', 'NOT_FOUND');
+      await recordPaymentSettingsHistory(client, rows[0], 'updated', admin.id);
+      await client.query(
+        `INSERT INTO payment_audit_logs (id, payment_id, institute_id, action, actor_id, actor_role, details)
+         VALUES ($1,NULL,NULL,'payment_settings_updated',$2,'super_admin',$3::jsonb)`,
+        [randomUUID(), admin.id, JSON.stringify({ upiId: data.upiId, upiPayeeName: data.upiPayeeName, isActive: data.isActive })],
+      );
+      await audit(client, {
+        action: 'subscription.settings_updated',
+        actor: auditActor(request),
+        resourceId: 'default',
+        metadata: { changed_fields: ['upi_id', 'upi_payee_name', 'payment_instructions', 'is_active'] },
+      });
+      return mapSettings(rows[0]);
+    });
+    response.json({ settings: updated });
+  }));
+
+  router.post('/admin/payment-settings/status', ...SUPER_ADMIN, route(async (request, response) => {
+    const data = parseBody(adminPaymentStatusSchema, request);
+    const admin = userOf(request);
+    const updated = await inTransaction(database, async (client) => {
+      const { rows } = await client.query(
+        `UPDATE subscription_settings
+            SET is_active = $1,
+                updated_by = $2,
+                updated_at = NOW()
+          WHERE id = 'default'
+          RETURNING *`,
+        [data.isActive, admin.id],
+      );
+      if (!rows[0]) throw new HttpError(404, 'Payment settings row not found.', 'NOT_FOUND');
+      const action = data.isActive ? 'activated' : 'deactivated';
+      await recordPaymentSettingsHistory(client, rows[0], action, admin.id);
+      await client.query(
+        `INSERT INTO payment_audit_logs (id, payment_id, institute_id, action, actor_id, actor_role, details)
+         VALUES ($1,NULL,NULL,$2,$3,'super_admin',$4::jsonb)`,
+        [randomUUID(), `payment_settings_${action}`, admin.id, JSON.stringify({ isActive: data.isActive, upiId: String(rows[0].upi_id) })],
+      );
+      await audit(client, {
+        action: 'subscription.settings_updated',
+        actor: auditActor(request),
+        resourceId: 'default',
+        metadata: { changed_fields: ['is_active'] },
+      });
+      return mapSettings(rows[0]);
+    });
+    response.json({ settings: updated });
+  }));
+
   // Super Admin Configuration Routes
   router.put('/admin/subscriptions/settings', ...SUPER_ADMIN, route(async (request, response) => {
     const data = parseBody(updateSettingsSchema, request);
@@ -1811,12 +2105,26 @@ export function createInstituteSubscriptionRouter(
                 upi_payee_name = $2,
                 gst_rate_bps = $3,
                 domain_renewal_fee_paise = $4,
-                updated_by = $5,
+                payment_instructions = COALESCE($5, payment_instructions),
+                is_active = COALESCE($6, is_active),
+                qr_image_url = CASE WHEN $7::boolean THEN $8 ELSE qr_image_url END,
+                updated_by = $9,
                 updated_at = NOW()
           WHERE id = 'default'
           RETURNING *`,
-        [data.upiId, data.upiPayeeName, gstRateBps, domainRenewalFeePaise, admin.id],
+        [
+          data.upiId,
+          data.upiPayeeName,
+          gstRateBps,
+          domainRenewalFeePaise,
+          data.paymentInstructions ?? null,
+          data.isActive ?? null,
+          data.qrImageUrl !== undefined,
+          data.qrImageUrl || null,
+          admin.id,
+        ],
       );
+      await recordPaymentSettingsHistory(client, rows[0], 'updated', admin.id);
       await client.query(
         `INSERT INTO payment_audit_logs (id, payment_id, institute_id, action, actor_id, actor_role, details)
          VALUES ($1,NULL,NULL,'settings_updated',$2,'super_admin',$3::jsonb)`,

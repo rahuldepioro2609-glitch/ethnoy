@@ -42,6 +42,9 @@ export interface SubscriptionSettings {
   gstRateBps: number;
   domainRenewalFeePaise: number;
   maxReceiptBytes: number;
+  paymentInstructions?: string;
+  isActive?: boolean;
+  qrImageUrl?: string | null;
   updatedAt?: string;
 }
 

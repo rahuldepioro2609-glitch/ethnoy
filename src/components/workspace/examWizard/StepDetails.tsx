@@ -18,7 +18,8 @@ export const StepDetails: React.FC<{
   update: (change: Partial<WizardDraft>) => void;
   updateBasics: (change: Partial<WizardDraft['config']['basics']>) => void;
   onChooseType: (type: ExamType) => void;
-}> = ({ draft, update, updateBasics, onChooseType }) => {
+  fieldErrors?: Record<string, string>;
+}> = ({ draft, update, updateBasics, onChooseType, fieldErrors = {} }) => {
   const { basics } = draft.config;
   const example = EXAM_TYPE_INFO[basics.examType].example;
   return (
@@ -41,16 +42,16 @@ export const StepDetails: React.FC<{
         </div>
       </Panel>
 
-      <Panel title="Examination details" description="Fields marked * are needed to save a draft.">
+      <Panel title="Examination details" description="All fields marked * are mandatory before saving and moving to the next step.">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <TextInput className="sm:col-span-2" label="Examination title" required value={draft.title} onChange={(title) => update({ title })} maxLength={160} placeholder={`e.g. ${example}`} />
+          <TextInput className="sm:col-span-2" label="Examination title" required value={draft.title} onChange={(title) => update({ title })} maxLength={160} placeholder={`e.g. ${example}`} error={fieldErrors.title} />
           <TextInput
             label="Examination code" required value={draft.examCode} onChange={(examCode) => update({ examCode: examCode.toUpperCase() })} maxLength={40}
-            placeholder="e.g. SNR-2027" disabled={Boolean(draft.examId)}
+            placeholder="e.g. SNR-2027" disabled={Boolean(draft.examId)} error={fieldErrors.examCode}
             hint={draft.examId ? 'The code cannot change after the first save.' : 'Letters, digits, hyphens. Fixed after the first save.'}
           />
-          <TextInput label="Conducting institute / department" value={basics.conductingUnit} onChange={(conductingUnit) => updateBasics({ conductingUnit })} maxLength={160} placeholder="e.g. Institute of Medical Sciences" />
-          <TextInput label="Academic year" required value={draft.academicYear} onChange={(academicYear) => update({ academicYear })} maxLength={20} placeholder="2026-27" />
+          <TextInput label="Conducting institute / department" required value={basics.conductingUnit} onChange={(conductingUnit) => updateBasics({ conductingUnit })} maxLength={160} placeholder="e.g. Institute of Medical Sciences" error={fieldErrors.conductingUnit} />
+          <TextInput label="Academic year" required value={draft.academicYear} onChange={(academicYear) => update({ academicYear })} maxLength={20} placeholder="2026-27" error={fieldErrors.academicYear} />
           <Select label="Examination level" value={basics.examLevel} onChange={(examLevel) => updateBasics({ examLevel: examLevel as typeof basics.examLevel })} options={EXAM_LEVELS.map((level) => ({ value: level, label: EXAM_LEVEL_LABEL[level] }))} />
         </div>
         <fieldset className="mt-4">
@@ -63,18 +64,19 @@ export const StepDetails: React.FC<{
               </label>
             ))}
           </div>
+          {fieldErrors.mode && <p role="alert" className="mt-1 text-[11px] font-semibold text-rose-700">{fieldErrors.mode}</p>}
         </fieldset>
       </Panel>
 
       <Panel title="Key dates" description="Application dates can also be changed in step 4. Correction window and admit card dates are in step 4.">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <TextInput type="date" label="Application start date" required value={draft.appOpenDate} onChange={(appOpenDate) => update({ appOpenDate })} />
-          <TextInput type="date" label="Application end date" required value={draft.appCloseDate} onChange={(appCloseDate) => update({ appCloseDate })} min={draft.appOpenDate || undefined} />
-          <TextInput type="date" label="Tentative examination date" required value={draft.examDate} onChange={(examDate) => update({ examDate })} min={draft.appCloseDate || undefined} />
-          <TextInput type="time" label="Examination start time" required value={draft.examTime} onChange={(examTime) => update({ examTime })} />
-          <TextInput type="number" label="Duration (minutes)" required value={draft.durationMinutes} onChange={(durationMinutes) => update({ durationMinutes })} min="10" max="600" />
+          <TextInput type="date" label="Application start date" required value={draft.appOpenDate} onChange={(appOpenDate) => update({ appOpenDate })} error={fieldErrors.appOpenDate} />
+          <TextInput type="date" label="Application end date" required value={draft.appCloseDate} onChange={(appCloseDate) => update({ appCloseDate })} min={draft.appOpenDate || undefined} error={fieldErrors.appCloseDate} />
+          <TextInput type="date" label="Tentative examination date" required value={draft.examDate} onChange={(examDate) => update({ examDate })} min={draft.appCloseDate || undefined} error={fieldErrors.examDate} />
+          <TextInput type="time" label="Examination start time" required value={draft.examTime} onChange={(examTime) => update({ examTime })} error={fieldErrors.examTime} />
+          <TextInput type="number" label="Duration (minutes)" required value={draft.durationMinutes} onChange={(durationMinutes) => update({ durationMinutes })} min="10" max="600" error={fieldErrors.durationMinutes} />
           <TextInput
-            type="date" label="Result declaration date (tentative)" value={draft.config.dates.resultDate ?? ''} min={draft.examDate || undefined}
+            type="date" label="Result declaration date (tentative)" value={draft.config.dates.resultDate ?? ''} min={draft.examDate || undefined} error={fieldErrors.resultDate}
             onChange={(value) => update({ config: { ...draft.config, dates: { ...draft.config.dates, resultDate: value || null } } })}
           />
         </div>
