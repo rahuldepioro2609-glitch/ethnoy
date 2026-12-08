@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, Check, ClipboardList, Copy, ExternalLink, Eye, FileText, Globe, GlobeLock, ShieldCheck,
 } from 'lucide-react';
-import { ApiError, apiFetch } from '../../api';
+import { ApiError, apiRequest } from '../../api';
 import { EXAM_MODE_INFO, EXAM_TYPE_INFO, formFieldCounts } from '../../utils/examConfig';
 import { draftFromExam, type ExamForEdit } from '../../utils/examWizard';
 import {
@@ -104,7 +104,7 @@ export const ExamManagementPanel: React.FC<{ startWizard?: boolean; onWizardExit
     setDetailData(null);
     setCopiedUrl(false);
     try {
-      const result = await apiFetch<ExamDetailResponse>(`/api/center/exams/${encodeURIComponent(examId)}`);
+      const result = await apiRequest<ExamDetailResponse>(`/api/center/exams/${encodeURIComponent(examId)}`);
       setDetailData(result.exam);
     } catch (error) {
       setDetailError(errorText(error));
