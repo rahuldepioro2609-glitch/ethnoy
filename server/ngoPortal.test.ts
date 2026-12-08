@@ -324,3 +324,9 @@ test('POST /api/ngo/:username/contact permits marketing and exam surfaces with e
   assert.equal(badDonateOrigin.allowed, false);
   assert.equal(badDonateOrigin.status, 403);
 });
+
+test('NGO public website lookup checks institute_websites.status = active (matching instituteWebsite.ts)', async () => {
+  const src = await readFile(new URL('./ngoPortal.ts', import.meta.url), 'utf8');
+  assert.match(src, /w\.status\s*=\s*'active'/);
+  assert.doesNotMatch(src, /w\.status\s*=\s*'live'/);
+});

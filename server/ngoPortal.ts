@@ -298,10 +298,12 @@ async function resolveLiveInstituteBySlug(
     `SELECT w.institute_id, w.slug, u.display_name
      FROM institute_websites w
      JOIN users u ON u.id = w.institute_id
+     LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
      WHERE lower(w.slug) = lower($1)
-       AND w.status = 'live'
+       AND w.status = 'active'
        AND u.role = 'center'
        AND u.account_status = 'approved'
+       AND iv.suspended_at IS NULL
      LIMIT 1`,
     [username],
   );
@@ -465,7 +467,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               wc.published_json
        FROM institute_websites w
        LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
-       WHERE w.institute_id = $1 AND w.status = 'live'`,
+       WHERE w.institute_id = $1 AND w.status = 'active'`,
       [institute.instituteId],
     );
     if (!rows[0]) {
