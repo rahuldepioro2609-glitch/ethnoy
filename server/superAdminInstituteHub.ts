@@ -57,6 +57,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       examsAggRes,
       noticesAggRes,
       pendingDonationsAggRes,
+      examAppsAggRes,
     ] = await Promise.all([
       database.query(
         `SELECT id, login_id, display_name, contact_email, registration_number, registered_address, website, account_status, created_at
@@ -121,6 +122,15 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
            FROM ngo_donations
           GROUP BY institute_id`,
       ),
+      safeQuery(
+        database,
+        `SELECT ie.institute_id,
+                COUNT(a.id)::int AS total_exam_applications,
+                COUNT(a.id) FILTER (WHERE a.status IN ('submitted', 'under_review'))::int AS pending_exam_applications_count
+           FROM applications a
+           JOIN institute_exams ie ON UPPER(ie.exam_code) = UPPER(a.exam_code)
+          GROUP BY ie.institute_id`,
+      ),
     ]);
 
     const websiteById = new Map(websitesRes.rows.map((r) => [String(r.institute_id), r]));
@@ -132,6 +142,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     const examsById = new Map(examsAggRes.rows.map((r) => [String(r.institute_id), r]));
     const noticesById = new Map(noticesAggRes.rows.map((r) => [String(r.institute_id), r]));
     const pendingDonById = new Map(pendingDonationsAggRes.rows.map((r) => [String(r.institute_id), r]));
+    const examAppsById = new Map(examAppsAggRes.rows.map((r) => [String(r.institute_id), r]));
 
     const institutes = usersRes.rows.map((u) => {
       const id = String(u.id);
@@ -144,6 +155,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       const ex = examsById.get(id);
       const nt = noticesById.get(id);
       const pd = pendingDonById.get(id);
+      const ea = examAppsById.get(id);
 
       const creditsPaise = Number(wal?.credits_paise ?? 0);
       const debitsPaise = Number(wal?.debits_paise ?? 0);
@@ -155,6 +167,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
 
       const pendingForms = Number(fm?.pending_forms_count ?? 0);
       const pendingExams = Number(ex?.pending_exams_count ?? 0);
+      const pendingExamApps = Number(ea?.pending_exam_applications_count ?? 0);
       const pendingWithdrawals = Number(wd?.pending_withdrawals_count ?? 0);
       const pendingDonations = Number(pd?.pending_donations_count ?? 0);
       const websitePending = w?.status === 'pending_approval' || (w?.status === 'active' && Boolean(w?.requested_slug));
@@ -189,11 +202,14 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         pendingFormsCount: pendingForms,
         totalExams: Number(ex?.total_exams ?? 0),
         pendingExamsCount: pendingExams,
+        totalExamApplications: Number(ea?.total_exam_applications ?? 0),
+        pendingExamApplicationsCount: pendingExamApps,
         pendingWithdrawalsCount: pendingWithdrawals,
         noticesCount: Number(nt?.notices_count ?? 0),
         totalPendingActions:
           pendingForms +
           pendingExams +
+          pendingExamApps +
           pendingWithdrawals +
           pendingDonations +
           (websitePending ? 1 : 0) +
@@ -247,6 +263,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ngoAppsRes,
       ngoEnquiriesRes,
       ngoDonationsRes,
+      examApplicationsRes,
     ] = await Promise.all([
       safeQuery(
         database,
@@ -406,6 +423,22 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           LIMIT 200`,
         [instituteId],
       ),
+      safeQuery(
+        database,
+        `SELECT a.id, a.application_number, a.exam_code, a.candidate_name, a.father_name,
+                a.date_of_birth, a.gender, a.category, a.email, a.phone,
+                a.first_city_preference, a.second_city_preference, a.language_medium,
+                a.coupon_code, a.fee_status, a.fee_payable_paise, a.status, a.created_at,
+                (c.application_id IS NOT NULL) AS admit_card_published,
+                ie.title AS exam_title
+           FROM applications a
+           JOIN institute_exams ie ON UPPER(ie.exam_code) = UPPER(a.exam_code)
+           LEFT JOIN admit_cards c ON c.application_id = a.id
+          WHERE ie.institute_id = $1
+          ORDER BY CASE WHEN a.status IN ('submitted', 'under_review') THEN 0 ELSE 1 END, a.created_at DESC
+          LIMIT 300`,
+        [instituteId],
+      ),
     ]);
 
     const w = websiteRes.rows[0];
@@ -546,6 +579,28 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         feePaise: Number(row.fee_paise ?? 0),
         lifecycleStatus: String(row.lifecycle_status),
         statusReason: String(row.status_reason ?? ''),
+        createdAt: iso(row.created_at),
+      })),
+      examApplications: examApplicationsRes.rows.map((row) => ({
+        id: String(row.id),
+        applicationNumber: String(row.application_number),
+        examCode: String(row.exam_code),
+        examTitle: String(row.exam_title ?? row.exam_code),
+        candidateName: String(row.candidate_name),
+        fatherName: String(row.father_name ?? ''),
+        dateOfBirth: day(row.date_of_birth),
+        gender: String(row.gender ?? ''),
+        category: String(row.category ?? ''),
+        email: String(row.email ?? ''),
+        phone: String(row.phone ?? ''),
+        firstCityPreference: String(row.first_city_preference ?? ''),
+        secondCityPreference: String(row.second_city_preference ?? ''),
+        languageMedium: String(row.language_medium ?? 'English'),
+        couponCode: row.coupon_code ? String(row.coupon_code) : null,
+        feeStatus: String(row.fee_status ?? 'standard'),
+        feePayablePaise: Number(row.fee_payable_paise ?? 0),
+        status: String(row.status),
+        admitCardPublished: Boolean(row.admit_card_published),
         createdAt: iso(row.created_at),
       })),
       forms: formsRes.rows.map((row) => ({
@@ -794,6 +849,37 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     } finally {
       client.release();
     }
+  }));
+
+  /**
+   * PATCH /api/admin/ngo-applications/:id
+   * Super Admin approves or rejects an NGO scholarship / free-education / job application directly from 360° Hub.
+   */
+  router.patch('/admin/ngo-applications/:id', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const appId = String(request.params.id ?? '');
+    if (!UUID_RE.test(appId)) {
+      response.status(404).json({ error: 'NGO application not found.' });
+      return;
+    }
+    const parsed = z.object({
+      status: z.enum(['submitted', 'under_review', 'approved', 'rejected']),
+    }).strict().safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Invalid status.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `UPDATE ngo_program_applications
+          SET status = $2, updated_at = now()
+        WHERE id = $1
+        RETURNING id, application_code, status`,
+      [appId, parsed.data.status],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'NGO application not found.' });
+      return;
+    }
+    response.json({ application: rows[0] });
   }));
 
   /**

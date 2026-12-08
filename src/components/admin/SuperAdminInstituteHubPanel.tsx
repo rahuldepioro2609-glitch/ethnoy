@@ -51,6 +51,8 @@ interface HubInstituteListItem {
   pendingFormsCount: number;
   totalExams: number;
   pendingExamsCount: number;
+  totalExamApplications?: number;
+  pendingExamApplicationsCount?: number;
   pendingWithdrawalsCount: number;
   noticesCount: number;
   totalPendingActions: number;
@@ -107,6 +109,28 @@ interface HubDetailResponse {
     feePaise: number;
     lifecycleStatus: string;
     statusReason: string;
+    createdAt: string | null;
+  }>;
+  examApplications?: Array<{
+    id: string;
+    applicationNumber: string;
+    examCode: string;
+    examTitle: string;
+    candidateName: string;
+    fatherName: string;
+    dateOfBirth: string | null;
+    gender: string;
+    category: string;
+    email: string;
+    phone: string;
+    firstCityPreference: string;
+    secondCityPreference: string;
+    languageMedium: string;
+    couponCode: string | null;
+    feeStatus: string;
+    feePayablePaise: number;
+    status: string;
+    admitCardPublished: boolean;
     createdAt: string | null;
   }>;
   forms: Array<{
@@ -345,6 +369,8 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
   const [creditDesc, setCreditDesc] = useState('');
   const [transferRefs, setTransferRefs] = useState<Record<string, string>>({});
   const [donationNotes, setDonationNotes] = useState<Record<string, string>>({});
+  const [appExamFilter, setAppExamFilter] = useState<string>('all');
+  const [appStatusFilter, setAppStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
 
   const loadDirectory = useCallback(async () => {
     setLoadingList(true);
@@ -475,6 +501,26 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         body: JSON.stringify({ status }),
       });
       return status === 'approved' ? 'Institute form approved and published.' : 'Institute form rejected.';
+    });
+  };
+
+  const decideExamApplication = (applicationId: string, status: 'approved' | 'rejected' | 'under_review', candidateName: string) => {
+    void runAction(`exam-app-${applicationId}-${status}`, async () => {
+      await apiRequest(`/api/admin/applications/${encodeURIComponent(applicationId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      return `Application for ${candidateName} marked ${status.replace('_', ' ')}.`;
+    });
+  };
+
+  const decideNgoApplication = (applicationId: string, status: 'approved' | 'rejected' | 'under_review', applicantName: string) => {
+    void runAction(`ngo-app-${applicationId}-${status}`, async () => {
+      await apiRequest(`/api/admin/ngo-applications/${encodeURIComponent(applicationId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      return `NGO program application for ${applicantName} marked ${status.replace('_', ' ')}.`;
     });
   };
 
@@ -790,7 +836,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
               <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">
                 {([
                   { id: 'overview', label: 'Overview & Approvals', icon: ShieldCheck, badge: (detail.institute.accountStatus === 'pending' ? 1 : 0) + (detail.website?.status === 'pending_approval' ? 1 : 0) },
-                  { id: 'exams-forms-papers', label: 'Exams, Forms & Papers', icon: BookOpen, badge: detail.exams.filter((e) => e.lifecycleStatus === 'pending_approval').length + detail.forms.filter((f) => f.status === 'pending').length },
+                  { id: 'exams-forms-papers', label: 'Exams, Forms & Papers', icon: BookOpen, badge: detail.exams.filter((e) => e.lifecycleStatus === 'pending_approval').length + detail.forms.filter((f) => f.status === 'pending').length + (detail.examApplications ?? []).filter((a) => a.status === 'submitted' || a.status === 'under_review').length },
                   { id: 'wallet', label: 'Wallet, Credit & Withdrawals', icon: Wallet, badge: detail.wallet.withdrawals.filter((w) => w.status === 'pending' || w.status === 'approved').length },
                   { id: 'ngo', label: detail.ngo.isNgo ? 'NGO & Donations' : 'NGO / Donations', icon: HeartHandshake, badge: detail.ngo.pendingDonationsCount > 0 ? detail.ngo.pendingDonationsCount : detail.ngo.donationsCount },
                   { id: 'notices', label: 'Public Notices', icon: Bell, badge: detail.notices.length },
@@ -975,13 +1021,23 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       <p className="mt-3 text-sm text-slate-500">No examinations created by this institute yet.</p>
                     ) : (
                       <div className="mt-4 space-y-3">
-                        {detail.exams.map((exam) => (
+                        {detail.exams.map((exam) => {
+                          const appsForExam = (detail.examApplications ?? []).filter((a) => a.examCode.toUpperCase() === exam.examCode.toUpperCase());
+                          const pendingForExam = appsForExam.filter((a) => a.status === 'submitted' || a.status === 'under_review').length;
+                          return (
                           <article key={exam.id} className="rounded-xl border border-slate-200 p-4">
                             <div className="flex flex-wrap items-start justify-between gap-3">
                               <div>
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-800">{exam.examCode}</span>
                                   <h4 className="font-bold text-slate-900">{exam.title}</h4>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAppExamFilter(exam.examCode)}
+                                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${pendingForExam > 0 ? 'bg-amber-100 text-amber-900 hover:bg-amber-200' : 'bg-brand-50 text-brand-800 hover:bg-brand-100'}`}
+                                  >
+                                    {appsForExam.length} Form{appsForExam.length === 1 ? '' : 's'}{pendingForExam > 0 ? ` · ${pendingForExam} Pending` : ''}
+                                  </button>
                                 </div>
                                 <p className="mt-1 text-xs text-slate-500">
                                   {exam.category} · {exam.mode} · Exam: {formatDate(exam.examDate)} · Duration: {exam.durationMinutes} min · Fee: {formatInr(exam.feePaise)}
@@ -1041,10 +1097,138 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                               )}
                             </div>
                           </article>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>
+
+                  {/* Candidate Exam Applications Review (directly inside 360° Hub) */}
+                  {(() => {
+                    const allApps = detail.examApplications ?? [];
+                    const pendingCount = allApps.filter((a) => a.status === 'submitted' || a.status === 'under_review').length;
+                    const approvedCount = allApps.filter((a) => a.status === 'approved').length;
+                    const rejectedCount = allApps.filter((a) => a.status === 'rejected').length;
+                    const filteredApps = allApps.filter((a) => {
+                      if (appExamFilter !== 'all' && a.examCode.toUpperCase() !== appExamFilter.toUpperCase()) return false;
+                      if (appStatusFilter === 'pending') return a.status === 'submitted' || a.status === 'under_review';
+                      if (appStatusFilter === 'approved') return a.status === 'approved';
+                      if (appStatusFilter === 'rejected') return a.status === 'rejected';
+                      return true;
+                    });
+                    return (
+                      <div className="rounded-2xl border-2 border-brand-200 bg-white p-5 shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
+                              <Users className="h-5 w-5 text-brand-700" /> Candidate Exam Applications Review ({allApps.length})
+                            </h3>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              Students who filled forms for this institute&apos;s exams — approve or reject directly here.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              value={appExamFilter}
+                              onChange={(e) => setAppExamFilter(e.target.value)}
+                              className="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                            >
+                              <option value="all">All Exams ({allApps.length})</option>
+                              {detail.exams.map((ex) => (
+                                <option key={ex.id} value={ex.examCode}>
+                                  {ex.examCode} — {ex.title}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-bold">
+                              {([
+                                ['all', `All (${allApps.length})`],
+                                ['pending', `Pending (${pendingCount})`],
+                                ['approved', `Approved (${approvedCount})`],
+                                ['rejected', `Rejected (${rejectedCount})`],
+                              ] as const).map(([key, label]) => (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  onClick={() => setAppStatusFilter(key)}
+                                  className={`rounded-lg px-2.5 py-1 transition ${appStatusFilter === key ? 'bg-brand-700 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+
+                        {filteredApps.length === 0 ? (
+                          <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500">
+                            {allApps.length === 0
+                              ? 'No student has submitted an exam form for this institute yet.'
+                              : 'No applications match the selected exam/status filter.'}
+                          </p>
+                        ) : (
+                          <div className="mt-4 space-y-3">
+                            {filteredApps.map((app) => (
+                              <article key={app.id} className="rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="rounded bg-brand-100 px-2 py-0.5 font-mono text-xs font-black text-brand-900">
+                                        {app.applicationNumber}
+                                      </span>
+                                      <span className="rounded bg-slate-200 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-800">
+                                        {app.examCode}
+                                      </span>
+                                      <h4 className="text-sm font-extrabold text-slate-900 uppercase">{app.candidateName}</h4>
+                                      {app.category && (
+                                        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800">{app.category}</span>
+                                      )}
+                                      <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-900">
+                                        Paper: {app.languageMedium}
+                                      </span>
+                                    </div>
+                                    <p className="text-xs text-slate-600">
+                                      Father: <strong>{app.fatherName || '—'}</strong> · Mobile: <strong>{app.phone || '—'}</strong> · Email: <strong>{app.email || '—'}</strong>
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                      Center: {app.firstCityPreference || '—'}{app.secondCityPreference ? ` / ${app.secondCityPreference}` : ''} · Fee: <strong>{app.feeStatus === 'waived_nil' ? `₹0 (Coupon ${app.couponCode})` : app.feePayablePaise > 0 ? formatInr(app.feePayablePaise) : 'Free / ₹0'}</strong> · Submitted: {formatDate(app.createdAt)}
+                                    </p>
+                                  </div>
+                                  <div className="flex flex-col items-end gap-2">
+                                    <span className={`rounded-full border px-2.5 py-0.5 text-xs font-bold capitalize ${statusPillClass(app.status)}`}>
+                                      {app.status.replace(/_/g, ' ')}
+                                    </span>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {app.status !== 'approved' && (
+                                        <button
+                                          type="button"
+                                          disabled={busyKey !== null}
+                                          onClick={() => decideExamApplication(app.id, 'approved', app.candidateName)}
+                                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                        >
+                                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                                        </button>
+                                      )}
+                                      {app.status !== 'rejected' && (
+                                        <button
+                                          type="button"
+                                          disabled={busyKey !== null}
+                                          onClick={() => decideExamApplication(app.id, 'rejected', app.candidateName)}
+                                          className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                        >
+                                          <XCircle className="h-3.5 w-3.5" /> Reject
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
@@ -1573,13 +1757,35 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                         <p className="mt-2 text-xs text-slate-500">No program applications yet.</p>
                       ) : (
                         <div className="mt-3 space-y-2">
-                          {detail.ngo.applications.slice(0, 20).map((app) => (
-                            <div key={app.id} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                          {detail.ngo.applications.slice(0, 30).map((app) => (
+                            <div key={app.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
                               <div>
-                                <p className="font-bold text-slate-900">{app.applicantName} · <span className="capitalize">{app.programType.replace('_', ' ')}</span></p>
-                                <p className="text-slate-500 font-mono text-[10px]">{app.applicationCode} · {formatDate(app.createdAt)}</p>
+                                <p className="font-bold text-slate-900">{app.applicantName} · <span className="capitalize">{app.programType.replace('_', ' ')}</span>{app.subCategory ? ` (${app.subCategory})` : ''}</p>
+                                <p className="text-slate-500 font-mono text-[10px]">{app.applicationCode} · {formatDate(app.createdAt)}{app.feePaise > 0 ? ` · ${formatInr(app.feePaise)}` : ''}</p>
                               </div>
-                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(app.status)}`}>{app.status.replace('_', ' ')}</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(app.status)}`}>{app.status.replace('_', ' ')}</span>
+                                {app.status !== 'approved' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoApplication(app.id, 'approved', app.applicantName)}
+                                    className="rounded-md bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                  >
+                                    Approve
+                                  </button>
+                                )}
+                                {app.status !== 'rejected' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoApplication(app.id, 'rejected', app.applicantName)}
+                                    className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
