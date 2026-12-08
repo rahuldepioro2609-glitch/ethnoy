@@ -1047,6 +1047,11 @@ export const NgoSiteTemplate: React.FC<{
         target={directApplyTarget}
         siteSlug={siteSlug}
         organizationName={name}
+        organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+        organizationTagline={tagline}
+        organizationAddress={address}
+        organizationRegCode={data.institute?.registrationNumber}
+        brandingRemoved={brandingRemoved}
         paymentGateway={paymentGateway}
         studentLoginHref={studentLoginHref}
         onClose={() => setDirectApplyTarget(null)}

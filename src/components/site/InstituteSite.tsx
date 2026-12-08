@@ -1414,6 +1414,11 @@ const InstitutionalSiteView: React.FC<{
         target={directApplyTarget}
         siteSlug={siteSlug}
         organizationName={name}
+        organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+        organizationTagline={rawTagline}
+        organizationAddress={address}
+        organizationRegCode={data.institute?.registrationNumber}
+        brandingRemoved={brandingRemoved}
         paymentGateway={data.paymentGateway}
         studentLoginHref={candidateUrl(candidatePortal, { site: siteSlug })}
         onClose={() => setDirectApplyTarget(null)}
