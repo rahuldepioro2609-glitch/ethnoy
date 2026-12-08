@@ -223,11 +223,12 @@ const StudentEmailContactPanel: React.FC = () => {
 interface RoleLoginPageProps {
   role?: PortalRole;
   surfaceHostnames?: DisclosedSurfaceHostnames | null;
+  initialNotice?: string | null;
   onBack: () => void;
   onLogin: (user: PortalUser) => void;
 }
 
-export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostnames, onBack, onLogin }) => {
+export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostnames, initialNotice, onBack, onLogin }) => {
   const { t } = useLanguage();
   const [loginId, setLoginId] = useState('');
   const [fullName, setFullName] = useState('');
@@ -487,6 +488,11 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
               <p className="mt-8 text-xs text-white/70">{t('Your Future, Our Mission')}</p>
             </section>
             <section className="p-7 sm:p-10">
+              {initialNotice && (
+                <div role="status" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm font-medium text-amber-900">
+                  {initialNotice}
+                </div>
+              )}
               {verification ? (
                 <VerificationStep
                   challenge={verification}
@@ -1951,12 +1957,15 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   );
 
 
-  // Display-only hint for the public site ("signed in as <Institute>, back to the dashboard"). It holds
-  // only the display name; the real session stays host-only on the Institute site (utils/portalHint.ts).
+  // Display-only hint for sibling sites ("signed in as <Institute/Student>"). Holds only the role and
+  // display name; the real session stays host-only on its owning surface (utils/portalHint.ts).
   useEffect(() => {
-    if (user.role !== 'center') return;
-    savePortalHintInBrowser({ role: 'center', name: instituteDisplayName });
-  }, [user.role, instituteDisplayName]);
+    if (user.role === 'center') {
+      savePortalHintInBrowser({ role: 'center', name: instituteDisplayName });
+    } else if (user.role === 'candidate') {
+      savePortalHintInBrowser({ role: 'candidate', name: user.name });
+    }
+  }, [user.role, instituteDisplayName, user.name]);
 
   // The institute menu closes on Escape (from anywhere) and on a click or tap outside it.
   useEffect(() => {

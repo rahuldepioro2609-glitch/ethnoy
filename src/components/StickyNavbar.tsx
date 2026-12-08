@@ -36,10 +36,10 @@ interface StickyNavbarProps {
   onOpenAnswerKeyPortal: () => void;
   onOpenInstituteDashboard: () => void;
   /**
-   * Shown under the logo when this browser is signed in on the Institute site (display-only hint,
-   * utils/portalHint.ts). `href` always points at the Institute site's dashboard.
+   * Shown under the logo when this browser is signed in on a sibling portal (display-only hint,
+   * utils/portalHint.ts). `href` always points at that portal's dashboard.
    */
-  instituteReturn?: { name: string; href: string; signOutHref: string } | null;
+  instituteReturn?: { name: string; role?: 'center' | 'candidate'; href: string; signOutHref: string } | null;
   examinations: ExamItem[];
   activeNavTab: string;
   setActiveNavTab: (tab: string) => void;
@@ -153,13 +153,14 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               ) : instituteReturn ? (
                 <a
                   href={instituteReturn.href}
-                  title={`${t('Return to the institute dashboard')}: ${instituteReturn.name}`}
-                  aria-label={`${t('Return to the institute dashboard')}: ${instituteReturn.name}`}
-                  className="inline-flex max-w-[130px] items-center gap-1.5 overflow-hidden rounded-full border border-sky-200 bg-sky-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-sky-900 transition hover:bg-sky-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700 sm:max-w-[260px]"
+                  title={`${instituteReturn.role === 'candidate' ? 'Return to student dashboard' : t('Return to the institute dashboard')}: ${instituteReturn.name}`}
+                  aria-label={`${instituteReturn.role === 'candidate' ? 'Return to student dashboard' : t('Return to the institute dashboard')}: ${instituteReturn.name}`}
+                  className={`inline-flex max-w-[130px] items-center gap-1.5 overflow-hidden rounded-full border py-1 pl-1.5 pr-2.5 text-[11px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:max-w-[260px] ${instituteReturn.role === 'candidate' ? 'border-brand-200 bg-brand-50 text-brand-950 hover:bg-brand-100 focus-visible:outline-brand-700' : 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 focus-visible:outline-sky-700'}`}
                 >
-                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-sky-700 text-white"><Building2 className="h-3 w-3" /></span>
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${instituteReturn.role === 'candidate' ? 'bg-brand-700' : 'bg-sky-700'}`}>{instituteReturn.role === 'candidate' ? <User className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}</span>
                   <span className="truncate">{instituteReturn.name}</span>
-                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-sky-700" />
+                  <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">{instituteReturn.role === 'candidate' ? 'Student' : 'Institute'}</span>
+                  <LayoutDashboard className={`h-3.5 w-3.5 shrink-0 ${instituteReturn.role === 'candidate' ? 'text-brand-700' : 'text-sky-700'}`} />
                 </a>
               ) : null}
             </div>

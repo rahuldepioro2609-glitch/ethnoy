@@ -34,6 +34,18 @@ export function instituteSignOutViewState(input: {
   return 'confirm';
 }
 
+export function studentSignOutViewState(input: {
+  authLoading: boolean;
+  hostnames: DisclosedSurfaceHostnames | null;
+  currentHostname: string;
+  accountRole?: PortalRole | null;
+}): InstituteSignOutViewState {
+  if (input.authLoading || !input.hostnames) return 'checking';
+  if (input.hostnames.exam?.toLowerCase() !== input.currentHostname.toLowerCase()) return 'wrong_surface';
+  if (input.accountRole !== 'candidate') return 'signed_out';
+  return 'confirm';
+}
+
 const ROLE_SURFACE: Readonly<Record<PortalRole, PortalSurface>> = Object.freeze({
   candidate: 'exam',
   center: 'institution',
@@ -51,6 +63,8 @@ export function surfaceForRole(role: PortalRole): PortalSurface {
 
 export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (pathname === '/' || pathname === '/index.html') return 'marketing';
+  if (/^\/sign-out\/institute\/?$/.test(pathname)) return 'institution';
+  if (/^\/sign-out\/student\/?$/.test(pathname)) return 'exam';
   // Settings & Support: public certificate check (owner decision 2026-11-29).
   if (/^\/verify-certificate\/?$/.test(pathname)) return 'marketing';
   // My Website: institute public websites (one shared template) live on the public site at /i/<username>.

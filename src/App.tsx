@@ -24,19 +24,22 @@ import { CandidateResultModal } from './components/CandidateResultModal';
 import { AnswerKeyObjectionModal } from './components/AnswerKeyObjectionModal';
 import { FeedbackSlideOut } from './components/FeedbackSlideOut';
 import { ExamItem, NoticeItem } from './data/portalData';
-import { CheckCircle2, CalendarDays } from 'lucide-react';
+import { CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
 import { PortalRole, RoleDashboard, RoleLoginPage } from './components/RolePortal';
 import { InstituteSignOutPage } from './components/InstituteSignOutPage';
 import { PlatformStaffPortal } from './components/staff/PlatformStaffPortal';
 import { isPlatformStaffPath } from './utils/staffAccess';
 import { DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from './utils/examSchedule';
-import { LANGUAGE_LOCALES, Language } from './utils/languageLogic';
+import { LANGUAGE_LOCALES } from './utils/languageLogic';
 import { useLanguage } from './utils/languageContext';
-import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
-import { clearPortalHintInBrowser, readPortalHintFromBrowser, type PortalHint } from './utils/portalHint';
+import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, studentSignOutViewState, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
+import { clearPortalHintInBrowser, readPortalHintFromBrowser, savePortalHintInBrowser, type PortalHint } from './utils/portalHint';
 
 const CANDIDATE_REDIRECT_INTENT_KEY = 'eltnoy:candidate-redirect-intent';
+const LAST_ACTIVITY_STORAGE_KEY = 'eltnoy:last-activity-at';
+const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
+const INACTIVITY_WARNING_MS = 14 * 60 * 1000;
 
 function mapPublishedExam(exam: Record<string, unknown>, locale: string): ExamItem {
   const examDate = String(exam.examDate).slice(0, 10);
@@ -112,10 +115,14 @@ export default function App() {
   const [loggedInUser, setLoggedInUser] = useState<{ name: string; role: string; id: string; accountRole: PortalRole; isSuperAdmin: boolean } | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [systemAlert, setSystemAlert] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [inactivityWarning, setInactivityWarning] = useState(false);
+  const lastActivityRef = React.useRef<number>(Date.now());
+  const lastHintRefreshRef = React.useRef<number>(0);
   // GET /api/surface-hostnames: public surfaces omit the private Admin hostname.
   const [surfaceHostnames, setSurfaceHostnames] = useState<DisclosedSurfaceHostnames | null>(null);
   const [surfaceRoutingFailed, setSurfaceRoutingFailed] = useState(false);
-  // Display-only "signed in on the Institute site" hint (utils/portalHint.ts). Never a credential.
+  // Display-only "signed in on a sibling portal" hint (utils/portalHint.ts). Never a credential.
   const [portalHint, setPortalHint] = useState<PortalHint | null>(() => readPortalHintFromBrowser());
 
   const navigate = (path: string) => {
@@ -272,6 +279,7 @@ export default function App() {
       clearPortalHintInBrowser();
       setPortalHint(null);
       setLoggedInUser(null);
+      setInactivityWarning(false);
       if (returnToMarketing && surfaceHostnames) {
         const marketingHome = urlForSurface(`${window.location.origin}/`, 'marketing', surfaceHostnames);
         if (marketingHome) {
@@ -285,13 +293,78 @@ export default function App() {
     }
   };
 
+  // 15-minute inactivity auto-logout for all signed-in roles (synced across tabs on the same surface).
+  useEffect(() => {
+    if (!loggedInUser) {
+      setInactivityWarning(false);
+      return;
+    }
+    const activeRole = loggedInUser.accountRole;
+    const activeName = loggedInUser.name;
+    const now = Date.now();
+    lastActivityRef.current = now;
+    try { window.localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(now)); } catch { /* ignore */ }
+
+    const recordActivity = () => {
+      const ts = Date.now();
+      if (ts - lastActivityRef.current < 10_000) return;
+      lastActivityRef.current = ts;
+      setInactivityWarning(false);
+      try { window.localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(ts)); } catch { /* ignore */ }
+      if ((activeRole === 'center' || activeRole === 'candidate') && ts - lastHintRefreshRef.current >= 120_000) {
+        lastHintRefreshRef.current = ts;
+        savePortalHintInBrowser({ role: activeRole, name: activeName });
+      }
+    };
+
+    const checkInactivity = () => {
+      let latest = lastActivityRef.current;
+      try {
+        const stored = Number(window.localStorage.getItem(LAST_ACTIVITY_STORAGE_KEY));
+        if (Number.isFinite(stored) && stored > latest) {
+          latest = stored;
+          lastActivityRef.current = stored;
+        }
+      } catch { /* ignore */ }
+      const idleMs = Date.now() - latest;
+      if (idleMs >= INACTIVITY_TIMEOUT_MS) {
+        setInactivityWarning(false);
+        void apiRequest<void>('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
+        clearPortalHintInBrowser();
+        setPortalHint(null);
+        setLoggedInUser(null);
+        setSessionNotice('You were automatically signed out after 15 minutes of inactivity. Please sign in again.');
+        navigate(`/login/${activeRole}`);
+      } else if (idleMs >= INACTIVITY_WARNING_MS) {
+        setInactivityWarning(true);
+      } else {
+        setInactivityWarning(false);
+      }
+    };
+
+    const events: (keyof WindowEventMap)[] = ['mousedown', 'keydown', 'touchstart', 'scroll', 'click'];
+    for (const evt of events) window.addEventListener(evt, recordActivity, { passive: true });
+    document.addEventListener('visibilitychange', checkInactivity);
+    const interval = window.setInterval(checkInactivity, 15_000);
+    return () => {
+      for (const evt of events) window.removeEventListener(evt, recordActivity);
+      document.removeEventListener('visibilitychange', checkInactivity);
+      window.clearInterval(interval);
+    };
+  }, [loggedInUser]);
+
   const requireCandidateLogin = (action: () => void) => {
     if (loggedInUser?.accountRole === 'candidate') {
       action();
       return;
     }
     if (loggedInUser) {
-      setSystemAlert('Please sign in with a student account to use this service.');
+      setSystemAlert('You are already signed in to another portal. Please sign out first to use Student services.');
+      return;
+    }
+    if (portalHint?.role === 'center') {
+      setSystemAlert(`You are currently signed in as an Institute (${portalHint.name}). Please sign out first before signing in as a Student.`);
+      navigate('/login/candidate');
       return;
     }
     setPendingServiceAction(() => action);
@@ -410,23 +483,30 @@ export default function App() {
     }
   }, [authLoading, loggedInUser, pathname, platformStaffPage]);
 
-  // Only the Institute site can see the Institute session. If it finds none (expired, signed out
-  // elsewhere), the public "back to dashboard" hint is stale: remove it.
+  // Only the owning portal site can see its own host-only session. If it finds none (expired or
+  // signed out elsewhere), the cross-subdomain hint for that role is stale: remove it.
   useEffect(() => {
-    if (authLoading || loggedInUser || !surfaceHostnames?.institution) return;
-    if (window.location.hostname !== surfaceHostnames.institution) return;
+    if (authLoading || loggedInUser || !surfaceHostnames || !portalHint) return;
+    const onOwningInstitution = portalHint.role === 'center' && window.location.hostname === surfaceHostnames.institution;
+    const onOwningExam = portalHint.role === 'candidate' && window.location.hostname === surfaceHostnames.exam;
+    if (!onOwningInstitution && !onOwningExam) return;
     clearPortalHintInBrowser();
     setPortalHint(null);
-  }, [authLoading, loggedInUser, surfaceHostnames]);
+  }, [authLoading, loggedInUser, surfaceHostnames, portalHint]);
 
-  // Public site: "<Institute> → dashboard" under the logo, linking to the Institute site (never to an
-  // address taken from the cookie). Not shown when someone is signed in on this site itself.
-  const instituteReturn = !loggedInUser && portalHint && surfaceHostnames?.institution
-    && window.location.hostname !== surfaceHostnames.institution
+  // Sibling-site active session hint (for Institute on institution.eltnoy.com or Student on exam.eltnoy.com).
+  const activeRemoteSession = !loggedInUser && portalHint && surfaceHostnames
     ? (() => {
-      const dashboardHref = urlForSurface(`${window.location.origin}/dashboard/center`, 'institution', surfaceHostnames);
-      const signOutHref = urlForSurface(`${window.location.origin}/sign-out/institute`, 'institution', surfaceHostnames);
-      return dashboardHref && signOutHref ? { name: portalHint.name, href: dashboardHref, signOutHref } : null;
+      const targetSurface = portalHint.role === 'center' ? 'institution' : 'exam';
+      const owningHost = surfaceHostnames[targetSurface];
+      if (!owningHost || window.location.hostname === owningHost) return null;
+      const dashboardPath = portalHint.role === 'center' ? '/dashboard/center' : '/dashboard/candidate';
+      const signOutPath = portalHint.role === 'center' ? '/sign-out/institute' : '/sign-out/student';
+      const dashboardHref = urlForSurface(`${window.location.origin}${dashboardPath}`, targetSurface, surfaceHostnames);
+      const signOutHref = urlForSurface(`${window.location.origin}${signOutPath}`, targetSurface, surfaceHostnames);
+      return dashboardHref && signOutHref
+        ? { name: portalHint.name, role: portalHint.role, href: dashboardHref, signOutHref }
+        : null;
     })()
     : null;
 
@@ -436,6 +516,11 @@ export default function App() {
       center: 'Test Center Admin',
       official: 'Assessment Official',
     };
+    setSessionNotice(null);
+    if (user.role === 'center' || user.role === 'candidate') {
+      savePortalHintInBrowser({ role: user.role, name: user.name });
+      setPortalHint({ role: user.role, name: user.name });
+    }
     setLoggedInUser({ ...user, accountRole: user.role, role: roleLabels[user.role] });
     if (user.role === 'candidate' && pendingServiceAction) {
       navigate('/');
@@ -474,23 +559,32 @@ export default function App() {
     return <CertificateCheckPage initialCode={new URLSearchParams(window.location.search).get('code') ?? ''} onHome={() => navigate('/')} />;
   }
 
-  if (pathname === '/sign-out/institute') {
-    const instituteSignOutState = instituteSignOutViewState({
-      authLoading,
-      hostnames: surfaceHostnames,
-      currentHostname: window.location.hostname,
-      accountRole: loggedInUser?.accountRole,
-    });
+  if (pathname === '/sign-out/institute' || pathname === '/sign-out/student') {
+    const isStudentSignOut = pathname === '/sign-out/student';
+    const signOutState = isStudentSignOut
+      ? studentSignOutViewState({
+        authLoading,
+        hostnames: surfaceHostnames,
+        currentHostname: window.location.hostname,
+        accountRole: loggedInUser?.accountRole,
+      })
+      : instituteSignOutViewState({
+        authLoading,
+        hostnames: surfaceHostnames,
+        currentHostname: window.location.hostname,
+        accountRole: loggedInUser?.accountRole,
+      });
     const marketingHome = surfaceHostnames
       ? urlForSurface(`${window.location.origin}/`, 'marketing', surfaceHostnames) ?? '/'
       : '/';
     return (
       <InstituteSignOutPage
-        state={instituteSignOutState}
+        role={isStudentSignOut ? 'candidate' : 'center'}
+        state={signOutState}
         accountName={loggedInUser?.name}
         marketingHome={marketingHome}
         onSignOut={() => void handleLogout(true)}
-        onCancel={() => navigate('/dashboard/center')}
+        onCancel={() => navigate(isStudentSignOut ? '/dashboard/candidate' : '/dashboard/center')}
       />
     );
   }
@@ -498,7 +592,51 @@ export default function App() {
   if (pathname.startsWith('/login')) {
     if (authLoading) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure session…</main>;
     if (loggedInUser) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening your dashboard…</main>;
-    return <RoleLoginPage role={loginRole} surfaceHostnames={surfaceHostnames} onBack={() => navigate('/')} onLogin={handlePortalLogin} />;
+    // Block opening Student or Institute sign-in when another portal session is already active in this browser.
+    if (activeRemoteSession && loginRole !== 'official') {
+      const activeRoleLabel = activeRemoteSession.role === 'center' ? 'Institute' : 'Student';
+      const requestedRoleLabel = loginRole === 'candidate' ? 'Student' : loginRole === 'center' ? 'Institute' : 'another portal';
+      return (
+        <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-6">
+          <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-amber-100 text-amber-800">
+              <ShieldAlert className="h-6 w-6" />
+            </span>
+            <h1 className="mt-4 text-xl font-black text-eltnoy-navy-800">Already signed in as {activeRoleLabel}</h1>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              This browser is currently signed in as <strong>{activeRemoteSession.name}</strong> ({activeRoleLabel}).
+              Please sign out first before opening {requestedRoleLabel} sign-in.
+            </p>
+            <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:justify-center">
+              <a
+                href={activeRemoteSession.signOutHref}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-700"
+              >
+                <LogOut className="h-4 w-4" /> Sign out first
+              </a>
+              <a
+                href={activeRemoteSession.href}
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+              >
+                <LayoutDashboard className="h-4 w-4" /> Go to dashboard
+              </a>
+            </div>
+            <button type="button" onClick={() => navigate('/')} className="mt-4 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800 hover:underline">
+              Return to home page
+            </button>
+          </section>
+        </main>
+      );
+    }
+    return (
+      <RoleLoginPage
+        role={loginRole}
+        surfaceHostnames={surfaceHostnames}
+        initialNotice={sessionNotice}
+        onBack={() => navigate('/')}
+        onLogin={handlePortalLogin}
+      />
+    );
   }
 
   if (pathname.startsWith('/dashboard/')) {
@@ -507,24 +645,44 @@ export default function App() {
       return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Redirecting to sign in…</main>;
     }
     return (
-      <RoleDashboard
-        user={{
-          name: loggedInUser.name,
-          id: loggedInUser.id,
-          role: loggedInUser.accountRole,
-          isSuperAdmin: loggedInUser.isSuperAdmin,
-        }}
-        onLogout={handleLogout}
-        onHome={() => navigate('/')}
-        onOpenAdmitCard={() => {
-          navigate('/');
-          handleOpenAdmitCard();
-        }}
-        onOpenResults={() => {
-          navigate('/');
-          handleOpenResults();
-        }}
-      />
+      <>
+        {inactivityWarning && (
+          <div role="alert" className="sticky top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-950 shadow-xs">
+            <Clock className="h-4 w-4 shrink-0 text-amber-700" />
+            <span>You will be automatically signed out in less than 1 minute due to 15 minutes of inactivity.</span>
+            <button
+              type="button"
+              onClick={() => {
+                const ts = Date.now();
+                lastActivityRef.current = ts;
+                setInactivityWarning(false);
+                try { window.localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(ts)); } catch { /* ignore */ }
+              }}
+              className="rounded-md bg-amber-900 px-3 py-1 text-xs font-bold text-white hover:bg-amber-800"
+            >
+              Stay signed in
+            </button>
+          </div>
+        )}
+        <RoleDashboard
+          user={{
+            name: loggedInUser.name,
+            id: loggedInUser.id,
+            role: loggedInUser.accountRole,
+            isSuperAdmin: loggedInUser.isSuperAdmin,
+          }}
+          onLogout={handleLogout}
+          onHome={() => navigate('/')}
+          onOpenAdmitCard={() => {
+            navigate('/');
+            handleOpenAdmitCard();
+          }}
+          onOpenResults={() => {
+            navigate('/');
+            handleOpenResults();
+          }}
+        />
+      </>
     );
   }
 
@@ -558,7 +716,7 @@ export default function App() {
         onOpenResultsPortal={handleOpenResults}
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
-        instituteReturn={instituteReturn}
+        instituteReturn={activeRemoteSession}
         examinations={publishedExams}
         activeNavTab={activeNavTab}
         setActiveNavTab={setActiveNavTab}
