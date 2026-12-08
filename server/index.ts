@@ -911,7 +911,7 @@ app.get('/api/online-exams', requireAuth, requireRoles('candidate'), asyncRoute(
   const user = getUser(request);
   const { rows } = await pool.query(
     `SELECT q.exam_code, max(q.exam_name) AS exam_name, max(q.duration_minutes)::int AS duration_minutes,
-            count(*)::int AS question_count
+            count(*)::int AS question_count, max(a.language_medium) AS language_medium
      FROM online_exam_questions q
      JOIN applications a ON a.exam_code = q.exam_code AND a.user_id = $1 AND a.status = 'approved'
      WHERE q.is_published = true
@@ -940,7 +940,7 @@ app.post('/api/online-exams/:examCode/start', requireAuth, requireRoles('candida
   }
   const user = getUser(request);
   const application = await pool.query(
-    `SELECT 1 FROM applications
+    `SELECT language_medium FROM applications
      WHERE user_id = $1 AND exam_code = $2 AND status = 'approved'`,
     [user?.id, examCode.data.toUpperCase()],
   );
@@ -948,6 +948,7 @@ app.post('/api/online-exams/:examCode/start', requireAuth, requireRoles('candida
     response.status(403).json({ error: 'An approved application is required to start this online exam.' });
     return;
   }
+  const languageMedium = String(application.rows[0].language_medium || 'English');
   const questions = await pool.query(
     `SELECT question_number, section, question_text, options, points, max(duration_minutes)::int AS duration_minutes
      FROM online_exam_questions
@@ -974,6 +975,7 @@ app.post('/api/online-exams/:examCode/start', requireAuth, requireRoles('candida
     response.json({
       attempt: active,
       responses: active.responses ?? {},
+      languageMedium,
       questions: questions.rows.map(({ question_number, section, question_text, options, points }) => ({
         questionNumber: question_number,
         section,
@@ -1005,6 +1007,7 @@ app.post('/api/online-exams/:examCode/start', requireAuth, requireRoles('candida
     response.json({
       attempt: active,
       responses: active.responses ?? {},
+      languageMedium,
       questions: questions.rows.map(({ question_number, section, question_text, options, points }) => ({
         questionNumber: question_number,
         section,
@@ -1018,6 +1021,7 @@ app.post('/api/online-exams/:examCode/start', requireAuth, requireRoles('candida
   response.status(201).json({
     attempt: rows[0],
     responses: {},
+    languageMedium,
     questions: questions.rows.map(({ question_number, section, question_text, options, points }) => ({
       questionNumber: question_number,
       section,

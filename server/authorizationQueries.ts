@@ -25,6 +25,7 @@ export function candidateAdmitCardQuery(
 export function candidateApplicationsQuery(userId: string): ParameterizedQuery {
   return {
     text: `SELECT a.application_number, a.exam_code, a.candidate_name, a.status, a.created_at,
+                  a.language_medium, a.first_city_preference, a.second_city_preference, a.category,
                   c.roll_number, c.exam_date, c.center_name, c.center_address
            FROM applications a
            LEFT JOIN admit_cards c ON c.application_id = a.id

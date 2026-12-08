@@ -1,7 +1,7 @@
 // ELTNOY NGO Portal — Phase 1 Backend APIs (Public, Student, Volunteer, Institute Admin).
 // Reuses existing `users`, `auth_sessions`, `institute_websites`, `website_content`,
 // `institute_website_notices`, `audit_events`, and private file storage (`institutionDocuments.ts`).
-import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -29,7 +29,7 @@ import {
   streamStoredObject,
 } from './institutionDocuments.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendRegistrationPdfEmail } from './registrationPdf.js';
+import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail } from './registrationPdf.js';
 
 export interface NgoDbClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
@@ -157,6 +157,31 @@ const publicDirectFormApplySchema = z.object({
   state: z.string().trim().max(80).optional().default(''),
   address: z.string().trim().max(500).optional().default(''),
   notes: z.string().trim().max(1000).optional().default(''),
+}).strict();
+
+const otrRegisterSchema = z.object({
+  fullName: z.string().trim().min(2, 'Student full name is required.').max(160),
+  gender: z.enum(['Male', 'Female', 'Other']),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date of birth.'),
+  mobile: z.string().trim().regex(/^[0-9+\-\s]{10,20}$/, 'Enter a valid 10-digit mobile number.'),
+  alternateMobile: z.string().trim().regex(/^$|^[0-9+\-\s]{7,20}$/, 'Enter a valid alternate mobile number.').optional().default(''),
+  email: z.string().trim().email('A valid email address is mandatory.').max(254),
+  aadhaarNumber: z.string().trim().transform((val) => val.replace(/[\s-]/g, '')).pipe(z.string().regex(/^\d{12}$/, 'Enter a valid 12-digit Aadhaar number.')),
+  fatherName: z.string().trim().min(2, 'Father name is required.').max(120),
+  motherName: z.string().trim().min(2, 'Mother name is required.').max(120),
+  category: z.enum(['General', 'OBC', 'OBC-NCL', 'SC', 'ST', 'EWS', 'Gen-EWS']),
+  classOrCourse: z.string().trim().min(1, 'Select class / course.').max(120),
+  institutionName: z.string().trim().min(2, 'School / college name is required.').max(160),
+  state: z.string().trim().min(2, 'State is required.').max(80),
+  district: z.string().trim().min(2, 'District is required.').max(80),
+  city: z.string().trim().min(2, 'City is required.').max(80),
+  address: z.string().trim().min(5, 'Full address is required.').max(250),
+  pinCode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code.'),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  referralCode: z.string().trim().max(40).optional().default(''),
+  declarationAccepted: z.literal(true, { error: 'Please accept the declaration to register.' }),
+  examCode: z.string().trim().max(40).optional().default(''),
+  programTitle: z.string().trim().max(160).optional().default(''),
 }).strict();
 
 const studentProfileUpdateSchema = z.object({
@@ -717,6 +742,126 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         createdAt: rows[0].created_at,
       },
       message: 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
+    });
+  }));
+
+  router.post('/public/sites/:username/otr-register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = otrRegisterSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid OTR registration details.' });
+      return;
+    }
+    const d = parsed.data;
+    const emailLower = d.email.toLowerCase();
+    const mobileClean = d.mobile.replace(/[^0-9+]/g, '').slice(0, 20);
+    const altMobileClean = d.alternateMobile.replace(/[^0-9+]/g, '').slice(0, 20);
+    const aadhaarLast4 = d.aadhaarNumber.slice(-4);
+    const aadhaarHash = createHash('sha256').update(d.aadhaarNumber).digest('hex');
+    const passwordHash = await bcrypt.hash(d.password, 12);
+
+    const client = await database.connect();
+    let registrationNumber = '';
+    let userId = '';
+    try {
+      await client.query('BEGIN');
+      const existingEmail = await client.query(
+        `SELECT login_id FROM users WHERE lower(contact_email) = $1 AND role = 'candidate' LIMIT 1`,
+        [emailLower],
+      );
+      if (existingEmail.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: `An OTR account (${String(existingEmail.rows[0].login_id)}) is already registered with this email. Please login using your Registration Number and password.`,
+        });
+        return;
+      }
+
+      userId = randomUUID();
+      let created = false;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const candidateRegNo = generateUniqueCode('OTR');
+        const inserted = await client.query(
+          `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+           VALUES ($1, $2, $3, 'candidate', $4, $5, 'approved')
+           ON CONFLICT (login_id) DO NOTHING
+           RETURNING id, login_id`,
+          [userId, candidateRegNo, d.fullName, passwordHash, emailLower],
+        );
+        if (inserted.rows[0]) {
+          registrationNumber = String(inserted.rows[0].login_id);
+          created = true;
+          break;
+        }
+      }
+      if (!created) {
+        await client.query('ROLLBACK');
+        response.status(500).json({ error: 'Could not generate a unique Registration Number. Please try again.' });
+        return;
+      }
+
+      const profileCompletion = computeStudentProfileCompletion({
+        date_of_birth: d.dateOfBirth,
+        gender: d.gender,
+        father_name: d.fatherName,
+        mother_name: d.motherName,
+        address: d.address,
+        state: d.state,
+        district: d.district,
+        city: d.city,
+        pin_code: d.pinCode,
+        education_level: d.classOrCourse,
+        class_or_course: d.classOrCourse,
+        institution_name: d.institutionName,
+        board_or_university: '',
+        academic_year: String(new Date().getUTCFullYear()),
+        previous_qualification: '',
+        academic_score: '',
+      });
+
+      await client.query(
+        `INSERT INTO student_profiles
+         (user_id, student_code, institute_id, date_of_birth, gender, father_name, mother_name,
+          address, state, district, city, pin_code, education_level, class_or_course, institution_name,
+          mobile, alternate_mobile, aadhaar_last4, aadhaar_hash, category, referral_code, profile_completion_pct)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
+        [
+          userId, registrationNumber, institute.instituteId, d.dateOfBirth, d.gender, d.fatherName, d.motherName,
+          d.address, d.state, d.district, d.city, d.pinCode, d.classOrCourse, d.classOrCourse, d.institutionName,
+          mobileClean, altMobileClean, aadhaarLast4, aadhaarHash, d.category, d.referralCode, profileCompletion,
+        ],
+      );
+
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    const emailResult = await sendOtrRegistrationEmail({
+      registrationNumber,
+      studentName: d.fullName,
+      email: emailLower,
+      organizationName: institute.instituteName,
+    }).catch(() => ({ status: 'failed' as const }));
+
+    response.status(201).json({
+      registration: {
+        userId,
+        registrationNumber,
+        studentName: d.fullName,
+        email: emailLower,
+        mobile: mobileClean,
+        organizationName: institute.instituteName,
+        emailDelivery: emailResult.status,
+      },
+      message: `OTR registration successful! Your Registration Number is ${registrationNumber}. Use this Registration Number and your password to login and select your Test Category, Exam Center, and Paper Language.`,
     });
   }));
 

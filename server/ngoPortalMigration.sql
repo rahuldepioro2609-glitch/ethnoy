@@ -63,6 +63,12 @@ CREATE TABLE IF NOT EXISTS student_profiles (
 );
 CREATE INDEX IF NOT EXISTS student_profiles_institute_idx
   ON student_profiles(institute_id, created_at DESC);
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS mobile text NOT NULL DEFAULT '';
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS alternate_mobile text NOT NULL DEFAULT '';
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS aadhaar_last4 text NOT NULL DEFAULT '';
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS aadhaar_hash text NOT NULL DEFAULT '';
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '';
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS referral_code text NOT NULL DEFAULT '';
 
 -- 4. B. volunteer_profiles (1:1 extension of users where role = 'volunteer')
 CREATE TABLE IF NOT EXISTS volunteer_profiles (

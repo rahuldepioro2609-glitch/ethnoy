@@ -101,6 +101,7 @@ export type OnlineExamOption = 'A' | 'B' | 'C' | 'D';
 
 export interface OnlineExamStartData {
   attempt: { id: string; expires_at: string };
+  languageMedium?: string;
   questions: Array<{
     questionNumber: number;
     section: string;

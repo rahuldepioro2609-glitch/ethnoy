@@ -3,16 +3,30 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState } from 'react';
-import { X, CheckCircle2, ArrowRight, ArrowLeft, FileCheck, Ticket, Download, Mail, Loader2, QrCode } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, CheckCircle2, ArrowRight, ArrowLeft, FileCheck, Ticket, Download, Mail, Loader2, QrCode, Globe2 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { apiRequest } from '../api';
 import { useLanguage } from '../utils/languageContext';
 import { buildUpiUri, calculateFormFeeWithPlatformFee, formatInrFromPaise } from '../utils/subscription';
 import { generateQrSvgMarkup } from '../utils/qrCode';
 
+export interface OtrProfileAutofill {
+  display_name?: unknown;
+  father_name?: unknown;
+  date_of_birth?: unknown;
+  gender?: unknown;
+  category?: unknown;
+  contact_email?: unknown;
+  mobile?: unknown;
+  city?: unknown;
+  district?: unknown;
+  class_or_course?: unknown;
+}
+
 interface ExamApplyModalProps {
   exam: ExamItem | null;
+  otrProfile?: OtrProfileAutofill | null;
   onClose: () => void;
   onApplicationComplete: (appNo: string) => void;
 }
@@ -34,7 +48,35 @@ interface SubmittedApplication {
   emailDelivery?: 'sent' | 'not_configured' | 'failed';
 }
 
-export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, onApplicationComplete }) => {
+const EXAM_CENTERS = [
+  'Indore',
+  'Bhopal',
+  'Morena',
+  'Gwalior',
+  'Ujjain',
+  'Jabalpur',
+  'New Delhi',
+  'Noida / Greater Noida',
+  'Jaipur',
+  'Lucknow',
+  'Mumbai',
+  'Pune',
+  'Bengaluru',
+  'Hyderabad',
+  'Kolkata',
+  'Chennai',
+  'Patna',
+];
+
+function normalizeCategory(raw: unknown): string {
+  const value = String(raw || '').trim();
+  if (['General', 'OBC-NCL', 'SC', 'ST', 'Gen-EWS'].includes(value)) return value;
+  if (value.toUpperCase() === 'OBC') return 'OBC-NCL';
+  if (value.toUpperCase() === 'EWS') return 'Gen-EWS';
+  return '';
+}
+
+export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, otrProfile, onClose, onApplicationComplete }) => {
   const { t } = useLanguage();
   const [step, setStep] = useState(1);
   const [candidateName, setCandidateName] = useState('');
@@ -44,9 +86,29 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
   const [category, setCategory] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [prefCity1, setPrefCity1] = useState('New Delhi');
-  const [prefCity2, setPrefCity2] = useState('Noida / Greater Noida');
+  const [testCategory, setTestCategory] = useState('');
+  const [prefCity1, setPrefCity1] = useState('Indore');
+  const [prefCity2, setPrefCity2] = useState('Bhopal');
   const [languageMedium, setLanguageMedium] = useState('English');
+
+  // Auto-fill from OTR profile when modal opens
+  useEffect(() => {
+    if (!exam) return;
+    setTestCategory(exam.category || 'Scholarship');
+    if (!otrProfile) return;
+    if (otrProfile.display_name && !candidateName) setCandidateName(String(otrProfile.display_name));
+    if (otrProfile.father_name && !fatherName) setFatherName(String(otrProfile.father_name));
+    if (otrProfile.date_of_birth && !dateOfBirth) setDateOfBirth(String(otrProfile.date_of_birth).slice(0, 10));
+    if (otrProfile.gender && !gender) setGender(String(otrProfile.gender));
+    const normCat = normalizeCategory(otrProfile.category);
+    if (normCat && !category) setCategory(normCat);
+    if (otrProfile.contact_email && !email) setEmail(String(otrProfile.contact_email));
+    if (otrProfile.mobile && !phone) setPhone(String(otrProfile.mobile));
+    const cityGuess = String(otrProfile.city || otrProfile.district || '').trim();
+    if (cityGuess && EXAM_CENTERS.includes(cityGuess)) {
+      setPrefCity1(cityGuess);
+    }
+  }, [exam, otrProfile]);
 
   // Single-use form-fee coupon state (separate from institute subscriptions)
   const [couponInput, setCouponInput] = useState('');
@@ -118,7 +180,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
             category,
             email: email.trim(),
             phone: phone.trim(),
-            firstCityPreference: prefCity1,
+            firstCityPreference: testCategory ? `${prefCity1} (${testCategory})` : prefCity1,
             secondCityPreference: prefCity2,
             languageMedium,
             couponCode: appliedCoupon?.code ?? '',
@@ -174,7 +236,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               1
             </span>
             <span className={step >= 1 ? 'font-bold text-slate-900' : 'text-slate-400'}>
-              {t('Candidate Info')}
+              {t('OTR Candidate Info')}
             </span>
           </div>
           <span className="text-slate-300">———</span>
@@ -187,7 +249,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               2
             </span>
             <span className={step >= 2 ? 'font-bold text-slate-900' : 'text-slate-400'}>
-              {t('Preferences & Fee')}
+              {t('Test Category, Center & Language')}
             </span>
           </div>
           <span className="text-slate-300">———</span>
@@ -330,7 +392,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   type="submit"
                   className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
                 >
-                  <span>{t('Proceed to Center Choice')}</span>
+                  <span>{t('Select Test Category, Center & Language')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -344,55 +406,82 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   {submitError}
                 </div>
               )}
+
               <div>
-                <label htmlFor="exam-apply-pref-1" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  {t('1st Choice Examination City')}
+                <label htmlFor="exam-apply-test-category" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  {t('Test Category / Exam Level')} *
                 </label>
                 <select
-                  id="exam-apply-pref-1"
-                  value={prefCity1}
-                  onChange={(e) => setPrefCity1(e.target.value)}
+                  id="exam-apply-test-category"
+                  value={testCategory}
+                  onChange={(e) => setTestCategory(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  required
                 >
-                  <option value="New Delhi">New Delhi (National Capital Region)</option>
-                  <option value="Mumbai">Mumbai (Western Zone)</option>
-                  <option value="Bengaluru">Bengaluru (Southern Zone)</option>
-                  <option value="Hyderabad">Hyderabad (Deccan Zone)</option>
-                  <option value="Kolkata">Kolkata (Eastern Zone)</option>
+                  <option value="Scholarship">Scholarship Test</option>
+                  <option value="Junior Level (Class 6-8)">Junior Level (Class 6–8)</option>
+                  <option value="Senior Level (Class 9-12)">Senior Level (Class 9–12)</option>
+                  <option value="Undergraduate">Undergraduate / College Level</option>
+                  <option value="Teacher">Teacher / Recruitment Test</option>
+                  <option value="Professional">Professional / Competitive Test</option>
                 </select>
               </div>
 
-              <div>
-                <label htmlFor="exam-apply-pref-2" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  {t('2nd Choice Examination City (Alternative)')}
-                </label>
-                <select
-                  id="exam-apply-pref-2"
-                  value={prefCity2}
-                  onChange={(e) => setPrefCity2(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
-                >
-                  <option value="Noida / Greater Noida">Noida / Greater Noida</option>
-                  <option value="Pune">Pune</option>
-                  <option value="Chennai">Chennai</option>
-                  <option value="Jaipur">Jaipur</option>
-                </select>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="exam-apply-pref-1" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    {t('1st Choice Exam Center')} *
+                  </label>
+                  <select
+                    id="exam-apply-pref-1"
+                    value={prefCity1}
+                    onChange={(e) => setPrefCity1(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  >
+                    {EXAM_CENTERS.map((cityName) => (
+                      <option key={cityName} value={cityName}>{cityName}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="exam-apply-pref-2" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
+                    {t('2nd Choice Exam Center')} *
+                  </label>
+                  <select
+                    id="exam-apply-pref-2"
+                    value={prefCity2}
+                    onChange={(e) => setPrefCity2(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  >
+                    {EXAM_CENTERS.map((cityName) => (
+                      <option key={cityName} value={cityName}>{cityName}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div>
                 <label htmlFor="exam-apply-medium" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
-                  {t('Question Paper Medium / Language')}
+                  {t('Question Paper Language / Medium')} *
                 </label>
                 <select
                   id="exam-apply-medium"
                   value={languageMedium}
                   onChange={(e) => setLanguageMedium(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-medium focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-semibold focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
                 >
                   <option value="English">English</option>
                   <option value="Hindi">हिन्दी (Hindi)</option>
-                  <option value="Regional Bilingual">Regional Bilingual (English + State Language)</option>
+                  <option value="Marathi">मराठी (Marathi)</option>
+                  <option value="Bengali">বাংলা (Bengali)</option>
+                  <option value="Kannada">ಕನ್ನಡ (Kannada)</option>
+                  <option value="Regional Bilingual">Regional Bilingual (English + Hindi)</option>
                 </select>
+                <p className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900">
+                  <Globe2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                  Your Student Panel &amp; Online Exam module will automatically convert to this selected paper language.
+                </p>
               </div>
 
               {requiresUpi && (
@@ -550,8 +639,12 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   <strong className="uppercase">{candidateName}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{t('Primary Center:')}</span>
-                  <strong>{prefCity1}</strong>
+                  <span className="text-slate-500">{t('Test Category & Center:')}</span>
+                  <strong>{prefCity1} ({testCategory})</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">{t('Paper Language:')}</span>
+                  <strong className="text-emerald-700">{languageMedium}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">{t('Form Fee:')}</span>

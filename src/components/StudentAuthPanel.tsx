@@ -71,6 +71,13 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
   const [busy, setBusy] = useState(false);
   // Page-level messages (Google redirect notices, a restarted verification) arrive after mount.
   useEffect(() => { if (initialError) setError(initialError); }, [initialError]);
+  useEffect(() => {
+    const regParam = new URLSearchParams(window.location.search).get('reg')?.trim();
+    if (regParam) {
+      setIdentifier(regParam.toUpperCase());
+      setStudentId(regParam.toUpperCase());
+    }
+  }, []);
 
   const mobileOption = studentMobileOption(providers);
   const canSubmit = mobileOption.state === 'available' && !busy;
@@ -114,24 +121,31 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
         ? { name: fullName.trim(), mobile: mobile.trim(), email: email.trim(), password }
         : { name: fullName.trim(), mobile: mobile.trim(), password });
     } else if (mode === 'existing-account') {
-      void send('/api/auth/login', { loginId: studentId.trim(), password, role: 'candidate' });
+      void send('/api/auth/login', { loginId: studentId.trim().toUpperCase(), password, role: 'candidate' });
     } else if (emailOnly) {
       const value = identifier.trim();
-      void send('/api/auth/login', value.includes('@') ? { email: value, password, role: 'candidate' } : { mobile: value, password, role: 'candidate' });
+      const digitsOnly = value.replace(/[^0-9]/g, '');
+      if (value.includes('@')) {
+        void send('/api/auth/login', { email: value, password, role: 'candidate' });
+      } else if (/^otr-/i.test(value) || /[a-z]/i.test(value) || digitsOnly.length < 10) {
+        void send('/api/auth/login', { loginId: value.toUpperCase(), password, role: 'candidate' });
+      } else {
+        void send('/api/auth/login', { mobile: value, password, role: 'candidate' });
+      }
     } else void send('/api/auth/login', { mobile: mobile.trim(), password, role: 'candidate' });
   };
 
-  const title = mode === 'register' ? 'Create student account' : mode === 'existing-account' ? 'Existing student sign-in' : 'Student sign-in';
+  const title = mode === 'register' ? 'Create student account' : mode === 'existing-account' ? 'Registration Number / Student ID sign-in' : 'Student sign-in';
   const subtitle = mode === 'register'
     ? emailOnly
       ? 'Use your mobile number to sign in. We send a one-time code to your email; your account works only after the code is confirmed.'
       : 'Use your mobile number. We send a one-time code to it; your account works only after the code is confirmed.'
     : mode === 'existing-account'
       ? emailOnly
-        ? 'Enter your existing Student ID and password.'
-        : 'Enter your existing Student ID and password. Then verify your mobile number with a one-time code to finish signing in.'
+        ? 'Enter your OTR Registration Number (e.g. OTR-2026-XXXXXX) or Student ID and password.'
+        : 'Enter your OTR Registration Number / Student ID and password. Then verify your mobile number with a one-time code to finish signing in.'
       : emailOnly
-        ? 'Enter the email or mobile number you registered with, and your password.'
+        ? 'Enter your OTR Registration Number (e.g. OTR-2026-XXXXXX), Email, or Mobile Number and password.'
         : 'Enter your mobile number and password. We then send a one-time code to your mobile to finish signing in.';
 
   return (
@@ -151,13 +165,13 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
         )}
         {mode === 'existing-account' ? (
           <div>
-            <label htmlFor="student-id" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Student ID')}</label>
-            <input id="student-id" type="text" autoComplete="username" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={254} placeholder={t('Enter your existing Student ID')} disabled={mobileOption.state !== 'available'} className={inputClass} />
+            <label htmlFor="student-id" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Registration Number / Student ID')}</label>
+            <input id="student-id" type="text" autoComplete="username" value={studentId} onChange={(e) => setStudentId(e.target.value)} required maxLength={254} placeholder={t('e.g. OTR-2026-XXXXXX')} disabled={mobileOption.state !== 'available'} className={inputClass} />
           </div>
         ) : mode === 'sign-in' && emailOnly ? (
           <div>
-            <label htmlFor="student-identifier" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Email or mobile number')}</label>
-            <input id="student-identifier" type="text" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required maxLength={254} disabled={mobileOption.state !== 'available'} className={inputClass} />
+            <label htmlFor="student-identifier" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Registration Number, Email, or Mobile Number')}</label>
+            <input id="student-identifier" type="text" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required maxLength={254} placeholder={t('OTR-2026-XXXXXX / email / 10-digit mobile')} disabled={mobileOption.state !== 'available'} className={inputClass} />
           </div>
         ) : (
           <div>
