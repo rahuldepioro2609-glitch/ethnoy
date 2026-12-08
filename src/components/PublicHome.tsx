@@ -76,7 +76,15 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
   return (
     <div className="bg-eltnoy-surface-muted">
       {/* Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-r from-brand-950 via-brand-800 to-brand-600 text-white">
+      <section className="relative overflow-hidden bg-brand-950 text-white">
+        <img
+          src="/assets/eltnoy-hero-campus.jpg"
+          alt=""
+          aria-hidden="true"
+          onError={(event) => { event.currentTarget.style.display = 'none'; }}
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-45"
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-950/95 via-brand-900/85 to-brand-700/70" aria-hidden="true" />
         <div className="pointer-events-none absolute -right-24 -top-24 h-96 w-96 rounded-full bg-brand-400/20 blur-3xl" aria-hidden="true" />
         <div className="relative mx-auto grid max-w-[1440px] grid-cols-1 gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:px-8 lg:py-14">
           <div className="min-w-0">
@@ -121,15 +129,58 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
         </section>
 
         {/* Audience entry points */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
           {([
-            [t('For Candidates'), t('Apply, download your admit card, check results, take practice exams and track your applications.'), <Users key="c" className="h-8 w-8" />, p.onCandidateEntry, 'from-brand-50 to-white'],
-            [t('For Institutions'), t('Conduct examinations, manage applicants, admit cards, results, interviews and training on ELTNOY.'), <Building2 key="i" className="h-8 w-8" />, p.onInstituteEntry, 'from-brand-100/60 to-white'],
-          ] as const).map(([title, text, icon, run, tone]) => (
-            <button key={title} type="button" onClick={run} className={`group flex items-center gap-4 rounded-2xl border border-brand-100 bg-gradient-to-r ${tone} p-5 text-left shadow-sm transition hover:shadow-md`}>
-              <span className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-brand-100 text-brand-700" aria-hidden="true">{icon}</span>
-              <span className="min-w-0 flex-1"><span className="block text-xl font-black text-eltnoy-navy-800 sm:text-2xl">{title}</span><span className="mt-1 block text-sm text-slate-600">{text}</span></span>
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-700 text-white transition group-hover:bg-brand-800" aria-hidden="true"><ArrowRight className="h-5 w-5" /></span>
+            {
+              title: t('For Candidates'),
+              text: t('Apply, download your admit card, check results, take practice exams and track your applications.'),
+              cta: t('Visit Portal'),
+              icon: <Users className="h-5 w-5" />,
+              image: '/assets/mission-students.png',
+              imageAlt: t('Students preparing for examinations on ELTNOY'),
+              imagePosition: 'object-right',
+              run: p.onCandidateEntry,
+              tone: 'from-white via-white to-brand-50/60',
+            },
+            {
+              title: t('For Institutions'),
+              text: t('Conduct examinations, manage applicants, admit cards, results, interviews and training on ELTNOY.'),
+              cta: t('Manage Portal'),
+              icon: <Building2 className="h-5 w-5" />,
+              image: '/assets/eltnoy-institutions.jpg',
+              imageAlt: t('Educational institution campus partnered with ELTNOY'),
+              imagePosition: 'object-center',
+              run: p.onInstituteEntry,
+              tone: 'from-white via-white to-sky-50/70',
+            },
+          ]).map((card) => (
+            <button
+              key={card.title}
+              type="button"
+              onClick={card.run}
+              className={`group flex flex-col gap-4 overflow-hidden rounded-2xl border border-brand-100 bg-gradient-to-r ${card.tone} p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md sm:flex-row sm:items-center sm:p-5`}
+            >
+              <div className="relative h-40 w-full shrink-0 overflow-hidden rounded-xl bg-brand-100 sm:h-32 sm:w-44">
+                <img
+                  src={card.image}
+                  alt={card.imageAlt}
+                  loading="lazy"
+                  onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                  className={`h-full w-full object-cover ${card.imagePosition} transition duration-300 group-hover:scale-105`}
+                />
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-2 text-lg font-black text-eltnoy-navy-800 sm:text-xl">
+                    <span className="text-brand-700" aria-hidden="true">{card.icon}</span>
+                    {card.title}
+                  </span>
+                  <span className="mt-1.5 block text-sm leading-5 text-slate-600">{card.text}</span>
+                </div>
+                <span className="inline-flex w-fit items-center gap-2 rounded-lg bg-brand-700 px-3.5 py-2 text-xs font-bold text-white transition group-hover:bg-brand-800">
+                  {card.cta} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </span>
+              </div>
             </button>
           ))}
         </div>
@@ -207,12 +258,23 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
         </section>
 
         {/* Partner call-to-action */}
-        <section className="flex flex-col gap-4 rounded-2xl bg-gradient-to-r from-brand-900 via-brand-700 to-brand-600 p-5 text-white shadow-lg sm:flex-row sm:items-center sm:justify-between sm:p-6">
-          <div className="flex items-center gap-4">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/15" aria-hidden="true"><ShieldCheck className="h-7 w-7" /></span>
-            <div><h2 className="text-xl font-black sm:text-2xl">{t('Partner with ELTNOY')}</h2><p className="text-sm text-brand-100">{t('Register your school, college, hospital, industry, NGO, coaching institute or recruitment agency.')}</p></div>
+        <section className="relative overflow-hidden rounded-2xl bg-brand-950 p-5 text-white shadow-lg sm:p-7">
+          <img
+            src="/assets/eltnoy-cbt-lab.jpg"
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            onError={(event) => { event.currentTarget.style.display = 'none'; }}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-30"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-brand-950/92 via-brand-800/85 to-brand-700/75" aria-hidden="true" />
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/15 backdrop-blur-xs" aria-hidden="true"><ShieldCheck className="h-7 w-7" /></span>
+              <div><h2 className="text-xl font-black sm:text-2xl">{t('Partner with ELTNOY')}</h2><p className="text-sm text-brand-100">{t('Register your school, college, hospital, industry, NGO, coaching institute or recruitment agency.')}</p></div>
+            </div>
+            <button type="button" onClick={p.onInstituteEntry} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-brand-800 shadow-md hover:bg-brand-50">{t('Register Your Institution')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
           </div>
-          <button type="button" onClick={p.onInstituteEntry} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-brand-800 hover:bg-brand-50">{t('Register Your Institution')}<ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
         </section>
       </div>
     </div>
