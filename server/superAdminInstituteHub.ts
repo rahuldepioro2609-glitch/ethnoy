@@ -395,12 +395,15 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       safeQuery(
         database,
         `SELECT a.id, a.application_code, a.program_type, a.sub_category, a.status, a.fee_paise, a.utr_number, a.created_at,
+                a.applicant_mobile, a.form_data, a.review_notes,
                 COALESCE(NULLIF(a.applicant_name, ''), u.display_name, '') AS applicant_name,
-                COALESCE(NULLIF(a.applicant_email, ''), u.contact_email) AS applicant_email
+                COALESCE(NULLIF(a.applicant_email, ''), u.contact_email) AS applicant_email,
+                epw.commission_paise, epw.exam_conduct_fee_paise, epw.total_eltnoy_credit_paise, epw.client_net_paise
            FROM ngo_program_applications a
            LEFT JOIN users u ON u.id = a.user_id
+           LEFT JOIN eltnoy_platform_wallet_entries epw ON epw.application_id = a.id
           WHERE a.institute_id = $1
-          ORDER BY a.created_at DESC
+          ORDER BY CASE WHEN a.status IN ('submitted', 'under_review') THEN 0 ELSE 1 END, a.created_at DESC
           LIMIT 100`,
         [instituteId],
       ),
@@ -430,10 +433,14 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
                 a.first_city_preference, a.second_city_preference, a.language_medium,
                 a.coupon_code, a.fee_status, a.fee_payable_paise, a.status, a.created_at,
                 (c.application_id IS NOT NULL) AS admit_card_published,
-                ie.title AS exam_title
+                ie.title AS exam_title,
+                epw.payment_reference AS payment_reference,
+                epw.commission_paise AS commission_paise,
+                epw.client_net_paise AS client_net_paise
            FROM applications a
            JOIN institute_exams ie ON UPPER(ie.exam_code) = UPPER(a.exam_code)
            LEFT JOIN admit_cards c ON c.application_id = a.id
+           LEFT JOIN eltnoy_platform_wallet_entries epw ON epw.application_id = a.id
           WHERE ie.institute_id = $1
           ORDER BY CASE WHEN a.status IN ('submitted', 'under_review') THEN 0 ELSE 1 END, a.created_at DESC
           LIMIT 300`,
@@ -599,6 +606,10 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         couponCode: row.coupon_code ? String(row.coupon_code) : null,
         feeStatus: String(row.fee_status ?? 'standard'),
         feePayablePaise: Number(row.fee_payable_paise ?? 0),
+        paymentReference: row.payment_reference ? String(row.payment_reference) : null,
+        utrNumber: row.payment_reference ? String(row.payment_reference).replace(/^ELTNOY-APP-|^ELTNOY-NGO-EXAM-|^APP-UPI-/i, '') : null,
+        commissionPaise: Number(row.commission_paise ?? 0),
+        clientNetPaise: Number(row.client_net_paise ?? 0),
         status: String(row.status),
         admitCardPublished: Boolean(row.admit_card_published),
         createdAt: iso(row.created_at),
@@ -708,9 +719,16 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           subCategory: String(row.sub_category ?? ''),
           applicantName: String(row.applicant_name),
           applicantEmail: row.applicant_email ? String(row.applicant_email) : null,
+          applicantMobile: String(row.applicant_mobile ?? ''),
+          formData: row.form_data && typeof row.form_data === 'object' ? (row.form_data as Record<string, unknown>) : {},
+          reviewNotes: String(row.review_notes ?? ''),
           status: String(row.status),
           feePaise: Number(row.fee_paise ?? 0),
           utrNumber: row.utr_number ? String(row.utr_number) : null,
+          commissionPaise: Number(row.commission_paise ?? 0),
+          examConductFeePaise: Number(row.exam_conduct_fee_paise ?? 0),
+          totalEltnoyCreditPaise: Number(row.total_eltnoy_credit_paise ?? 0),
+          clientNetPaise: Number(row.client_net_paise ?? 0),
           createdAt: iso(row.created_at),
         })),
         enquiries: ngoEnquiriesRes.rows.map((row) => ({
@@ -863,17 +881,22 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     }
     const parsed = z.object({
       status: z.enum(['submitted', 'under_review', 'approved', 'rejected']),
+      reviewNotes: z.string().trim().max(500).optional().default(''),
     }).strict().safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: 'Invalid status.' });
       return;
     }
+    const reviewerId = (request as AuthenticatedRequest).user!.id;
     const { rows } = await database.query(
       `UPDATE ngo_program_applications
-          SET status = $2, updated_at = now()
+          SET status = $2,
+              review_notes = CASE WHEN $3 <> '' THEN $3 ELSE review_notes END,
+              reviewed_by = $4,
+              updated_at = now()
         WHERE id = $1
-        RETURNING id, application_code, status`,
-      [appId, parsed.data.status],
+        RETURNING id, application_code, status, review_notes`,
+      [appId, parsed.data.status, parsed.data.reviewNotes, reviewerId],
     );
     if (!rows[0]) {
       response.status(404).json({ error: 'NGO application not found.' });
