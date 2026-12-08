@@ -24,6 +24,9 @@ interface FooterValuePropProps {
   onOpenMockExam: () => void;
   onOpenCenterLocator: () => void;
   onOpenResults: () => void;
+  onOpenLogin?: () => void;
+  onOpenCandidate?: () => void;
+  onOpenExams?: () => void;
 }
 
 export const FooterValueProp: React.FC<FooterValuePropProps> = ({
@@ -32,6 +35,9 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
   onOpenMockExam,
   onOpenCenterLocator,
   onOpenResults,
+  onOpenLogin,
+  onOpenCandidate,
+  onOpenExams,
 }) => {
   const scrollToTop = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -99,8 +105,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
 
           {/* 4 Feature Items Horizontally */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 flex-1 w-full xl:w-auto xl:pl-8 xl:border-l xl:border-slate-200">
-            {/* 1. Secure & Fair */}
-            <div className="flex items-start gap-2.5">
+            <button type="button" onClick={onOpenLogin} className="flex items-start gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-brand-50/60 cursor-pointer">
               <div className="p-1.5 rounded-lg bg-brand-50 text-brand-600 mt-0.5">
                 <ShieldCheck className="w-5 h-5 text-brand-600" />
               </div>
@@ -112,10 +117,9 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
                   Protected portal accounts
                 </div>
               </div>
-            </div>
+            </button>
 
-            {/* 2. User Friendly */}
-            <div className="flex items-start gap-2.5">
+            <button type="button" onClick={onOpenCandidate} className="flex items-start gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-blue-50/60 cursor-pointer">
               <div className="p-1.5 rounded-lg bg-blue-50 text-brand-600 mt-0.5">
                 <Users className="w-5 h-5 text-brand-600" />
               </div>
@@ -127,10 +131,9 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
                   Easy to Use Platform
                 </div>
               </div>
-            </div>
+            </button>
 
-            {/* 3. Multi-Exam Support */}
-            <div className="flex items-start gap-2.5">
+            <button type="button" onClick={onOpenExams} className="flex items-start gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-indigo-50/60 cursor-pointer">
               <div className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 mt-0.5">
                 <Cog className="w-5 h-5 text-indigo-600" />
               </div>
@@ -142,10 +145,9 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
                   Notices and schedules
                 </div>
               </div>
-            </div>
+            </button>
 
-            {/* 4. Real-time Analytics */}
-            <div className="flex items-start gap-2.5">
+            <button type="button" onClick={onOpenGrievance} className="flex items-start gap-2.5 rounded-xl p-1.5 text-left transition hover:bg-sky-50/60 cursor-pointer">
               <div className="p-1.5 rounded-lg bg-sky-50 text-sky-600 mt-0.5">
                 <BarChart2 className="w-5 h-5 text-sky-600" />
               </div>
@@ -157,7 +159,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
                   Feedback and issue reports
                 </div>
               </div>
-            </div>
+            </button>
           </div>
         </div>
       </div>

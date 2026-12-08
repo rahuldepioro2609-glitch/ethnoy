@@ -65,11 +65,11 @@ export const ThreeColumnDataGrid: React.FC<ThreeColumnDataGridProps> = ({
   };
 
   return (
-    <section id="exam-list" className="py-8 bg-[#EEF3FA]" aria-label="ELTNOY Information Center">
+    <section id="exam-directory" className="py-8 bg-[#EEF3FA]" aria-label="ELTNOY Information Center">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
           {/* COLUMN 1: Latest Notifications (approx 4 cols) */}
-          <div id="public-notices" className="scroll-mt-56 lg:col-span-4 bg-white rounded-xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
+          <div id="notices-archive" className="scroll-mt-56 lg:col-span-4 bg-white rounded-xl shadow-xs border border-slate-200/90 overflow-hidden flex flex-col">
             {/* Deep Navy Blue Header Bar */}
             <div className="bg-[#2A1B6B] text-white px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">

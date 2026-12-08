@@ -38,11 +38,11 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
   const exams = p.filterExamId ? p.examinations.filter((exam) => exam.id === p.filterExamId) : p.examinations;
   const openExams = p.examinations.filter((exam) => exam.isButtonActive).length;
   // Live counts only (owner decision 2026-11-29): figures come from the records loaded on this page.
-  const stats: Array<[number, string, React.ReactNode]> = [
-    [p.examinations.length, t('Published examinations'), <ClipboardCheck key="a" className="h-6 w-6" />],
-    [openExams, t('Open for applications'), <CheckCircle2 key="b" className="h-6 w-6" />],
-    [p.instituteListings.length, t('Approved institute listings'), <Building2 key="c" className="h-6 w-6" />],
-    [p.notices.length, t('Published notices'), <Bell key="d" className="h-6 w-6" />],
+  const stats: Array<[number, string, React.ReactNode, () => void]> = [
+    [p.examinations.length, t('Published examinations'), <ClipboardCheck key="a" className="h-6 w-6" />, () => scrollTo('exam-list')],
+    [openExams, t('Open for applications'), <CheckCircle2 key="b" className="h-6 w-6" />, () => scrollTo('exam-list')],
+    [p.instituteListings.length, t('Approved institute listings'), <Building2 key="c" className="h-6 w-6" />, () => scrollTo('exam-list')],
+    [p.notices.length, t('Published notices'), <Bell key="d" className="h-6 w-6" />, () => scrollTo('public-notices')],
   ];
   const quick: Array<[string, React.ReactNode, () => void]> = [
     [t('Apply Online'), <FileText key="a" className="h-6 w-6" />, () => scrollTo('exam-list')],
@@ -101,10 +101,12 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
           </div>
           <aside aria-label={t('Live figures')} className="self-center rounded-2xl bg-white p-4 text-eltnoy-navy-800 shadow-2xl">
             <ul className="divide-y divide-slate-100">
-              {stats.map(([value, label, icon]) => (
-                <li key={label} className="flex items-center gap-4 py-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700" aria-hidden="true">{icon}</span>
-                  <div><p className="text-2xl font-black">{value.toLocaleString('en-IN')}</p><p className="text-sm font-semibold text-slate-600">{label}</p></div>
+              {stats.map(([value, label, icon, run]) => (
+                <li key={label}>
+                  <button type="button" onClick={run} className="flex w-full items-center gap-4 rounded-xl py-3 px-1.5 text-left transition hover:bg-brand-50/60 cursor-pointer">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700" aria-hidden="true">{icon}</span>
+                    <div><p className="text-2xl font-black">{value.toLocaleString('en-IN')}</p><p className="text-sm font-semibold text-slate-600">{label}</p></div>
+                  </button>
                 </li>
               ))}
             </ul>

@@ -6,7 +6,21 @@
 import React from 'react';
 import { UserRound, ClipboardCheck, Building2, ShieldCheck, MessageSquareText } from 'lucide-react';
 
-export const MetricsBanner: React.FC = () => {
+interface MetricsBannerProps {
+  onOpenCandidate?: () => void;
+  onOpenExams?: () => void;
+  onOpenCenters?: () => void;
+  onOpenLogin?: () => void;
+  onOpenGrievance?: () => void;
+}
+
+export const MetricsBanner: React.FC<MetricsBannerProps> = ({
+  onOpenCandidate,
+  onOpenExams,
+  onOpenCenters,
+  onOpenLogin,
+  onOpenGrievance,
+}) => {
   const metrics = [
     {
       value: 'Candidate',
@@ -14,6 +28,7 @@ export const MetricsBanner: React.FC = () => {
       icon: UserRound,
       textColor: 'text-[#8B5CF6]',
       iconColor: 'text-[#8B5CF6]',
+      onClick: onOpenCandidate,
     },
     {
       value: 'Applications',
@@ -21,6 +36,7 @@ export const MetricsBanner: React.FC = () => {
       icon: ClipboardCheck,
       textColor: 'text-[#7C3AED]',
       iconColor: 'text-[#7C3AED]',
+      onClick: onOpenExams,
     },
     {
       value: 'Centers',
@@ -28,6 +44,7 @@ export const MetricsBanner: React.FC = () => {
       icon: Building2,
       textColor: 'text-[#9333EA]',
       iconColor: 'text-[#9333EA]',
+      onClick: onOpenCenters,
     },
     {
       value: 'Secure',
@@ -35,6 +52,7 @@ export const MetricsBanner: React.FC = () => {
       icon: ShieldCheck,
       textColor: 'text-[#8B5CF6]',
       iconColor: 'text-[#8B5CF6]',
+      onClick: onOpenLogin,
     },
     {
       value: 'Helpdesk',
@@ -42,6 +60,7 @@ export const MetricsBanner: React.FC = () => {
       icon: MessageSquareText,
       textColor: 'text-[#D97706]',
       iconColor: 'text-[#D97706]',
+      onClick: onOpenGrievance,
     },
   ];
 
@@ -52,13 +71,15 @@ export const MetricsBanner: React.FC = () => {
           {metrics.map((item, idx) => {
             const Icon = item.icon;
             return (
-              <div
+              <button
                 key={idx}
-                className={`flex items-center gap-3 justify-center sm:justify-start px-2 lg:px-4 ${
-                  idx > 0 ? 'pt-3 sm:pt-0' : ''
+                type="button"
+                onClick={item.onClick}
+                className={`group flex items-center gap-3 justify-center sm:justify-start px-2 lg:px-4 text-left rounded-xl transition hover:bg-brand-50/50 py-1.5 cursor-pointer ${
+                  idx > 0 ? 'pt-3 sm:pt-1.5' : ''
                 }`}
               >
-                <div className="p-2 rounded-lg bg-slate-50 shrink-0">
+                <div className="p-2 rounded-lg bg-slate-50 group-hover:bg-white shrink-0 transition">
                   <Icon className={`w-6 h-6 ${item.iconColor}`} />
                 </div>
                 <div className="flex flex-col">
@@ -69,7 +90,7 @@ export const MetricsBanner: React.FC = () => {
                     {item.label}
                   </span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

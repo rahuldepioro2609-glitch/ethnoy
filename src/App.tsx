@@ -712,7 +712,10 @@ export default function App() {
         onOpenMockExam={handleOpenMockExam}
         onOpenCenterLocator={handleOpenCenterLocator}
         onOpenNoticeCategory={handleNoticeCategoryFilter}
-        onSelectExamFilter={(examId) => setSelectedExamFilter(examId)}
+        onSelectExamFilter={(examId) => {
+          setSelectedExamFilter(examId);
+          if (examId) document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
+        }}
         onOpenResultsPortal={handleOpenResults}
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
@@ -765,7 +768,13 @@ export default function App() {
         />
 
         {/* Restored from Option 3 (origin/main) and retinted to ELTNOY Purple Design System */}
-        <MetricsBanner />
+        <MetricsBanner
+          onOpenCandidate={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+          onOpenExams={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
+          onOpenCenters={handleOpenCenterLocator}
+          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+          onOpenGrievance={handleOpenGrievance}
+        />
         <ThreeColumnDataGrid
           examinations={publishedExams}
           notices={portalNotices}
@@ -774,13 +783,17 @@ export default function App() {
           onOpenNotice={(notice) => setActiveNotice(notice)}
           onOpenExamApply={handleOpenExamApply}
           onQuickLinkAction={(actionId) => {
-            if (actionId === 'admit-card') handleOpenAdmitCard();
+            if (actionId === 'apply') {
+              const openExam = publishedExams.find((exam) => exam.isButtonActive);
+              if (openExam) handleOpenExamApply(openExam);
+              else document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
+            } else if (actionId === 'admit-card') handleOpenAdmitCard();
             else if (actionId === 'results') handleOpenResults();
             else if (actionId === 'answer-key') handleOpenAnswerKey();
             else if (actionId === 'mock-test') handleOpenMockExam();
             else if (actionId === 'center-locator') handleOpenCenterLocator();
-            else if (actionId === 'institute') navigate('/login/center');
-            else if (actionId === 'candidate') navigate('/login/candidate');
+            else if (actionId === 'institute' || actionId === 'login-institute') navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center');
+            else if (actionId === 'candidate' || actionId === 'login-student') navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate');
             else handleOpenGrievance();
           }}
         />
@@ -807,6 +820,9 @@ export default function App() {
         onOpenMockExam={handleOpenMockExam}
         onOpenCenterLocator={handleOpenCenterLocator}
         onOpenResults={handleOpenResults}
+        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        onOpenCandidate={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
+        onOpenExams={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
       />
 
       {/* Interactive Modals */}
