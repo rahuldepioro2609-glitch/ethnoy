@@ -220,7 +220,7 @@ export function evaluateOrigin(
  * built from the validated hostnames; only development may configure another scheme or port.
  */
 export function evaluateOriginAgainst(
-  input: { surface: Surface; method: string; origin: unknown },
+  input: { surface: Surface; method: string; origin: unknown; allowMarketingExactOrigin?: boolean },
   origins: Readonly<Record<Surface, string>>,
 ): OriginDecision {
   if (!isSurface(input.surface)) return { allowed: false, reason: 'unknown_surface' };
@@ -232,7 +232,7 @@ export function evaluateOriginAgainst(
   if (typeof origin !== 'string' || origin.length === 0) return { allowed: false, reason: 'missing' };
   if (origin === 'null') return { allowed: false, reason: 'null' };
   if (origin.includes(',') || /\s/.test(origin)) return { allowed: false, reason: 'multiple_values' };
-  if (input.surface === 'marketing') return { allowed: false, reason: 'marketing_is_not_a_portal' };
+  if (input.surface === 'marketing' && !input.allowMarketingExactOrigin) return { allowed: false, reason: 'marketing_is_not_a_portal' };
   if (!/^https?:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(origin)) return { allowed: false, reason: 'malformed' };
   if (typeof origins[input.surface] === 'string' && origin === origins[input.surface]) return { allowed: true, reason: 'exact_match' };
   return { allowed: false, reason: 'cross_surface' };
@@ -417,7 +417,7 @@ export type RouteMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
  * - platform_staff / org_staff (SM-1): the independent staff session of that module, checked by the
  *   module's own route guard (requirePlatformStaff… / requireOrgStaff); never a portal session
  */
-export type AuthRequirement = 'anonymous' | 'login' | 'session' | 'candidate' | 'center' | 'official' | 'super_admin' | 'capability' | 'platform_staff' | 'org_staff';
+export type AuthRequirement = 'anonymous' | 'login' | 'session' | 'candidate' | 'center' | 'official' | 'super_admin' | 'capability' | 'platform_staff' | 'org_staff' | 'volunteer';
 
 export type SurfaceAccess =
   | { decision: 'allow'; auth: AuthRequirement }
@@ -986,6 +986,46 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Q115: Super Admin reviews and activates Organization Staff.
   superAdmin('GET', '/api/admin/organization-staff'),
   superAdmin('POST', '/api/admin/organization-staff/:id/activate'),
+
+  // NGO Portal Phase 1 (server/ngoPortal.ts).
+  // Public NGO endpoints (marketing + exam); contact POST requires exact same-surface Origin, Zod validation, and IP rate limiting.
+  entry('POST', '/api/ngo/:username/contact', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/:username/content', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/:username/notices', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/:username/statistics', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/certificates/verify/:code', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  // NGO Student endpoints (exam surface, candidate role).
+  exam('GET', '/api/ngo/student/profile'),
+  exam('PUT', '/api/ngo/student/profile'),
+  exam('GET', '/api/ngo/student/applications'),
+  exam('POST', '/api/ngo/student/applications'),
+  exam('GET', '/api/ngo/student/documents'),
+  exam('POST', '/api/ngo/student/documents'),
+  exam('GET', '/api/ngo/student/documents/:id/content'),
+  exam('GET', '/api/ngo/student/notifications'),
+  exam('PUT', '/api/ngo/student/notifications/:id/read'),
+  // NGO Volunteer endpoints (exam surface, isolated volunteer role checked by ngoPortal guard).
+  entry('POST', '/api/ngo/volunteer/register', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/ngo/volunteer/login', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/ngo/volunteer/logout', 'auth', only('exam', allow('volunteer'))),
+  entry('GET', '/api/ngo/volunteer/profile', 'auth', only('exam', allow('volunteer'))),
+  entry('PUT', '/api/ngo/volunteer/profile', 'auth', only('exam', allow('volunteer'))),
+  entry('GET', '/api/ngo/volunteer/assignments', 'auth', only('exam', allow('volunteer'))),
+  entry('GET', '/api/ngo/volunteer/activities', 'auth', only('exam', allow('volunteer'))),
+  entry('GET', '/api/ngo/volunteer/certificates', 'auth', only('exam', allow('volunteer'))),
+  entry('GET', '/api/ngo/volunteer/notifications', 'auth', only('exam', allow('volunteer'))),
+  // NGO Institute Admin endpoints (institution surface, center role, tenant-isolated).
+  institution('GET', '/api/ngo/admin/overview'),
+  institution('GET', '/api/ngo/admin/students'),
+  institution('GET', '/api/ngo/admin/volunteers'),
+  institution('GET', '/api/ngo/admin/applications'),
+  institution('GET', '/api/ngo/admin/enquiries'),
+  institution('PATCH', '/api/ngo/admin/applications/:id/status'),
+  institution('PATCH', '/api/ngo/admin/students/:id/verification'),
+  institution('PATCH', '/api/ngo/admin/volunteers/:id/verification'),
+  institution('POST', '/api/ngo/admin/volunteers/:id/assignments'),
+  institution('POST', '/api/ngo/admin/certificates'),
+  institution('POST', '/api/ngo/admin/notifications'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */
@@ -994,7 +1034,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
   marketing: Object.freeze(['/', '/login']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff']),

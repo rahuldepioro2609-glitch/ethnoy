@@ -23,6 +23,7 @@ import {
   FileText,
   FolderOpen,
   GraduationCap,
+  HeartHandshake,
   Home,
   LifeBuoy,
   LayoutDashboard,
@@ -74,6 +75,9 @@ import { ExamManagementPanel } from './workspace/ExamManagementPanel';
 import { MyInstituteSection } from './workspace/profile/MyInstituteSection';
 import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
 import { WebsitePublishRequestSection } from './workspace/website/WebsitePublishRequestSection';
+import { NgoStudentPortal } from './ngo/NgoStudentPortal';
+import { NgoAdminPortal } from './ngo/NgoAdminPortal';
+import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination, type NgoStudentProgramType, type NgoStudentTab } from '../utils/candidateRedirect';
 import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
 import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
 import { WebsiteQueue } from './admin/WebsiteQueue';
@@ -798,7 +802,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-ngo-portal',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -808,6 +812,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
   const [adminSectionSearch, setAdminSectionSearch] = useState('');
   const [activeCandidateSection, setActiveCandidateSection] = useState('dashboard');
+  const [ngoInitialTab, setNgoInitialTab] = useState<NgoStudentTab | undefined>(undefined);
+  const [ngoInitialProgram, setNgoInitialProgram] = useState<NgoStudentProgramType | undefined>(undefined);
   const [isCandidateMenuOpen, setIsCandidateMenuOpen] = useState(false);
   const [candidateExamSearch, setCandidateExamSearch] = useState('');
   const [candidateExamCategory, setCandidateExamCategory] = useState('all');
@@ -1233,6 +1239,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-training', label: 'Online Training', icon: Award },
     { id: 'institute-website', label: 'My Website', icon: Globe },
     { id: 'institute-website-publish', label: 'Website Publish Request', icon: Send },
+    { id: 'institute-ngo-portal', label: 'NGO Portal', icon: HeartHandshake },
     { id: 'institute-subscription', label: 'Subscription & Payments', icon: CreditCard },
     { id: 'institute-settings', label: 'Settings & Support', icon: LockKeyhole },
   ];
@@ -1240,6 +1247,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const candidateNavItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'profile', label: 'My Profile', icon: UserRound },
+    { id: 'ngo-programs', label: 'NGO Programs & Profile', icon: HeartHandshake },
     { id: 'browse-exams', label: 'Browse Examinations', icon: Search },
     { id: 'apply-exam', label: 'Apply for Examination', icon: PlusCircle },
     { id: 'applications', label: 'My Applications', icon: FileText },
@@ -1257,6 +1265,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const candidateSectionDescriptions: Record<string, string> = {
     dashboard: 'Your applications, upcoming exam dates, admit cards and published results at a glance.',
     profile: 'Your student account details and verified sign-in options.',
+    'ngo-programs': 'Complete your NGO student profile, upload private documents, and apply for scholarships, free education, or jobs.',
     'browse-exams': 'Search published examinations and check eligibility, dates, mode and fee details.',
     'apply-exam': 'Start an application for an examination whose registration window is open.',
     applications: 'Track the status of applications linked to your student account.',
@@ -1277,6 +1286,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-profile': 'Manage your institute profile, documents and request changes with Super Admin approval.',
     'institute-website': 'Manage your institute public website, content and appearance.',
     'institute-website-publish': 'Check website readiness, track Super Admin approval, and submit your website to go live.',
+    'institute-ngo-portal': 'Manage tenant-scoped NGO students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.',
     'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
@@ -1861,42 +1871,42 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     if (user.role !== 'candidate') return;
     let raw: string | null;
     try {
-      raw = window.sessionStorage.getItem('eltnoy:candidate-redirect-intent');
+      raw = window.sessionStorage.getItem(CANDIDATE_REDIRECT_INTENT_KEY);
     } catch {
       setNotice('The requested destination could not be restored. Choose a section from the candidate menu.');
       return;
     }
     if (!raw) return;
-    let intent: { exam?: string; service?: 'admit-card' | 'results' } | null = null;
-    try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (typeof parsed.exam === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(parsed.exam)) intent = { exam: parsed.exam };
-      else if (parsed.service === 'admit-card' || parsed.service === 'results') intent = { service: parsed.service };
-    } catch {
-      intent = null;
-    }
+    const intent = parseStoredCandidateRedirectIntent(raw);
     const examLoad = sectionStatuses['candidate:exams']?.state;
-    if (intent?.exam && examLoad !== 'success' && examLoad !== 'error') return;
+    if (intent && 'exam' in intent && examLoad !== 'success' && examLoad !== 'error') return;
     try {
-      window.sessionStorage.removeItem('eltnoy:candidate-redirect-intent');
+      window.sessionStorage.removeItem(CANDIDATE_REDIRECT_INTENT_KEY);
     } catch {
       setNotice('The requested destination could not be cleared. Choose a section from the candidate menu.');
       return;
     }
-    if (intent?.service) {
-      openCandidateSection(intent.service === 'admit-card' ? 'admit-cards' : 'results');
+    const destination = resolveCandidateRedirectDestination(intent);
+    if (destination.section === 'dashboard') return;
+    if (destination.section === 'admit-cards' || destination.section === 'results') {
+      openCandidateSection(destination.section);
       return;
     }
-    if (!intent?.exam) return;
+    if (destination.section === 'ngo-programs') {
+      setNgoInitialTab(destination.ngoInitialTab);
+      setNgoInitialProgram(destination.ngoInitialProgram);
+      openCandidateSection('ngo-programs');
+      return;
+    }
     openCandidateSection('apply-exam');
-    setCandidateExamSearch(intent.exam);
+    setCandidateExamSearch(destination.examCode);
     if (examLoad === 'error') {
       setNotice('Examinations could not be loaded. Retry the section to continue with this application.');
       return;
     }
-    const exam = candidateExamItems.find((item) => item.code === intent!.exam);
+    const exam = candidateExamItems.find((item) => item.code === destination.examCode);
     if (!exam) {
-      setNotice(`Examination ${intent.exam} is not available on this candidate account.`);
+      setNotice(`Examination ${destination.examCode} is not available on this candidate account.`);
       return;
     }
     if (!exam.isButtonActive) {
@@ -3032,6 +3042,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </section>
             )}
 
+            {user.role === 'candidate' && activeCandidateSection === 'ngo-programs' && (
+              <NgoStudentPortal initialTab={ngoInitialTab} initialProgramType={ngoInitialProgram} />
+            )}
+
             {user.role === 'candidate' && activeCandidateSection === 'settings' && (
               <section className="space-y-5"><StudentEmailContactPanel /><StudentGoogleLinkCard /><section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-extrabold text-eltnoy-navy-800">Session</h2><p className="mt-1 text-sm text-slate-600">Sign out of this student account on this device.</p><button type="button" onClick={() => void onLogout()} className="mt-4 inline-flex items-center gap-2 rounded-lg border border-rose-300 px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-50"><LogOut className="h-4 w-4" />Sign out</button></section></section>
             )}
@@ -3156,6 +3170,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
             {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-website-publish' && <div id="institute-website-publish" className="scroll-mt-28"><WebsitePublishRequestSection onOpenMyWebsite={() => jumpToInstituteSection('institute-website')} /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-ngo-portal' && <div id="institute-ngo-portal" className="scroll-mt-28"><NgoAdminPortal /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-subscription' && (
               <div id="institute-subscription" className="scroll-mt-28">
                 <SubscriptionPaymentsSection

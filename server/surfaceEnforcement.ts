@@ -600,7 +600,18 @@ export function createSurfaceGate(options: SurfaceGateOptions = {}): SurfaceGate
       reject(response, runtime ? 'invalid_original_host' : 'not_configured');
       return;
     }
-    const decision = evaluateOriginAgainst({ surface, method: request.method, origin: request.headers.origin }, runtime.config.expectedOrigins);
+    let allowMarketingExactOrigin = false;
+    if (surface === 'marketing') {
+      const routeDecision = decideRequest('marketing', request.method, request.originalUrl ?? request.url);
+      allowMarketingExactOrigin = routeDecision.outcome === 'allow'
+        && routeDecision.category === 'api_route'
+        && routeDecision.auth === 'anonymous'
+        && routeDecision.entry?.routeClass === 'public_content';
+    }
+    const decision = evaluateOriginAgainst(
+      { surface, method: request.method, origin: request.headers.origin, allowMarketingExactOrigin },
+      runtime.config.expectedOrigins,
+    );
     if (!decision.allowed) {
       report('origin_rejected');
       response.status(403).json(ORIGIN_REJECTED);

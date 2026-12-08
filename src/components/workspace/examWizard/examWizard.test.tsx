@@ -75,7 +75,7 @@ test('step 3 and step 4 render; fees are configuration only and no payment metho
 test('step 5 and the notice: D-02 review, fee configuration only, posts listed', () => {
   const d = draft();
   d.config.fees.categories.general.fee = 50_000;
-  const preview = renderToStaticMarkup(<StepPreview draft={d} goTo={noop} />);
+  const preview = renderToStaticMarkup(<StepPreview draft={d} done={new Set()} dirtySteps={new Set()} goTo={noop} />);
   assert.match(preview, /goes to the ELTNOY Super Admin for review \(D-02\)/);
   assert.match(preview, /Draft|Not saved yet/);
   const notice = renderToStaticMarkup(<NoticePreview draft={d} />);

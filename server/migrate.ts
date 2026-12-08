@@ -63,6 +63,7 @@ export const MIGRATION_FILES = [
   'websiteBuilderMigration.sql',
   'registrationReviewMigration.sql',
   'examWizardPaymentConfigMigration.sql',
+  'ngoPortalMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

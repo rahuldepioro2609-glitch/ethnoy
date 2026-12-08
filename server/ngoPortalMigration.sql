@@ -1,0 +1,204 @@
+-- ELTNOY NGO Portal — Phase 1 Database Migration (Additive & Idempotent)
+-- Reuses existing `users`, `auth_sessions`, `institute_websites`, `website_content`,
+-- `institute_wallet_entries`, and `audit_events`. No duplicate user or session tables.
+
+-- 1. Safely extend `users.role` CHECK constraint to include the separate `volunteer` role.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.users'::regclass AND conname = 'users_role_check'
+  ) THEN
+    ALTER TABLE users DROP CONSTRAINT users_role_check;
+  END IF;
+  ALTER TABLE users ADD CONSTRAINT users_role_check
+    CHECK (role IN ('candidate', 'center', 'official', 'volunteer'));
+END $$;
+
+-- 2. F. ngo_user_documents (created before profiles so profile_photo_document_id FK resolves cleanly)
+CREATE TABLE IF NOT EXISTS ngo_user_documents (
+  id text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  institute_id text REFERENCES users(id) ON DELETE SET NULL,
+  owner_role text NOT NULL CHECK (owner_role IN ('candidate', 'volunteer')),
+  doc_type text NOT NULL CHECK (doc_type IN ('photo', 'id_proof', 'marksheet', 'bonafide', 'resume', 'other')),
+  file_name text NOT NULL CHECK (char_length(file_name) BETWEEN 1 AND 200),
+  mime_type text NOT NULL CHECK (mime_type IN ('application/pdf', 'image/jpeg', 'image/png')),
+  size_bytes integer NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 10485760),
+  storage_key text NOT NULL UNIQUE CHECK (storage_key ~ '^[0-9a-f-]{36}$'),
+  verified boolean NOT NULL DEFAULT false,
+  uploaded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_user_documents_user_idx
+  ON ngo_user_documents(user_id, owner_role, uploaded_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_user_documents_institute_idx
+  ON ngo_user_documents(institute_id, uploaded_at DESC);
+
+-- 3. A. student_profiles (1:1 extension of users where role = 'candidate')
+CREATE TABLE IF NOT EXISTS student_profiles (
+  user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  student_code text NOT NULL UNIQUE,
+  institute_id text REFERENCES users(id) ON DELETE SET NULL,
+  date_of_birth date,
+  gender text NOT NULL DEFAULT '' CHECK (gender IN ('', 'Male', 'Female', 'Other')),
+  father_name text NOT NULL DEFAULT '',
+  mother_name text NOT NULL DEFAULT '',
+  profile_photo_document_id text REFERENCES ngo_user_documents(id) ON DELETE SET NULL,
+  address text NOT NULL DEFAULT '',
+  state text NOT NULL DEFAULT '',
+  district text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  pin_code text NOT NULL DEFAULT '',
+  education_level text NOT NULL DEFAULT '',
+  class_or_course text NOT NULL DEFAULT '',
+  institution_name text NOT NULL DEFAULT '',
+  board_or_university text NOT NULL DEFAULT '',
+  academic_year text NOT NULL DEFAULT '',
+  previous_qualification text NOT NULL DEFAULT '',
+  academic_score text NOT NULL DEFAULT '',
+  profile_completion_pct smallint NOT NULL DEFAULT 0 CHECK (profile_completion_pct BETWEEN 0 AND 100),
+  verification_status text NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS student_profiles_institute_idx
+  ON student_profiles(institute_id, created_at DESC);
+
+-- 4. B. volunteer_profiles (1:1 extension of users where role = 'volunteer')
+CREATE TABLE IF NOT EXISTS volunteer_profiles (
+  user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  volunteer_code text NOT NULL UNIQUE,
+  institute_id text REFERENCES users(id) ON DELETE SET NULL,
+  date_of_birth date,
+  gender text NOT NULL DEFAULT '' CHECK (gender IN ('', 'Male', 'Female', 'Other')),
+  profile_photo_document_id text REFERENCES ngo_user_documents(id) ON DELETE SET NULL,
+  address text NOT NULL DEFAULT '',
+  state text NOT NULL DEFAULT '',
+  district text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  pin_code text NOT NULL DEFAULT '',
+  qualification text NOT NULL DEFAULT '',
+  occupation text NOT NULL DEFAULT '',
+  skills text[] NOT NULL DEFAULT ARRAY[]::text[],
+  experience text NOT NULL DEFAULT '',
+  interests text[] NOT NULL DEFAULT ARRAY[]::text[],
+  preferred_location text NOT NULL DEFAULT '',
+  availability text NOT NULL DEFAULT '',
+  verification_status text NOT NULL DEFAULT 'pending' CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS volunteer_profiles_institute_idx
+  ON volunteer_profiles(institute_id, verification_status, created_at DESC);
+
+-- 5. C. ngo_memberships
+CREATE TABLE IF NOT EXISTS ngo_memberships (
+  id text PRIMARY KEY,
+  membership_code text NOT NULL UNIQUE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id text REFERENCES users(id) ON DELETE SET NULL,
+  category text NOT NULL CHECK (category IN ('general', 'student', 'professional', 'institutional')),
+  applicant_name text NOT NULL CHECK (char_length(btrim(applicant_name)) BETWEEN 2 AND 160),
+  mobile text NOT NULL CHECK (char_length(btrim(mobile)) BETWEEN 7 AND 25),
+  email text NOT NULL CHECK (char_length(btrim(email)) BETWEEN 5 AND 254),
+  application_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'under_review', 'approved', 'rejected')),
+  reviewed_by text REFERENCES users(id) ON DELETE SET NULL,
+  fee_paise bigint NOT NULL DEFAULT 0 CHECK (fee_paise >= 0),
+  utr_number text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_memberships_institute_idx
+  ON ngo_memberships(institute_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_memberships_user_idx
+  ON ngo_memberships(user_id, created_at DESC);
+
+-- 6. D. ngo_program_applications (scholarship, free_education, job)
+CREATE TABLE IF NOT EXISTS ngo_program_applications (
+  id text PRIMARY KEY,
+  application_code text NOT NULL UNIQUE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  program_type text NOT NULL CHECK (program_type IN ('scholarship', 'free_education', 'job')),
+  sub_category text NOT NULL DEFAULT '',
+  form_data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'under_review', 'approved', 'rejected')),
+  review_notes text NOT NULL DEFAULT '',
+  reviewed_by text REFERENCES users(id) ON DELETE SET NULL,
+  fee_paise bigint NOT NULL DEFAULT 0 CHECK (fee_paise >= 0),
+  utr_number text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_program_applications_institute_idx
+  ON ngo_program_applications(institute_id, program_type, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_program_applications_user_idx
+  ON ngo_program_applications(user_id, created_at DESC);
+
+-- 7. E. ngo_contact_enquiries
+CREATE TABLE IF NOT EXISTS ngo_contact_enquiries (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  full_name text NOT NULL CHECK (char_length(btrim(full_name)) BETWEEN 2 AND 160),
+  mobile text NOT NULL CHECK (char_length(btrim(mobile)) BETWEEN 7 AND 25),
+  email text NOT NULL CHECK (char_length(btrim(email)) BETWEEN 5 AND 254),
+  subject text NOT NULL CHECK (char_length(btrim(subject)) BETWEEN 2 AND 160),
+  message text NOT NULL CHECK (char_length(btrim(message)) BETWEEN 5 AND 2000),
+  status text NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'resolved')),
+  admin_notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_contact_enquiries_institute_idx
+  ON ngo_contact_enquiries(institute_id, status, created_at DESC);
+
+-- 8. G. ngo_volunteer_assignments
+CREATE TABLE IF NOT EXISTS ngo_volunteer_assignments (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  volunteer_user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  project_title text NOT NULL CHECK (char_length(btrim(project_title)) BETWEEN 2 AND 200),
+  role_title text NOT NULL DEFAULT 'Volunteer',
+  location text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned', 'active', 'completed', 'cancelled')),
+  hours_logged integer NOT NULL DEFAULT 0 CHECK (hours_logged >= 0),
+  activity_notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_volunteer_assignments_volunteer_idx
+  ON ngo_volunteer_assignments(volunteer_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_volunteer_assignments_institute_idx
+  ON ngo_volunteer_assignments(institute_id, status, created_at DESC);
+
+-- 9. H. ngo_certificates
+CREATE TABLE IF NOT EXISTS ngo_certificates (
+  id text PRIMARY KEY,
+  certificate_code text NOT NULL UNIQUE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_role text NOT NULL CHECK (recipient_role IN ('candidate', 'volunteer', 'member')),
+  certificate_type text NOT NULL CHECK (certificate_type IN ('membership', 'scholarship', 'free_education', 'volunteer', 'appreciation')),
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 200),
+  issued_at timestamptz NOT NULL DEFAULT now(),
+  issued_by text REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS ngo_certificates_user_idx
+  ON ngo_certificates(user_id, issued_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_certificates_institute_idx
+  ON ngo_certificates(institute_id, issued_at DESC);
+
+-- 10. I. ngo_notifications
+CREATE TABLE IF NOT EXISTS ngo_notifications (
+  id text PRIMARY KEY,
+  institute_id text REFERENCES users(id) ON DELETE SET NULL,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 2 AND 160),
+  body text NOT NULL CHECK (char_length(btrim(body)) BETWEEN 2 AND 2000),
+  category text NOT NULL DEFAULT 'general',
+  is_read boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_notifications_user_idx
+  ON ngo_notifications(user_id, is_read, created_at DESC);

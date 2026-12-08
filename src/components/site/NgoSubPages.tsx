@@ -1,0 +1,1035 @@
+// Reusable inner page views for the GROWINDIA × ELTNOY NGO Public Website.
+// Matches the reference design system (deep purple, royal blue, emerald green, white, gold)
+// with Lucide icons, zero static screenshot backgrounds, live APIs, and editable CMS content.
+import React, { useState } from 'react';
+import {
+  ArrowRight,
+  Award,
+  BarChart3,
+  BookOpen,
+  Briefcase,
+  Building2,
+  CheckCircle2,
+  ExternalLink,
+  FileText,
+  Globe,
+  GraduationCap,
+  HeartHandshake,
+  HelpCircle,
+  Image as ImageIcon,
+  Mail,
+  MapPin,
+  Megaphone,
+  MessageCircle,
+  Phone,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  Upload,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import type { SiteData } from './InstituteSite';
+import { dateText } from '../../utils/settingsView';
+
+export type NgoPageId =
+  | 'home'
+  | 'about'
+  | 'projects'
+  | 'impact'
+  | 'free-education'
+  | 'scholarship'
+  | 'become-member'
+  | 'volunteer'
+  | 'apply-job'
+  | 'gallery'
+  | 'notices'
+  | 'contact'
+  | 'privacy'
+  | 'terms';
+
+export interface NgoVerifiedStats {
+  approvedScholarships: number;
+  approvedFreeEducation: number;
+  approvedJobs: number;
+  approvedMembers: number;
+  verifiedVolunteers: number;
+  publishedNotices: number;
+}
+
+export interface NgoSubPageProps {
+  page: Exclude<NgoPageId, 'home'>;
+  data: SiteData;
+  name: string;
+  tagline: string;
+  aboutText: string;
+  missionText: string;
+  visionText: string;
+  contactEmail: string;
+  contactPhone: string;
+  whatsappRaw: string;
+  address: string;
+  siteSlug?: string;
+  mediaUrl: (id: string) => string;
+  applyScholarshipHref: string;
+  applyFreeEducationHref: string;
+  applyJobHref: string;
+  becomeMemberHref: string;
+  volunteerPortalHref: string;
+  applyTargetProps: Record<string, string>;
+  projects: Array<{ id: string; title: string; description: string; imageId?: string; linkUrl?: string }>;
+  staffMembers: Array<{ id: string; name: string; role?: string; imageId?: string }>;
+  impactMetrics: Array<{ value: string; label: string }>;
+  verifiedStats: NgoVerifiedStats | null;
+  onNavigatePage: (page: NgoPageId) => void;
+  onOpenLightbox: (index: number) => void;
+}
+
+const PageHeroBanner: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  highlight?: string;
+  subtitle: string;
+  badgeText?: string;
+}> = ({ icon, title, highlight, subtitle, badgeText }) => (
+  <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#1E1B4B] via-[#1D4ED8] to-[#15803D] p-6 text-white shadow-md sm:p-8">
+    <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+      <div className="flex items-start gap-4">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15 text-amber-300 shadow-xs">
+          {icon}
+        </span>
+        <div>
+          <h1 className="text-2xl font-black leading-tight sm:text-3xl">
+            {title} {highlight && <span className="text-[#FACC15]">{highlight}</span>}
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-blue-100">{subtitle}</p>
+        </div>
+      </div>
+      {badgeText && (
+        <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-[#FACC15] px-4 py-1.5 text-xs font-black uppercase tracking-wide text-[#1E1B4B] shadow-sm">
+          <Sparkles className="h-3.5 w-3.5" /> {badgeText}
+        </span>
+      )}
+    </div>
+  </section>
+);
+
+const FourStepStrip: React.FC<{
+  title: string;
+  steps: Array<{ num: string; label: string; icon: React.ReactNode }>;
+  ctaLabel: string;
+  ctaHref: string;
+  ctaTargetProps?: Record<string, string>;
+}> = ({ title, steps, ctaLabel, ctaHref, ctaTargetProps = {} }) => (
+  <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:grid-cols-12">
+    <div className="lg:col-span-8">
+      <span className="inline-block rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">{title}</span>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {steps.map((s) => (
+          <div key={s.num} className="flex flex-col items-center rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-center">
+            <span className="rounded-full bg-[#15803D] px-2 py-0.5 text-[10px] font-black text-white">{s.num}</span>
+            <span className="mt-2 text-[#15803D]">{s.icon}</span>
+            <p className="mt-1.5 text-xs font-bold leading-snug text-[#1E1B4B]">{s.label}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+    <div className="flex justify-center lg:col-span-4 lg:justify-end">
+      <a
+        href={ctaHref}
+        {...ctaTargetProps}
+        className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-6 py-3.5 text-sm font-black text-[#FACC15] shadow-md transition hover:brightness-110"
+      >
+        {ctaLabel} <ArrowRight className="h-4 w-4 text-white" />
+      </a>
+    </div>
+  </div>
+);
+
+export const NgoSubPages: React.FC<NgoSubPageProps> = ({
+  page,
+  data,
+  name,
+  tagline,
+  aboutText,
+  missionText,
+  visionText,
+  contactEmail,
+  contactPhone,
+  whatsappRaw,
+  address,
+  siteSlug,
+  mediaUrl,
+  applyScholarshipHref,
+  applyFreeEducationHref,
+  applyJobHref,
+  becomeMemberHref,
+  volunteerPortalHref,
+  applyTargetProps,
+  projects,
+  staffMembers,
+  impactMetrics,
+  verifiedStats,
+  onNavigatePage,
+  onOpenLightbox,
+}) => {
+  // Contact Us form state (wired to POST /api/ngo/:username/contact)
+  const [contactForm, setContactForm] = useState({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
+  const [contactBusy, setContactBusy] = useState(false);
+  const [contactResult, setContactResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  // Certificate verify state (wired to GET /api/ngo/certificates/verify/:code)
+  const [certCode, setCertCode] = useState('');
+  const [certBusy, setCertBusy] = useState(false);
+  const [certResult, setCertResult] = useState<{ valid: boolean; message?: string; certificate?: Record<string, string> } | null>(null);
+
+  const handleContactSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!siteSlug) {
+      setContactResult({ ok: false, text: 'Contact form submissions are enabled on the live published website.' });
+      return;
+    }
+    setContactBusy(true);
+    setContactResult(null);
+    try {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/contact`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(contactForm),
+      });
+      const body = (await res.json()) as { enquiryId?: string; message?: string; error?: string };
+      if (!res.ok) throw new Error(body.error || 'Could not submit enquiry.');
+      setContactResult({ ok: true, text: `${body.message || 'Enquiry submitted!'} Reference: ${body.enquiryId ?? ''}` });
+      setContactForm({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
+    } catch (caught) {
+      setContactResult({ ok: false, text: caught instanceof Error ? caught.message : 'Could not submit enquiry.' });
+    } finally {
+      setContactBusy(false);
+    }
+  };
+
+  const handleCertVerify = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const cleaned = certCode.trim().toUpperCase();
+    if (!cleaned) return;
+    setCertBusy(true);
+    setCertResult(null);
+    try {
+      const res = await fetch(`/api/ngo/certificates/verify/${encodeURIComponent(cleaned)}`);
+      const body = (await res.json()) as { valid?: boolean; error?: string; certificate?: Record<string, string> };
+      if (!res.ok || !body.valid) {
+        setCertResult({ valid: false, message: body.error || 'Certificate code not found.' });
+      } else {
+        setCertResult({ valid: true, certificate: body.certificate });
+      }
+    } catch {
+      setCertResult({ valid: false, message: 'Unable to verify certificate right now.' });
+    } finally {
+      setCertBusy(false);
+    }
+  };
+
+  // =========================================================================
+  // ABOUT US
+  // =========================================================================
+  if (page === 'about') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<Building2 className="h-7 w-7" />}
+          title="About"
+          highlight={name}
+          subtitle={tagline}
+          badgeText="Registered Social Welfare Foundation"
+        />
+        <div className="grid gap-5 lg:grid-cols-12">
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-7">
+            <h2 className="text-xl font-black text-[#240B52]">Who We Are</h2>
+            <p className="whitespace-pre-wrap text-sm leading-7 text-slate-700">
+              {aboutText || `${name} is dedicated to education, scholarships, women empowerment, child welfare, skill development, and inclusive community upliftment.`}
+            </p>
+            <div className="grid gap-4 pt-2 sm:grid-cols-2">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                <h3 className="flex items-center gap-2 text-sm font-black text-[#14532D]"><Target className="h-4 w-4 text-[#15803D]" /> Our Mission</h3>
+                <p className="mt-1.5 text-xs leading-6 text-slate-700">{missionText}</p>
+              </div>
+              <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4">
+                <h3 className="flex items-center gap-2 text-sm font-black text-[#2E1065]"><Sparkles className="h-4 w-4 text-[#5B21B6]" /> Our Vision</h3>
+                <p className="mt-1.5 text-xs leading-6 text-slate-700">
+                  {visionText || 'An equitable society where every deserving student and family has access to quality education, livelihood skills, and dignity.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
+            <h2 className="text-lg font-black text-[#240B52]">Registration &amp; Governance</h2>
+            <dl className="divide-y divide-slate-100 text-xs">
+              <div className="py-2.5"><dt className="font-semibold text-slate-500">Organization Name</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{name}</dd></div>
+              {data.institute?.registrationNumber && (
+                <div className="py-2.5"><dt className="font-semibold text-slate-500">Registration Code</dt><dd className="mt-0.5 font-mono font-bold text-[#15803D]">{data.institute.registrationNumber}</dd></div>
+              )}
+              {data.institute?.affiliation && (
+                <div className="py-2.5"><dt className="font-semibold text-slate-500">Recognition / Affiliation</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{data.institute.affiliation}</dd></div>
+              )}
+              {data.institute?.head && (
+                <div className="py-2.5"><dt className="font-semibold text-slate-500">{data.institute.head.designation || 'Director / Head'}</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{data.institute.head.name}</dd></div>
+              )}
+              {address && (
+                <div className="py-2.5"><dt className="font-semibold text-slate-500">Registered Office</dt><dd className="mt-0.5 text-slate-700">{address}</dd></div>
+              )}
+            </dl>
+          </div>
+        </div>
+
+        {staffMembers.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="text-lg font-black text-[#240B52]">Leadership, Staff &amp; Committee Members</h2>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+              {staffMembers.map((m) => (
+                <div key={m.id} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  {m.imageId ? (
+                    <img src={mediaUrl(m.imageId)} alt={m.name} className="h-12 w-12 rounded-full object-cover" />
+                  ) : (
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-purple-100 text-xs font-black text-[#3B1E8C]">
+                      {m.name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-[#1E1B4B]">{m.name}</p>
+                    {m.role && <p className="truncate text-xs text-slate-500">{m.role}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // OUR PROJECTS
+  // =========================================================================
+  if (page === 'projects') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<BookOpen className="h-7 w-7" />}
+          title="Our Major"
+          highlight="Projects"
+          subtitle="Structured education, scholarship, women empowerment, health, and rural livelihood initiatives managed transparently."
+        />
+        {projects.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {projects.map((proj) => (
+              <article key={proj.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:shadow-md">
+                {proj.imageId && (
+                  <img src={mediaUrl(proj.imageId)} alt={proj.title} className="aspect-[16/9] w-full object-cover" />
+                )}
+                <div className="flex flex-1 flex-col justify-between p-5">
+                  <div>
+                    <h2 className="text-base font-black text-[#1E1B4B]">{proj.title}</h2>
+                    <p className="mt-2 text-xs leading-6 text-slate-600">{proj.description || 'Community welfare and educational support initiative.'}</p>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                    {proj.linkUrl ? (
+                      <a href={proj.linkUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-extrabold text-[#15803D] hover:underline">
+                        Learn More <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    ) : (
+                      <button type="button" onClick={() => onNavigatePage('contact')} className="inline-flex items-center gap-1 text-xs font-extrabold text-[#5B21B6] hover:underline">
+                        Enquire About Project <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
+            Organization projects configured in Website Management will appear here automatically.
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // OUR IMPACT
+  // =========================================================================
+  if (page === 'impact') {
+    const liveCards = [
+      { label: 'Approved Scholarships', value: verifiedStats?.approvedScholarships ?? 0, tone: 'text-[#15803D]' },
+      { label: 'Free Education Beneficiaries', value: verifiedStats?.approvedFreeEducation ?? 0, tone: 'text-[#1D4ED8]' },
+      { label: 'Verified Volunteers', value: verifiedStats?.verifiedVolunteers ?? 0, tone: 'text-[#5B21B6]' },
+      { label: 'Approved Members', value: verifiedStats?.approvedMembers ?? 0, tone: 'text-purple-700' },
+      { label: 'Job / Skill Placements', value: verifiedStats?.approvedJobs ?? 0, tone: 'text-sky-700' },
+      { label: 'Published Circulars', value: verifiedStats?.publishedNotices ?? data.notices.length, tone: 'text-amber-700' },
+    ];
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<BarChart3 className="h-7 w-7" />}
+          title="Our Social"
+          highlight="Impact"
+          subtitle="Verified live portal statistics and approved foundation impact highlights."
+          badgeText="Transparent Reporting"
+        />
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <h2 className="text-lg font-black text-[#240B52]">Live Verified Portal Statistics</h2>
+          <p className="mt-1 text-xs text-slate-500">Directly computed from verified database records for {name}.</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {liveCards.map((c) => (
+              <div key={c.label} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <p className="text-xs font-bold text-slate-500">{c.label}</p>
+                <p className={`mt-1 text-2xl font-black ${c.tone}`}>{c.value.toLocaleString('en-IN')}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+        {impactMetrics.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="text-lg font-black text-[#240B52]">Approved Organization Impact Highlights</h2>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {impactMetrics.map((m, idx) => (
+                <div key={`${m.label}-${idx}`} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-center">
+                  <p className="text-2xl font-black text-[#14532D]">{m.value}</p>
+                  <p className="mt-1 text-xs font-bold text-slate-700">{m.label}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // FREE EDUCATION PROGRAMME (Reference-faithful layout)
+  // =========================================================================
+  if (page === 'free-education') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<BookOpen className="h-7 w-7" />}
+          title="Free Education"
+          highlight="Programme"
+          subtitle="Quality education for every child, especially for the underprivileged, so that no child is left behind."
+          badgeText="Education for All"
+        />
+
+        {/* Middle 3-column grid: About | Programme Benefits | Programme Highlights */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <span className="inline-block rounded-full bg-[#2E1065] px-4 py-1 text-xs font-extrabold text-white">About Free Education Programme</span>
+            <p className="mt-3 text-sm leading-6 text-slate-700">
+              A flagship initiative of <strong>{name}</strong> to provide completely free and quality education to economically weaker, rural, and underprivileged children across India.
+            </p>
+            <p className="mt-2 rounded-lg bg-emerald-50 p-2.5 text-xs font-bold text-[#14532D]">
+              Application Fee: ₹0 (100% Free via Student Login)
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs lg:col-span-4">
+            <h2 className="flex items-center gap-2 text-base font-black text-[#1E1B4B]">
+              <Award className="h-5 w-5 text-[#15803D]" /> Programme Benefits
+            </h2>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              {[
+                { title: 'Free Study Material', icon: <BookOpen className="h-5 w-5 text-[#15803D]" /> },
+                { title: 'Free Online Classes', icon: <GraduationCap className="h-5 w-5 text-[#15803D]" /> },
+                { title: 'Expert Guidance & Mentoring', icon: <Users className="h-5 w-5 text-[#15803D]" /> },
+                { title: 'Exam Preparation Support', icon: <FileText className="h-5 w-5 text-[#15803D]" /> },
+              ].map((b) => (
+                <div key={b.title} className="flex flex-col items-center rounded-xl border border-emerald-200 bg-white p-3 text-center shadow-2xs">
+                  {b.icon}
+                  <p className="mt-1.5 text-xs font-bold text-[#1E1B4B]">{b.title}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <span className="inline-block rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">Programme Highlights</span>
+            <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
+              {[
+                '100% Free Education',
+                'For Underprivileged and Needy Students',
+                'Online and Offline Learning Support',
+                'Academic & Competitive Exam Guidance',
+                'Digital Learning & E-Resources',
+                'Focus on Rural and Government School Students',
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        {/* Who Can Apply + How to Enroll */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <span className="inline-block rounded-full bg-[#2E1065] px-4 py-1 text-xs font-extrabold text-white">Who Can Apply?</span>
+            <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
+              {[
+                'Students from Class 1 to 12',
+                'Economically weaker section (EWS)',
+                'Orphan / Single-parent children',
+                'Children from rural and underserved areas',
+                'Any deserving student who needs support',
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="lg:col-span-8">
+            <FourStepStrip
+              title="How to Enroll?"
+              steps={[
+                { num: '01', label: 'Register / Student Login', icon: <UserPlus className="h-5 w-5" /> },
+                { num: '02', label: 'Fill Application', icon: <FileText className="h-5 w-5" /> },
+                { num: '03', label: 'Upload Required Documents', icon: <Upload className="h-5 w-5" /> },
+                { num: '04', label: 'Get Confirmation', icon: <CheckCircle2 className="h-5 w-5" /> },
+              ]}
+              ctaLabel="Apply for Free Education Now"
+              ctaHref={applyFreeEducationHref}
+              ctaTargetProps={applyTargetProps}
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // SCHOLARSHIP PROGRAMME
+  // =========================================================================
+  if (page === 'scholarship') {
+    const scholarshipExams = data.examinations.filter((e) => e.section === 'scholarships');
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<GraduationCap className="h-7 w-7" />}
+          title="Scholarship"
+          highlight="Programme"
+          subtitle="Merit and need-based scholarships empowering deserving students to pursue higher education without financial barriers."
+          badgeText="Zero Application Fee (₹0)"
+        />
+        <div className="grid gap-4 md:grid-cols-3">
+          {[
+            { title: 'Merit-Based Support', desc: 'Awards for top academic performers across school and college streams.' },
+            { title: 'Need-Based Financial Aid', desc: 'Tuition, book, and examination support for EWS and rural students.' },
+            { title: 'Girl Child Education Grant', desc: 'Dedicated scholarships encouraging higher studies for girls.' },
+          ].map((c) => (
+            <div key={c.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <GraduationCap className="h-6 w-6 text-[#15803D]" />
+              <h2 className="mt-2 text-base font-black text-[#1E1B4B]">{c.title}</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-600">{c.desc}</p>
+            </div>
+          ))}
+        </div>
+        {scholarshipExams.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h2 className="text-base font-black text-[#240B52]">Active Scholarship Examinations</h2>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              {scholarshipExams.map((e) => (
+                <article key={e.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+                  <div>
+                    <p className="text-xs font-bold text-[#5B21B6]">{e.code}</p>
+                    <h3 className="text-sm font-extrabold text-[#1E1B4B]">{e.title}</h3>
+                    <p className="text-xs text-slate-500">Closes: {dateText(e.applicationCloses)}</p>
+                  </div>
+                  <a href={applyScholarshipHref} {...applyTargetProps} className="rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#C2410C]">
+                    Apply Now
+                  </a>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+        <FourStepStrip
+          title="How to Apply for Scholarship?"
+          steps={[
+            { num: '01', label: 'Student Login / Register', icon: <UserPlus className="h-5 w-5" /> },
+            { num: '02', label: 'Complete Student Profile', icon: <FileText className="h-5 w-5" /> },
+            { num: '03', label: 'Upload Marksheet & ID', icon: <Upload className="h-5 w-5" /> },
+            { num: '04', label: 'Track Approval Status', icon: <CheckCircle2 className="h-5 w-5" /> },
+          ]}
+          ctaLabel="Apply for Scholarship Now"
+          ctaHref={applyScholarshipHref}
+          ctaTargetProps={applyTargetProps}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // BECOME A MEMBER (Reference-faithful layout)
+  // =========================================================================
+  if (page === 'become-member') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<UserPlus className="h-7 w-7" />}
+          title="Become a"
+          highlight="Member"
+          subtitle={`Join ${name} and be a part of our mission to Educate, Empower and Uplift Society.`}
+          badgeText="Join Our Mission"
+        />
+        <div className="grid gap-4 lg:grid-cols-12">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <span className="inline-block rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">Why Become a Member?</span>
+            <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
+              {[
+                'Be part of a trusted and registered NGO',
+                'Contribute to education and social welfare',
+                'Participate in projects, events and campaigns',
+                'Get exclusive updates and opportunities',
+                'Receive an official Membership Certificate',
+                'Build your social impact and leadership profile',
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs lg:col-span-4">
+            <h2 className="text-base font-black text-[#1E1B4B]">Membership Categories</h2>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              {[
+                { name: 'General Member', desc: 'For individuals who support our mission.', tone: 'text-blue-700 border-blue-200' },
+                { name: 'Student Member', desc: 'For school and college students.', tone: 'text-emerald-700 border-emerald-200' },
+                { name: 'Professional Member', desc: 'For educators, professionals and experts.', tone: 'text-purple-700 border-purple-200' },
+                { name: 'Institutional Member', desc: 'For schools, colleges, NGOs and organizations.', tone: 'text-amber-700 border-amber-200' },
+              ].map((cat) => (
+                <div key={cat.name} className={`rounded-xl border bg-white p-3 text-center shadow-2xs ${cat.tone}`}>
+                  <Users className="mx-auto h-5 w-5" />
+                  <p className="mt-1.5 text-xs font-extrabold text-[#1E1B4B]">{cat.name}</p>
+                  <p className="mt-1 text-[11px] leading-4 text-slate-600">{cat.desc}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <span className="inline-block rounded-full bg-[#2E1065] px-4 py-1 text-xs font-extrabold text-white">Member Benefits</span>
+            <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
+              {[
+                'Official Membership ID & Certificate',
+                'Participation in NGO Projects',
+                'Volunteer & Leadership Opportunities',
+                'Priority for Training & Skill Programmes',
+                'Access to Exclusive Learning Resources',
+                'Recognition for Your Contributions',
+              ].map((item) => (
+                <li key={item} className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <FourStepStrip
+          title="How to Become a Member?"
+          steps={[
+            { num: '01', label: 'Register / Create Account', icon: <UserPlus className="h-5 w-5" /> },
+            { num: '02', label: 'Fill Membership Form', icon: <FileText className="h-5 w-5" /> },
+            { num: '03', label: 'Upload Required Documents', icon: <Upload className="h-5 w-5" /> },
+            { num: '04', label: 'Get Membership ID & Certificate', icon: <Award className="h-5 w-5" /> },
+          ]}
+          ctaLabel="Become a Member Now"
+          ctaHref={becomeMemberHref}
+          ctaTargetProps={applyTargetProps}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VOLUNTEER (Links directly to the SEPARATE Volunteer Portal)
+  // =========================================================================
+  if (page === 'volunteer') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<HeartHandshake className="h-7 w-7" />}
+          title="Volunteer"
+          highlight="With Us"
+          subtitle="Contribute your time, skills, and compassion to education drives, health camps, and rural outreach."
+          badgeText="Dedicated Volunteer Portal"
+        />
+        <div className="grid gap-4 md:grid-cols-3">
+          {[
+            { title: 'Teaching & Mentoring', desc: 'Guide underprivileged students in foundational literacy, math, science, and exam prep.' },
+            { title: 'Community Health & Camps', desc: 'Coordinate awareness drives, nutrition support, and local outreach camps.' },
+            { title: 'Digital & Event Operations', desc: 'Support field coordination, documentation, and social impact reporting.' },
+          ].map((c) => (
+            <div key={c.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <HeartHandshake className="h-6 w-6 text-[#15803D]" />
+              <h2 className="mt-2 text-base font-black text-[#1E1B4B]">{c.title}</h2>
+              <p className="mt-1 text-xs leading-5 text-slate-600">{c.desc}</p>
+            </div>
+          ))}
+        </div>
+        <FourStepStrip
+          title="Volunteer Onboarding (Separate from Student Login)"
+          steps={[
+            { num: '01', label: 'Open Volunteer Portal', icon: <UserPlus className="h-5 w-5" /> },
+            { num: '02', label: 'Add Skills & Availability', icon: <FileText className="h-5 w-5" /> },
+            { num: '03', label: 'Receive Project Assignments', icon: <Briefcase className="h-5 w-5" /> },
+            { num: '04', label: 'Earn Verified Certificates', icon: <Award className="h-5 w-5" /> },
+          ]}
+          ctaLabel="Open Volunteer Portal"
+          ctaHref={volunteerPortalHref}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // APPLY FOR JOB
+  // =========================================================================
+  if (page === 'apply-job') {
+    const recruitmentExams = data.examinations.filter((e) => e.section === 'recruitment');
+    const recruitmentListings = data.listings.filter((l) => l.type === 'teacher_recruitment');
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<Briefcase className="h-7 w-7" />}
+          title="Apply for"
+          highlight="Job & Recruitment"
+          subtitle="Explore educator, coordinator, and skill-based career openings published by our organization."
+          badgeText="Direct Student Portal Application"
+        />
+        <div className="grid gap-4 md:grid-cols-2">
+          {recruitmentExams.map((e) => (
+            <article key={e.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <p className="text-xs font-bold text-[#0284C7]">{e.code} · {e.mode}</p>
+              <h2 className="mt-1 text-base font-black text-[#1E1B4B]">{e.title}</h2>
+              <p className="mt-1 text-xs text-slate-500">Closes: {dateText(e.applicationCloses)}</p>
+              <a href={applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
+                Apply Online <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            </article>
+          ))}
+          {recruitmentListings.map((l) => (
+            <article key={l.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <h2 className="text-base font-black text-[#1E1B4B]">{l.title}</h2>
+              <p className="mt-1 text-xs text-slate-600">{l.description}</p>
+              {l.eligibility && <p className="mt-1 text-xs text-slate-500"><strong>Eligibility:</strong> {l.eligibility}</p>}
+              <a href={l.applyUrl || applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
+                Apply Online <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            </article>
+          ))}
+        </div>
+        <FourStepStrip
+          title="Submit a General Job Application"
+          steps={[
+            { num: '01', label: 'Sign In as Student', icon: <UserPlus className="h-5 w-5" /> },
+            { num: '02', label: 'Upload Resume / CV', icon: <Upload className="h-5 w-5" /> },
+            { num: '03', label: 'Submit Job Application', icon: <Briefcase className="h-5 w-5" /> },
+            { num: '04', label: 'Track Review Updates', icon: <CheckCircle2 className="h-5 w-5" /> },
+          ]}
+          ctaLabel="Apply for Job Now"
+          ctaHref={applyJobHref}
+          ctaTargetProps={applyTargetProps}
+        />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // GALLERY
+  // =========================================================================
+  if (page === 'gallery') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<ImageIcon className="h-7 w-7" />}
+          title="Photo"
+          highlight="Gallery"
+          subtitle="Field moments, educational drives, scholarship ceremonies, and community initiatives."
+        />
+        {data.media.gallery.length > 0 ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {data.media.gallery.map((id, idx) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onOpenLightbox(idx)}
+                className="group overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs"
+              >
+                <img src={mediaUrl(id)} alt={`${name} gallery ${idx + 1}`} loading="lazy" className="aspect-[4/3] w-full object-cover transition group-hover:scale-105" />
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
+            Organization photos uploaded in Website Management will appear here.
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // NOTICES
+  // =========================================================================
+  if (page === 'notices') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<Megaphone className="h-7 w-7" />}
+          title="Official Notices &"
+          highlight="Circulars"
+          subtitle="Published announcements, scholarship schedules, recruitment circulars, and event updates."
+        />
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          {data.notices.length > 0 ? (
+            <ul className="divide-y divide-slate-100">
+              {data.notices.map((n) => (
+                <li key={n.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3.5 first:pt-0 last:pb-0">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#1E1B4B]">{n.title}</h2>
+                    {n.body && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{n.body}</p>}
+                    {n.linkUrl && (
+                      <a href={n.linkUrl} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-xs font-bold text-[#15803D] hover:underline">
+                        View Notice Document <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500">{dateText(n.publishedAt)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-6 text-center text-sm text-slate-500">No notices published yet.</p>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // CONTACT US (Reference-faithful layout + Live POST /api/ngo/:username/contact)
+  // =========================================================================
+  if (page === 'contact') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<Mail className="h-7 w-7" />}
+          title="Contact"
+          highlight="Us"
+          subtitle="We would love to hear from you. Reach out for support, partnership, scholarship, membership, volunteering, or general enquiries."
+        />
+
+        {/* Top 3 Info Cards */}
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">
+              <Phone className="h-3.5 w-3.5" /> Get in Touch
+            </span>
+            <ul className="mt-3.5 space-y-2 text-xs text-slate-700">
+              {contactPhone && <li className="flex items-center gap-2 font-bold"><Phone className="h-4 w-4 text-[#5B21B6]" /> {contactPhone}</li>}
+              {contactEmail && <li className="flex items-center gap-2 font-bold"><Mail className="h-4 w-4 text-[#5B21B6]" /> {contactEmail}</li>}
+              {data.institute?.website && <li className="flex items-center gap-2"><Globe className="h-4 w-4 text-[#5B21B6]" /> {data.institute.website}</li>}
+              <li className="text-slate-500"><strong>Office Hours:</strong> Mon – Sat, 10:00 AM – 6:00 PM (Sunday Closed)</li>
+            </ul>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">
+              <MapPin className="h-3.5 w-3.5" /> Registered Office
+            </span>
+            <p className="mt-3.5 text-sm font-extrabold text-[#1E1B4B]">{name}</p>
+            <p className="mt-1 text-xs leading-6 text-slate-600">{address || 'Address managed from the organization profile.'}</p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">
+              <HelpCircle className="h-3.5 w-3.5" /> Why Contact Us?
+            </span>
+            <ul className="mt-3 space-y-1.5 text-xs text-slate-700">
+              <li><strong>Scholarship Help:</strong> Guidance on eligibility and verification.</li>
+              <li><strong>Job Enquiry:</strong> Career &amp; skill development programs.</li>
+              <li><strong>Membership Support:</strong> Joining and member certificates.</li>
+              <li><strong>Volunteer Registration:</strong> Field projects &amp; outreach drives.</li>
+            </ul>
+          </div>
+        </div>
+
+        {/* Middle Row: Send Us a Message + Location Card */}
+        <div className="grid gap-5 lg:grid-cols-12">
+          <form onSubmit={(e) => void handleContactSubmit(e)} className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">
+              <Send className="h-3.5 w-3.5" /> Send Us a Message
+            </span>
+            {contactResult && (
+              <div role={contactResult.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-xs font-bold ${contactResult.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+                {contactResult.text}
+              </div>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-bold text-slate-700">
+                Full Name *
+                <input required minLength={2} maxLength={160} value={contactForm.fullName} onChange={(e) => setContactForm((f) => ({ ...f, fullName: e.target.value }))} placeholder="Enter your full name" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Mobile Number *
+                <input required value={contactForm.mobile} onChange={(e) => setContactForm((f) => ({ ...f, mobile: e.target.value }))} placeholder="Enter 10-digit mobile number" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Email Address *
+                <input required type="email" value={contactForm.email} onChange={(e) => setContactForm((f) => ({ ...f, email: e.target.value }))} placeholder="Enter your email address" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Subject *
+                <select value={contactForm.subject} onChange={(e) => setContactForm((f) => ({ ...f, subject: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+                  <option value="Scholarship Help">Scholarship Help</option>
+                  <option value="Free Education Enquiry">Free Education Enquiry</option>
+                  <option value="Job Enquiry">Job Enquiry</option>
+                  <option value="Membership Support">Membership Support</option>
+                  <option value="Volunteer Registration">Volunteer Registration</option>
+                  <option value="General NGO Information">General NGO Information</option>
+                </select>
+              </label>
+            </div>
+            <label className="block text-xs font-bold text-slate-700">
+              Message *
+              <textarea required minLength={5} maxLength={2000} rows={4} value={contactForm.message} onChange={(e) => setContactForm((f) => ({ ...f, message: e.target.value }))} placeholder="Type your message here…" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            </label>
+            <button type="submit" disabled={contactBusy} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] to-[#6D28D9] px-6 py-2.5 text-sm font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-60">
+              <Send className="h-4 w-4" /> {contactBusy ? 'Sending…' : 'Send Message'}
+            </button>
+          </form>
+
+          <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">
+                <MapPin className="h-3.5 w-3.5" /> Office Location
+              </span>
+              <p className="mt-3 text-base font-black text-[#1E1B4B]">{name}</p>
+              <p className="mt-1 text-xs leading-6 text-slate-600">{address || 'Registered office address is displayed here once configured.'}</p>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {address && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#166534]"
+                >
+                  <MapPin className="h-4 w-4" /> Visit Our Office
+                </a>
+              )}
+              {whatsappRaw && (
+                <a
+                  href={`https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#22C55E] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#16A34A]"
+                >
+                  <MessageCircle className="h-4 w-4" /> WhatsApp Support
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // PRIVACY POLICY
+  // =========================================================================
+  if (page === 'privacy') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<ShieldCheck className="h-7 w-7" />}
+          title="Privacy"
+          highlight="Policy"
+          subtitle={`How ${name} and ELTNOY Technology Pvt Ltd protect applicant, student, member, and volunteer data.`}
+        />
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-7 text-slate-700 shadow-xs">
+          <h2 className="text-lg font-black text-[#240B52]">1. Data Collection &amp; Purpose</h2>
+          <p>We collect only the personal, academic, and contact information voluntarily submitted by students, volunteers, members, and enquiry senders to process scholarships, free education enrollments, volunteer onboarding, and official certificates.</p>
+          <h2 className="text-lg font-black text-[#240B52]">2. Private Document Storage &amp; Access Control</h2>
+          <p>Uploaded identity proofs, marksheets, and supporting documents are stored in private, non-public object storage with authenticated owner-only access. Passwords are stored exclusively as salted bcrypt hashes.</p>
+          <h2 className="text-lg font-black text-[#240B52]">3. Contact for Privacy Requests</h2>
+          <p>For data access, correction, or deletion inquiries, contact {contactEmail || 'our organization support desk'}.</p>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // TERMS & REFUND POLICY + CERTIFICATE VERIFICATION
+  // =========================================================================
+  return (
+    <div className="space-y-5">
+      <PageHeroBanner
+        icon={<FileText className="h-7 w-7" />}
+        title="Terms &"
+        highlight="Refund Policy"
+        subtitle={`Official terms of use, fee & refund policy, and live certificate verification for ${name}.`}
+      />
+      <div className="grid gap-5 lg:grid-cols-12">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-7 text-slate-700 shadow-xs lg:col-span-7">
+          <h2 className="text-lg font-black text-[#240B52]">Terms &amp; Conditions</h2>
+          <p>All notices, scholarship criteria, free education enrollments, and recruitment listings published on this website are administered by {name}. Applicants must provide accurate information and authentic supporting documents.</p>
+          <h2 className="text-lg font-black text-[#240B52]">Fee &amp; Refund Policy</h2>
+          <p>Scholarship, Free Education, and Job applications carry zero automatic portal fee (₹0). For any paid examination or optional membership fee paid via verified UPI QR directly to the organization, refund requests are governed by the organization&apos;s published notice terms and verified against the UTR transaction reference.</p>
+        </div>
+
+        <form onSubmit={(e) => void handleCertVerify(e)} className="space-y-3.5 rounded-2xl border border-purple-200 bg-white p-6 shadow-xs lg:col-span-5">
+          <h2 className="flex items-center gap-2 text-base font-black text-[#240B52]">
+            <Search className="h-5 w-5 text-[#15803D]" /> Verify NGO Certificate
+          </h2>
+          <p className="text-xs text-slate-500">Enter a certificate code (e.g. CERT-2026-XXXXXX) to confirm authenticity.</p>
+          <input
+            required
+            value={certCode}
+            onChange={(e) => setCertCode(e.target.value)}
+            placeholder="CERT-2026-XXXXXX"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm uppercase"
+          />
+          <button type="submit" disabled={certBusy} className="w-full rounded-xl bg-[#15803D] py-2.5 text-xs font-extrabold text-white hover:bg-[#166534] disabled:opacity-60">
+            {certBusy ? 'Verifying…' : 'Verify Certificate'}
+          </button>
+          {certResult && (
+            <div role="status" className={`rounded-xl border p-3 text-xs ${certResult.valid ? 'border-emerald-200 bg-emerald-50 text-emerald-950' : 'border-rose-200 bg-rose-50 text-rose-800'}`}>
+              {certResult.valid && certResult.certificate ? (
+                <div className="space-y-1">
+                  <p className="font-extrabold text-[#14532D]">Valid Certificate Verified</p>
+                  <p><strong>Title:</strong> {certResult.certificate.title}</p>
+                  <p><strong>Type:</strong> {certResult.certificate.certificateType}</p>
+                  <p><strong>Issued By:</strong> {certResult.certificate.instituteName}</p>
+                  <p><strong>Issued On:</strong> {dateText(certResult.certificate.issuedAt)}</p>
+                </div>
+              ) : (
+                <p className="font-bold">{certResult.message}</p>
+              )}
+            </div>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+};

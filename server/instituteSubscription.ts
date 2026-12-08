@@ -1922,7 +1922,7 @@ export function createInstituteSubscriptionRouter(
 
   // Hard RBAC guard: institutes must NEVER modify Super Admin UPI ID or QR configuration.
   router.put('/center/payment-config', ...CENTER, route(async (request, response) => {
-    await recordRefusedAuditEvent(database as Parameters<typeof recordRefusedAuditEvent>[0], {
+    await recordRefusedAuditEvent(database, {
       action: 'subscription.settings_updated',
       actor: auditActor(request),
       outcome: 'denied',

@@ -54,6 +54,7 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'checkin.recorded': { category: 'exam', resourceType: 'center_checkin', retention: 'governance', metadata: { status: 'string', exam_code: 'string' } },
   // Institutions (A-01 and the Institute workspace)
   'institution.status_changed': { category: 'organization', resourceType: 'institution', retention: 'governance', metadata: { previous_status: 'string', new_status: 'string', reason_text: 'string' }, required: ['new_status'] },
+  'institution.changes_requested': { category: 'review', resourceType: 'institution', retention: 'governance', metadata: { affected_count: 'integer' }, required: ['affected_count'] },
   'institution.resubmitted': { category: 'organization', resourceType: 'institution', retention: 'governance', metadata: {} },
   'institution.form_submitted': { category: 'organization', resourceType: 'institute_form', retention: 'governance', metadata: { form_type: 'string' } },
   'institution.form_decided': { category: 'review', resourceType: 'institute_form', retention: 'governance', metadata: { decision: 'string' }, required: ['decision'] },
@@ -199,6 +200,13 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'form_coupon.revoked': { category: 'finance', resourceType: 'form_fee_coupon', retention: 'financial', metadata: { coupon_code: 'string' }, required: ['coupon_code'] },
   'institute_website.domain_changed': { category: 'organization', resourceType: 'institute_website', retention: 'financial', metadata: { custom_domain: 'string', new_status: 'string' }, required: ['new_status'] },
   'institute_website.branding_changed': { category: 'finance', resourceType: 'institute_website', retention: 'financial', metadata: { branding_removed: 'boolean', new_status: 'string', fee_paise: 'integer' }, required: ['new_status'] },
+  // NGO Portal Phase 1 (server/ngoPortal.ts): statuses, codes, and categories only — no PII.
+  'ngo_application.status_changed': { category: 'review', resourceType: 'ngo_program_application', retention: 'governance', metadata: { application_code: 'string', program_type: 'string', previous_status: 'string', new_status: 'string' }, required: ['new_status'] },
+  'ngo_student.verification_changed': { category: 'review', resourceType: 'student_profile', retention: 'governance', metadata: { student_code: 'string', new_status: 'string' }, required: ['new_status'] },
+  'ngo_volunteer.verification_changed': { category: 'review', resourceType: 'volunteer_profile', retention: 'governance', metadata: { volunteer_code: 'string', new_status: 'string' }, required: ['new_status'] },
+  'ngo_volunteer.assignment_created': { category: 'operations', resourceType: 'ngo_volunteer_assignment', retention: 'operational', metadata: { volunteer_code: 'string', status: 'string' }, required: ['status'] },
+  'ngo_certificate.issued': { category: 'review', resourceType: 'ngo_certificate', retention: 'governance', metadata: { certificate_code: 'string', certificate_type: 'string', recipient_role: 'string' }, required: ['certificate_code', 'certificate_type'] },
+  'ngo_notification.sent': { category: 'operations', resourceType: 'ngo_notification', retention: 'operational', metadata: { category: 'string' }, required: ['category'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;
@@ -308,6 +316,8 @@ export const AUDIT_INSERT_SQL = `INSERT INTO audit_events
 
 /** Anything with a text query method: a pg PoolClient, or the narrower clients some modules type. */
 type QueryClient = { query(text: string, values?: unknown[]): Promise<unknown> };
+/** Structural pool contract compatible with pg.Pool and narrower module pools (e.g. SubscriptionPool). */
+type AuditPool = { connect(): Promise<QueryClient & { release(): void }> };
 
 /**
  * Records an event on the caller's TRANSACTION client (A-11). Any failure throws, so the caller's
@@ -332,7 +342,10 @@ export async function recordAuditEvent(client: QueryClient, input: AuditEventInp
  * Use it for actions that used a single pool.query before, so the action and its audit event commit
  * together.
  */
-export async function runAuditedTransaction<T>(pool: Pick<Pool, 'connect'>, work: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function runAuditedTransaction<T, C extends QueryClient & { release(): void } = PoolClient>(
+  pool: { connect(): Promise<C> },
+  work: (client: C) => Promise<T>,
+): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -354,7 +367,7 @@ export async function runAuditedTransaction<T>(pool: Pick<Pool, 'connect'>, work
  * (never values such as amounts or IDs beyond the action and reason) is written instead. Successful
  * actions must use recordAuditEvent inside their own transaction.
  */
-export async function recordRefusedAuditEvent(pool: Pick<Pool, 'connect'>, input: AuditEventInput): Promise<boolean> {
+export async function recordRefusedAuditEvent(pool: AuditPool, input: AuditEventInput): Promise<boolean> {
   const outcome = input.outcome ?? 'succeeded';
   if (outcome === 'succeeded') throw new AuditContractError('recordRefusedAuditEvent is only for denied or failed actions');
   validateAuditEvent(input); // contract errors are programming errors: surface them

@@ -227,7 +227,7 @@ export const CreateExamWizard: React.FC<{ examId: string | null; onClose: () => 
       if (!draft.examId) {
         const res = await sendWorkspaceWrite<{ exam: ExamForEdit }>('/api/center/exams', 'POST', body);
         saved = res.exam;
-      } else if (mode === 'next' && targetStep !== 'preview') {
+      } else if (mode === 'next') {
         // Use dedicated step-save endpoint to validate and persist step progress atomically
         const stepBody = requestBody(draft, false);
         const res = await sendWorkspaceWrite<{ exam: ExamForEdit; progress?: WizardProgressState }>(

@@ -91,6 +91,7 @@ import { createInstituteWebsiteRouter } from './instituteWebsite.js';
 import { activateSubscriptionWithCoupon, createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
 import { createRegistrationReviewRouter } from './registrationReview.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
+import { createNgoPortalRouter } from './ngoPortal.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -3517,6 +3518,8 @@ app.use('/api', createInstituteSubscriptionRouter());
 app.use('/api', createRegistrationReviewRouter());
 // Single-use Form-Fee Coupons (separate from Institute Subscriptions): cash / offline Paytm -> fee NIL.
 app.use('/api', createFormFeeCouponsRouter());
+// NGO Portal Phase 1: public NGO pages/enquiries, student & volunteer portals, and tenant-isolated admin operations.
+app.use('/api', createNgoPortalRouter());
 if (existsSync(builtClient)) {
   app.use(express.static(builtClient));
   app.get('*', (request, response, next) => {

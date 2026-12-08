@@ -1,0 +1,1383 @@
+// ELTNOY NGO Portal — Phase 1 Backend APIs (Public, Student, Volunteer, Institute Admin).
+// Reuses existing `users`, `auth_sessions`, `institute_websites`, `website_content`,
+// `institute_website_notices`, `audit_events`, and private file storage (`institutionDocuments.ts`).
+import { randomBytes, randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import {
+  type AuthenticatedRequest,
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  hashSessionToken,
+  newSessionToken,
+  registrationPasswordSchema,
+  requireAuth,
+  requireRoles,
+  setSessionCookie,
+} from './auth.js';
+import { auditActor, recordAuditEvent } from './audit.js';
+import { pool } from './db.js';
+import {
+  DocumentHttpError,
+  SUPPORTED_DOCUMENT_MEDIA_TYPES,
+  cleanupUpload,
+  finalizeStagedFile,
+  getInstitutionDocumentPolicy,
+  stageUpload,
+  streamStoredObject,
+} from './institutionDocuments.js';
+
+export interface NgoDbClient {
+  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+  release(): void;
+}
+
+export interface NgoDbPool {
+  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+  connect(): Promise<NgoDbClient>;
+}
+
+export interface VolunteerUser {
+  id: string;
+  loginId: string;
+  name: string;
+  role: 'volunteer';
+  volunteerCode: string;
+  instituteId: string | null;
+}
+
+export interface VolunteerRequest extends Request {
+  volunteer?: VolunteerUser;
+  volunteerSessionTokenHash?: string;
+}
+
+const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CODE_RE = /^[A-Z0-9-]{4,40}$/;
+
+function generateUniqueCode(prefix: string): string {
+  const year = new Date().getUTCFullYear();
+  const suffix = randomBytes(3).toString('hex').toUpperCase();
+  return `${prefix}-${year}-${suffix}`;
+}
+
+function getSessionTokenFromCookie(request: Request): string | undefined {
+  return request.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${SESSION_COOKIE}=`))
+    ?.slice(SESSION_COOKIE.length + 1);
+}
+
+function clearSessionCookie(response: Response): void {
+  response.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
+export function computeStudentProfileCompletion(profile: Record<string, unknown>): number {
+  const fields = [
+    profile.date_of_birth,
+    profile.gender,
+    profile.father_name,
+    profile.mother_name,
+    profile.address,
+    profile.state,
+    profile.district,
+    profile.city,
+    profile.pin_code,
+    profile.education_level,
+    profile.class_or_course,
+    profile.institution_name,
+    profile.board_or_university,
+    profile.academic_year,
+    profile.previous_qualification,
+    profile.academic_score,
+  ];
+  const filled = fields.filter((v) => v !== null && v !== undefined && String(v).trim().length > 0).length;
+  return Math.round((filled / fields.length) * 100);
+}
+
+// ---------------------------------------------------------------------------
+// Zod Validation Schemas
+// ---------------------------------------------------------------------------
+
+const contactEnquirySchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required.').max(160),
+  mobile: z.string().trim().regex(/^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.'),
+  email: z.string().trim().email('Enter a valid email address.').max(254),
+  subject: z.string().trim().min(2, 'Subject is required.').max(160),
+  message: z.string().trim().min(5, 'Message must be at least 5 characters.').max(2000),
+}).strict();
+
+const studentProfileUpdateSchema = z.object({
+  instituteUsername: z.string().trim().regex(SLUG_RE, 'Invalid institute username.').optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format.').nullable().optional(),
+  gender: z.enum(['', 'Male', 'Female', 'Other']).optional(),
+  fatherName: z.string().trim().max(120).optional(),
+  motherName: z.string().trim().max(120).optional(),
+  address: z.string().trim().max(500).optional(),
+  state: z.string().trim().max(80).optional(),
+  district: z.string().trim().max(80).optional(),
+  city: z.string().trim().max(80).optional(),
+  pinCode: z.string().trim().regex(/^$|^[0-9]{6}$/, 'PIN code must be 6 digits.').optional(),
+  educationLevel: z.string().trim().max(80).optional(),
+  classOrCourse: z.string().trim().max(120).optional(),
+  institutionName: z.string().trim().max(160).optional(),
+  boardOrUniversity: z.string().trim().max(160).optional(),
+  academicYear: z.string().trim().max(40).optional(),
+  previousQualification: z.string().trim().max(160).optional(),
+  academicScore: z.string().trim().max(40).optional(),
+}).strict();
+
+const studentApplicationSchema = z.object({
+  instituteUsername: z.string().trim().regex(SLUG_RE, 'Valid institute username is required.'),
+  programType: z.enum(['scholarship', 'free_education', 'job']),
+  subCategory: z.string().trim().max(80).default(''),
+  formData: z.record(z.string().max(64), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()])).default({}),
+}).strict();
+
+const volunteerRegisterSchema = z.object({
+  instituteUsername: z.string().trim().regex(SLUG_RE, 'Valid institute username is required.').optional(),
+  username: z.string().trim().min(3).max(60).regex(/^[a-zA-Z0-9._-]+$/, 'Username may contain letters, numbers, ., _, -'),
+  email: z.string().trim().email('Valid email is required.').max(254),
+  password: registrationPasswordSchema,
+  fullName: z.string().trim().min(2).max(160),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  gender: z.enum(['', 'Male', 'Female', 'Other']).default(''),
+  mobile: z.string().trim().regex(/^[0-9+\-\s]{7,25}$/, 'Valid mobile number is required.'),
+  address: z.string().trim().max(500).default(''),
+  state: z.string().trim().max(80).default(''),
+  district: z.string().trim().max(80).default(''),
+  city: z.string().trim().max(80).default(''),
+  pinCode: z.string().trim().regex(/^$|^[0-9]{6}$/).default(''),
+  qualification: z.string().trim().max(160).default(''),
+  occupation: z.string().trim().max(120).default(''),
+  skills: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  experience: z.string().trim().max(500).default(''),
+  interests: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  preferredLocation: z.string().trim().max(160).default(''),
+  availability: z.string().trim().max(120).default(''),
+}).strict();
+
+const volunteerLoginSchema = z.object({
+  identifier: z.string().trim().min(3).max(254),
+  password: z.string().min(1).max(128),
+}).strict();
+
+const volunteerProfileUpdateSchema = z.object({
+  fullName: z.string().trim().min(2).max(160).optional(),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  gender: z.enum(['', 'Male', 'Female', 'Other']).optional(),
+  address: z.string().trim().max(500).optional(),
+  state: z.string().trim().max(80).optional(),
+  district: z.string().trim().max(80).optional(),
+  city: z.string().trim().max(80).optional(),
+  pinCode: z.string().trim().regex(/^$|^[0-9]{6}$/).optional(),
+  qualification: z.string().trim().max(160).optional(),
+  occupation: z.string().trim().max(120).optional(),
+  skills: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  experience: z.string().trim().max(500).optional(),
+  interests: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  preferredLocation: z.string().trim().max(160).optional(),
+  availability: z.string().trim().max(120).optional(),
+}).strict();
+
+const adminApplicationStatusSchema = z.object({
+  status: z.enum(['under_review', 'approved', 'rejected']),
+  reviewNotes: z.string().trim().max(1000).default(''),
+}).strict();
+
+const adminVerificationSchema = z.object({
+  verificationStatus: z.enum(['pending', 'verified', 'rejected']),
+}).strict();
+
+const adminAssignmentSchema = z.object({
+  projectTitle: z.string().trim().min(2).max(200),
+  roleTitle: z.string().trim().min(2).max(120).default('Volunteer'),
+  location: z.string().trim().max(160).default(''),
+  status: z.enum(['assigned', 'active', 'completed', 'cancelled']).default('assigned'),
+  hoursLogged: z.number().int().min(0).max(10000).default(0),
+  activityNotes: z.string().trim().max(1000).default(''),
+}).strict();
+
+const adminCertificateSchema = z.object({
+  userId: z.string().trim().min(1).max(120),
+  recipientRole: z.enum(['candidate', 'volunteer', 'member']),
+  certificateType: z.enum(['membership', 'scholarship', 'free_education', 'volunteer', 'appreciation']),
+  title: z.string().trim().min(3).max(200),
+}).strict();
+
+const adminNotificationSchema = z.object({
+  userId: z.string().trim().min(1).max(120),
+  title: z.string().trim().min(2).max(160),
+  body: z.string().trim().min(2).max(2000),
+  category: z.string().trim().min(2).max(40).default('general'),
+}).strict();
+
+const DOC_TYPES = ['photo', 'id_proof', 'marksheet', 'bonafide', 'resume', 'other'] as const;
+
+// ---------------------------------------------------------------------------
+// Volunteer Session Guard (reuses `users` + `auth_sessions`, isolated from candidate/center/official)
+// ---------------------------------------------------------------------------
+
+export function createVolunteerAuthGuard(database: NgoDbPool): RequestHandler {
+  return async (request: Request, response: Response, next: NextFunction): Promise<void> => {
+    try {
+      const rawToken = getSessionTokenFromCookie(request);
+      if (typeof rawToken !== 'string' || rawToken.length < 32 || rawToken.length > 128) {
+        response.status(401).json({ error: 'Volunteer sign in is required.' });
+        return;
+      }
+      const tokenHash = hashSessionToken(rawToken);
+      const { rows } = await database.query(
+        `SELECT u.id, u.login_id, u.display_name, u.role, u.account_status,
+                vp.volunteer_code, vp.institute_id
+         FROM auth_sessions s
+         JOIN users u ON u.id = s.user_id
+         LEFT JOIN volunteer_profiles vp ON vp.user_id = u.id
+         WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()`,
+        [tokenHash],
+      );
+      const row = rows[0];
+      if (!row) {
+        clearSessionCookie(response);
+        response.status(401).json({ error: 'Your volunteer session has expired. Please sign in again.' });
+        return;
+      }
+      if (row.role !== 'volunteer') {
+        response.status(403).json({ error: 'This endpoint is restricted to volunteer accounts.' });
+        return;
+      }
+      if (row.account_status !== 'approved') {
+        response.status(403).json({ error: 'Volunteer account is not active.' });
+        return;
+      }
+      const req = request as VolunteerRequest;
+      req.volunteer = {
+        id: String(row.id),
+        loginId: String(row.login_id),
+        name: String(row.display_name),
+        role: 'volunteer',
+        volunteerCode: String(row.volunteer_code || ''),
+        instituteId: row.institute_id ? String(row.institute_id) : null,
+      };
+      req.volunteerSessionTokenHash = tokenHash;
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+async function resolveLiveInstituteBySlug(
+  database: NgoDbPool,
+  username: string,
+): Promise<{ instituteId: string; instituteName: string; slug: string } | null> {
+  if (!SLUG_RE.test(username)) return null;
+  const { rows } = await database.query(
+    `SELECT w.institute_id, w.slug, u.display_name
+     FROM institute_websites w
+     JOIN users u ON u.id = w.institute_id
+     WHERE lower(w.slug) = lower($1)
+       AND w.status = 'live'
+       AND u.role = 'center'
+       AND u.account_status = 'approved'
+     LIMIT 1`,
+    [username],
+  );
+  if (!rows[0]) return null;
+  return {
+    instituteId: String(rows[0].institute_id),
+    instituteName: String(rows[0].display_name || ''),
+    slug: String(rows[0].slug),
+  };
+}
+
+function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
+  return (request, response, next) => {
+    void handler(request, response).catch((error: unknown) => {
+      if (error instanceof DocumentHttpError) {
+        response.status(error.status).json({ error: error.message });
+        return;
+      }
+      next(error);
+    });
+  };
+}
+
+export interface NgoPortalRouterOptions {
+  database?: NgoDbPool;
+  studentAuth?: RequestHandler[];
+  adminAuth?: RequestHandler[];
+  disableRateLimit?: boolean;
+}
+
+export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): express.Router {
+  const database = options.database ?? pool;
+  const router = express.Router();
+
+  const passThrough: RequestHandler = (_req, _res, next) => next();
+  const contactLimiter = options.disableRateLimit ? passThrough : rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many enquiries submitted. Please try again later.' },
+  });
+  const volunteerAuthLimiter = options.disableRateLimit ? passThrough : rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 15,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many authentication attempts. Please try again later.' },
+  });
+  const docUploadLimiter = options.disableRateLimit ? passThrough : rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 15,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many document uploads. Please try again later.' },
+  });
+
+  const studentGuard = options.studentAuth ?? [requireAuth, requireRoles('candidate')];
+  const volunteerGuard = createVolunteerAuthGuard(database);
+  const adminGuard = options.adminAuth ?? [requireAuth, requireRoles('center')];
+
+  // =========================================================================
+  // 1. PUBLIC NGO APIs
+  // =========================================================================
+
+  router.post('/ngo/:username/contact', contactLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = contactEnquirySchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid contact enquiry.' });
+      return;
+    }
+    const id = randomUUID();
+    const { fullName, mobile, email, subject, message } = parsed.data;
+    await database.query(
+      `INSERT INTO ngo_contact_enquiries (id, institute_id, full_name, mobile, email, subject, message)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, institute.instituteId, fullName, mobile, email.toLowerCase(), subject, message],
+    );
+    response.status(201).json({
+      enquiryId: id,
+      status: 'new',
+      message: 'Your enquiry has been received.',
+    });
+  }));
+
+  router.get('/ngo/:username/content', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT w.slug, w.title, w.tagline, w.about, w.organization_type_code, w.template_family,
+              w.social_links, w.important_links, w.show_sections, w.branding_removed,
+              wc.published_json
+       FROM institute_websites w
+       LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
+       WHERE w.institute_id = $1 AND w.status = 'live'`,
+      [institute.instituteId],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Published content is unavailable.' });
+      return;
+    }
+    response.set('Cache-Control', 'public, max-age=60').json({
+      instituteName: institute.instituteName,
+      slug: institute.slug,
+      content: rows[0],
+    });
+  }));
+
+  router.get('/ngo/:username/notices', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT id, title, body, link_url, published_at, created_at
+       FROM institute_website_notices
+       WHERE institute_id = $1 AND is_published = true AND removed_at IS NULL
+       ORDER BY COALESCE(published_at, created_at) DESC
+       LIMIT 50`,
+      [institute.instituteId],
+    );
+    response.set('Cache-Control', 'public, max-age=60').json({ notices: rows });
+  }));
+
+  router.get('/ngo/:username/statistics', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const [appsRes, memRes, volRes, noticesRes, contentRes] = await Promise.all([
+      database.query(
+        `SELECT program_type, COUNT(*)::int AS total
+         FROM ngo_program_applications
+         WHERE institute_id = $1 AND status = 'approved'
+         GROUP BY program_type`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1 AND status = 'approved'`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total FROM volunteer_profiles WHERE institute_id = $1 AND verification_status = 'verified'`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total FROM institute_website_notices WHERE institute_id = $1 AND is_published = true AND removed_at IS NULL`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT published_json->'impactMetrics' AS impact_metrics FROM website_content WHERE institute_id = $1`,
+        [institute.instituteId],
+      ),
+    ]);
+    const byType = Object.fromEntries(appsRes.rows.map((r) => [String(r.program_type), Number(r.total)]));
+    response.set('Cache-Control', 'public, max-age=60').json({
+      verifiedCounts: {
+        approvedScholarships: byType.scholarship ?? 0,
+        approvedFreeEducation: byType.free_education ?? 0,
+        approvedJobs: byType.job ?? 0,
+        approvedMembers: Number(memRes.rows[0]?.total ?? 0),
+        verifiedVolunteers: Number(volRes.rows[0]?.total ?? 0),
+        publishedNotices: Number(noticesRes.rows[0]?.total ?? 0),
+      },
+      approvedImpactMetrics: Array.isArray(contentRes.rows[0]?.impact_metrics) ? contentRes.rows[0].impact_metrics : [],
+    });
+  }));
+
+  router.get('/ngo/certificates/verify/:code', asyncRoute(async (request, response) => {
+    const code = String(request.params.code || '').trim().toUpperCase();
+    if (!CODE_RE.test(code)) {
+      response.status(404).json({ valid: false, error: 'Certificate not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT c.certificate_code, c.certificate_type, c.title, c.recipient_role, c.issued_at,
+              u.display_name AS institute_name
+       FROM ngo_certificates c
+       JOIN users u ON u.id = c.institute_id
+       WHERE upper(c.certificate_code) = $1
+       LIMIT 1`,
+      [code],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ valid: false, error: 'Certificate not found.' });
+      return;
+    }
+    // Minimal public verification info only — never expose private student/volunteer personal details.
+    response.set('Cache-Control', 'no-store').json({
+      valid: true,
+      certificate: {
+        certificateCode: rows[0].certificate_code,
+        certificateType: rows[0].certificate_type,
+        title: rows[0].title,
+        recipientRole: rows[0].recipient_role,
+        issuedAt: rows[0].issued_at,
+        instituteName: rows[0].institute_name,
+      },
+    });
+  }));
+
+  // =========================================================================
+  // 2. STUDENT APIs (authenticated `candidate` role; reuses `users` + `auth_sessions`)
+  // =========================================================================
+
+  router.get('/ngo/student/profile', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    let { rows } = await database.query(
+      `SELECT sp.*, u.display_name, u.login_id, u.contact_email
+       FROM student_profiles sp
+       JOIN users u ON u.id = sp.user_id
+       WHERE sp.user_id = $1`,
+      [user.id],
+    );
+    if (!rows[0]) {
+      const studentCode = generateUniqueCode('STU');
+      await database.query(
+        `INSERT INTO student_profiles (user_id, student_code)
+         VALUES ($1, $2)
+         ON CONFLICT (user_id) DO NOTHING`,
+        [user.id, studentCode],
+      );
+      ({ rows } = await database.query(
+        `SELECT sp.*, u.display_name, u.login_id, u.contact_email
+         FROM student_profiles sp
+         JOIN users u ON u.id = sp.user_id
+         WHERE sp.user_id = $1`,
+        [user.id],
+      ));
+    }
+    response.set('Cache-Control', 'no-store').json({ profile: rows[0] });
+  }));
+
+  router.put('/ngo/student/profile', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const parsed = studentProfileUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid profile data.' });
+      return;
+    }
+    const data = parsed.data;
+    let instituteId: string | null | undefined = undefined;
+    if (data.instituteUsername) {
+      const inst = await resolveLiveInstituteBySlug(database, data.instituteUsername);
+      if (!inst) {
+        response.status(404).json({ error: 'Selected organization website not found.' });
+        return;
+      }
+      instituteId = inst.instituteId;
+    }
+
+    const existingRes = await database.query('SELECT * FROM student_profiles WHERE user_id = $1', [user.id]);
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      await database.query(
+        'INSERT INTO student_profiles (user_id, student_code) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING',
+        [user.id, generateUniqueCode('STU')],
+      );
+    }
+    const merged = {
+      institute_id: instituteId !== undefined ? instituteId : (existing?.institute_id ?? null),
+      date_of_birth: data.dateOfBirth !== undefined ? data.dateOfBirth : (existing?.date_of_birth ?? null),
+      gender: data.gender ?? existing?.gender ?? '',
+      father_name: data.fatherName ?? existing?.father_name ?? '',
+      mother_name: data.motherName ?? existing?.mother_name ?? '',
+      address: data.address ?? existing?.address ?? '',
+      state: data.state ?? existing?.state ?? '',
+      district: data.district ?? existing?.district ?? '',
+      city: data.city ?? existing?.city ?? '',
+      pin_code: data.pinCode ?? existing?.pin_code ?? '',
+      education_level: data.educationLevel ?? existing?.education_level ?? '',
+      class_or_course: data.classOrCourse ?? existing?.class_or_course ?? '',
+      institution_name: data.institutionName ?? existing?.institution_name ?? '',
+      board_or_university: data.boardOrUniversity ?? existing?.board_or_university ?? '',
+      academic_year: data.academicYear ?? existing?.academic_year ?? '',
+      previous_qualification: data.previousQualification ?? existing?.previous_qualification ?? '',
+      academic_score: data.academicScore ?? existing?.academic_score ?? '',
+    };
+    const completionPct = computeStudentProfileCompletion(merged);
+    const { rows } = await database.query(
+      `UPDATE student_profiles
+       SET institute_id = $2, date_of_birth = $3, gender = $4, father_name = $5, mother_name = $6,
+           address = $7, state = $8, district = $9, city = $10, pin_code = $11,
+           education_level = $12, class_or_course = $13, institution_name = $14,
+           board_or_university = $15, academic_year = $16, previous_qualification = $17,
+           academic_score = $18, profile_completion_pct = $19, updated_at = now()
+       WHERE user_id = $1
+       RETURNING *`,
+      [
+        user.id, merged.institute_id, merged.date_of_birth, merged.gender, merged.father_name,
+        merged.mother_name, merged.address, merged.state, merged.district, merged.city, merged.pin_code,
+        merged.education_level, merged.class_or_course, merged.institution_name, merged.board_or_university,
+        merged.academic_year, merged.previous_qualification, merged.academic_score, completionPct,
+      ],
+    );
+    response.set('Cache-Control', 'no-store').json({ profile: rows[0] });
+  }));
+
+  router.get('/ngo/student/applications', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const { rows } = await database.query(
+      `SELECT a.id, a.application_code, a.institute_id, u.display_name AS institute_name,
+              a.program_type, a.sub_category, a.form_data, a.status, a.review_notes,
+              a.fee_paise, a.created_at, a.updated_at
+       FROM ngo_program_applications a
+       JOIN users u ON u.id = a.institute_id
+       WHERE a.user_id = $1
+       ORDER BY a.created_at DESC`,
+      [user.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ applications: rows });
+  }));
+
+  router.post('/ngo/student/applications', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const parsed = studentApplicationSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid application payload.' });
+      return;
+    }
+    const { instituteUsername, programType, subCategory, formData } = parsed.data;
+    const institute = await resolveLiveInstituteBySlug(database, instituteUsername);
+    if (!institute) {
+      response.status(404).json({ error: 'Target organization website not found.' });
+      return;
+    }
+    const id = randomUUID();
+    const prefix = programType === 'scholarship' ? 'SCH' : programType === 'free_education' ? 'EDU' : 'JOB';
+    const applicationCode = generateUniqueCode(prefix);
+    // Payment safety: zero automatic charges for scholarship, free education, or job applications.
+    const { rows } = await database.query(
+      `INSERT INTO ngo_program_applications
+       (id, application_code, institute_id, user_id, program_type, sub_category, form_data, fee_paise)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, 0)
+       RETURNING id, application_code, institute_id, program_type, sub_category, status, fee_paise, created_at`,
+      [id, applicationCode, institute.instituteId, user.id, programType, subCategory, JSON.stringify(formData)],
+    );
+    response.status(201).json({ application: rows[0] });
+  }));
+
+  router.get('/ngo/student/documents', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const { rows } = await database.query(
+      `SELECT id, doc_type, file_name, mime_type, size_bytes, verified, uploaded_at
+       FROM ngo_user_documents
+       WHERE user_id = $1 AND owner_role = 'candidate'
+       ORDER BY uploaded_at DESC`,
+      [user.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ documents: rows });
+  }));
+
+  router.post('/ngo/student/documents', ...studentGuard, docUploadLimiter, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const policy = getInstitutionDocumentPolicy();
+    if (!policy.uploadEnabled) {
+      throw new DocumentHttpError(503, 'Private document storage is currently unavailable.');
+    }
+    const docType = String(request.query.docType || 'other');
+    if (!(DOC_TYPES as readonly string[]).includes(docType)) {
+      throw new DocumentHttpError(400, 'Invalid document type.');
+    }
+    if (request.headers['content-type'] !== 'application/octet-stream') {
+      throw new DocumentHttpError(415, 'Upload the file as application/octet-stream.');
+    }
+    const staged = await stageUpload(request, {
+      maxBytes: Math.min(policy.maxBytes ?? 5 * 1024 * 1024, 5 * 1024 * 1024),
+      allowedMediaTypes: SUPPORTED_DOCUMENT_MEDIA_TYPES,
+    });
+    const storageKey = randomUUID();
+    const id = randomUUID();
+    const rawFilename = typeof request.query.filename === 'string' ? request.query.filename : `${docType}.bin`;
+    const safeFileName = rawFilename.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 180) || `${docType}.bin`;
+    let finalPath: string | undefined;
+    try {
+      finalPath = await finalizeStagedFile(staged.quarantinePath, storageKey);
+      const { rows } = await database.query(
+        `INSERT INTO ngo_user_documents
+         (id, user_id, owner_role, doc_type, file_name, mime_type, size_bytes, storage_key)
+         VALUES ($1, $2, 'candidate', $3, $4, $5, $6, $7)
+         RETURNING id, doc_type, file_name, mime_type, size_bytes, verified, uploaded_at`,
+        [id, user.id, docType, safeFileName, staged.detectedMediaType, staged.fileSizeBytes, storageKey],
+      );
+      if (docType === 'photo') {
+        await database.query(
+          `UPDATE student_profiles SET profile_photo_document_id = $2, updated_at = now() WHERE user_id = $1`,
+          [user.id, id],
+        );
+      }
+      response.status(201).json({ document: rows[0] });
+    } catch (error) {
+      await cleanupUpload(staged, finalPath);
+      throw error;
+    }
+  }));
+
+  router.get('/ngo/student/documents/:id/content', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const docId = String(request.params.id || '');
+    if (!UUID_RE.test(docId)) {
+      response.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT storage_key, mime_type FROM ngo_user_documents
+       WHERE id = $1 AND user_id = $2 AND owner_role = 'candidate'`,
+      [docId, user.id],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Document not found.' });
+      return;
+    }
+    await streamStoredObject(response, String(rows[0].storage_key), String(rows[0].mime_type));
+  }));
+
+  router.get('/ngo/student/notifications', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const { rows } = await database.query(
+      `SELECT id, title, body, category, is_read, created_at
+       FROM ngo_notifications
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [user.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ notifications: rows });
+  }));
+
+  router.put('/ngo/student/notifications/:id/read', ...studentGuard, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const notifId = String(request.params.id || '');
+    if (!UUID_RE.test(notifId)) {
+      response.status(404).json({ error: 'Notification not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `UPDATE ngo_notifications SET is_read = true
+       WHERE id = $1 AND user_id = $2
+       RETURNING id, is_read`,
+      [notifId, user.id],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Notification not found.' });
+      return;
+    }
+    response.json({ notification: rows[0] });
+  }));
+
+  // =========================================================================
+  // 3. VOLUNTEER APIs (separate `volunteer` role on `users` + `auth_sessions`)
+  // =========================================================================
+
+  router.post('/ngo/volunteer/register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = volunteerRegisterSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid volunteer registration data.' });
+      return;
+    }
+    const data = parsed.data;
+    let instituteId: string | null = null;
+    if (data.instituteUsername) {
+      const inst = await resolveLiveInstituteBySlug(database, data.instituteUsername);
+      if (!inst) {
+        response.status(404).json({ error: 'Target organization website not found.' });
+        return;
+      }
+      instituteId = inst.instituteId;
+    }
+    const loginId = data.username.toLowerCase();
+    const email = data.email.toLowerCase();
+    const passwordHash = await bcrypt.hash(data.password, 12);
+    const userId = randomUUID();
+    const volunteerCode = generateUniqueCode('VOL');
+    const rawToken = newSessionToken();
+    const tokenHash = hashSessionToken(rawToken);
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const dupCheck = await client.query(
+        'SELECT id FROM users WHERE lower(login_id) = $1 OR lower(contact_email) = $2 LIMIT 1',
+        [loginId, email],
+      );
+      if (dupCheck.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'An account with this username or email already exists.' });
+        return;
+      }
+      await client.query(
+        `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+         VALUES ($1, $2, $3, 'volunteer', $4, $5, 'approved')`,
+        [userId, loginId, data.fullName, passwordHash, email],
+      );
+      await client.query(
+        `INSERT INTO volunteer_profiles
+         (user_id, volunteer_code, institute_id, date_of_birth, gender, address, state, district,
+          city, pin_code, qualification, occupation, skills, experience, interests, preferred_location, availability)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+        [
+          userId, volunteerCode, instituteId, data.dateOfBirth ?? null, data.gender,
+          data.address, data.state, data.district, data.city, data.pinCode,
+          data.qualification, data.occupation, data.skills, data.experience,
+          data.interests, data.preferredLocation, data.availability,
+        ],
+      );
+      await client.query(
+        'INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
+        [tokenHash, userId, expiresAt],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    setSessionCookie(response, rawToken);
+    response.status(201).json({
+      volunteer: {
+        id: userId,
+        volunteerCode,
+        username: loginId,
+        fullName: data.fullName,
+        email,
+        role: 'volunteer',
+        instituteId,
+      },
+    });
+  }));
+
+  router.post('/ngo/volunteer/login', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = volunteerLoginSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Enter your username/email and password.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.toLowerCase();
+    const { rows } = await database.query(
+      `SELECT u.id, u.login_id, u.display_name, u.contact_email, u.password_hash, u.role, u.account_status,
+              vp.volunteer_code, vp.institute_id
+       FROM users u
+       LEFT JOIN volunteer_profiles vp ON vp.user_id = u.id
+       WHERE (lower(u.login_id) = $1 OR lower(u.contact_email) = $1) AND u.role = 'volunteer'
+       LIMIT 1`,
+      [identifier],
+    );
+    const user = rows[0];
+    if (!user || !(await bcrypt.compare(parsed.data.password, String(user.password_hash)))) {
+      response.status(401).json({ error: 'Invalid volunteer credentials.' });
+      return;
+    }
+    if (user.account_status !== 'approved') {
+      response.status(403).json({ error: 'This volunteer account is not active.' });
+      return;
+    }
+    const rawToken = newSessionToken();
+    const tokenHash = hashSessionToken(rawToken);
+    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    await database.query(
+      'INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
+      [tokenHash, user.id, expiresAt],
+    );
+    setSessionCookie(response, rawToken);
+    response.json({
+      volunteer: {
+        id: user.id,
+        volunteerCode: user.volunteer_code,
+        username: user.login_id,
+        fullName: user.display_name,
+        email: user.contact_email,
+        role: 'volunteer',
+        instituteId: user.institute_id,
+      },
+    });
+  }));
+
+  router.post('/ngo/volunteer/logout', volunteerGuard, asyncRoute(async (request, response) => {
+    const req = request as VolunteerRequest;
+    if (req.volunteerSessionTokenHash) {
+      await database.query(
+        'UPDATE auth_sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL',
+        [req.volunteerSessionTokenHash],
+      );
+    }
+    clearSessionCookie(response);
+    response.json({ ok: true });
+  }));
+
+  router.get('/ngo/volunteer/profile', volunteerGuard, asyncRoute(async (request, response) => {
+    const vol = (request as VolunteerRequest).volunteer!;
+    const { rows } = await database.query(
+      `SELECT vp.*, u.display_name, u.login_id, u.contact_email
+       FROM volunteer_profiles vp
+       JOIN users u ON u.id = vp.user_id
+       WHERE vp.user_id = $1`,
+      [vol.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ profile: rows[0] ?? null });
+  }));
+
+  router.put('/ngo/volunteer/profile', volunteerGuard, asyncRoute(async (request, response) => {
+    const vol = (request as VolunteerRequest).volunteer!;
+    const parsed = volunteerProfileUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid profile update.' });
+      return;
+    }
+    const data = parsed.data;
+    const existingRes = await database.query('SELECT * FROM volunteer_profiles WHERE user_id = $1', [vol.id]);
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      response.status(404).json({ error: 'Volunteer profile not found.' });
+      return;
+    }
+    if (data.fullName) {
+      await database.query('UPDATE users SET display_name = $2 WHERE id = $1', [vol.id, data.fullName]);
+    }
+    const { rows } = await database.query(
+      `UPDATE volunteer_profiles
+       SET date_of_birth = $2, gender = $3, address = $4, state = $5, district = $6,
+           city = $7, pin_code = $8, qualification = $9, occupation = $10, skills = $11,
+           experience = $12, interests = $13, preferred_location = $14, availability = $15,
+           updated_at = now()
+       WHERE user_id = $1
+       RETURNING *`,
+      [
+        vol.id,
+        data.dateOfBirth !== undefined ? data.dateOfBirth : existing.date_of_birth,
+        data.gender ?? existing.gender,
+        data.address ?? existing.address,
+        data.state ?? existing.state,
+        data.district ?? existing.district,
+        data.city ?? existing.city,
+        data.pinCode ?? existing.pin_code,
+        data.qualification ?? existing.qualification,
+        data.occupation ?? existing.occupation,
+        data.skills ?? existing.skills,
+        data.experience ?? existing.experience,
+        data.interests ?? existing.interests,
+        data.preferredLocation ?? existing.preferred_location,
+        data.availability ?? existing.availability,
+      ],
+    );
+    response.set('Cache-Control', 'no-store').json({ profile: rows[0] });
+  }));
+
+  router.get('/ngo/volunteer/assignments', volunteerGuard, asyncRoute(async (request, response) => {
+    const vol = (request as VolunteerRequest).volunteer!;
+    const { rows } = await database.query(
+      `SELECT id, institute_id, project_title, role_title, location, status, hours_logged, activity_notes, created_at, updated_at
+       FROM ngo_volunteer_assignments
+       WHERE volunteer_user_id = $1
+       ORDER BY created_at DESC`,
+      [vol.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ assignments: rows });
+  }));
+
+  router.get('/ngo/volunteer/activities', volunteerGuard, asyncRoute(async (request, response) => {
+    const vol = (request as VolunteerRequest).volunteer!;
+    const { rows } = await database.query(
+      `SELECT id, project_title, role_title, status, hours_logged, activity_notes, updated_at
+       FROM ngo_volunteer_assignments
+       WHERE volunteer_user_id = $1 AND (hours_logged > 0 OR activity_notes <> '')
+       ORDER BY updated_at DESC`,
+      [vol.id],
+    );
+    const totalHours = rows.reduce((sum, r) => sum + Number(r.hours_logged || 0), 0);
+    response.set('Cache-Control', 'no-store').json({ totalHours, activities: rows });
+  }));
+
+  router.get('/ngo/volunteer/certificates', volunteerGuard, asyncRoute(async (request, response) => {
+    const vol = (request as VolunteerRequest).volunteer!;
+    const { rows } = await database.query(
+      `SELECT id, certificate_code, certificate_type, title, issued_at
+       FROM ngo_certificates
+       WHERE user_id = $1 AND recipient_role = 'volunteer'
+       ORDER BY issued_at DESC`,
+      [vol.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ certificates: rows });
+  }));
+
+  router.get('/ngo/volunteer/notifications', volunteerGuard, asyncRoute(async (request, response) => {
+    const vol = (request as VolunteerRequest).volunteer!;
+    const { rows } = await database.query(
+      `SELECT id, title, body, category, is_read, created_at
+       FROM ngo_notifications
+       WHERE user_id = $1
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [vol.id],
+    );
+    response.set('Cache-Control', 'no-store').json({ notifications: rows });
+  }));
+
+  // =========================================================================
+  // 4. INSTITUTE ADMIN APIs (`center` role, strict `institute_id` tenant isolation, audited)
+  // =========================================================================
+
+  router.get('/ngo/admin/overview', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const [students, volunteers, memberships, apps, enquiries] = await Promise.all([
+      database.query('SELECT COUNT(*)::int AS total FROM student_profiles WHERE institute_id = $1', [instituteId]),
+      database.query('SELECT COUNT(*)::int AS total FROM volunteer_profiles WHERE institute_id = $1', [instituteId]),
+      database.query('SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1', [instituteId]),
+      database.query(
+        `SELECT program_type, status, COUNT(*)::int AS total
+         FROM ngo_program_applications WHERE institute_id = $1
+         GROUP BY program_type, status`,
+        [instituteId],
+      ),
+      database.query(
+        `SELECT status, COUNT(*)::int AS total
+         FROM ngo_contact_enquiries WHERE institute_id = $1
+         GROUP BY status`,
+        [instituteId],
+      ),
+    ]);
+    let scholarshipApplications = 0;
+    let freeEducationApplications = 0;
+    let jobApplications = 0;
+    let pendingApprovals = 0;
+    for (const r of apps.rows) {
+      const count = Number(r.total || 0);
+      if (r.program_type === 'scholarship') scholarshipApplications += count;
+      if (r.program_type === 'free_education') freeEducationApplications += count;
+      if (r.program_type === 'job') jobApplications += count;
+      if (r.status === 'submitted' || r.status === 'under_review') pendingApprovals += count;
+    }
+    const contactEnquiries = enquiries.rows.reduce((sum, r) => sum + Number(r.total || 0), 0);
+    response.set('Cache-Control', 'no-store').json({
+      overview: {
+        totalStudents: Number(students.rows[0]?.total ?? 0),
+        totalVolunteers: Number(volunteers.rows[0]?.total ?? 0),
+        totalMembers: Number(memberships.rows[0]?.total ?? 0),
+        scholarshipApplications,
+        freeEducationApplications,
+        jobApplications,
+        contactEnquiries,
+        pendingApprovals,
+      },
+    });
+  }));
+
+  router.get('/ngo/admin/students', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT sp.user_id, sp.student_code, u.display_name, u.contact_email, sp.education_level,
+              sp.class_or_course, sp.city, sp.state, sp.profile_completion_pct, sp.verification_status, sp.created_at
+       FROM student_profiles sp
+       JOIN users u ON u.id = sp.user_id
+       WHERE sp.institute_id = $1
+       ORDER BY sp.created_at DESC
+       LIMIT 200`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({ students: rows });
+  }));
+
+  router.get('/ngo/admin/volunteers', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT vp.user_id, vp.volunteer_code, u.display_name, u.contact_email, vp.qualification,
+              vp.occupation, vp.skills, vp.preferred_location, vp.availability, vp.verification_status, vp.created_at
+       FROM volunteer_profiles vp
+       JOIN users u ON u.id = vp.user_id
+       WHERE vp.institute_id = $1
+       ORDER BY vp.created_at DESC
+       LIMIT 200`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({ volunteers: rows });
+  }));
+
+  router.get('/ngo/admin/applications', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const programType = typeof request.query.programType === 'string' ? request.query.programType : '';
+    const values: unknown[] = [instituteId];
+    const typeFilter = ['scholarship', 'free_education', 'job'].includes(programType)
+      ? (values.push(programType), 'AND a.program_type = $2')
+      : '';
+    const { rows } = await database.query(
+      `SELECT a.id, a.application_code, a.user_id, u.display_name AS applicant_name, u.contact_email,
+              a.program_type, a.sub_category, a.form_data, a.status, a.review_notes, a.fee_paise, a.created_at, a.updated_at
+       FROM ngo_program_applications a
+       JOIN users u ON u.id = a.user_id
+       WHERE a.institute_id = $1 ${typeFilter}
+       ORDER BY a.created_at DESC
+       LIMIT 200`,
+      values,
+    );
+    response.set('Cache-Control', 'no-store').json({ applications: rows });
+  }));
+
+  router.get('/ngo/admin/enquiries', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, full_name, mobile, email, subject, message, status, admin_notes, created_at, updated_at
+       FROM ngo_contact_enquiries
+       WHERE institute_id = $1
+       ORDER BY created_at DESC
+       LIMIT 200`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({ enquiries: rows });
+  }));
+
+  router.patch('/ngo/admin/applications/:id/status', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const appId = String(request.params.id || '');
+    if (!UUID_RE.test(appId)) {
+      response.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    const parsed = adminApplicationStatusSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status update.' });
+      return;
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const existing = await client.query(
+        `SELECT id, application_code, program_type, status, user_id
+         FROM ngo_program_applications
+         WHERE id = $1 AND institute_id = $2 FOR UPDATE`,
+        [appId, instituteId],
+      );
+      if (!existing.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Application not found.' });
+        return;
+      }
+      const prev = existing.rows[0];
+      const { rows } = await client.query(
+        `UPDATE ngo_program_applications
+         SET status = $3, review_notes = $4, reviewed_by = $2, updated_at = now()
+         WHERE id = $1 AND institute_id = $2
+         RETURNING id, application_code, program_type, status, review_notes, updated_at`,
+        [appId, instituteId, parsed.data.status, parsed.data.reviewNotes],
+      );
+      await recordAuditEvent(client, {
+        action: 'ngo_application.status_changed',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: appId,
+        metadata: {
+          application_code: String(prev.application_code),
+          program_type: String(prev.program_type),
+          previous_status: String(prev.status),
+          new_status: parsed.data.status,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({ application: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  router.patch('/ngo/admin/students/:id/verification', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const studentUserId = String(request.params.id || '');
+    const parsed = adminVerificationSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid verification status.' });
+      return;
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE student_profiles
+         SET verification_status = $3, updated_at = now()
+         WHERE user_id = $1 AND institute_id = $2
+         RETURNING user_id, student_code, verification_status, updated_at`,
+        [studentUserId, instituteId, parsed.data.verificationStatus],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Student not found for your organization.' });
+        return;
+      }
+      await recordAuditEvent(client, {
+        action: 'ngo_student.verification_changed',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: studentUserId,
+        metadata: {
+          student_code: String(rows[0].student_code),
+          new_status: parsed.data.verificationStatus,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({ student: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  router.patch('/ngo/admin/volunteers/:id/verification', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const volunteerUserId = String(request.params.id || '');
+    const parsed = adminVerificationSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid verification status.' });
+      return;
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE volunteer_profiles
+         SET verification_status = $3, updated_at = now()
+         WHERE user_id = $1 AND institute_id = $2
+         RETURNING user_id, volunteer_code, verification_status, updated_at`,
+        [volunteerUserId, instituteId, parsed.data.verificationStatus],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Volunteer not found for your organization.' });
+        return;
+      }
+      await recordAuditEvent(client, {
+        action: 'ngo_volunteer.verification_changed',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: volunteerUserId,
+        metadata: {
+          volunteer_code: String(rows[0].volunteer_code),
+          new_status: parsed.data.verificationStatus,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({ volunteer: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  router.post('/ngo/admin/volunteers/:id/assignments', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const volunteerUserId = String(request.params.id || '');
+    const parsed = adminAssignmentSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid assignment details.' });
+      return;
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const volCheck = await client.query(
+        'SELECT volunteer_code FROM volunteer_profiles WHERE user_id = $1 AND institute_id = $2',
+        [volunteerUserId, instituteId],
+      );
+      if (!volCheck.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Volunteer not found for your organization.' });
+        return;
+      }
+      const id = randomUUID();
+      const d = parsed.data;
+      const { rows } = await client.query(
+        `INSERT INTO ngo_volunteer_assignments
+         (id, institute_id, volunteer_user_id, project_title, role_title, location, status, hours_logged, activity_notes)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING *`,
+        [id, instituteId, volunteerUserId, d.projectTitle, d.roleTitle, d.location, d.status, d.hoursLogged, d.activityNotes],
+      );
+      await recordAuditEvent(client, {
+        action: 'ngo_volunteer.assignment_created',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: id,
+        metadata: {
+          volunteer_code: String(volCheck.rows[0].volunteer_code),
+          status: d.status,
+        },
+      });
+      await client.query('COMMIT');
+      response.status(201).json({ assignment: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  router.post('/ngo/admin/certificates', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = adminCertificateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid certificate details.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const certificateCode = generateUniqueCode('CERT');
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO ngo_certificates
+         (id, certificate_code, institute_id, user_id, recipient_role, certificate_type, title, issued_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $3)
+         RETURNING *`,
+        [id, certificateCode, instituteId, d.userId, d.recipientRole, d.certificateType, d.title],
+      );
+      await recordAuditEvent(client, {
+        action: 'ngo_certificate.issued',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: id,
+        metadata: {
+          certificate_code: certificateCode,
+          certificate_type: d.certificateType,
+          recipient_role: d.recipientRole,
+        },
+      });
+      await client.query('COMMIT');
+      response.status(201).json({ certificate: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  router.post('/ngo/admin/notifications', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = adminNotificationSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid notification payload.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO ngo_notifications (id, institute_id, user_id, title, body, category)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING *`,
+        [id, instituteId, d.userId, d.title, d.body, d.category],
+      );
+      await recordAuditEvent(client, {
+        action: 'ngo_notification.sent',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: id,
+        metadata: { category: d.category },
+      });
+      await client.query('COMMIT');
+      response.status(201).json({ notification: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  return router;
+}

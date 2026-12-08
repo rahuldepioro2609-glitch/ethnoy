@@ -99,7 +99,7 @@ export const NoticePreview: React.FC<{ draft: WizardDraft }> = ({ draft }) => {
           {config.fees.correctionFee !== null && <p className="mt-1 text-xs">Correction fee: {rupees(config.fees.correctionFee)}.</p>}
           {config.fees.otherCharges && config.fees.otherCharges.length > 0 && (
             <p className="mt-1 text-xs">
-              Other charges: {config.fees.otherCharges.map((item) => `${item.label} (${rupees(item.amount)})`).join(', ')}.
+              Other charges: {config.fees.otherCharges.map((item) => `${item.label} (${rupees(item.amountPaise)})`).join(', ')}.
             </p>
           )}
           {config.fees.exemptionNotes && <p className="mt-1 text-xs">{config.fees.exemptionNotes}</p>}
@@ -165,7 +165,7 @@ export const StepPreview: React.FC<{
               <Row label="Application fee">{feeLine(config)}</Row>
               {config.fees.otherCharges && config.fees.otherCharges.length > 0 && (
                 <Row label="Other charges">
-                  {config.fees.otherCharges.map((item) => `${item.label}: ${rupees(item.amount)}`).join(', ')}
+                  {config.fees.otherCharges.map((item) => `${item.label}: ${rupees(item.amountPaise)}`).join(', ')}
                 </Row>
               )}
               <Row label="Aadhaar">{aadhaar?.enabled ? `${aadhaar.required ? 'Required' : 'Optional'}; alternatives: ${config.form.alternativeIds.map((id) => ALTERNATIVE_ID_LABEL[id]).join(', ') || 'none'}` : 'Not asked'}</Row>

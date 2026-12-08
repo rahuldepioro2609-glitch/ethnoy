@@ -183,7 +183,7 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
                   <span className="text-sm font-extrabold text-eltnoy-navy-800">{meta.label}</span>
                   {active && <CheckCircle2 className="h-4 w-4 text-brand-700 shrink-0" />}
                 </div>
-                <p className="mt-1 text-xs text-slate-600">{meta.tagline}</p>
+                <p className="mt-1 text-xs text-slate-600">{meta.summary}</p>
               </button>
             );
           })}

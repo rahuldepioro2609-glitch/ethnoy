@@ -4,6 +4,7 @@
  */
 
 import { InstituteSitePage } from './components/site/InstituteSitePage';
+import { NgoVolunteerPortal } from './components/ngo/NgoVolunteerPortal';
 import { PublicHome } from './components/PublicHome';
 import { MetricsBanner } from './components/MetricsBanner';
 import { ThreeColumnDataGrid } from './components/ThreeColumnDataGrid';
@@ -35,8 +36,8 @@ import { LANGUAGE_LOCALES } from './utils/languageLogic';
 import { useLanguage } from './utils/languageContext';
 import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, studentSignOutViewState, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
 import { clearPortalHintInBrowser, readPortalHintFromBrowser, savePortalHintInBrowser, type PortalHint } from './utils/portalHint';
+import { CANDIDATE_REDIRECT_INTENT_KEY, parseCandidateRedirectIntentFromSearch } from './utils/candidateRedirect';
 
-const CANDIDATE_REDIRECT_INTENT_KEY = 'eltnoy:candidate-redirect-intent';
 const CANDIDATE_ORIGIN_SITE_KEY = 'eltnoy:candidate-origin-site';
 const LAST_ACTIVITY_STORAGE_KEY = 'eltnoy:last-activity-at';
 const ORIGIN_SITE_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
@@ -171,23 +172,22 @@ export default function App() {
     if (!/^\/login\/candidate\/?$/.test(pathname)) return;
     const params = new URLSearchParams(window.location.search);
     const site = params.get('site')?.trim().toLowerCase() ?? '';
-    const exam = params.get('exam')?.trim() ?? '';
-    const service = params.get('service');
+    const intent = parseCandidateRedirectIntentFromSearch(window.location.search);
     if (site && ORIGIN_SITE_RE.test(site)) {
       saveCandidateOriginSite(site);
-    } else if (!exam && !service) {
+    } else if (!intent) {
       clearCandidateOriginSite();
     }
-    const intent = /^[A-Za-z0-9._-]{1,100}$/.test(exam)
-      ? { exam }
-      : service === 'admit-card' || service === 'results'
-        ? { service }
-        : null;
-    if (!intent) return;
     try {
-      window.sessionStorage.setItem(CANDIDATE_REDIRECT_INTENT_KEY, JSON.stringify(intent));
+      if (intent) {
+        window.sessionStorage.setItem(CANDIDATE_REDIRECT_INTENT_KEY, JSON.stringify(intent));
+      } else {
+        window.sessionStorage.removeItem(CANDIDATE_REDIRECT_INTENT_KEY);
+      }
     } catch {
-      setSystemAlert('Your requested portal destination could not be saved for sign-in. Please open it again after signing in.');
+      if (intent) {
+        setSystemAlert('Your requested portal destination could not be saved for sign-in. Please open it again after signing in.');
+      }
     }
   }, [pathname]);
 
@@ -606,6 +606,12 @@ export default function App() {
   const sitePath = pathname.match(/^\/i\/([^/]+)\/?$/);
   if (sitePath) {
     return <InstituteSitePage username={decodeURIComponent(sitePath[1])} onHome={() => navigate('/')} />;
+  }
+
+  if (/^\/ngo\/volunteer\/?$/.test(pathname)) {
+    const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
+    return <NgoVolunteerPortal onBack={() => navigate(backPath)} />;
   }
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {

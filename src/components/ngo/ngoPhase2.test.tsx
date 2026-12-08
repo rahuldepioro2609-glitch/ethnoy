@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { NgoSiteTemplate } from '../site/NgoSiteTemplate';
+import { NgoSubPages, type NgoPageId } from '../site/NgoSubPages';
+import type { SiteData } from '../site/InstituteSite';
+import { requiredSurfaceForPath } from '../../utils/surfaceNavigation';
+import { NgoStudentPortal } from './NgoStudentPortal';
+
+const sampleSiteData: SiteData = {
+  site: {
+    username: 'growindia',
+    title: 'GROWINDIA – Education and Social Welfare Foundation',
+    tagline: 'Educate • Empower • Uplift',
+    about: 'A registered non-profit organization working for education, scholarships, women empowerment, and child welfare.',
+    siteTemplate: 'ngo',
+    organizationTypeCode: 'ET-002',
+    brandingRemoved: false,
+    brandingCompany: { name: 'ELTNOY Technology Pvt Ltd', email: 'support@example.org' },
+    socialLinks: {},
+    importantLinks: [],
+    showSections: {},
+    builderContent: {
+      instituteName: 'GROWINDIA – Education and Social Welfare Foundation',
+      tagline: 'Educate • Empower • Uplift',
+      mission: 'To provide quality education, equal opportunities, and social support.',
+      impactMetrics: [
+        { value: '50,000+', label: 'Students Supported' },
+        { value: '5,000+', label: 'Scholarships Provided' },
+      ],
+      projects: [
+        { id: 'p1', title: 'Free Education Programme', description: 'Free schooling and study kits for underserved children.', imageId: '', linkUrl: '' },
+      ],
+      staffMembers: [
+        { id: 's1', name: 'Programme Coordinator', role: 'Operations', imageId: '' },
+      ],
+    },
+  },
+  institute: {
+    name: 'GROWINDIA – Education and Social Welfare Foundation',
+    type: 'NGO / Trust',
+    registrationNumber: 'GI/NGO/2024/MP/01786',
+    affiliation: 'MSME & NITI Aayog',
+    address: 'Plot No. 27, Education Bhawan, Morar Cantt, Gwalior',
+    state: 'Madhya Pradesh',
+    district: 'Gwalior',
+    pinCode: '474006',
+    email: 'contact@example.org',
+    phone: '+91 08062180615',
+    website: '',
+    head: { name: 'Director', designation: 'Founder & Director' },
+  },
+  media: { logo: null, banner: null, gallery: [] },
+  notices: [
+    { id: 'n1', title: 'Applications Open for Scholarship 2026-27', body: 'Apply online via Student Login.', linkUrl: '', publishedAt: '2026-12-01T00:00:00Z' },
+  ],
+  examinations: [],
+  listings: [],
+};
+
+test('NgoSiteTemplate renders Home with GROWINDIA sections, Student Login CTAs, and separate Volunteer Portal link', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NgoSiteTemplate, {
+      data: sampleSiteData,
+      mediaUrl: (id: string) => `/media/${id}`,
+      candidatePortal: '/login/candidate',
+    }),
+  );
+  assert.match(html, /GROWINDIA/);
+  assert.match(html, /ELTNOY Technology Pvt Ltd/);
+  assert.match(html, /Our Mission/);
+  assert.match(html, /Our Major Projects/);
+  assert.match(html, /Website Counter/);
+  assert.match(html, /\/ngo\/volunteer\?site=growindia/);
+  assert.match(html, /\/login\/candidate/);
+});
+
+test('NgoSubPages renders all 13 inner NGO pages cleanly without runtime errors', () => {
+  const innerPages: Array<Exclude<NgoPageId, 'home'>> = [
+    'about',
+    'projects',
+    'impact',
+    'free-education',
+    'scholarship',
+    'become-member',
+    'volunteer',
+    'apply-job',
+    'gallery',
+    'notices',
+    'contact',
+    'privacy',
+    'terms',
+  ];
+  for (const page of innerPages) {
+    const html = renderToStaticMarkup(
+      React.createElement(NgoSubPages, {
+        page,
+        data: sampleSiteData,
+        name: 'GROWINDIA',
+        tagline: 'Educate • Empower • Uplift',
+        aboutText: 'About GROWINDIA',
+        missionText: 'Our Mission',
+        visionText: 'Our Vision',
+        contactEmail: 'contact@example.org',
+        contactPhone: '+91 08062180615',
+        whatsappRaw: '9108062180615',
+        address: 'Gwalior, MP',
+        siteSlug: 'growindia',
+        mediaUrl: (id: string) => `/media/${id}`,
+        applyScholarshipHref: '/login/candidate?service=scholarship&site=growindia',
+        applyFreeEducationHref: '/login/candidate?service=free-education&site=growindia',
+        applyJobHref: '/login/candidate?service=job&site=growindia',
+        becomeMemberHref: '/login/candidate?service=member&site=growindia',
+        volunteerPortalHref: '/ngo/volunteer?site=growindia',
+        applyTargetProps: {},
+        projects: [{ id: 'p1', title: 'Free Education Programme', description: 'Free classes' }],
+        staffMembers: [{ id: 's1', name: 'Coordinator', role: 'Lead' }],
+        impactMetrics: [{ value: '50,000+', label: 'Students Supported' }],
+        verifiedStats: {
+          approvedScholarships: 12,
+          approvedFreeEducation: 25,
+          approvedJobs: 4,
+          approvedMembers: 18,
+          verifiedVolunteers: 9,
+          publishedNotices: 3,
+        },
+        onNavigatePage: () => undefined,
+        onOpenLightbox: () => undefined,
+      }),
+    );
+    assert.ok(html.length > 100, `Expected non-empty HTML for page ${page}`);
+  }
+});
+
+test('surfaceNavigation routes /ngo/volunteer to the exam surface separately from marketing', () => {
+  assert.equal(requiredSurfaceForPath('/ngo/volunteer'), 'exam');
+  assert.equal(requiredSurfaceForPath('/i/growindia'), 'marketing');
+});
+
+test('NgoStudentPortal honors initialTab and initialProgramType props from post-login CTA redirects', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NgoStudentPortal, {
+      initialTab: 'applications',
+      initialProgramType: 'free_education',
+    }),
+  );
+  assert.match(html, /Submit New Program Application/);
+  assert.match(html, /Free Education Programme \(Free\)/);
+  assert.match(html, /value="free_education" selected=""/);
+});

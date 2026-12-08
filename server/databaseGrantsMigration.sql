@@ -271,6 +271,16 @@ BEGIN
     -- Institute Registration Review & Activity Log (registrationReviewMigration.sql, 2 tables).
     ('institute_registration_reviews',     'SELECT, INSERT',         ARRAY['pan_number', 'gst_number', 'establishment_year', 'city', 'alternate_mobile', 'alternate_email', 'review_status', 'admin_remarks', 'requested_changes', 'reviewed_by', 'reviewed_at', 'updated_at']),
     ('institute_registration_activity',    'SELECT, INSERT',         NULL),
+    -- NGO Portal Phase 1 (ngoPortalMigration.sql, 9 tables). Least-privilege column-only UPDATE grants.
+    ('ngo_user_documents',                 'SELECT, INSERT',         ARRAY['verified']),
+    ('student_profiles',                   'SELECT, INSERT',         ARRAY['institute_id', 'date_of_birth', 'gender', 'father_name', 'mother_name', 'profile_photo_document_id', 'address', 'state', 'district', 'city', 'pin_code', 'education_level', 'class_or_course', 'institution_name', 'board_or_university', 'academic_year', 'previous_qualification', 'academic_score', 'profile_completion_pct', 'verification_status', 'updated_at']),
+    ('volunteer_profiles',                 'SELECT, INSERT',         ARRAY['institute_id', 'date_of_birth', 'gender', 'profile_photo_document_id', 'address', 'state', 'district', 'city', 'pin_code', 'qualification', 'occupation', 'skills', 'experience', 'interests', 'preferred_location', 'availability', 'verification_status', 'updated_at']),
+    ('ngo_memberships',                    'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'updated_at']),
+    ('ngo_program_applications',           'SELECT, INSERT',         ARRAY['status', 'review_notes', 'reviewed_by', 'updated_at']),
+    ('ngo_contact_enquiries',              'SELECT, INSERT',         ARRAY['status', 'admin_notes', 'updated_at']),
+    ('ngo_volunteer_assignments',          'SELECT, INSERT',         ARRAY['status', 'hours_logged', 'activity_notes', 'updated_at']),
+    ('ngo_certificates',                   'SELECT, INSERT',         NULL),
+    ('ngo_notifications',                  'SELECT, INSERT',         ARRAY['is_read']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
