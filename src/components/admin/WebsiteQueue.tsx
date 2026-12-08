@@ -70,6 +70,7 @@ interface AdminSiteDetail {
   media: Array<{ id: string; kind: string }>;
   notices: Array<{ id: string; title: string; body: string; linkUrl: string; published: boolean; publishedAt: string | null }>;
   facts: SiteData['institute'];
+  builderContent?: SiteData['site']['builderContent'];
   examinations?: SiteExam[];
   listings?: SiteListing[];
 }
@@ -84,6 +85,7 @@ function toAdminPreviewData(detail: AdminSiteDetail, row: QueueRow): SiteData {
       organizationTypeCode: row.organizationTypeCode,
       templateFamily: row.templateFamily,
       instituteCode: row.instituteCode,
+      builderContent: detail.builderContent ?? null,
       customDomain: w.customDomainStatus === 'active' ? (w.customDomain ?? null) : null,
       brandingRemoved: Boolean(w.brandingRemoved),
       brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },

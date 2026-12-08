@@ -563,13 +563,15 @@ export function createInstituteWebsiteRouter(
     if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
     const { rows } = await database.query(WEBSITE_SQL.own, [id.data]);
     if (!rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
-    const [events, media, notices, profile, exams, listings] = await Promise.all([
+    const [events, media, notices, profile, exams, listings, contentRes] = await Promise.all([
       database.query(WEBSITE_SQL.events, [id.data]), database.query(WEBSITE_SQL.media, [id.data]), database.query(WEBSITE_SQL.notices, [id.data]), database.query(PROFILE_SQL.profile, [id.data]),
       database.query(WEBSITE_SQL.publicExams, [id.data]), database.query(WEBSITE_SQL.publicListings, [id.data]),
+      database.query('SELECT draft_json, published_json FROM website_content WHERE institute_id = $1', [id.data]).catch(() => ({ rows: [] as Row[] })),
     ]);
     response.set('Cache-Control', 'no-store').json({
       website: websiteView(rows[0]), events: events.rows.map(eventView), media: media.rows.map(mediaView), notices: notices.rows.map(noticeView),
       facts: profile.rows[0] ? publicFacts(profile.rows[0]) : null,
+      builderContent: contentRes.rows[0]?.draft_json ?? contentRes.rows[0]?.published_json ?? null,
       examinations: exams.rows.map(publicExam), listings: listings.rows.map(publicListing),
     });
   }));
