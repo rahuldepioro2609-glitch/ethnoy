@@ -368,7 +368,7 @@ const PreviewTab: React.FC<{ data: Payload; host: string; candidatePortal: strin
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-100 bg-white p-3 text-sm">
         <span className="flex items-center gap-2"><Link2 className="h-4 w-4 text-brand-600" aria-hidden="true" />{live ? `${subdomainUrl(site.username!)} (${siteUrl(site.username!, host)})` : 'Not live yet — preview only'}</span>
-        {live && <a href={sitePath(site.username!)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
+        {live && <a href={siteUrl(site.username!, host)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
       </div>
       <div className="overflow-hidden rounded-2xl border border-brand-200 shadow-sm">
         <InstituteSite preview data={previewData(data)} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/center/website/media/${encodeURIComponent(id)}/content`} />

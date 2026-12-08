@@ -3,9 +3,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../../api';
 import {
-  SITE_TEMPLATE_META, WEBSITE_STATUSES, WEBSITE_STATUS_LABEL, sitePath, subdomainUrl,
+  SITE_TEMPLATE_META, WEBSITE_STATUSES, WEBSITE_STATUS_LABEL, siteUrl, subdomainUrl,
   type SiteTemplate, type WebsiteStatus,
 } from '../../utils/instituteWebsite';
+import { type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { dateTimeText } from '../../utils/settingsView';
 import { Badge } from '../workspace/finance/parts';
 import { LiveMetricStrip } from './LiveMetricStrip';
@@ -39,6 +40,12 @@ export const WebsiteQueue: React.FC = () => {
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [pending, setPending] = useState<{ row: Row; action: 'approve' | 'reject' | 'suspend' | 'restore'; reason: string } | null>(null);
   const [busyAddon, setBusyAddon] = useState<string | null>(null);
+  const [publicHost, setPublicHost] = useState('eltnoy.com');
+  useEffect(() => {
+    apiRequest<{ hostnames: DisclosedSurfaceHostnames }>('/api/surface-hostnames')
+      .then(({ hostnames }) => { if (hostnames.marketing) setPublicHost(hostnames.marketing); })
+      .catch(() => undefined);
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
@@ -143,7 +150,7 @@ export const WebsiteQueue: React.FC = () => {
                 <td className="p-3"><Badge tone={TONE[w.status]}>{WEBSITE_STATUS_LABEL[w.status]}</Badge></td>
                 <td className="p-3 text-xs">{dateTimeText(w.updatedAt)}</td>
                 <td className="p-3"><div className="flex flex-wrap gap-1.5 text-xs font-bold">
-                  {w.status === 'active' && w.username && <a href={sitePath(w.username)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1">Preview</a>}
+                  {w.status === 'active' && w.username && <a href={siteUrl(w.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1">Preview</a>}
                   {(w.status === 'pending_approval' || (w.status === 'active' && w.requestedUsername)) && <>
                     <button type="button" onClick={() => setPending({ row: w, action: 'approve', reason: '' })} className="rounded-lg bg-emerald-700 px-2 py-1 text-white">Approve</button>
                     <button type="button" onClick={() => setPending({ row: w, action: 'reject', reason: '' })} className="rounded-lg border border-rose-300 px-2 py-1 text-rose-700">Reject</button>

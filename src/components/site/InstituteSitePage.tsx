@@ -1,6 +1,6 @@
 // Public route eltnoy.com/i/<username>: resolves the Institute by username and renders the shared template.
 import React, { useEffect, useState } from 'react';
-import { checkUsername } from '../../utils/instituteWebsite';
+import { checkUsername, siteUrl } from '../../utils/instituteWebsite';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { InstituteSite, type SiteData } from './InstituteSite';
 
@@ -20,11 +20,15 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
       })
       .then(({ hostnames }) => {
         if (!active) return;
+        if (check.ok && hostnames.marketing && window.location.hostname !== hostnames.marketing && window.location.hostname !== `www.${hostnames.marketing}`) {
+          window.location.replace(siteUrl(check.username, hostnames.marketing));
+          return;
+        }
         setCandidatePortal(urlForSurface(fallback, 'exam', hostnames) ?? fallback);
       })
       .catch(() => { if (active) setCandidatePortal(fallback); });
     return () => { active = false; };
-  }, []);
+  }, [check.ok ? check.username : '']);
   useEffect(() => {
     if (!check.ok) { setState({ kind: 'not_found' }); return; }
     let active = true;
