@@ -4,6 +4,8 @@ export class ApiError extends Error {
     public readonly status: number,
     /** Machine-readable `code` from the error body, when the API provides one (optional). */
     public readonly code?: string,
+    /** Full parsed error JSON body when available. */
+    public readonly payload?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -25,13 +27,17 @@ export async function apiRequest<T>(
 
   if (!response.ok) {
     let message = `Request failed (${response.status}).`;
+    let code: string | undefined;
+    let payload: Record<string, unknown> | undefined;
     try {
-      const body = await response.json() as { error?: string };
-      if (body.error) message = body.error;
+      const body = await response.json() as Record<string, unknown>;
+      payload = body;
+      if (typeof body.error === 'string' && body.error) message = body.error;
+      if (typeof body.code === 'string') code = body.code;
     } catch {
       // Keep the HTTP status message when the server does not return JSON.
     }
-    throw new ApiError(message, response.status);
+    throw new ApiError(message, response.status, code, payload);
   }
 
   if (response.status === 204) return undefined as T;

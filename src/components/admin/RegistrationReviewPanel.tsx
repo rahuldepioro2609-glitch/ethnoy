@@ -428,8 +428,11 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
       void loadList();
       onDataChanged?.();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && Array.isArray((err.payload as { missingChecks?: string[] } | undefined)?.missingChecks)) {
-        setMissingChecks((err.payload as { missingChecks: string[] }).missingChecks);
+      if (err instanceof ApiError && err.status === 409) {
+        const checks = Array.isArray((err.payload as { missingChecks?: unknown[] } | undefined)?.missingChecks)
+          ? ((err.payload as { missingChecks: unknown[] }).missingChecks.map(String))
+          : ['Some verification checks (such as payment submission/verification) are still pending.'];
+        setMissingChecks(checks);
         setBanner({ kind: 'err', text: err.message });
       } else {
         setBanner({ kind: 'err', text: err instanceof ApiError ? err.message : 'Approval failed.' });
