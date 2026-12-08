@@ -1715,22 +1715,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           ],
         };
       }
-      case 'institution-documents': {
-        const rows = filteredList('institutionSubmissionCycles');
-        const loaded = adminSectionLoaded('institution-cycles');
-        const withCycle = rows.filter((row) => Boolean(row.cycle_id)).length;
-        const missing = rows.reduce((total, row) => total + (Array.isArray(row.missing_categories) ? row.missing_categories.length : 0), 0);
-        return {
-          loaded,
-          searchKeys: ['institutionSubmissionCycles'],
-          cards: [
-            { label: 'Institutes Listed', value: adminMetric(rows.length, loaded) },
-            { label: 'Cycles Recorded', value: adminMetric(withCycle, loaded) },
-            { label: 'No Cycle Recorded', value: adminMetric(rows.length - withCycle, loaded) },
-            { label: 'Missing Categories', value: adminMetric(missing, loaded) },
-          ],
-        };
-      }
+      case 'institution-documents':
+        return null;
       case 'data-export':
         return {
           loaded: adminSectionLoaded('stats'),
@@ -2140,7 +2126,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               <button type="button" onClick={openWallet} aria-label={t('Open institute wallet')} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
                 <Wallet className="h-4 w-4 text-brand-700" /><span className="hidden sm:inline">{t('Wallet')}</span>
               </button>
-              <span className="hidden max-w-48 truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 xl:inline-flex" title={`${user.name} · ${user.id}`}>
+              <span className="hidden max-w-64 truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 xl:inline-flex" title={`${user.name} · ${user.id}`}>
                 <UserRound className="mr-2 h-4 w-4 shrink-0 text-brand-700" />{user.name} · {user.id}
               </span>
               <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-2.5 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 lg:inline-flex">{t('Public website')}</button>
