@@ -121,7 +121,7 @@ BEGIN
     ('applications',                         'SELECT, INSERT',         ARRAY['status', 'user_id', 'ownership_verified_at', 'ownership_verified_by', 'ownership_verification_method', 'receipt_emailed_at']),
     ('auth_sessions',                        'SELECT, INSERT',         ARRAY['revoked_at']),
     ('center_checkins',                      'SELECT, INSERT',         ARRAY['status', 'note', 'updated_by', 'updated_at']),
-    ('exams',                                'SELECT, INSERT',         ARRAY['is_published', 'updated_at']),
+    ('exams',                                'SELECT, INSERT',         ARRAY['name', 'category', 'target_audience', 'registration_start', 'registration_end', 'exam_date', 'time_zone', 'fee', 'duration', 'mode', 'shifts', 'is_published', 'updated_at']),
     ('feedback',                             'SELECT, INSERT',         ARRAY['status', 'resolution_note']),
     ('institute_forms',                      'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at']),
     ('institute_profile_changes',            'SELECT, INSERT',         ARRAY['status', 'reviewed_by', 'reviewed_at', 'fields', 'current_values', 'requested_values', 'reason', 'rejection_reason', 'clarification_message', 'clarification_response', 'updated_at']),
