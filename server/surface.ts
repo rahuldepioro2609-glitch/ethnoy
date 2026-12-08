@@ -623,8 +623,10 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/website-builder/publish-request'),
   institution('POST', '/api/center/website-builder/rollback/:versionNumber'),
   // Subscription & Payments (server/instituteSubscription.ts): own Institute only.
+  entry('POST', '/api/public/subscription-coupons/validate', 'public_content', only('institution', allow('anonymous'))),
   institution('GET', '/api/center/subscription/overview'),
   institution('POST', '/api/center/subscription/payments'),
+  institution('POST', '/api/center/subscription/redeem-coupon'),
   institution('GET', '/api/center/subscription/payments/:paymentId/receipt'),
   institution('GET', '/api/center/subscription/payments/:paymentId/invoice'),
   // In-app notifications: each account reads and marks only its own.
@@ -837,6 +839,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/subscriptions/payments/:paymentId/verify'),
   superAdmin('POST', '/api/admin/subscriptions/payments/:paymentId/reject'),
   superAdmin('POST', '/api/admin/subscriptions/payments/:paymentId/request-resubmission'),
+  superAdmin('GET', '/api/admin/subscriptions/coupons'),
+  superAdmin('POST', '/api/admin/subscriptions/coupons'),
+  superAdmin('POST', '/api/admin/subscriptions/coupons/:id/revoke'),
   superAdmin('PUT', '/api/admin/subscriptions/settings'),
   superAdmin('PUT', '/api/admin/subscriptions/packages/:packageId'),
   superAdmin('PUT', '/api/admin/subscriptions/service-pricing/:serviceId'),

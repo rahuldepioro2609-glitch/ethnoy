@@ -5,6 +5,7 @@ import {
   Clock,
   CreditCard,
   Eye,
+  Gift,
   Globe,
   History,
   IndianRupee,
@@ -19,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { FormFeeCouponsPanel } from './FormFeeCouponsPanel';
+import { SubscriptionCouponsPanel } from './SubscriptionCouponsPanel';
 import {
   formatInrFromPaise,
   type ServicePricingItem,
@@ -79,7 +81,7 @@ interface AuditLogRow {
   createdAt: string | null;
 }
 
-type AdminSubTab = 'queue' | 'coupons' | 'settings' | 'services' | 'homepage' | 'audit';
+type AdminSubTab = 'queue' | 'sub-coupons' | 'coupons' | 'settings' | 'services' | 'homepage' | 'audit';
 
 const fmtDate = (value: string | null | undefined): string => {
   if (!value) return '—';
@@ -484,6 +486,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
       <div className="flex flex-wrap gap-2 border-b border-purple-100 pb-2">
         {([
           { id: 'queue', label: 'Payment Verification Queue', icon: ShieldCheck },
+          { id: 'sub-coupons', label: 'Subscription Coupons (₹0)', icon: Gift },
           { id: 'coupons', label: 'Form Fee Coupons (Cash/Paytm)', icon: Ticket },
           { id: 'settings', label: 'Packages, GST & UPI', icon: Settings },
           { id: 'services', label: 'Service Charges', icon: CreditCard },
@@ -668,6 +671,9 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* TAB 1A: Institute Subscription Payment Coupons (₹0 Fee + ₹0 GST) */}
+      {subTab === 'sub-coupons' && <SubscriptionCouponsPanel packages={overview?.packages ?? []} />}
 
       {/* TAB 1B: Single-Use Form Fee Coupons (Separate from Subscriptions) */}
       {subTab === 'coupons' && <FormFeeCouponsPanel />}

@@ -39,6 +39,15 @@ import {
 } from '../../../utils/subscription';
 import { generateQrSvgMarkup } from '../../../utils/qrCode';
 
+interface CouponActivationRecord {
+  id: string;
+  code: string;
+  paymentChannel: string;
+  packageCode: string | null;
+  note: string | null;
+  redeemedAt: string | null;
+}
+
 interface SubscriptionOverviewPayload {
   packages: SubscriptionPackage[];
   settings: SubscriptionSettings;
@@ -49,6 +58,7 @@ interface SubscriptionOverviewPayload {
   isActive: boolean;
   domainRenewal: DomainRenewalSummary | null;
   payments: SubscriptionPaymentRecord[];
+  couponActivations?: CouponActivationRecord[];
   website: { slug: string | null; status: string } | null;
   uploads: { enabled: boolean; maxBytes: number; acceptedTypes: string[] };
 }
@@ -125,6 +135,17 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
   const [submitError, setSubmitError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Subscription coupon state (sets Fee = ₹0, GST = ₹0, Total = ₹0 and activates immediately)
+  const [couponInput, setCouponInput] = useState('');
+  const [couponChecking, setCouponChecking] = useState(false);
+  const [couponError, setCouponError] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    packageCode: string | null;
+    message: string;
+  } | null>(null);
+  const [activatingCoupon, setActivatingCoupon] = useState(false);
+
   // Receipt & Invoice modals
   const [previewReceiptPayment, setPreviewReceiptPayment] = useState<SubscriptionPaymentRecord | null>(null);
   const [invoiceData, setInvoiceData] = useState<InvoicePayload['invoice'] | null>(null);
@@ -170,10 +191,86 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
 
   // Keep Amount Paid pre-filled with the selected package's expected total whenever the user switches plans
   useEffect(() => {
-    if (totals) {
+    if (appliedCoupon) {
+      setAmountPaidInr('0');
+      // If the coupon is restricted to a different package, clear it when user switches plans
+      if (
+        appliedCoupon.packageCode &&
+        selectedPackage &&
+        appliedCoupon.packageCode.toLowerCase() !== selectedPackage.code.toLowerCase()
+      ) {
+        setAppliedCoupon(null);
+        setCouponError(`Coupon ${appliedCoupon.code} is valid only for the ${appliedCoupon.packageCode.replace(/_/g, ' ')} package.`);
+      }
+    } else if (totals) {
       setAmountPaidInr(String(totals.totalPayableInr));
     }
-  }, [totals?.totalPayablePaise]);
+  }, [totals?.totalPayablePaise, appliedCoupon, selectedPackage]);
+
+  const handleApplyCoupon = async () => {
+    if (!selectedPackage) return;
+    const code = couponInput.trim().toUpperCase();
+    if (code.length < 4) {
+      setCouponError('Enter a valid coupon code.');
+      return;
+    }
+    setCouponChecking(true);
+    setCouponError('');
+    setSubmitError('');
+    try {
+      const res = await fetch('/api/public/subscription-coupons/validate', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, packageId: selectedPackage.id, packageCode: selectedPackage.code }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.valid) {
+        throw new Error(body.error || 'Invalid or expired coupon code.');
+      }
+      setAppliedCoupon({
+        code: String(body.coupon.code),
+        packageCode: body.coupon.packageCode ? String(body.coupon.packageCode) : null,
+        message: String(body.coupon.message || 'Coupon applied! Registration fee and GST are now ₹0.'),
+      });
+      setCouponInput(String(body.coupon.code));
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err instanceof Error ? err.message : 'Could not validate coupon code.');
+    } finally {
+      setCouponChecking(false);
+    }
+  };
+
+  const handleActivateWithCoupon = async () => {
+    if (!selectedPackage || !appliedCoupon) return;
+    setActivatingCoupon(true);
+    setSubmitError('');
+    setSubmitSuccess('');
+    try {
+      const res = await fetch('/api/center/subscription/redeem-coupon', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          packageId: selectedPackage.id,
+          couponCode: appliedCoupon.code,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || 'Could not activate subscription with coupon.');
+      }
+      setSubmitSuccess(body.message || `Subscription activated immediately via coupon ${appliedCoupon.code}!`);
+      setAppliedCoupon(null);
+      setCouponInput('');
+      await loadOverview();
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Could not activate subscription.');
+    } finally {
+      setActivatingCoupon(false);
+    }
+  };
 
   const upiUri = useMemo(() => {
     if (!data || !selectedPackage || !totals) return '';
@@ -638,18 +735,43 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
                   <div className="space-y-2 pt-2 border-t border-purple-100 text-sm">
                     <div className="flex items-center justify-between text-slate-600">
                       <span>Registration Fee</span>
-                      <span className="font-semibold text-[#1E1038]">{formatInrFromPaise(totals.baseFeePaise)}</span>
+                      {appliedCoupon ? (
+                        <span className="flex items-center gap-1.5">
+                          <span className="line-through text-slate-400 text-xs">{formatInrFromPaise(totals.baseFeePaise)}</span>
+                          <span className="font-extrabold text-emerald-700">₹0</span>
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#1E1038]">{formatInrFromPaise(totals.baseFeePaise)}</span>
+                      )}
                     </div>
                     <div className="flex items-center justify-between text-slate-600">
-                      <span>GST ({totals.gstRatePercent}%)</span>
-                      <span className="font-semibold text-[#1E1038]">{formatInrFromPaise(totals.gstAmountPaise)}</span>
+                      <span>GST ({appliedCoupon ? '0' : totals.gstRatePercent}%)</span>
+                      {appliedCoupon ? (
+                        <span className="flex items-center gap-1.5">
+                          <span className="line-through text-slate-400 text-xs">{formatInrFromPaise(totals.gstAmountPaise)}</span>
+                          <span className="font-extrabold text-emerald-700">₹0</span>
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#1E1038]">{formatInrFromPaise(totals.gstAmountPaise)}</span>
+                      )}
                     </div>
                     <div className="pt-2 border-t border-purple-100 flex items-center justify-between">
                       <span className="font-extrabold text-[#1E1038]">Total Payable</span>
-                      <span className="px-3 py-1 rounded-xl bg-purple-100 text-purple-800 text-lg font-extrabold">
-                        {formatInrFromPaise(totals.totalPayablePaise)}
-                      </span>
+                      {appliedCoupon ? (
+                        <span className="px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-lg font-extrabold">
+                          ₹0
+                        </span>
+                      ) : (
+                        <span className="px-3 py-1 rounded-xl bg-purple-100 text-purple-800 text-lg font-extrabold">
+                          {formatInrFromPaise(totals.totalPayablePaise)}
+                        </span>
+                      )}
                     </div>
+                    {appliedCoupon && (
+                      <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800">
+                        Coupon {appliedCoupon.code} applied · Fee &amp; GST waived (₹0)
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -657,14 +779,99 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Right: Submit Payment Proof */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-purple-100 p-5 shadow-xs">
-          <div className="flex items-center gap-2.5 mb-4">
-            <UploadCloud className="w-5 h-5 text-purple-600" />
-            <h2 className="text-base font-extrabold text-[#1E1038]">Submit payment proof</h2>
+        {/* Right: Coupon Code + Submit Payment Proof */}
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-purple-100 p-5 shadow-xs space-y-4">
+          {/* Super Admin Coupon Box */}
+          <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#1E1038]">
+                <Gift className="w-4 h-4 text-purple-600" />
+                <span>Have a Super Admin Coupon Code?</span>
+              </div>
+              {appliedCoupon && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppliedCoupon(null);
+                    setCouponError('');
+                  }}
+                  className="text-[11px] font-bold text-rose-600 hover:underline"
+                >
+                  Remove coupon
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="text"
+                value={couponInput}
+                disabled={Boolean(appliedCoupon) || couponChecking}
+                onChange={(e) => {
+                  setCouponInput(e.target.value.toUpperCase());
+                  setCouponError('');
+                }}
+                placeholder="Enter coupon code (e.g. SUB-XXXX-XXXX)"
+                className="flex-1 min-w-[180px] rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:bg-slate-50"
+              />
+              {!appliedCoupon && (
+                <button
+                  type="button"
+                  disabled={couponChecking || !couponInput.trim()}
+                  onClick={() => void handleApplyCoupon()}
+                  className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 disabled:opacity-50 text-white text-xs font-bold"
+                >
+                  {couponChecking ? 'Checking...' : 'Apply Coupon'}
+                </button>
+              )}
+            </div>
+            {couponError && (
+              <div className="text-xs font-semibold text-rose-700 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{couponError}</span>
+              </div>
+            )}
+            {appliedCoupon && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2.5">
+                <div className="flex items-start gap-2 text-xs font-semibold text-emerald-900">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{appliedCoupon.message}</span>
+                </div>
+                <button
+                  type="button"
+                  disabled={activatingCoupon}
+                  onClick={() => void handleActivateWithCoupon()}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-sm font-extrabold shadow-sm"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  {activatingCoupon
+                    ? 'Activating subscription...'
+                    : `Activate ${selectedPackage?.name ?? 'Subscription'} Now (₹0 · GST ₹0)`}
+                </button>
+              </div>
+            )}
           </div>
 
-          <form onSubmit={handleSubmitProof} className="space-y-4">
+          {submitSuccess && (
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-medium text-emerald-800 flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{submitSuccess}</span>
+            </div>
+          )}
+          {submitError && appliedCoupon && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-medium text-rose-700 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {!appliedCoupon && (
+            <>
+              <div className="flex items-center gap-2.5 pt-1">
+                <UploadCloud className="w-5 h-5 text-purple-600" />
+                <h2 className="text-base font-extrabold text-[#1E1038]">Or submit UPI payment proof</h2>
+              </div>
+
+              <form onSubmit={handleSubmitProof} className="space-y-4">
             {/* Upload Dropzone */}
             <div>
               <input
@@ -782,6 +989,8 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
               {submitting ? 'Submitting payment proof...' : 'Submit for verification'}
             </button>
           </form>
+            </>
+          )}
         </div>
       </div>
 

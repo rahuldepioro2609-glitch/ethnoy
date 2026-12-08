@@ -82,14 +82,15 @@ export const COUPON_SQL = Object.freeze({
                      a.application_number AS redeemed_application_number
                 FROM form_fee_coupons c
                 LEFT JOIN applications a ON a.id = c.redeemed_application_id
-               WHERE ($1::text IS NULL OR c.status = $1)
+               WHERE COALESCE(c.exam_code, '') NOT LIKE 'SUB:%'
+                 AND ($1::text IS NULL OR c.status = $1)
                  AND ($2::text IS NULL OR c.code ILIKE $2 OR c.exam_code ILIKE $2 OR c.issued_to_name ILIKE $2 OR c.issued_to_email ILIKE $2)
                ORDER BY c.created_at DESC
                LIMIT 300`,
-  countsAdmin: `SELECT status, count(*)::int AS n FROM form_fee_coupons GROUP BY status`,
+  countsAdmin: `SELECT status, count(*)::int AS n FROM form_fee_coupons WHERE COALESCE(exam_code, '') NOT LIKE 'SUB:%' GROUP BY status`,
   revoke: `UPDATE form_fee_coupons
               SET status = 'revoked', updated_at = now()
-            WHERE id = $1 AND status = 'active'
+            WHERE id = $1 AND status = 'active' AND COALESCE(exam_code, '') NOT LIKE 'SUB:%'
         RETURNING id, code, status`,
 });
 
@@ -111,6 +112,9 @@ function checkCouponEligibility(row: Row | undefined, examCode: string, now = ne
     throw new CouponError(409, 'This coupon has expired.', 'COUPON_EXPIRED');
   }
   const scopedExam = row.exam_code ? String(row.exam_code).toUpperCase() : null;
+  if (scopedExam && scopedExam.startsWith('SUB:')) {
+    throw new CouponError(400, 'This coupon is for Institute Subscriptions, not exam form fees.', 'COUPON_EXAM_MISMATCH');
+  }
   if (scopedExam && scopedExam !== examCode.toUpperCase()) {
     throw new CouponError(400, `This coupon is valid only for exam ${scopedExam}.`, 'COUPON_EXAM_MISMATCH');
   }

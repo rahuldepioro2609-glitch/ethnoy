@@ -314,6 +314,10 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [couponInput, setCouponInput] = useState('');
+  const [couponChecking, setCouponChecking] = useState(false);
+  const [couponError, setCouponError] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; packageCode: string | null; message: string } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -563,10 +567,11 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
     try {
       const activePkg = livePackages[selectedPlan];
       const fallbackCode = selectedPlan === 0 ? '2_year' : selectedPlan === 1 ? '5_year' : '15_year';
+      const chosenPackageCode = activePkg?.code ?? fallbackCode;
       const trimmedUtr = payUtr.trim();
-      const subscriptionPayment = trimmedUtr.length >= 6
+      const subscriptionPayment = !appliedCoupon && trimmedUtr.length >= 6
         ? {
-            packageCode: activePkg?.code ?? fallbackCode,
+            packageCode: chosenPackageCode,
             utrNumber: trimmedUtr,
             amountPaidInr: Number(payAmount || total),
             paymentDate: payDate,
@@ -602,6 +607,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           templateFamily: fields.templateFamily || 'premium_modern',
           ...(checkedUser.ok ? { websiteUsername: checkedUser.username } : {}),
           password: fields.password,
+          ...(appliedCoupon ? { subscriptionCouponCode: appliedCoupon.code, subscriptionPackageCode: chosenPackageCode } : {}),
           ...(subscriptionPayment ? { subscriptionPayment } : {}),
         }),
       });
@@ -1171,103 +1177,180 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
 
                 {(() => {
                   const activePkg = livePackages[selectedPlan];
+                  const fallbackCode = selectedPlan === 0 ? '2_year' : selectedPlan === 1 ? '5_year' : '15_year';
+                  const chosenCode = activePkg?.code ?? fallbackCode;
                   const basePaise = activePkg ? activePkg.baseFeePaise : selected.price * 100;
                   const calc = calculateSubscriptionTotals(basePaise, liveSettings.gstRateBps);
                   const uri = buildUpiUri({
                     upiId: liveSettings.upiId,
                     payeeName: liveSettings.upiPayeeName,
-                    amountPaise: calc.totalPayablePaise,
+                    amountPaise: appliedCoupon ? 0 : calc.totalPayablePaise,
                     note: `ELTNOY ${activePkg?.name ?? selected.label}`,
                   });
                   const svg = generateQrSvgMarkup(uri, 3);
+                  const applyRegistrationCoupon = async () => {
+                    const code = couponInput.trim().toUpperCase();
+                    if (code.length < 4) {
+                      setCouponError('Enter a valid coupon code.');
+                      return;
+                    }
+                    setCouponChecking(true);
+                    setCouponError('');
+                    try {
+                      const res = await fetch('/api/public/subscription-coupons/validate', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ code, packageCode: chosenCode }),
+                      });
+                      const body = await res.json().catch(() => ({}));
+                      if (!res.ok || !body.valid) {
+                        throw new Error(body.error || 'Invalid or expired coupon code.');
+                      }
+                      setAppliedCoupon({
+                        code: String(body.coupon.code),
+                        packageCode: body.coupon.packageCode ? String(body.coupon.packageCode) : null,
+                        message: String(body.coupon.message || 'Coupon applied! Fee and GST are now ₹0.'),
+                      });
+                      setCouponInput(String(body.coupon.code));
+                    } catch (err) {
+                      setAppliedCoupon(null);
+                      setCouponError(err instanceof Error ? err.message : 'Could not validate coupon code.');
+                    } finally {
+                      setCouponChecking(false);
+                    }
+                  };
                   return (
                     <section className="rounded-2xl border border-eltnoy-border bg-white p-5 sm:p-6 space-y-5">
-                      <div className="grid gap-6 lg:grid-cols-2">
-                        <div className="space-y-3">
-                          <h3 className="font-extrabold text-eltnoy-navy-800">Pay via Official ELTNOY UPI</h3>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-lg bg-purple-50 border border-purple-200 px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">{liveSettings.upiId}</span>
+                      <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-eltnoy-navy-800">Have a Super Admin Subscription Coupon Code?</span>
+                          {appliedCoupon && (
+                            <button type="button" onClick={() => { setAppliedCoupon(null); setCouponError(''); }} className="text-[11px] font-bold text-rose-600 hover:underline">
+                              Remove coupon
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            type="text"
+                            value={couponInput}
+                            disabled={Boolean(appliedCoupon) || couponChecking}
+                            onChange={(e) => { setCouponInput(e.target.value.toUpperCase()); setCouponError(''); }}
+                            placeholder="Enter coupon code (e.g. SUB-XXXX-XXXX)"
+                            className="flex-1 min-w-[200px] rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-mono uppercase"
+                          />
+                          {!appliedCoupon && (
                             <button
                               type="button"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(liveSettings.upiId);
-                                setCopiedUpi(true);
-                                window.setTimeout(() => setCopiedUpi(false), 1800);
-                              }}
-                              className="rounded-lg border border-purple-200 px-3 py-1.5 text-xs font-bold text-purple-700 hover:bg-purple-50"
+                              disabled={couponChecking || !couponInput.trim()}
+                              onClick={() => void applyRegistrationCoupon()}
+                              className="rounded-xl bg-brand-700 px-4 py-2 text-xs font-extrabold text-white hover:bg-brand-600 disabled:opacity-50"
                             >
-                              {copiedUpi ? 'Copied UPI' : 'Copy UPI ID'}
+                              {couponChecking ? 'Checking…' : 'Apply Coupon'}
                             </button>
-                          </div>
-                          <div className="w-36 h-36 p-2 rounded-xl border border-purple-100 bg-white [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: svg }} />
+                          )}
+                        </div>
+                        {couponError && <p className="text-xs font-semibold text-rose-700">{couponError}</p>}
+                        {appliedCoupon && (
+                          <p className="text-xs font-bold text-emerald-800">
+                            ✓ Coupon {appliedCoupon.code} applied — Registration Fee ₹0 · GST ₹0 · Total Payable ₹0. Subscription activates automatically on submission!
+                          </p>
+                        )}
+                      </div>
+                      <div className="grid gap-6 lg:grid-cols-2">
+                        <div className="space-y-3">
+                          <h3 className="font-extrabold text-eltnoy-navy-800">{appliedCoupon ? 'Coupon Waiver Summary' : 'Pay via Official ELTNOY UPI'}</h3>
+                          {!appliedCoupon && (
+                            <>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded-lg bg-purple-50 border border-purple-200 px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">{liveSettings.upiId}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard.writeText(liveSettings.upiId);
+                                    setCopiedUpi(true);
+                                    window.setTimeout(() => setCopiedUpi(false), 1800);
+                                  }}
+                                  className="rounded-lg border border-purple-200 px-3 py-1.5 text-xs font-bold text-purple-700 hover:bg-purple-50"
+                                >
+                                  {copiedUpi ? 'Copied UPI' : 'Copy UPI ID'}
+                                </button>
+                              </div>
+                              <div className="w-36 h-36 p-2 rounded-xl border border-purple-100 bg-white [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: svg }} />
+                            </>
+                          )}
                           <dl className="space-y-2 text-xs pt-2 border-t border-eltnoy-border">
-                            <div className="flex justify-between"><dt className="text-slate-600">Registration Fee</dt><dd className="font-bold">{formatInrFromPaise(calc.baseFeePaise)}</dd></div>
-                            <div className="flex justify-between"><dt className="text-slate-600">GST ({calc.gstRatePercent}%)</dt><dd className="font-bold">{formatInrFromPaise(calc.gstAmountPaise)}</dd></div>
-                            <div className="flex justify-between text-sm font-black text-brand-800 pt-1 border-t border-eltnoy-border"><dt>Total Payable</dt><dd>{formatInrFromPaise(calc.totalPayablePaise)}</dd></div>
+                            <div className="flex justify-between"><dt className="text-slate-600">Registration Fee</dt><dd className="font-bold">{appliedCoupon ? <span className="text-emerald-700"><span className="line-through text-slate-400 mr-1.5">{formatInrFromPaise(calc.baseFeePaise)}</span>₹0</span> : formatInrFromPaise(calc.baseFeePaise)}</dd></div>
+                            <div className="flex justify-between"><dt className="text-slate-600">GST ({appliedCoupon ? '0' : calc.gstRatePercent}%)</dt><dd className="font-bold">{appliedCoupon ? <span className="text-emerald-700"><span className="line-through text-slate-400 mr-1.5">{formatInrFromPaise(calc.gstAmountPaise)}</span>₹0</span> : formatInrFromPaise(calc.gstAmountPaise)}</dd></div>
+                            <div className="flex justify-between text-sm font-black text-brand-800 pt-1 border-t border-eltnoy-border"><dt>Total Payable</dt><dd className={appliedCoupon ? 'text-emerald-700' : ''}>{appliedCoupon ? '₹0 (Waived by Coupon)' : formatInrFromPaise(calc.totalPayablePaise)}</dd></div>
                           </dl>
                         </div>
                         <div className="space-y-3">
-                          <h3 className="font-extrabold text-eltnoy-navy-800">Submit UPI Payment Reference (Optional Now)</h3>
-                          <p className="text-xs text-slate-600">Enter your UTR now to submit your subscription payment for Super Admin verification alongside registration, or submit it later from the Subscription &amp; Payments section.</p>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            <label className="block text-xs font-semibold text-slate-700">
-                              UTR / UPI Transaction ID
-                              <input type="text" value={payUtr} onChange={(e) => setPayUtr(e.target.value)} placeholder="e.g. 432198765432" className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
-                            </label>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              Amount Paid (₹)
-                              <input type="number" step="0.01" value={payAmount || String(calc.totalPayableInr)} onChange={(e) => setPayAmount(e.target.value)} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
-                            </label>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              Payment Date
-                              <input type="date" value={payDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPayDate(e.target.value)} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
-                            </label>
-                            <label className="block text-xs font-semibold text-slate-700">
-                              Payer Name
-                              <input type="text" value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder={fields.organizationName || 'Payer name'} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
-                            </label>
-                          </div>
-                          <div className="rounded-xl border border-dashed border-purple-300 bg-purple-50/40 p-3">
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <p className="text-xs font-bold text-slate-800">Upload Payment Receipt / Screenshot (JPG, PNG, PDF · max 5 MB)</p>
-                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
-                                  {receiptFile ? `${receiptFile.name} (${displayFileSize(receiptFile.size)})` : 'Attach UPI payment screenshot so Super Admin can verify faster.'}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <label className="shrink-0 cursor-pointer rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-[11px] font-bold text-brand-800 hover:bg-brand-50">
-                                  {receiptFile ? 'Replace' : 'Choose Receipt'}
-                                  <input
-                                    type="file"
-                                    accept="image/jpeg,image/png,application/pdf"
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0];
-                                      if (!f) return;
-                                      if (!['image/jpeg', 'image/png', 'application/pdf'].includes(f.type)) {
-                                        setError('Payment receipt must be a JPG, PNG, or PDF file.');
-                                        return;
-                                      }
-                                      if (f.size > 5 * 1024 * 1024) {
-                                        setError('Payment receipt must be 5 MB or smaller.');
-                                        return;
-                                      }
-                                      setError(null);
-                                      setReceiptFile(f);
-                                      e.currentTarget.value = '';
-                                    }}
-                                    className="sr-only"
-                                  />
+                          <h3 className="font-extrabold text-eltnoy-navy-800">{appliedCoupon ? 'No UPI Payment Required' : 'Submit UPI Payment Reference (Optional Now)'}</h3>
+                          <p className="text-xs text-slate-600">{appliedCoupon ? 'Your Super Admin coupon waives both the subscription fee and GST to ₹0. Click Submit Registration below to activate your subscription automatically.' : 'Enter your UTR now to submit your subscription payment for Super Admin verification alongside registration, or submit it later from the Subscription & Payments section.'}</p>
+                          {!appliedCoupon && (
+                            <>
+                              <div className="grid gap-3 sm:grid-cols-2">
+                                <label className="block text-xs font-semibold text-slate-700">
+                                  UTR / UPI Transaction ID
+                                  <input type="text" value={payUtr} onChange={(e) => setPayUtr(e.target.value)} placeholder="e.g. 432198765432" className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
                                 </label>
-                                {receiptFile && (
-                                  <button type="button" onClick={() => setReceiptFile(null)} className="text-[11px] font-bold text-rose-700 hover:underline">Remove</button>
-                                )}
+                                <label className="block text-xs font-semibold text-slate-700">
+                                  Amount Paid (₹)
+                                  <input type="number" step="0.01" value={payAmount || String(calc.totalPayableInr)} onChange={(e) => setPayAmount(e.target.value)} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                                </label>
+                                <label className="block text-xs font-semibold text-slate-700">
+                                  Payment Date
+                                  <input type="date" value={payDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPayDate(e.target.value)} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                                </label>
+                                <label className="block text-xs font-semibold text-slate-700">
+                                  Payer Name
+                                  <input type="text" value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder={fields.organizationName || 'Payer name'} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                                </label>
                               </div>
-                            </div>
-                          </div>
-                          <div className="rounded-xl border border-purple-100 bg-purple-50 p-3 text-xs text-purple-900">
-                            Subscription activates only after ELTNOY Super Admin verifies your UTR and payment receipt.
-                          </div>
+                              <div className="rounded-xl border border-dashed border-purple-300 bg-purple-50/40 p-3">
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-bold text-slate-800">Upload Payment Receipt / Screenshot (JPG, PNG, PDF · max 5 MB)</p>
+                                    <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                      {receiptFile ? `${receiptFile.name} (${displayFileSize(receiptFile.size)})` : 'Attach UPI payment screenshot so Super Admin can verify faster.'}
+                                    </p>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <label className="shrink-0 cursor-pointer rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-[11px] font-bold text-brand-800 hover:bg-brand-50">
+                                      {receiptFile ? 'Replace' : 'Choose Receipt'}
+                                      <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,application/pdf"
+                                        onChange={(e) => {
+                                          const f = e.target.files?.[0];
+                                          if (!f) return;
+                                          if (!['image/jpeg', 'image/png', 'application/pdf'].includes(f.type)) {
+                                            setError('Payment receipt must be a JPG, PNG, or PDF file.');
+                                            return;
+                                          }
+                                          if (f.size > 5 * 1024 * 1024) {
+                                            setError('Payment receipt must be 5 MB or smaller.');
+                                            return;
+                                          }
+                                          setError(null);
+                                          setReceiptFile(f);
+                                          e.currentTarget.value = '';
+                                        }}
+                                        className="sr-only"
+                                      />
+                                    </label>
+                                    {receiptFile && (
+                                      <button type="button" onClick={() => setReceiptFile(null)} className="text-[11px] font-bold text-rose-700 hover:underline">Remove</button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="rounded-xl border border-purple-100 bg-purple-50 p-3 text-xs text-purple-900">
+                                Subscription activates only after ELTNOY Super Admin verifies your UTR and payment receipt.
+                              </div>
+                            </>
+                          )}
                         </div>
                       </div>
                     </section>

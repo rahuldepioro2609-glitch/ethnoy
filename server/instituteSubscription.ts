@@ -22,8 +22,9 @@ import express, { type NextFunction, type Request, type RequestHandler, type Res
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
-import { auditActor, recordAuditEvent } from './audit.js';
+import { auditActor, recordAuditEvent, type AuditActor } from './audit.js';
 import { pool } from './db.js';
+import { COUPON_PAYMENT_CHANNELS, generateCouponCode, normalizeCouponCode } from './formFeeCoupons.js';
 import {
   DocumentHttpError,
   cleanupUpload,
@@ -491,6 +492,244 @@ export async function recordRegistrationSubscriptionPayment(
 }
 
 // ---------------------------------------------------------------------------
+// Subscription Payment Coupons (Zero-Migration — stored in form_fee_coupons
+// with exam_code = 'SUB:ALL' or 'SUB:<PACKAGE_CODE>')
+// ---------------------------------------------------------------------------
+
+const SUB_COUPON_PREFIX = 'SUB:';
+
+function parseSubscriptionCouponScope(examCode: unknown): { isSubCoupon: boolean; packageCode: string | null } {
+  const raw = typeof examCode === 'string' ? examCode.trim().toUpperCase() : '';
+  if (!raw.startsWith(SUB_COUPON_PREFIX)) return { isSubCoupon: false, packageCode: null };
+  const rest = raw.slice(SUB_COUPON_PREFIX.length).trim();
+  if (!rest || rest === 'ALL') return { isSubCoupon: true, packageCode: null };
+  return { isSubCoupon: true, packageCode: rest.toLowerCase() };
+}
+
+function checkSubscriptionCouponRow(row: Row | undefined, packageCode?: string | null, now = new Date()): { scopedPackageCode: string | null } {
+  if (!row) {
+    throw new HttpError(404, 'Invalid coupon code. Please check the code and try again.', 'COUPON_NOT_FOUND');
+  }
+  const scope = parseSubscriptionCouponScope(row.exam_code);
+  if (!scope.isSubCoupon) {
+    throw new HttpError(400, 'This coupon is not valid for Institute Subscriptions.', 'COUPON_WRONG_TYPE');
+  }
+  const status = String(row.status);
+  if (status === 'redeemed') {
+    throw new HttpError(409, 'This subscription coupon has already been used.', 'COUPON_ALREADY_USED');
+  }
+  if (status === 'revoked') {
+    throw new HttpError(409, 'This subscription coupon has been revoked by Super Admin.', 'COUPON_REVOKED');
+  }
+  if (status !== 'active') {
+    throw new HttpError(409, 'This subscription coupon is no longer active.', 'COUPON_INACTIVE');
+  }
+  if (row.expires_at && new Date(String(row.expires_at)).getTime() <= now.getTime()) {
+    throw new HttpError(409, 'This subscription coupon has expired.', 'COUPON_EXPIRED');
+  }
+  if (scope.packageCode && packageCode && scope.packageCode.toLowerCase() !== packageCode.toLowerCase()) {
+    throw new HttpError(
+      400,
+      `This coupon is valid only for the ${scope.packageCode.replace(/_/g, ' ')} package.`,
+      'COUPON_PACKAGE_MISMATCH',
+    );
+  }
+  return { scopedPackageCode: scope.packageCode };
+}
+
+/**
+ * Atomically locks, validates, and redeems a Super Admin subscription coupon inside the caller's
+ * transaction, setting registration fee = ₹0, GST = ₹0, Total = ₹0 and immediately activating
+ * (or extending) the institute's subscription.
+ */
+export async function activateSubscriptionWithCoupon(
+  client: SubscriptionQueryClient,
+  params: {
+    instituteId: string;
+    instituteName: string;
+    packageIdOrCode: string;
+    couponCode: string;
+    actor: AuditActor;
+  },
+): Promise<{
+  couponCode: string;
+  packageCode: string;
+  packageName: string;
+  validityYears: number;
+  startsAt: string;
+  expiresAt: string;
+  subscription: InstituteSubscriptionSummary | null;
+}> {
+  const normalizedCode = normalizeCouponCode(params.couponCode);
+  if (normalizedCode.length < 4 || normalizedCode.length > 40) {
+    throw new HttpError(400, 'Enter a valid subscription coupon code.', 'INVALID_COUPON_CODE');
+  }
+
+  const [pkgRes, couponRes, settingsRes, existingSubRes] = await Promise.all([
+    client.query('SELECT * FROM subscription_packages WHERE (id = $1 OR code = $1) AND is_active = TRUE LIMIT 1', [params.packageIdOrCode]),
+    client.query(
+      `SELECT id, code, payment_channel, exam_code, status, expires_at, created_by
+         FROM form_fee_coupons
+        WHERE code = $1
+        FOR UPDATE`,
+      [normalizedCode],
+    ),
+    client.query("SELECT domain_renewal_fee_paise FROM subscription_settings WHERE id = 'default' LIMIT 1"),
+    client.query('SELECT * FROM institute_subscriptions WHERE institute_id = $1 FOR UPDATE', [params.instituteId]),
+  ]);
+
+  if (!pkgRes.rows[0]) {
+    throw new HttpError(400, 'Selected subscription package is not active.', 'INVALID_PACKAGE');
+  }
+  const pkg = mapPackage(pkgRes.rows[0]);
+  const couponRow = couponRes.rows[0];
+  checkSubscriptionCouponRow(couponRow, pkg.code);
+
+  const redeemed = await client.query(
+    `UPDATE form_fee_coupons
+        SET status = 'redeemed',
+            redeemed_at = NOW(),
+            redeemed_by_user_id = $2,
+            updated_at = NOW()
+      WHERE id = $1 AND status = 'active'
+      RETURNING id, code, created_by`,
+    [String(couponRow.id), params.instituteId],
+  );
+  if (!redeemed.rows[0]) {
+    throw new HttpError(409, 'This subscription coupon has already been used.', 'COUPON_ALREADY_USED');
+  }
+
+  const couponCreatorId = String(redeemed.rows[0].created_by);
+  const domainFeePaise = Number(settingsRes.rows[0]?.domain_renewal_fee_paise ?? 90000);
+  const existingSub = existingSubRes.rows[0];
+
+  const now = new Date();
+  const previousExpires = existingSub?.expires_at ? new Date(String(existingSub.expires_at)) : null;
+  const baseStart = previousExpires && previousExpires.getTime() > now.getTime() && String(existingSub.status) === 'active'
+    ? previousExpires
+    : now;
+  const newStartsAt = existingSub?.starts_at && String(existingSub.status) === 'active' && previousExpires && previousExpires.getTime() > now.getTime()
+    ? new Date(String(existingSub.starts_at))
+    : now;
+  const newExpiresAt = addYearsUtc(baseStart, pkg.validityYears);
+  const subscriptionId = existingSub ? String(existingSub.id) : randomUUID();
+
+  await client.query(
+    `INSERT INTO institute_subscriptions (
+       id, institute_id, package_id, package_code, package_name, validity_years,
+       status, starts_at, expires_at, latest_payment_id, verified_by, verified_at,
+       future_service_discount_percent
+     ) VALUES ($1,$2,$3,$4,$5,$6,'active',$7,$8,NULL,$9,NOW(),$10)
+     ON CONFLICT (institute_id) DO UPDATE SET
+       package_id = EXCLUDED.package_id,
+       package_code = EXCLUDED.package_code,
+       package_name = EXCLUDED.package_name,
+       validity_years = EXCLUDED.validity_years,
+       status = 'active',
+       starts_at = EXCLUDED.starts_at,
+       expires_at = EXCLUDED.expires_at,
+       verified_by = EXCLUDED.verified_by,
+       verified_at = NOW(),
+       future_service_discount_percent = EXCLUDED.future_service_discount_percent,
+       updated_at = NOW()`,
+    [
+      subscriptionId,
+      params.instituteId,
+      pkg.id,
+      pkg.code,
+      pkg.name,
+      pkg.validityYears,
+      newStartsAt.toISOString(),
+      newExpiresAt.toISOString(),
+      couponCreatorId,
+      pkg.futureServiceDiscountPercent,
+    ],
+  );
+
+  const firstYearEnd = addYearsUtc(now, 1);
+  await client.query(
+    `INSERT INTO domain_renewals (
+       id, institute_id, first_year_free_until, next_renewal_due_at, annual_fee_paise, status, updated_by
+     ) VALUES ($1,$2,$3,$3,$4,'first_year_included',$5)
+     ON CONFLICT (institute_id) DO NOTHING`,
+    [randomUUID(), params.instituteId, firstYearEnd.toISOString(), domainFeePaise, couponCreatorId],
+  );
+
+  await client.query(
+    `INSERT INTO institute_homepage_listings (
+       id, institute_id, is_eligible, is_approved, is_visible, approved_by, approved_at, updated_by
+     ) VALUES ($1,$2,TRUE,TRUE,TRUE,$3,NOW(),$3)
+     ON CONFLICT (institute_id) DO UPDATE SET
+       is_eligible = TRUE,
+       updated_by = EXCLUDED.updated_by,
+       updated_at = NOW()`,
+    [randomUUID(), params.instituteId, couponCreatorId],
+  );
+
+  await client.query(
+    `INSERT INTO payment_audit_logs (id, payment_id, institute_id, action, actor_id, actor_role, details)
+     VALUES ($1,NULL,$2,'subscription_activated_via_coupon',$2,'center',$3::jsonb)`,
+    [
+      randomUUID(),
+      params.instituteId,
+      JSON.stringify({
+        couponCode: normalizedCode,
+        packageCode: pkg.code,
+        packageName: pkg.name,
+        baseFeePaise: 0,
+        gstAmountPaise: 0,
+        totalPayablePaise: 0,
+        validityYears: pkg.validityYears,
+        expiresAt: newExpiresAt.toISOString(),
+      }),
+    ],
+  );
+
+  await audit(client, {
+    action: 'subscription.payment_verified',
+    actor: params.actor,
+    organizationId: params.instituteId,
+    resourceId: subscriptionId,
+    metadata: {
+      payment_ref: `COUPON-${normalizedCode}`,
+      package_code: pkg.code,
+      amount_paise: 0,
+      validity_years: pkg.validityYears,
+    },
+  });
+
+  await notify.superAdmins(
+    client as Parameters<typeof notify.superAdmins>[0],
+    'subscription.verified',
+    `Subscription activated via coupon (${normalizedCode})`,
+    `${params.instituteName} activated ${pkg.name} (₹0 · GST ₹0) using coupon ${normalizedCode}.`,
+    subscriptionId,
+    'subscription-payments',
+  );
+
+  await notify.user(
+    client as Parameters<typeof notify.user>[0],
+    params.instituteId,
+    'subscription.verified',
+    'Subscription activated via coupon',
+    `Your ${pkg.name} subscription is now active (₹0 payable, GST ₹0) via coupon ${normalizedCode}. Valid until ${newExpiresAt.toISOString().slice(0, 10)}.`,
+    subscriptionId,
+    'institute-subscription',
+  );
+
+  const { rows: subRows } = await client.query('SELECT * FROM institute_subscriptions WHERE institute_id = $1', [params.instituteId]);
+  return {
+    couponCode: normalizedCode,
+    packageCode: pkg.code,
+    packageName: pkg.name,
+    validityYears: pkg.validityYears,
+    startsAt: newStartsAt.toISOString(),
+    expiresAt: newExpiresAt.toISOString(),
+    subscription: mapSubscription(subRows[0]),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Zod Schemas
 // ---------------------------------------------------------------------------
 
@@ -683,14 +922,70 @@ export function createInstituteSubscriptionRouter(
   // INSTITUTE ROUTES (/api/center/subscription/*)
   // -------------------------------------------------------------------------
 
+  // Validate a Super Admin subscription coupon (available during registration & inside institute dashboard).
+  const couponValidateLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 40,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many coupon checks. Please wait a few minutes.' },
+  });
+
+  const validateSubCouponSchema = z.object({
+    code: z.string().trim().min(4).max(40),
+    packageId: z.string().trim().max(64).optional(),
+    packageCode: z.string().trim().max(64).optional(),
+  }).strict();
+
+  router.post('/public/subscription-coupons/validate', couponValidateLimiter, route(async (request, response) => {
+    const data = parseBody(validateSubCouponSchema, request);
+    const normalized = normalizeCouponCode(data.code);
+    let targetPackageCode: string | null = data.packageCode?.trim() || null;
+    if (!targetPackageCode && data.packageId) {
+      const { rows: pkgRows } = await database.query(
+        'SELECT code FROM subscription_packages WHERE (id = $1 OR code = $1) AND is_active = TRUE LIMIT 1',
+        [data.packageId],
+      );
+      targetPackageCode = pkgRows[0]?.code ? String(pkgRows[0].code) : null;
+    }
+    const { rows } = await database.query(
+      `SELECT id, code, payment_channel, exam_code, status, expires_at, note
+         FROM form_fee_coupons WHERE code = $1 LIMIT 1`,
+      [normalized],
+    );
+    const { scopedPackageCode } = checkSubscriptionCouponRow(rows[0], targetPackageCode);
+    response.set('Cache-Control', 'no-store').json({
+      valid: true,
+      coupon: {
+        code: String(rows[0].code),
+        packageCode: scopedPackageCode,
+        paymentChannel: String(rows[0].payment_channel),
+        baseFeePaise: 0,
+        gstRateBps: 0,
+        gstAmountPaise: 0,
+        totalPayablePaise: 0,
+        feeLabel: '₹0 (GST ₹0 — Waived by Coupon)',
+        message: 'Coupon applied! Registration fee and GST are now ₹0. Activate your subscription immediately.',
+      },
+    });
+  }));
+
   router.get('/center/subscription/overview', ...CENTER, route(async (request, response) => {
     const instituteId = userOf(request).id;
-    const [catalog, subRes, domainRes, paymentsRes, websiteRes] = await Promise.all([
+    const [catalog, subRes, domainRes, paymentsRes, websiteRes, couponRes] = await Promise.all([
       loadCatalog(database),
       database.query('SELECT * FROM institute_subscriptions WHERE institute_id = $1 LIMIT 1', [instituteId]),
       database.query('SELECT * FROM domain_renewals WHERE institute_id = $1 LIMIT 1', [instituteId]),
       database.query(`${PAYMENT_SELECT_SQL} WHERE p.institute_id = $1 ORDER BY p.created_at DESC LIMIT 50`, [instituteId]),
       database.query('SELECT slug, status FROM institute_websites WHERE institute_id = $1 LIMIT 1', [instituteId]),
+      database.query(
+        `SELECT id, code, payment_channel, exam_code, note, redeemed_at
+           FROM form_fee_coupons
+          WHERE redeemed_by_user_id = $1 AND exam_code LIKE 'SUB:%'
+          ORDER BY redeemed_at DESC
+          LIMIT 20`,
+        [instituteId],
+      ).catch(() => ({ rows: [] as Row[] })),
     ]);
     const policy = getInstitutionDocumentPolicy();
     const subscription = mapSubscription(subRes.rows[0]);
@@ -704,6 +999,14 @@ export function createInstituteSubscriptionRouter(
       isActive: subscription?.isActive ?? false,
       domainRenewal: mapDomainRenewal(domainRes.rows[0]),
       payments: paymentsRes.rows.map(mapPayment),
+      couponActivations: couponRes.rows.map((r) => ({
+        id: String(r.id),
+        code: String(r.code),
+        paymentChannel: String(r.payment_channel),
+        packageCode: parseSubscriptionCouponScope(r.exam_code).packageCode,
+        note: r.note ? String(r.note) : null,
+        redeemedAt: iso(r.redeemed_at),
+      })),
       website: websiteRes.rows[0]
         ? { slug: websiteRes.rows[0].slug ? String(websiteRes.rows[0].slug) : null, status: String(websiteRes.rows[0].status) }
         : null,
@@ -712,6 +1015,29 @@ export function createInstituteSubscriptionRouter(
         maxBytes: Math.min(policy.maxBytes ?? catalog.settings.maxReceiptBytes, catalog.settings.maxReceiptBytes),
         acceptedTypes: ['image/jpeg', 'image/png', 'application/pdf'],
       },
+    });
+  }));
+
+  const redeemSubCouponSchema = z.object({
+    packageId: z.string().trim().min(1).max(64),
+    couponCode: z.string().trim().min(4).max(40),
+  }).strict();
+
+  router.post('/center/subscription/redeem-coupon', ...CENTER, submitLimiter, route(async (request, response) => {
+    const data = parseBody(redeemSubCouponSchema, request);
+    const user = userOf(request);
+    const activated = await inTransaction(database, (client) =>
+      activateSubscriptionWithCoupon(client, {
+        instituteId: user.id,
+        instituteName: user.name,
+        packageIdOrCode: data.packageId,
+        couponCode: data.couponCode,
+        actor: auditActor(request),
+      }),
+    );
+    response.status(201).json({
+      ...activated,
+      message: `Subscription activated immediately via coupon ${activated.couponCode}! Payable amount ₹0 (GST ₹0). Valid until ${activated.expiresAt.slice(0, 10)}.`,
     });
   }));
 
@@ -1793,6 +2119,147 @@ export function createInstituteSubscriptionRouter(
     });
 
     response.json({ domainRenewal: updated });
+  }));
+
+  // Super Admin: Subscription Payment Coupons (create / list / revoke)
+  const createSubCouponSchema = z.object({
+    paymentChannel: z.enum(COUPON_PAYMENT_CHANNELS).default('cash'),
+    packageCode: z.string().trim().max(40).optional().or(z.literal('')),
+    prefix: z.string().trim().max(8).optional().or(z.literal('')),
+    customCode: z.string().trim().regex(/^[A-Za-z0-9-]+$/).min(4).max(32).optional().or(z.literal('')),
+    quantity: z.coerce.number().int().min(1).max(50).default(1),
+    issuedToName: z.string().trim().max(120).optional().or(z.literal('')),
+    issuedToEmail: z.string().trim().email().max(254).optional().or(z.literal('')),
+    note: z.string().trim().max(300).optional().or(z.literal('')),
+    expiresInDays: z.coerce.number().int().min(1).max(365).optional(),
+  }).strict();
+
+  const mapSubCoupon = (row: Row) => ({
+    id: String(row.id),
+    code: String(row.code),
+    paymentChannel: String(row.payment_channel),
+    packageCode: parseSubscriptionCouponScope(row.exam_code).packageCode,
+    issuedToName: row.issued_to_name ? String(row.issued_to_name) : null,
+    issuedToEmail: row.issued_to_email ? String(row.issued_to_email) : null,
+    note: row.note ? String(row.note) : null,
+    status: String(row.status),
+    expiresAt: iso(row.expires_at),
+    redeemedAt: iso(row.redeemed_at),
+    redeemedByInstituteId: row.redeemed_by_user_id ? String(row.redeemed_by_user_id) : null,
+    redeemedByInstituteName: row.redeemed_institute_name ? String(row.redeemed_institute_name) : null,
+    redeemedByInstituteCode: row.redeemed_institute_code ? String(row.redeemed_institute_code) : null,
+    createdAt: iso(row.created_at),
+  });
+
+  router.get('/admin/subscriptions/coupons', ...SUPER_ADMIN, route(async (request, response) => {
+    const status = typeof request.query.status === 'string' && ['active', 'redeemed', 'revoked'].includes(request.query.status)
+      ? request.query.status
+      : null;
+    const rawSearch = typeof request.query.search === 'string' ? request.query.search.trim().slice(0, 80) : '';
+    const search = rawSearch ? `%${rawSearch.replace(/[\%_]/g, (m) => `\${m}`)}%` : null;
+    const [listRes, countsRes] = await Promise.all([
+      database.query(
+        `SELECT c.id, c.code, c.payment_channel, c.exam_code, c.issued_to_name, c.issued_to_email,
+                c.note, c.status, c.expires_at, c.redeemed_at, c.redeemed_by_user_id, c.created_at,
+                u.display_name AS redeemed_institute_name, u.login_id AS redeemed_institute_code
+           FROM form_fee_coupons c
+           LEFT JOIN users u ON u.id = c.redeemed_by_user_id
+          WHERE c.exam_code LIKE 'SUB:%'
+            AND ($1::text IS NULL OR c.status = $1)
+            AND ($2::text IS NULL OR c.code ILIKE $2 OR c.exam_code ILIKE $2 OR c.issued_to_name ILIKE $2 OR c.issued_to_email ILIKE $2 OR u.display_name ILIKE $2)
+          ORDER BY c.created_at DESC
+          LIMIT 300`,
+        [status, search],
+      ),
+      database.query(
+        `SELECT status, count(*)::int AS n FROM form_fee_coupons WHERE exam_code LIKE 'SUB:%' GROUP BY status`,
+      ),
+    ]);
+    const byStatus = { active: 0, redeemed: 0, revoked: 0 };
+    for (const r of countsRes.rows) {
+      const key = String(r.status);
+      if (key in byStatus) byStatus[key as keyof typeof byStatus] = Number(r.n ?? 0);
+    }
+    response.set('Cache-Control', 'no-store').json({
+      counts: byStatus,
+      coupons: listRes.rows.map(mapSubCoupon),
+    });
+  }));
+
+  router.post('/admin/subscriptions/coupons', ...SUPER_ADMIN, route(async (request, response) => {
+    const data = parseBody(createSubCouponSchema, request);
+    const admin = userOf(request);
+    const quantity = data.customCode ? 1 : data.quantity;
+    const expiresAt = data.expiresInDays
+      ? new Date(Date.now() + data.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+    const rawPkg = (data.packageCode || '').trim();
+    const scopeTag = rawPkg ? `${SUB_COUPON_PREFIX}${rawPkg.toUpperCase()}` : `${SUB_COUPON_PREFIX}ALL`;
+
+    const created = await inTransaction(database, async (client) => {
+      const rowsOut: Row[] = [];
+      for (let i = 0; i < quantity; i += 1) {
+        const code = data.customCode
+          ? normalizeCouponCode(data.customCode)
+          : generateCouponCode(data.prefix || 'SUB');
+        const { rows } = await client.query(
+          `INSERT INTO form_fee_coupons
+             (id, code, discount_type, payment_channel, exam_code, issued_to_name, issued_to_email,
+              note, status, expires_at, created_by)
+           VALUES ($1, $2, 'full_waiver', $3, $4, NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), 'active', $8, $9)
+           RETURNING id, code, payment_channel, exam_code, issued_to_name, issued_to_email,
+                     note, status, expires_at, redeemed_at, redeemed_by_user_id, created_at`,
+          [
+            randomUUID(),
+            code,
+            data.paymentChannel,
+            scopeTag,
+            data.issuedToName || '',
+            data.issuedToEmail ? data.issuedToEmail.toLowerCase() : '',
+            data.note || '',
+            expiresAt,
+            admin.id,
+          ],
+        );
+        rowsOut.push(rows[0]);
+      }
+      await audit(client, {
+        action: 'form_coupon.created',
+        actor: auditActor(request),
+        resourceId: String(rowsOut[0].id),
+        metadata: {
+          quantity: rowsOut.length,
+          payment_channel: data.paymentChannel,
+          exam_code: scopeTag,
+        },
+      });
+      return rowsOut;
+    });
+    response.status(201).json({ coupons: created.map(mapSubCoupon) });
+  }));
+
+  router.post('/admin/subscriptions/coupons/:id/revoke', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = uuidParam(request, 'id');
+    const revoked = await inTransaction(database, async (client) => {
+      const { rows } = await client.query(
+        `UPDATE form_fee_coupons
+            SET status = 'revoked', updated_at = NOW()
+          WHERE id = $1 AND status = 'active' AND exam_code LIKE 'SUB:%'
+          RETURNING id, code, status`,
+        [id],
+      );
+      if (!rows[0]) {
+        throw new HttpError(409, 'Only an active, unused subscription coupon can be revoked.', 'CANNOT_REVOKE');
+      }
+      await audit(client, {
+        action: 'form_coupon.revoked',
+        actor: auditActor(request),
+        resourceId: id,
+        metadata: { coupon_code: String(rows[0].code) },
+      });
+      return rows[0];
+    });
+    response.json({ coupon: { id: String(revoked.id), code: String(revoked.code), status: String(revoked.status) } });
   }));
 
   router.get('/admin/subscriptions/audit-logs', ...SUPER_ADMIN, route(async (_request, response) => {

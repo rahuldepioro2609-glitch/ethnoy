@@ -1004,7 +1004,7 @@ export function createRegistrationReviewRouter(): express.Router {
       }
 
       // Verify prerequisites
-      const [docsRes, payRes] = await Promise.all([
+      const [docsRes, payRes, subRes] = await Promise.all([
         client.query(
           `SELECT d.category,
                   (SELECT h.decision FROM institution_document_review_history h
@@ -1023,6 +1023,12 @@ export function createRegistrationReviewRouter(): express.Router {
             ORDER BY created_at DESC LIMIT 1`,
           [instituteId],
         ),
+        client.query(
+          `SELECT status FROM institute_subscriptions
+            WHERE institute_id = $1
+            LIMIT 1`,
+          [instituteId],
+        ),
       ]);
 
       const missingChecks: string[] = [];
@@ -1038,10 +1044,13 @@ export function createRegistrationReviewRouter(): express.Router {
         }
       }
       const latestPayStatus = payRes.rows[0] ? String(payRes.rows[0].status) : null;
-      if (!latestPayStatus) {
-        missingChecks.push('Registration payment has not been submitted yet.');
-      } else if (latestPayStatus !== 'verified') {
-        missingChecks.push(`Registration payment is currently ${latestPayStatus.replace(/_/g, ' ')} (not verified).`);
+      const activeSubStatus = subRes.rows[0] ? String(subRes.rows[0].status) : null;
+      if (activeSubStatus !== 'active') {
+        if (!latestPayStatus) {
+          missingChecks.push('Registration payment has not been submitted yet.');
+        } else if (latestPayStatus !== 'verified') {
+          missingChecks.push(`Registration payment is currently ${latestPayStatus.replace(/_/g, ' ')} (not verified).`);
+        }
       }
 
       if (missingChecks.length > 0 && !forceOverride) {

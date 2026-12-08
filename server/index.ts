@@ -88,7 +88,7 @@ import { createInstituteWorkspaceAdminRouter } from './instituteWorkspaceAdmin.j
 import { createInstituteSettingsRouter } from './instituteSettings.js';
 import { createInstituteProfileRouter } from './instituteProfile.js';
 import { createInstituteWebsiteRouter } from './instituteWebsite.js';
-import { createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
+import { activateSubscriptionWithCoupon, createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
 import { createRegistrationReviewRouter } from './registrationReview.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
@@ -2025,6 +2025,8 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       paymentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
       payerName: z.string().trim().min(2).max(120),
     }).optional(),
+    subscriptionCouponCode: z.string().trim().max(40).optional().or(z.literal('')),
+    subscriptionPackageCode: z.string().trim().max(64).optional().or(z.literal('')),
   }).safeParse(request.body);
   if (!parsed.success) {
     sendValidationError(response, parsed.error);
@@ -2157,8 +2159,29 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       'INSERT INTO institute_verifications (institution_id, mobile_destination, email_destination) VALUES ($1, $2, $3)',
       [institutionId, contactMobile, normalisedEmail],
     );
-    // Subscription payment submitted during registration stays pending_verification until Super Admin verifies it.
-    if (parsed.data.subscriptionPayment) {
+    // Subscription activation via Super Admin coupon (fee ₹0, GST ₹0) OR pending UPI payment submission.
+    const rawSubCoupon = (parsed.data.subscriptionCouponCode ?? '').trim();
+    if (rawSubCoupon) {
+      const activated = await activateSubscriptionWithCoupon(client, {
+        instituteId: institutionId,
+        instituteName: name,
+        packageIdOrCode: (parsed.data.subscriptionPackageCode || '5_year').trim(),
+        couponCode: rawSubCoupon,
+        actor: { type: 'user', userId: institutionId, role: 'center' },
+      });
+      await client.query(
+        `INSERT INTO institute_registration_activity
+         (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
+         VALUES ($1, $2, 'payment_verified', $3, $4::jsonb, $2, 'center', $5)`,
+        [
+          randomUUID(),
+          institutionId,
+          `Subscription activated immediately via coupon ${activated.couponCode} (${activated.packageName}, ₹0 · GST ₹0)`,
+          JSON.stringify({ couponCode: activated.couponCode, packageCode: activated.packageCode, amountPaidInr: 0, gstInr: 0, expiresAt: activated.expiresAt }),
+          name,
+        ],
+      );
+    } else if (parsed.data.subscriptionPayment) {
       const payResult = await recordRegistrationSubscriptionPayment(client, {
         instituteId: institutionId,
         ...parsed.data.subscriptionPayment,
@@ -2182,6 +2205,13 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     await client.query('ROLLBACK');
     if (error instanceof BuilderError) {
       response.status(error.status).json({ error: error.message, code: error.code });
+      return;
+    }
+    if (error instanceof Error && 'status' in error && typeof (error as { status: unknown }).status === 'number') {
+      response.status((error as { status: number }).status).json({
+        error: error.message,
+        code: 'code' in error ? String((error as { code: unknown }).code) : 'INVALID_REQUEST',
+      });
       return;
     }
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42P01') {
