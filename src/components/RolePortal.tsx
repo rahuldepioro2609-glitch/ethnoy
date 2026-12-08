@@ -84,6 +84,7 @@ import { InstituteExamOperations } from './InstituteExamOperations';
 import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
+import { InstituteRegistrationWizard } from './InstituteRegistrationWizard';
 
 export type PortalRole = 'candidate' | 'center' | 'official';
 
@@ -408,6 +409,20 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   const detail = role ? roleDetails[role] : null;
   const Icon = detail?.icon ?? GraduationCap;
   const accent = accentClasses[detail?.accent ?? 'emerald'];
+
+  if (role === 'center' && isRegistering && !isResubmitting && !verification && !showSubmissionAccess) {
+    return (
+      <InstituteRegistrationWizard
+        onInstituteLogin={() => changeRegistrationMode(false)}
+        onSubmitted={(registrationMessage, started) => {
+          setSubmissionAccessMessage(registrationMessage);
+          setShowSubmissionAccess(true);
+          setPassword('');
+          if (isChallenge(started)) setVerification(started);
+        }}
+      />
+    );
+  }
 
   return (
     <main className="min-h-screen bg-eltnoy-surface-muted text-slate-900">
