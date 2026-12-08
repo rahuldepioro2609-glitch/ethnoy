@@ -1,7 +1,7 @@
 // ELTNOY NGO Portal — Phase 1 Backend APIs (Public, Student, Volunteer, Institute Admin).
 // Reuses existing `users`, `auth_sessions`, `institute_websites`, `website_content`,
 // `institute_website_notices`, `audit_events`, and private file storage (`institutionDocuments.ts`).
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -28,7 +28,8 @@ import {
   stageUpload,
   streamStoredObject,
 } from './institutionDocuments.js';
-import { isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
+import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
+import { generateRegistrationConfirmationPdf, sendRegistrationPdfEmail } from './registrationPdf.js';
 
 export interface NgoDbClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
@@ -123,6 +124,39 @@ const donationSubmitSchema = z.object({
   amountInr: z.coerce.number().finite().min(10, 'Minimum donation amount is ₹10.').max(500000, 'Maximum single donation is ₹5,00,000.'),
   purpose: z.string().trim().min(2).max(120).optional().default('General Donation'),
   utrNumber: z.string().trim().min(6, 'Enter a valid UPI UTR / Transaction ID.').max(40),
+}).strict();
+
+const publicDirectExamApplySchema = z.object({
+  examCode: z.string().trim().min(2, 'Exam code is required.').max(30),
+  candidateName: z.string().trim().min(2, 'Full name is required.').max(120),
+  fatherName: z.string().trim().min(2, 'Father / Guardian name is required.').max(120),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date of birth.'),
+  gender: z.enum(['Male', 'Female', 'Other']),
+  category: z.enum(['General', 'OBC-NCL', 'SC', 'ST', 'Gen-EWS']),
+  email: z.string().trim().email('A valid email address is mandatory.').max(254),
+  phone: z.string().trim().regex(/^[0-9+\-\s]{7,24}$/, 'Enter a valid mobile number.'),
+  firstCityPreference: z.string().trim().min(2).max(100).default('New Delhi'),
+  secondCityPreference: z.string().trim().min(2).max(100).default('Noida / Greater Noida'),
+  languageMedium: z.string().trim().min(2).max(60).default('English'),
+  utrNumber: z.string().trim().max(40).optional().default(''),
+}).strict();
+
+const publicDirectFormApplySchema = z.object({
+  programType: z.enum(['scholarship', 'free_education', 'job']),
+  formTitle: z.string().trim().max(160).optional().default(''),
+  formId: z.string().trim().max(80).optional().default(''),
+  fullName: z.string().trim().min(2, 'Full name is required.').max(160),
+  email: z.string().trim().email('A valid email address is mandatory.').max(254),
+  mobile: z.string().trim().regex(/^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.'),
+  fatherName: z.string().trim().max(120).optional().default(''),
+  dateOfBirth: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().default(''),
+  gender: z.enum(['', 'Male', 'Female', 'Other']).optional().default(''),
+  category: z.string().trim().max(40).optional().default(''),
+  qualification: z.string().trim().max(160).optional().default(''),
+  city: z.string().trim().max(80).optional().default(''),
+  state: z.string().trim().max(80).optional().default(''),
+  address: z.string().trim().max(500).optional().default(''),
+  notes: z.string().trim().max(1000).optional().default(''),
 }).strict();
 
 const studentProfileUpdateSchema = z.object({
@@ -460,6 +494,229 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         createdAt: rows[0].created_at,
       },
       message: 'Thank you! Your donation has been submitted for verification and will be credited to the organization wallet once verified by ELTNOY Super Admin.',
+    });
+  }));
+
+  router.post('/public/sites/:username/apply-exam', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = publicDirectExamApplySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid application details.' });
+      return;
+    }
+    const input = parsed.data;
+    const examCode = input.examCode.toUpperCase();
+    const emailLower = input.email.toLowerCase();
+
+    const instExamRes = await database.query(
+      `SELECT id, exam_code, title, fee_paise, lifecycle_status
+         FROM institute_exams
+        WHERE institute_id = $1 AND upper(exam_code) = $2
+          AND lifecycle_status IN ('published', 'registration_open')
+        LIMIT 1`,
+      [institute.instituteId, examCode],
+    );
+    const instExam = instExamRes.rows[0];
+    if (!instExam) {
+      response.status(404).json({ error: 'This examination form is not currently accepting applications.' });
+      return;
+    }
+
+    const baseFeePaise = Math.max(0, Number(instExam.fee_paise ?? 0));
+    const feeBreakdown = calculateFormFeeWithPlatformFee(baseFeePaise);
+    const rawUtr = (input.utrNumber ?? '').trim();
+    const requiresUpiPayment = feeBreakdown.totalPayablePaise > 0;
+    if (requiresUpiPayment && !isValidUtr(rawUtr)) {
+      response.status(400).json({ error: 'Scan the UPI QR code and enter a valid UPI Transaction ID / UTR to submit this form.' });
+      return;
+    }
+
+    const client = await database.connect();
+    let committedRow: Record<string, unknown> | undefined;
+    try {
+      await client.query('BEGIN');
+      const dupCheck = await client.query(
+        `SELECT application_number FROM applications
+          WHERE lower(email) = $1 AND upper(exam_code) = $2 LIMIT 1`,
+        [emailLower, examCode],
+      );
+      if (dupCheck.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: `An application (${String(dupCheck.rows[0].application_number)}) has already been submitted with this email for ${examCode}.`,
+        });
+        return;
+      }
+
+      const year = new Date().getUTCFullYear();
+      const feeStatus = requiresUpiPayment ? 'paid' : 'standard';
+      let inserted: Record<string, unknown> | undefined;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const appNo = `APP-${year}-${randomInt(100000, 1_000_000)}`;
+        const { rows } = await client.query(
+          `INSERT INTO applications
+           (id, user_id, application_number, exam_code, candidate_name, father_name, date_of_birth,
+            gender, category, email, phone, first_city_preference, second_city_preference,
+            language_medium, fee_status, fee_payable_paise)
+           VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           ON CONFLICT (application_number) DO NOTHING
+           RETURNING id, application_number, exam_code, candidate_name, father_name, date_of_birth,
+                     gender, category, email, phone, first_city_preference, second_city_preference,
+                     language_medium, status, created_at`,
+          [
+            randomUUID(), appNo, examCode, input.candidateName, input.fatherName, input.dateOfBirth,
+            input.gender, input.category, emailLower, input.phone, input.firstCityPreference,
+            input.secondCityPreference, input.languageMedium, feeStatus, feeBreakdown.totalPayablePaise,
+          ],
+        );
+        if (rows[0]) {
+          inserted = rows[0];
+          break;
+        }
+      }
+      if (!inserted) {
+        await client.query('ROLLBACK');
+        response.status(500).json({ error: 'Could not allocate an application number. Please try again.' });
+        return;
+      }
+
+      if (requiresUpiPayment && feeBreakdown.baseFeePaise > 0) {
+        const normalizedUtr = normalizeUtr(rawUtr);
+        const paymentRef = `APP-UPI-${normalizedUtr}`;
+        const walletRes = await client.query(
+          `INSERT INTO institute_wallet_entries
+           (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
+           VALUES ($1, $2, 'credit', $3, $4, $5, NULL)
+           ON CONFLICT (payment_reference) DO NOTHING
+           RETURNING id`,
+          [
+            randomUUID(),
+            institute.instituteId,
+            feeBreakdown.baseFeePaise,
+            `Direct form fee (${examCode} · ${String(inserted.application_number)} · UTR ${normalizedUtr})`,
+            paymentRef,
+          ],
+        );
+        if (!walletRes.rows[0]) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'This UPI Transaction ID / UTR has already been used for another form payment.' });
+          return;
+        }
+      }
+
+      committedRow = inserted;
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    const examName = String(instExam.title ?? examCode);
+    const feeLabel = requiresUpiPayment
+      ? `${formatInrFromPaise(feeBreakdown.totalPayablePaise)} (UTR ${normalizeUtr(rawUtr)})`
+      : 'Free / ₹0';
+    const createdAtIso = committedRow.created_at instanceof Date
+      ? committedRow.created_at.toISOString()
+      : String(committedRow.created_at ?? new Date().toISOString());
+    const pdfPayload = {
+      applicationNumber: String(committedRow.application_number),
+      examCode,
+      examName,
+      candidateName: String(committedRow.candidate_name),
+      fatherName: String(committedRow.father_name),
+      dateOfBirth: String(committedRow.date_of_birth).slice(0, 10),
+      gender: String(committedRow.gender),
+      category: String(committedRow.category),
+      candidateEmail: emailLower,
+      firstCityPreference: String(committedRow.first_city_preference),
+      secondCityPreference: String(committedRow.second_city_preference),
+      languageMedium: String(committedRow.language_medium),
+      feeLabel,
+      feeStatus: 'standard' as const,
+      couponCode: null,
+      paymentChannel: null,
+      submittedAt: createdAtIso,
+      companyName: 'ELTNOY Pvt Ltd',
+      companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
+    };
+    const pdfBuffer = generateRegistrationConfirmationPdf(pdfPayload);
+    const emailResult = await sendRegistrationPdfEmail(pdfPayload, pdfBuffer).catch(() => ({ status: 'failed' as const }));
+
+    response.status(201).json({
+      application: {
+        id: String(committedRow.id),
+        applicationNumber: String(committedRow.application_number),
+        examCode,
+        examName,
+        status: String(committedRow.status),
+        feeLabel,
+        emailDelivery: emailResult.status,
+        createdAt: committedRow.created_at,
+      },
+      message: 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
+    });
+  }));
+
+  router.post('/public/sites/:username/apply-form', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = publicDirectFormApplySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid form details.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const prefix = d.programType === 'scholarship' ? 'SCH' : d.programType === 'free_education' ? 'EDU' : 'JOB';
+    const applicationCode = generateUniqueCode(prefix);
+    const formData = {
+      formId: d.formId || null,
+      formTitle: d.formTitle || d.programType.replace(/_/g, ' '),
+      fullName: d.fullName,
+      email: d.email.toLowerCase(),
+      mobile: d.mobile,
+      fatherName: d.fatherName,
+      dateOfBirth: d.dateOfBirth,
+      gender: d.gender,
+      category: d.category,
+      qualification: d.qualification,
+      city: d.city,
+      state: d.state,
+      address: d.address,
+      notes: d.notes,
+      submissionMode: 'direct_public_form',
+    };
+    const { rows } = await database.query(
+      `INSERT INTO ngo_program_applications
+       (id, application_code, institute_id, user_id, program_type, sub_category,
+        applicant_name, applicant_email, applicant_mobile, form_data, fee_paise)
+       VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9::jsonb, 0)
+       RETURNING id, application_code, program_type, sub_category, status, created_at`,
+      [
+        id, applicationCode, institute.instituteId, d.programType,
+        (d.formTitle || d.programType).slice(0, 80),
+        d.fullName, d.email.toLowerCase(), d.mobile, JSON.stringify(formData),
+      ],
+    );
+    response.status(201).json({
+      application: {
+        id: String(rows[0].id),
+        applicationNumber: String(rows[0].application_code),
+        programType: String(rows[0].program_type),
+        formTitle: d.formTitle || d.programType.replace(/_/g, ' '),
+        status: String(rows[0].status),
+        createdAt: rows[0].created_at,
+      },
+      message: 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
     });
   }));
 
@@ -1176,10 +1433,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ? (values.push(programType), 'AND a.program_type = $2')
       : '';
     const { rows } = await database.query(
-      `SELECT a.id, a.application_code, a.user_id, u.display_name AS applicant_name, u.contact_email,
+      `SELECT a.id, a.application_code, a.user_id,
+              COALESCE(NULLIF(a.applicant_name, ''), u.display_name, '') AS applicant_name,
+              COALESCE(NULLIF(a.applicant_email, ''), u.contact_email, '') AS contact_email,
+              COALESCE(a.applicant_mobile, '') AS applicant_mobile,
               a.program_type, a.sub_category, a.form_data, a.status, a.review_notes, a.fee_paise, a.created_at, a.updated_at
        FROM ngo_program_applications a
-       JOIN users u ON u.id = a.user_id
+       LEFT JOIN users u ON u.id = a.user_id
        WHERE a.institute_id = $1 ${typeFilter}
        ORDER BY a.created_at DESC
        LIMIT 200`,

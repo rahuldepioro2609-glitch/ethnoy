@@ -135,6 +135,10 @@ CREATE INDEX IF NOT EXISTS ngo_program_applications_institute_idx
   ON ngo_program_applications(institute_id, program_type, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS ngo_program_applications_user_idx
   ON ngo_program_applications(user_id, created_at DESC);
+ALTER TABLE ngo_program_applications ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE ngo_program_applications ADD COLUMN IF NOT EXISTS applicant_name text NOT NULL DEFAULT '';
+ALTER TABLE ngo_program_applications ADD COLUMN IF NOT EXISTS applicant_email text NOT NULL DEFAULT '';
+ALTER TABLE ngo_program_applications ADD COLUMN IF NOT EXISTS applicant_mobile text NOT NULL DEFAULT '';
 
 -- 7. E. ngo_contact_enquiries
 CREATE TABLE IF NOT EXISTS ngo_contact_enquiries (

@@ -721,7 +721,7 @@ export function createInstituteWebsiteRouter(
     const site = rows[0];
     if (!site) { response.status(404).json({ status: 'not_found' }); return; }
     const instituteId = String(site.institute_id);
-    const [profile, notices, exams, listings, media, metaRes] = await Promise.all([
+    const [profile, notices, exams, listings, media, metaRes, paymentRes] = await Promise.all([
       database.query(PROFILE_SQL.profile, [instituteId]), database.query(WEBSITE_SQL.publicNotices, [instituteId]),
       database.query(WEBSITE_SQL.publicExams, [instituteId]), database.query(WEBSITE_SQL.publicListings, [instituteId]),
       database.query(WEBSITE_SQL.publicMediaList, [instituteId]),
@@ -733,10 +733,12 @@ export function createInstituteWebsiteRouter(
           WHERE w.institute_id = $1`,
         [instituteId],
       ).catch(() => ({ rows: [] as Row[] })),
+      database.query(`SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`).catch(() => ({ rows: [] as Row[] })),
     ]);
     const show = (site.show_sections ?? {}) as Record<string, boolean>;
     const examRows = exams.rows.map(publicExam);
     const m = metaRes.rows[0];
+    const upiRow = paymentRes.rows[0];
     response.json({
       site: {
         username: check.username, title: String(site.title || ''), tagline: String(site.tagline ?? ''), about: String(site.about ?? ''),
@@ -750,6 +752,10 @@ export function createInstituteWebsiteRouter(
         brandingCompany: { name: 'ELTNOY Pvt Ltd', email: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com' },
         socialLinks: site.social_links ?? {}, importantLinks: site.important_links ?? [], showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, show[k] !== false])),
         updatedAt: iso(site.updated_at),
+      },
+      paymentGateway: {
+        upiId: String(upiRow?.upi_id || '8816876007@jio'),
+        upiPayeeName: String(upiRow?.upi_payee_name || 'ELTNOY'),
       },
       institute: profile.rows[0] ? publicFacts(profile.rows[0]) : null,
       media: {

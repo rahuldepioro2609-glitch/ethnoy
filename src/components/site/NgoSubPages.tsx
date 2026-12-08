@@ -37,6 +37,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
+import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { dateText } from '../../utils/settingsView';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
@@ -99,6 +100,7 @@ export interface NgoSubPageProps {
   paymentGateway?: NgoPaymentGatewayConfig;
   onNavigatePage: (page: NgoPageId) => void;
   onOpenLightbox: (index: number) => void;
+  onOpenDirectApply?: (target: DirectApplyTarget) => void;
 }
 
 const PageHeroBanner: React.FC<{
@@ -136,7 +138,8 @@ const FourStepStrip: React.FC<{
   ctaLabel: string;
   ctaHref: string;
   ctaTargetProps?: Record<string, string>;
-}> = ({ title, steps, ctaLabel, ctaHref, ctaTargetProps = {} }) => (
+  onCtaClick?: () => void;
+}> = ({ title, steps, ctaLabel, ctaHref, ctaTargetProps = {}, onCtaClick }) => (
   <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:grid-cols-12">
     <div className="lg:col-span-8">
       <span className="inline-block rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">{title}</span>
@@ -151,13 +154,23 @@ const FourStepStrip: React.FC<{
       </div>
     </div>
     <div className="flex justify-center lg:col-span-4 lg:justify-end">
-      <a
-        href={ctaHref}
-        {...ctaTargetProps}
-        className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-6 py-3.5 text-sm font-black text-[#FACC15] shadow-md transition hover:brightness-110"
-      >
-        {ctaLabel} <ArrowRight className="h-4 w-4 text-white" />
-      </a>
+      {onCtaClick ? (
+        <button
+          type="button"
+          onClick={onCtaClick}
+          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-6 py-3.5 text-sm font-black text-[#FACC15] shadow-md transition hover:brightness-110"
+        >
+          {ctaLabel} <ArrowRight className="h-4 w-4 text-white" />
+        </button>
+      ) : (
+        <a
+          href={ctaHref}
+          {...ctaTargetProps}
+          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-6 py-3.5 text-sm font-black text-[#FACC15] shadow-md transition hover:brightness-110"
+        >
+          {ctaLabel} <ArrowRight className="h-4 w-4 text-white" />
+        </a>
+      )}
     </div>
   </div>
 );
@@ -189,6 +202,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   paymentGateway,
   onNavigatePage,
   onOpenLightbox,
+  onOpenDirectApply,
 }) => {
   // Contact Us form state (wired to POST /api/ngo/:username/contact)
   const [contactForm, setContactForm] = useState({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
@@ -615,14 +629,15 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <FourStepStrip
               title="How to Enroll?"
               steps={[
-                { num: '01', label: 'Register / Student Login', icon: <UserPlus className="h-5 w-5" /> },
-                { num: '02', label: 'Fill Application', icon: <FileText className="h-5 w-5" /> },
-                { num: '03', label: 'Upload Required Documents', icon: <Upload className="h-5 w-5" /> },
-                { num: '04', label: 'Get Confirmation', icon: <CheckCircle2 className="h-5 w-5" /> },
+                { num: '01', label: 'Enter Email & Mobile', icon: <UserPlus className="h-5 w-5" /> },
+                { num: '02', label: 'Fill Application Form', icon: <FileText className="h-5 w-5" /> },
+                { num: '03', label: 'Get Confirmation ID', icon: <Upload className="h-5 w-5" /> },
+                { num: '04', label: 'Create Account Anytime', icon: <CheckCircle2 className="h-5 w-5" /> },
               ]}
               ctaLabel="Apply for Free Education Now"
               ctaHref={applyFreeEducationHref}
               ctaTargetProps={applyTargetProps}
+              onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'free_education', title: 'Free Education Programme Application' }) : undefined}
             />
           </div>
         </div>
@@ -668,9 +683,19 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                     <h3 className="text-sm font-extrabold text-[#1E1B4B]">{e.title}</h3>
                     <p className="text-xs text-slate-500">Closes: {dateText(e.applicationCloses)}</p>
                   </div>
-                  <a href={applyScholarshipHref} {...applyTargetProps} className="rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#C2410C]">
-                    Apply Now
-                  </a>
+                  {onOpenDirectApply ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDirectApply({ kind: 'exam', examCode: e.code, title: e.title, category: e.category, mode: e.mode, feeRupees: e.feeRupees })}
+                      className="rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#C2410C]"
+                    >
+                      Apply Now
+                    </button>
+                  ) : (
+                    <a href={applyScholarshipHref} {...applyTargetProps} className="rounded-lg bg-[#EA580C] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#C2410C]">
+                      Apply Now
+                    </a>
+                  )}
                 </article>
               ))}
             </div>
@@ -679,14 +704,15 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         <FourStepStrip
           title="How to Apply for Scholarship?"
           steps={[
-            { num: '01', label: 'Student Login / Register', icon: <UserPlus className="h-5 w-5" /> },
-            { num: '02', label: 'Complete Student Profile', icon: <FileText className="h-5 w-5" /> },
-            { num: '03', label: 'Upload Marksheet & ID', icon: <Upload className="h-5 w-5" /> },
-            { num: '04', label: 'Track Approval Status', icon: <CheckCircle2 className="h-5 w-5" /> },
+            { num: '01', label: 'Enter Email & Mobile', icon: <UserPlus className="h-5 w-5" /> },
+            { num: '02', label: 'Fill Scholarship Form', icon: <FileText className="h-5 w-5" /> },
+            { num: '03', label: 'Get Application ID', icon: <Upload className="h-5 w-5" /> },
+            { num: '04', label: 'Create Account Anytime', icon: <CheckCircle2 className="h-5 w-5" /> },
           ]}
           ctaLabel="Apply for Scholarship Now"
           ctaHref={applyScholarshipHref}
           ctaTargetProps={applyTargetProps}
+          onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application' }) : undefined}
         />
       </div>
     );
@@ -841,9 +867,19 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <p className="text-xs font-bold text-[#0284C7]">{e.code} · {e.mode}</p>
               <h2 className="mt-1 text-base font-black text-[#1E1B4B]">{e.title}</h2>
               <p className="mt-1 text-xs text-slate-500">Closes: {dateText(e.applicationCloses)}</p>
-              <a href={applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
-                Apply Online <ArrowRight className="h-3.5 w-3.5" />
-              </a>
+              {onOpenDirectApply ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDirectApply({ kind: 'exam', examCode: e.code, title: e.title, category: e.category, mode: e.mode, feeRupees: e.feeRupees })}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]"
+                >
+                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <a href={applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
+                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              )}
             </article>
           ))}
           {recruitmentListings.map((l) => (
@@ -851,23 +887,34 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <h2 className="text-base font-black text-[#1E1B4B]">{l.title}</h2>
               <p className="mt-1 text-xs text-slate-600">{l.description}</p>
               {l.eligibility && <p className="mt-1 text-xs text-slate-500"><strong>Eligibility:</strong> {l.eligibility}</p>}
-              <a href={l.applyUrl || applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
-                Apply Online <ArrowRight className="h-3.5 w-3.5" />
-              </a>
+              {!l.applyUrl && onOpenDirectApply ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenDirectApply({ kind: 'program', programType: 'job', title: l.title, formId: l.id })}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]"
+                >
+                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <a href={l.applyUrl || applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
+                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              )}
             </article>
           ))}
         </div>
         <FourStepStrip
           title="Submit a General Job Application"
           steps={[
-            { num: '01', label: 'Sign In as Student', icon: <UserPlus className="h-5 w-5" /> },
-            { num: '02', label: 'Upload Resume / CV', icon: <Upload className="h-5 w-5" /> },
-            { num: '03', label: 'Submit Job Application', icon: <Briefcase className="h-5 w-5" /> },
-            { num: '04', label: 'Track Review Updates', icon: <CheckCircle2 className="h-5 w-5" /> },
+            { num: '01', label: 'Fill Email & Mobile', icon: <UserPlus className="h-5 w-5" /> },
+            { num: '02', label: 'Add Qualification', icon: <Upload className="h-5 w-5" /> },
+            { num: '03', label: 'Submit Job Form', icon: <Briefcase className="h-5 w-5" /> },
+            { num: '04', label: 'Get Confirmation ID', icon: <CheckCircle2 className="h-5 w-5" /> },
           ]}
           ctaLabel="Apply for Job Now"
           ctaHref={applyJobHref}
           ctaTargetProps={applyTargetProps}
+          onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'job', title: 'Job & Recruitment Application' }) : undefined}
         />
       </div>
     );

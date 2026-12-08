@@ -12,6 +12,7 @@ import {
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
 import { NgoSubPages, type NgoPageId, type NgoPaymentGatewayConfig, type NgoVerifiedStats } from './NgoSubPages';
+import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'N';
@@ -111,6 +112,7 @@ export const NgoSiteTemplate: React.FC<{
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginMenuOpen, setLoginMenuOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
   const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' });
 
@@ -231,44 +233,99 @@ export const NgoSiteTemplate: React.FC<{
   const staffMembers = Array.isArray(cms?.staffMembers) ? cms.staffMembers.filter((m) => m.name?.trim()) : [];
   const socialEntries = Object.entries(data.site.socialLinks || {}).filter(([, url]) => Boolean(url));
 
-  // Two Strict Form-Link Tables — ALL form links route through Student Login
-  const table1Title = cms?.formTables?.table1Title?.trim() || 'Active Application, Scholarship & Job Forms (Student Login)';
-  const liveExamRows = data.examinations.map((exam) => ({
+  // Two Strict Form-Link Tables — Direct Apply Now opens the form portal without requiring login first
+  const table1Title = cms?.formTables?.table1Title?.trim() || 'Active Application, Scholarship & Job Forms';
+  type NgoTableRow = {
+    id: string;
+    name: string;
+    category: string;
+    deadline: string;
+    url: string;
+    actionLabel: string;
+    directTarget?: DirectApplyTarget;
+  };
+  const liveExamRows: NgoTableRow[] = data.examinations.map((exam) => ({
     id: `exam-${exam.id}`,
     name: exam.title,
     category: `${exam.code} · ${exam.category}`,
     deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : (exam.examDate ? dateText(exam.examDate) : 'Open'),
     url: candidateUrl(candidatePortal, { exam: exam.code, site: siteSlug }),
-    actionLabel: exam.status === 'registration_open' ? 'Apply Online' : 'Student Login',
+    actionLabel: exam.status === 'closed' ? 'Closed' : 'Apply Now',
+    directTarget: exam.status === 'closed' ? undefined : {
+      kind: 'exam',
+      examCode: exam.code,
+      title: exam.title,
+      category: exam.category,
+      mode: exam.mode,
+      deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
+      feeRupees: exam.feeRupees,
+    },
   }));
-  const liveListingRows = data.listings.map((l) => ({
+  const liveListingRows: NgoTableRow[] = data.listings.map((l) => ({
     id: `listing-${l.id}`,
     name: l.title,
     category: l.type.replace(/_/g, ' '),
     deadline: l.deadline ? dateText(l.deadline) : 'Open',
     url: l.applyUrl || candidateUrl(candidatePortal, { site: siteSlug }),
-    actionLabel: 'Apply / Open',
+    actionLabel: 'Apply Now',
+    directTarget: l.applyUrl ? undefined : {
+      kind: 'program',
+      programType: l.type === 'teacher_recruitment' ? 'job' : 'scholarship',
+      title: l.title,
+      formId: l.id,
+      deadline: l.deadline ? dateText(l.deadline) : undefined,
+    },
   }));
-  const customTable1Rows = (cms?.formTables?.table1Rows ?? []).map((r) => ({
+  const customTable1Rows: NgoTableRow[] = (cms?.formTables?.table1Rows ?? []).map((r) => ({
     id: r.id,
     name: r.name,
     category: r.category || 'Application Form',
     deadline: r.deadline || 'Open',
     url: r.url || candidateUrl(candidatePortal, { site: siteSlug }),
-    actionLabel: 'Apply / Open',
+    actionLabel: 'Apply Now',
+    directTarget: r.url ? undefined : {
+      kind: 'program',
+      programType: /job|recruit/i.test(`${r.name} ${r.category}`) ? 'job' : /free\s*edu/i.test(`${r.name} ${r.category}`) ? 'free_education' : 'scholarship',
+      title: r.name,
+      deadline: r.deadline || undefined,
+    },
   }));
-  const table1Rows = [...liveExamRows, ...liveListingRows, ...customTable1Rows];
+  const table1Rows: NgoTableRow[] = [...liveExamRows, ...liveListingRows, ...customTable1Rows];
 
   const table2Title = cms?.formTables?.table2Title?.trim() || 'Student Services, Admit Card, Results & Volunteer Portal';
-  const builtInTable2 = [
-    { id: 't2-sch', name: 'Apply for Scholarship (Student Login)', category: 'Scholarship', deadline: 'Active', url: applyScholarshipHref, actionLabel: 'Apply Scholarship' },
-    { id: 't2-edu', name: 'Free Education Programme (Student Login)', category: 'Free Education', deadline: 'Active', url: applyFreeEducationHref, actionLabel: 'Apply Free Edu' },
-    { id: 't2-job', name: 'Apply for Job / Recruitment (Student Login)', category: 'Recruitment', deadline: 'Active', url: applyJobHref, actionLabel: 'Apply Job' },
+  const builtInTable2: NgoTableRow[] = [
+    {
+      id: 't2-sch',
+      name: 'Apply for Scholarship',
+      category: 'Scholarship',
+      deadline: 'Active',
+      url: applyScholarshipHref,
+      actionLabel: 'Apply Now',
+      directTarget: { kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application' },
+    },
+    {
+      id: 't2-edu',
+      name: 'Free Education Programme',
+      category: 'Free Education',
+      deadline: 'Active',
+      url: applyFreeEducationHref,
+      actionLabel: 'Apply Now',
+      directTarget: { kind: 'program', programType: 'free_education', title: 'Free Education Programme Application' },
+    },
+    {
+      id: 't2-job',
+      name: 'Apply for Job / Recruitment',
+      category: 'Recruitment',
+      deadline: 'Active',
+      url: applyJobHref,
+      actionLabel: 'Apply Now',
+      directTarget: { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' },
+    },
     { id: 't2-vol', name: 'Dedicated Volunteer Portal (Separate Login)', category: 'Volunteer', deadline: 'Active', url: volunteerPortalHref, actionLabel: 'Volunteer Portal' },
     { id: 't2-adm', name: 'Download Admit Card / Hall Ticket', category: 'Examination', deadline: 'Active', url: admitCardHref, actionLabel: 'Admit Card' },
     { id: 't2-res', name: 'Check Examination / Scholarship Result', category: 'Results', deadline: 'Active', url: checkResultHref, actionLabel: 'Check Result' },
   ];
-  const importantLinkRows = (data.site.importantLinks ?? []).map((l, idx) => ({
+  const importantLinkRows: NgoTableRow[] = (data.site.importantLinks ?? []).map((l, idx) => ({
     id: `imp-${idx}`,
     name: l.label,
     category: 'Official Link',
@@ -276,7 +333,7 @@ export const NgoSiteTemplate: React.FC<{
     url: l.url,
     actionLabel: 'Open Link',
   }));
-  const customTable2Rows = (cms?.formTables?.table2Rows ?? []).map((r) => ({
+  const customTable2Rows: NgoTableRow[] = (cms?.formTables?.table2Rows ?? []).map((r) => ({
     id: r.id,
     name: r.name,
     category: r.category || 'Portal Link',
@@ -284,7 +341,7 @@ export const NgoSiteTemplate: React.FC<{
     url: r.url || candidateUrl(candidatePortal, { site: siteSlug }),
     actionLabel: 'Open Link',
   }));
-  const table2Rows = [...builtInTable2, ...importantLinkRows, ...customTable2Rows];
+  const table2Rows: NgoTableRow[] = [...builtInTable2, ...importantLinkRows, ...customTable2Rows];
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -539,6 +596,7 @@ export const NgoSiteTemplate: React.FC<{
             paymentGateway={paymentGateway}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}
+            onOpenDirectApply={setDirectApplyTarget}
           />
         ) : (
           <>
@@ -697,9 +755,19 @@ export const NgoSiteTemplate: React.FC<{
                           </td>
                           <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-600">{row.deadline}</td>
                           <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                            <a href={row.url} {...applyTargetProps} className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534]">
-                              {row.actionLabel} <ExternalLink className="h-3 w-3" />
-                            </a>
+                            {row.directTarget ? (
+                              <button
+                                type="button"
+                                onClick={() => setDirectApplyTarget(row.directTarget!)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534]"
+                              >
+                                {row.actionLabel} <ArrowRight className="h-3 w-3" />
+                              </button>
+                            ) : (
+                              <a href={row.url} {...applyTargetProps} className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534]">
+                                {row.actionLabel} <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
                           </td>
                         </tr>
                       )) : (
@@ -732,9 +800,19 @@ export const NgoSiteTemplate: React.FC<{
                           <td className="px-4 py-2.5 font-bold text-[#1E1B4B]">{row.name}</td>
                           <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">{row.category}</td>
                           <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                            <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} className="inline-flex items-center gap-1 rounded-lg bg-[#2E1065] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3B1E8C]">
-                              {row.actionLabel} <ArrowRight className="h-3 w-3" />
-                            </a>
+                            {row.directTarget ? (
+                              <button
+                                type="button"
+                                onClick={() => setDirectApplyTarget(row.directTarget!)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#2E1065] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3B1E8C]"
+                              >
+                                {row.actionLabel} <ArrowRight className="h-3 w-3" />
+                              </button>
+                            ) : (
+                              <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} className="inline-flex items-center gap-1 rounded-lg bg-[#2E1065] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3B1E8C]">
+                                {row.actionLabel} <ArrowRight className="h-3 w-3" />
+                              </a>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -964,6 +1042,15 @@ export const NgoSiteTemplate: React.FC<{
           </div>
         </div>
       </footer>
+
+      <PublicDirectApplyModal
+        target={directApplyTarget}
+        siteSlug={siteSlug}
+        organizationName={name}
+        paymentGateway={paymentGateway}
+        studentLoginHref={studentLoginHref}
+        onClose={() => setDirectApplyTarget(null)}
+      />
 
       {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4" onClick={() => setLightboxIndex(null)}>

@@ -523,6 +523,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Institute public websites (one template, eltnoy.com/i/<username>): live sites only; approved facts and published content.
   entry('GET', '/api/public/sites/:username', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/public/sites/:username/media/:mediaId', 'public_content', only('marketing', allow('anonymous'))),
+  entry('POST', '/api/public/sites/:username/apply-exam', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/apply-form', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   // Verified institutes strip on public homepage + public subscription package catalog for Institute registration.
   entry('GET', '/api/public/homepage-institutes', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/public/subscription-packages', 'public_content', Object.freeze({

@@ -14,6 +14,7 @@ import {
 } from '../../utils/websiteBuilder';
 import { dateText } from '../../utils/settingsView';
 import { NgoSiteTemplate } from './NgoSiteTemplate';
+import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
 
 export interface SiteExam {
   id: string;
@@ -86,6 +87,7 @@ export interface SiteData {
   }>;
   examinations: SiteExam[];
   listings: SiteListing[];
+  paymentGateway?: { upiId: string; upiPayeeName: string };
 }
 
 const enabled = (data: SiteData, key: SectionKey) => data.site.showSections[key] !== false;
@@ -145,6 +147,7 @@ const InstitutionalSiteView: React.FC<{
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [policyModal, setPolicyModal] = useState<'privacy' | 'terms' | null>(null);
+  const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
 
   const orgCode = data.site.organizationTypeCode;
   const orgMeta = orgCode && orgCode in ORG_TYPE_BY_CODE
@@ -316,14 +319,22 @@ const InstitutionalSiteView: React.FC<{
               </dl>
             </div>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-              {isOpen ? (
-                <a
-                  href={candidateUrl(candidatePortal, { exam: exam.code, site: siteSlug })}
-                  {...applyTargetProps}
+              {!isClosed ? (
+                <button
+                  type="button"
+                  onClick={() => setDirectApplyTarget({
+                    kind: 'exam',
+                    examCode: exam.code,
+                    title: exam.title,
+                    category: exam.category,
+                    mode: exam.mode,
+                    deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
+                    feeRupees: exam.feeRupees,
+                  })}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#5B21B6] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#4C1D95]"
                 >
-                  Apply Online <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </a>
+                  Apply Now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               ) : (
                 <span className="inline-flex items-center rounded-lg bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-500">
                   {statusLabel[exam.status] ?? 'Unavailable'}
@@ -354,13 +365,23 @@ const InstitutionalSiteView: React.FC<{
           <div className="mt-4">
             {listing.applyUrl ? (
               <a href={listing.applyUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg bg-[#5B21B6] px-4 py-2 text-xs font-bold text-white hover:bg-[#4C1D95]">
-                View Details <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                Apply Now <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
-            ) : contactEmail ? (
-              <a href={`mailto:${contactEmail}`} className="inline-flex rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-[#0F1736] hover:bg-slate-50">
-                Contact Organization
-              </a>
-            ) : null}
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDirectApplyTarget({
+                  kind: 'program',
+                  programType: listing.type === 'teacher_recruitment' ? 'job' : 'scholarship',
+                  title: listing.title,
+                  formId: listing.id,
+                  deadline: listing.deadline ? dateText(listing.deadline) : undefined,
+                })}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#5B21B6] px-4 py-2 text-xs font-bold text-white hover:bg-[#4C1D95]"
+              >
+                Apply Now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         </li>
       ))}
@@ -1388,6 +1409,15 @@ const InstitutionalSiteView: React.FC<{
           />
         </div>
       )}
+
+      <PublicDirectApplyModal
+        target={directApplyTarget}
+        siteSlug={siteSlug}
+        organizationName={name}
+        paymentGateway={data.paymentGateway}
+        studentLoginHref={candidateUrl(candidatePortal, { site: siteSlug })}
+        onClose={() => setDirectApplyTarget(null)}
+      />
 
       {/* Privacy Policy / Terms Modal */}
       {policyModal && (

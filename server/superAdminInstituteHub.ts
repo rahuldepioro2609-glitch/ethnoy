@@ -378,9 +378,10 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       safeQuery(
         database,
         `SELECT a.id, a.application_code, a.program_type, a.sub_category, a.status, a.fee_paise, a.utr_number, a.created_at,
-                u.display_name AS applicant_name, u.contact_email AS applicant_email
+                COALESCE(NULLIF(a.applicant_name, ''), u.display_name, '') AS applicant_name,
+                COALESCE(NULLIF(a.applicant_email, ''), u.contact_email) AS applicant_email
            FROM ngo_program_applications a
-           JOIN users u ON u.id = a.user_id
+           LEFT JOIN users u ON u.id = a.user_id
           WHERE a.institute_id = $1
           ORDER BY a.created_at DESC
           LIMIT 100`,
