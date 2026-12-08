@@ -37,7 +37,32 @@ import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requ
 import { clearPortalHintInBrowser, readPortalHintFromBrowser, savePortalHintInBrowser, type PortalHint } from './utils/portalHint';
 
 const CANDIDATE_REDIRECT_INTENT_KEY = 'eltnoy:candidate-redirect-intent';
+const CANDIDATE_ORIGIN_SITE_KEY = 'eltnoy:candidate-origin-site';
 const LAST_ACTIVITY_STORAGE_KEY = 'eltnoy:last-activity-at';
+const ORIGIN_SITE_RE = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+
+function readCandidateOriginSite(): string | null {
+  try {
+    const raw = window.localStorage.getItem(CANDIDATE_ORIGIN_SITE_KEY)?.trim().toLowerCase() ?? '';
+    return ORIGIN_SITE_RE.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCandidateOriginSite(slug: string): void {
+  const normalized = slug.trim().toLowerCase();
+  if (!ORIGIN_SITE_RE.test(normalized)) return;
+  try {
+    window.localStorage.setItem(CANDIDATE_ORIGIN_SITE_KEY, normalized);
+  } catch { /* ignore */ }
+}
+
+function clearCandidateOriginSite(): void {
+  try {
+    window.localStorage.removeItem(CANDIDATE_ORIGIN_SITE_KEY);
+  } catch { /* ignore */ }
+}
 const INACTIVITY_TIMEOUT_MS = 15 * 60 * 1000;
 const INACTIVITY_WARNING_MS = 14 * 60 * 1000;
 
@@ -140,8 +165,14 @@ export default function App() {
   useEffect(() => {
     if (!/^\/login\/candidate\/?$/.test(pathname)) return;
     const params = new URLSearchParams(window.location.search);
+    const site = params.get('site')?.trim().toLowerCase() ?? '';
     const exam = params.get('exam')?.trim() ?? '';
     const service = params.get('service');
+    if (site && ORIGIN_SITE_RE.test(site)) {
+      saveCandidateOriginSite(site);
+    } else if (!exam && !service) {
+      clearCandidateOriginSite();
+    }
     const intent = /^[A-Za-z0-9._-]{1,100}$/.test(exam)
       ? { exam }
       : service === 'admit-card' || service === 'results'
@@ -273,21 +304,37 @@ export default function App() {
       .finally(() => setAuthLoading(false));
   }, []);
 
+  const navigateToCandidatePublicSite = () => {
+    const originSite = readCandidateOriginSite();
+    const targetPath = originSite ? `/i/${encodeURIComponent(originSite)}` : '/';
+    if (surfaceHostnames) {
+      const marketingUrl = urlForSurface(`${window.location.origin}${targetPath}`, 'marketing', surfaceHostnames);
+      if (marketingUrl && new URL(marketingUrl).host !== window.location.host) {
+        window.location.assign(marketingUrl);
+        return;
+      }
+    }
+    navigate(targetPath);
+  };
+
   const handleLogout = async (returnToMarketing = false) => {
     try {
+      const originSite = loggedInUser?.accountRole === 'candidate' ? readCandidateOriginSite() : null;
       await apiRequest<void>('/api/auth/logout', { method: 'POST' });
       clearPortalHintInBrowser();
+      clearCandidateOriginSite();
       setPortalHint(null);
       setLoggedInUser(null);
       setInactivityWarning(false);
-      if (returnToMarketing && surfaceHostnames) {
-        const marketingHome = urlForSurface(`${window.location.origin}/`, 'marketing', surfaceHostnames);
+      if ((returnToMarketing || originSite) && surfaceHostnames) {
+        const targetPath = originSite ? `/i/${encodeURIComponent(originSite)}` : '/';
+        const marketingHome = urlForSurface(`${window.location.origin}${targetPath}`, 'marketing', surfaceHostnames);
         if (marketingHome) {
           window.location.assign(marketingHome);
           return;
         }
       }
-      navigate('/');
+      navigate(originSite ? `/i/${encodeURIComponent(originSite)}` : '/');
     } catch (error) {
       setSystemAlert(error instanceof Error ? error.message : 'Could not sign out. Please try again.');
     }
@@ -331,6 +378,7 @@ export default function App() {
         setInactivityWarning(false);
         void apiRequest<void>('/api/auth/logout', { method: 'POST' }).catch(() => undefined);
         clearPortalHintInBrowser();
+        clearCandidateOriginSite();
         setPortalHint(null);
         setLoggedInUser(null);
         setSessionNotice('You were automatically signed out after 15 minutes of inactivity. Please sign in again.');
@@ -633,7 +681,7 @@ export default function App() {
         role={loginRole}
         surfaceHostnames={surfaceHostnames}
         initialNotice={sessionNotice}
-        onBack={() => navigate('/')}
+        onBack={() => (loginRole === 'candidate' ? navigateToCandidatePublicSite() : navigate('/'))}
         onLogin={handlePortalLogin}
       />
     );
@@ -672,7 +720,7 @@ export default function App() {
             isSuperAdmin: loggedInUser.isSuperAdmin,
           }}
           onLogout={handleLogout}
-          onHome={() => navigate('/')}
+          onHome={() => (loggedInUser.accountRole === 'candidate' ? navigateToCandidatePublicSite() : navigate('/'))}
           onOpenAdmitCard={() => {
             navigate('/');
             handleOpenAdmitCard();

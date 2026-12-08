@@ -390,12 +390,16 @@ const BuilderCmsTab: React.FC<{ builder: BuilderState | null; fallbackName: stri
     setSaving(true);
     try {
       const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
+      const doctors = (form.doctors ?? []).filter((d) => d.name.trim()).slice(0, 30);
       await apiRequest('/api/center/website-builder/draft', {
         method: 'PUT',
         body: JSON.stringify({
           organizationTypeCode: orgCode,
           templateFamily,
           ...form,
+          doctors,
+          emergencyPhone: form.emergencyPhone ?? '',
+          appointmentHours: form.appointmentHours ?? '',
           facilities,
         }),
       });
@@ -472,6 +476,35 @@ const BuilderCmsTab: React.FC<{ builder: BuilderState | null; fallbackName: stri
               ))}
               {form.courses.length < 30 && <button type="button" onClick={() => setForm({ ...form, courses: [...form.courses, { title: '', detail: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"><Plus className="h-3.5 w-3.5" /> Add Course / Scheme</button>}
             </fieldset>
+            {orgCode === 'ET-003' && (
+              <div className="space-y-3 rounded-xl border border-purple-200 bg-purple-50/40 p-3">
+                <p className="text-xs font-extrabold text-purple-900">Hospital Template Details (Doctors, OPD &amp; Emergency)</p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700">24/7 Emergency Phone
+                    <input className={input} maxLength={40} value={form.emergencyPhone ?? ''} onChange={(e) => setForm({ ...form, emergencyPhone: e.target.value })} placeholder="e.g. +91 98765 43210" />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">OPD / Appointment Hours
+                    <input className={input} maxLength={160} value={form.appointmentHours ?? ''} onChange={(e) => setForm({ ...form, appointmentHours: e.target.value })} placeholder="e.g. Mon – Sat · 9 AM – 6 PM" />
+                  </label>
+                </div>
+                <fieldset className="space-y-2">
+                  <legend className="text-xs font-bold text-slate-700">Doctors &amp; Specialists</legend>
+                  {(form.doctors ?? []).map((doc, idx) => (
+                    <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                      <input className={input} placeholder="Doctor name" value={doc.name} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, name: e.target.value } : d)) })} />
+                      <input className={input} placeholder="Specialty (e.g. Cardiology)" value={doc.specialty} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, specialty: e.target.value } : d)) })} />
+                      <input className={input} placeholder="Qualification (MBBS, MD)" value={doc.qualification} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, qualification: e.target.value } : d)) })} />
+                      <button type="button" onClick={() => setForm({ ...form, doctors: (form.doctors ?? []).filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  {(form.doctors ?? []).length < 30 && (
+                    <button type="button" onClick={() => setForm({ ...form, doctors: [...(form.doctors ?? []), { name: '', specialty: '', qualification: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add Doctor / Specialist
+                    </button>
+                  )}
+                </fieldset>
+              </div>
+            )}
             <label className="block text-xs font-bold text-slate-700">Custom Footer Note<input className={input} maxLength={400} value={form.footerText} onChange={(e) => setForm({ ...form, footerText: e.target.value })} placeholder="e.g. Affiliated to CBSE · Office Hours 9 AM – 5 PM" /></label>
           </div>
         </Panel>

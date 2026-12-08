@@ -286,7 +286,9 @@ export const WebsiteQueue: React.FC = () => {
                       <span className={`inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${orgMeta.badgeClass}`}>
                         {orgMeta.name} · {orgMeta.code}
                       </span>
-                      <p className="mt-1 font-semibold text-slate-800">{tplMeta.shortTag} – {tplMeta.name}</p>
+                      <p className="mt-1 font-semibold text-slate-800">
+                        {w.organizationTypeCode === 'ET-003' || w.siteTemplate === 'hospital' ? 'Hospital Template' : 'Education Template'} · {tplMeta.name}
+                      </p>
                       <p className="text-[11px] text-slate-500">{w.liveVersion > 0 ? `Live v${w.liveVersion}` : 'Unpublished'}</p>
                     </td>
                     <td className="p-3 text-xs">

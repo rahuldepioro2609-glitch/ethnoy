@@ -286,6 +286,12 @@ export function suggestUsernameFromName(name: string): string {
   return `${cleaned || 'org'}portal`;
 }
 
+export interface BuilderDoctorItem {
+  name: string;
+  specialty: string;
+  qualification: string;
+}
+
 export interface BuilderContentPayload {
   instituteName: string;
   tagline: string;
@@ -296,6 +302,9 @@ export interface BuilderContentPayload {
   services: Array<{ title: string; description: string }>;
   courses: Array<{ title: string; detail: string }>;
   announcements: Array<{ title: string; date: string; body: string }>;
+  doctors?: BuilderDoctorItem[];
+  emergencyPhone?: string;
+  appointmentHours?: string;
   contactEmail: string;
   contactPhone: string;
   address: string;
@@ -317,6 +326,9 @@ export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', insti
     services: [],
     courses: [],
     announcements: [],
+    doctors: [],
+    emergencyPhone: '',
+    appointmentHours: '',
     contactEmail: '',
     contactPhone: '',
     address: '',
@@ -380,6 +392,13 @@ export const builderDraftSchema = z.object({
   services: z.array(z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().max(500).default('') }).strict()).max(20).default([]),
   courses: z.array(z.object({ title: z.string().trim().min(1).max(140), detail: z.string().trim().max(500).default('') }).strict()).max(30).default([]),
   announcements: z.array(z.object({ title: z.string().trim().min(1).max(160), date: z.string().trim().max(30).default(''), body: z.string().trim().max(1500).default('') }).strict()).max(20).default([]),
+  doctors: z.array(z.object({
+    name: z.string().trim().min(1).max(120),
+    specialty: z.string().trim().max(120).default(''),
+    qualification: z.string().trim().max(160).default(''),
+  }).strict()).max(30).default([]),
+  emergencyPhone: z.string().trim().max(40).default(''),
+  appointmentHours: z.string().trim().max(160).default(''),
   contactEmail: z.string().trim().max(254).default(''),
   contactPhone: z.string().trim().max(40).default(''),
   address: z.string().trim().max(500).default(''),
