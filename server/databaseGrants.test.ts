@@ -17,7 +17,7 @@ const SERVER_DIR = new URL('./', import.meta.url);
 const GRANTS_FILE = 'databaseGrantsMigration.sql';
 const BOOTSTRAP_FILE = 'databaseRoleBootstrap.sql';
 const PRESERVED_UNGRANTED_LEGACY_TABLES = [
-  'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'uploaded_files',
+  'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'institute_domains', 'uploaded_files',
 ];
 
 const readServerFile = (name: string) => readFile(new URL(name, SERVER_DIR), 'utf8');
@@ -116,7 +116,7 @@ test('grant manifest covers exactly the tables created by the migrations', async
   for (const table of PRESERVED_UNGRANTED_LEGACY_TABLES) {
     assert.deepEqual(manifest.get(table), { privileges: [], updateColumns: [] }, `${table} stays inaccessible to the API`);
   }
-  assert.equal(tables.size, 108, '24 existing tables, 7 AUTH-1 tables, the AUTH C1 claims table, 6 MFA tables, 17 Staff tables, audit_events, merit_list_snapshots and 38 Institute Workspace tables (25 + tenders, tender events, paper versions, question events, question imports, question sets, set items, section papers, paper builds, record lists, records, record merit lists, record list events) and 6 Settings & Support tables (support messages, support attachments, verification certificates, compliance records, identity profiles, support settings) and 3 My Institute tables (profile change events, profile change documents, portal notifications) and 4 My Website tables (websites, media, notices, events)');
+  assert.equal(tables.size, 120, '108 prior tables + 12 Subscription & Payments tables (subscriptionMigration.sql)');
 });
 
 // AUTH C1.8, MFA Phase 2 (adminMfaMigration.sql): exactly these six entries. No DELETE, no table-wide

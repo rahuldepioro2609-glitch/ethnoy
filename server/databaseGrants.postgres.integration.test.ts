@@ -144,7 +144,7 @@ const FINGERPRINT = `SELECT md5(string_agg(x, '|' ORDER BY x)) FROM (
 
 /** The 24 tables granted before AUTH-1; all must stay in the manifest unchanged in membership. */
 const LEGACY_UNGRANTED_TABLES = [
-  'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'uploaded_files',
+  'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'institute_domains', 'uploaded_files',
 ];
 
 const PRE_AUTH1_TABLES = [

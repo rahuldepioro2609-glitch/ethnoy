@@ -57,7 +57,7 @@ DECLARE
   i int;
   manifested text[] := ARRAY[]::text[]; -- all manifest rows, including optional legacy entries
   legacy_optional text[] := ARRAY[
-    'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'uploaded_files'
+    'answer_key_objection_windows', 'answer_key_objections', 'auth_tokens', 'institute_domains', 'uploaded_files'
   ]::text[];
   tbls text[] := ARRAY[]::text[];        -- existing tables to receive manifest privileges
   privs text[] := ARRAY[]::text[];       -- parallel arrays (no temporary objects: TEMPORARY is revoked)
@@ -244,9 +244,9 @@ BEGIN
     ('institute_website_events',           'SELECT, INSERT',         NULL),  -- append-only history
     ('platform_support_settings',          'SELECT, INSERT',         ARRAY['support_email', 'support_phone', 'faq_url', 'guides_url', 'videos_url', 'updated_by', 'updated_at']),
     -- Subscription & Payments module (subscriptionMigration.sql, 12 tables).
-    ('subscription_packages',              'SELECT, INSERT',         ARRAY['name', 'validity_years', 'base_fee_paise', 'badge_text', 'benefit_highlight', 'future_service_discount_percent', 'is_highlighted', 'is_active', 'display_order', 'updated_by', 'updated_at']),
-    ('subscription_settings',              'SELECT, INSERT',         ARRAY['upi_id', 'upi_payee_name', 'gst_rate_bps', 'domain_renewal_fee_paise', 'max_receipt_bytes', 'updated_by', 'updated_at']),
-    ('service_pricing',                    'SELECT, INSERT',         ARRAY['service_name', 'pricing_mode', 'percentage_bps', 'flat_amount_paise', 'gst_applicable', 'display_label', 'display_order', 'is_active', 'updated_by', 'updated_at']),
+    ('subscription_packages',              'SELECT, INSERT',         ARRAY['name', 'validity_years', 'base_fee_paise', 'badge_text', 'benefit_highlight', 'future_service_discount_percent', 'is_highlighted', 'is_active', 'updated_by', 'updated_at']),
+    ('subscription_settings',              'SELECT, INSERT',         ARRAY['upi_id', 'upi_payee_name', 'gst_rate_bps', 'domain_renewal_fee_paise', 'updated_by', 'updated_at']),
+    ('service_pricing',                    'SELECT, INSERT',         ARRAY['service_name', 'pricing_mode', 'percentage_bps', 'flat_amount_paise', 'gst_applicable', 'display_label', 'is_active', 'updated_by', 'updated_at']),
     ('institute_subscriptions',            'SELECT, INSERT',         ARRAY['package_id', 'package_code', 'package_name', 'validity_years', 'status', 'starts_at', 'expires_at', 'latest_payment_id', 'verified_by', 'verified_at', 'future_service_discount_percent', 'updated_at']),
     ('subscription_payments',              'SELECT, INSERT',         ARRAY['status', 'admin_note', 'rejection_reason', 'verified_by', 'verified_at', 'updated_at']),
     ('payment_receipts',                   'SELECT, INSERT',         NULL),  -- append-only uploaded receipt metadata
@@ -254,12 +254,13 @@ BEGIN
     ('payment_transactions',               'SELECT, INSERT',         NULL),  -- append-only verified financial ledger
     ('payment_audit_logs',                 'SELECT, INSERT',         NULL),  -- append-only payment audit trail
     ('subscription_renewals',              'SELECT, INSERT',         NULL),  -- append-only activation & renewal history
-    ('domain_renewals',                    'SELECT, INSERT',         ARRAY['domain_label', 'first_year_free_until', 'next_renewal_due_at', 'annual_fee_paise', 'status', 'last_renewed_at', 'notes', 'updated_by', 'updated_at']),
+    ('domain_renewals',                    'SELECT, INSERT',         ARRAY['domain_label', 'next_renewal_due_at', 'annual_fee_paise', 'status', 'last_renewed_at', 'notes', 'updated_by', 'updated_at']),
     ('institute_homepage_listings',        'SELECT, INSERT',         ARRAY['is_eligible', 'is_approved', 'is_visible', 'display_order', 'tagline_override', 'approved_by', 'approved_at', 'updated_by', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
     ('auth_tokens',                         '',                       NULL),
+    ('institute_domains',                   '',                       NULL),
     ('uploaded_files',                      '',                       NULL)
   ) AS m(tbl, privileges, update_columns) LOOP
     IF r.tbl = ANY (manifested) THEN

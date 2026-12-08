@@ -2,100 +2,100 @@
 -- Additive and idempotent: safe to re-run inside runMigrations().
 
 CREATE TABLE IF NOT EXISTS subscription_packages (
-  id TEXT PRIMARY KEY,
-  code TEXT NOT NULL UNIQUE,
-  name TEXT NOT NULL,
-  validity_years INTEGER NOT NULL CHECK (validity_years > 0),
-  base_fee_paise BIGINT NOT NULL CHECK (base_fee_paise >= 0),
-  badge_text TEXT,
-  benefit_highlight TEXT,
-  future_service_discount_percent INTEGER NOT NULL DEFAULT 0 CHECK (future_service_discount_percent BETWEEN 0 AND 100),
-  is_highlighted BOOLEAN NOT NULL DEFAULT FALSE,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  display_order INTEGER NOT NULL DEFAULT 0,
-  updated_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  code text NOT NULL UNIQUE,
+  name text NOT NULL,
+  validity_years integer NOT NULL CHECK (validity_years > 0),
+  base_fee_paise bigint NOT NULL CHECK (base_fee_paise >= 0),
+  badge_text text,
+  benefit_highlight text,
+  future_service_discount_percent integer NOT NULL DEFAULT 0 CHECK (future_service_discount_percent BETWEEN 0 AND 100),
+  is_highlighted boolean NOT NULL DEFAULT false,
+  is_active boolean NOT NULL DEFAULT true,
+  display_order integer NOT NULL DEFAULT 0,
+  updated_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS subscription_settings (
-  id TEXT PRIMARY KEY,
-  upi_id TEXT NOT NULL,
-  upi_payee_name TEXT NOT NULL DEFAULT 'ELTNOY',
-  gst_rate_bps INTEGER NOT NULL DEFAULT 1800 CHECK (gst_rate_bps BETWEEN 0 AND 10000),
-  domain_renewal_fee_paise BIGINT NOT NULL DEFAULT 90000 CHECK (domain_renewal_fee_paise >= 0),
-  max_receipt_bytes INTEGER NOT NULL DEFAULT 2097152 CHECK (max_receipt_bytes > 0),
-  updated_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  upi_id text NOT NULL,
+  upi_payee_name text NOT NULL DEFAULT 'ELTNOY',
+  gst_rate_bps integer NOT NULL DEFAULT 1800 CHECK (gst_rate_bps BETWEEN 0 AND 10000),
+  domain_renewal_fee_paise bigint NOT NULL DEFAULT 90000 CHECK (domain_renewal_fee_paise >= 0),
+  max_receipt_bytes integer NOT NULL DEFAULT 2097152 CHECK (max_receipt_bytes > 0),
+  updated_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS service_pricing (
-  id TEXT PRIMARY KEY,
-  service_code TEXT NOT NULL UNIQUE,
-  service_name TEXT NOT NULL,
-  category TEXT NOT NULL CHECK (category IN ('form_filling', 'conduct')),
-  pricing_mode TEXT NOT NULL CHECK (pricing_mode IN ('percentage_plus_gst', 'flat_inr', 'free')),
-  percentage_bps INTEGER CHECK (percentage_bps IS NULL OR (percentage_bps >= 0 AND percentage_bps <= 10000)),
-  flat_amount_paise BIGINT CHECK (flat_amount_paise IS NULL OR flat_amount_paise >= 0),
-  gst_applicable BOOLEAN NOT NULL DEFAULT TRUE,
-  display_label TEXT NOT NULL,
-  display_order INTEGER NOT NULL DEFAULT 0,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  updated_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  service_code text NOT NULL UNIQUE,
+  service_name text NOT NULL,
+  category text NOT NULL CHECK (category IN ('form_filling', 'conduct')),
+  pricing_mode text NOT NULL CHECK (pricing_mode IN ('percentage_plus_gst', 'flat_inr', 'free')),
+  percentage_bps integer CHECK (percentage_bps IS NULL OR (percentage_bps >= 0 AND percentage_bps <= 10000)),
+  flat_amount_paise bigint CHECK (flat_amount_paise IS NULL OR flat_amount_paise >= 0),
+  gst_applicable boolean NOT NULL DEFAULT true,
+  display_label text NOT NULL,
+  display_order integer NOT NULL DEFAULT 0,
+  is_active boolean NOT NULL DEFAULT true,
+  updated_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS institute_subscriptions (
-  id TEXT PRIMARY KEY,
-  institute_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-  package_id TEXT NOT NULL REFERENCES subscription_packages(id),
-  package_code TEXT NOT NULL,
-  package_name TEXT NOT NULL,
-  validity_years INTEGER NOT NULL CHECK (validity_years > 0),
-  status TEXT NOT NULL CHECK (status IN ('not_submitted', 'pending_verification', 'active', 'rejected', 'resubmission_required', 'expired')),
-  starts_at TIMESTAMPTZ,
-  expires_at TIMESTAMPTZ,
-  latest_payment_id TEXT,
-  verified_by TEXT REFERENCES users(id),
-  verified_at TIMESTAMPTZ,
-  future_service_discount_percent INTEGER NOT NULL DEFAULT 0 CHECK (future_service_discount_percent BETWEEN 0 AND 100),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  institute_id text NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  package_id text NOT NULL REFERENCES subscription_packages(id),
+  package_code text NOT NULL,
+  package_name text NOT NULL,
+  validity_years integer NOT NULL CHECK (validity_years > 0),
+  status text NOT NULL CHECK (status IN ('not_submitted', 'pending_verification', 'active', 'rejected', 'resubmission_required', 'expired')),
+  starts_at timestamptz,
+  expires_at timestamptz,
+  latest_payment_id text,
+  verified_by text REFERENCES users(id),
+  verified_at timestamptz,
+  future_service_discount_percent integer NOT NULL DEFAULT 0 CHECK (future_service_discount_percent BETWEEN 0 AND 100),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_institute_subscriptions_status
   ON institute_subscriptions (status, expires_at);
 
 CREATE TABLE IF NOT EXISTS subscription_payments (
-  id TEXT PRIMARY KEY,
-  payment_reference TEXT NOT NULL UNIQUE,
-  invoice_number TEXT NOT NULL UNIQUE,
-  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  package_id TEXT NOT NULL REFERENCES subscription_packages(id),
-  package_code TEXT NOT NULL,
-  package_name TEXT NOT NULL,
-  validity_years INTEGER NOT NULL CHECK (validity_years > 0),
-  base_fee_paise BIGINT NOT NULL CHECK (base_fee_paise >= 0),
-  gst_rate_bps INTEGER NOT NULL CHECK (gst_rate_bps BETWEEN 0 AND 10000),
-  gst_amount_paise BIGINT NOT NULL CHECK (gst_amount_paise >= 0),
-  expected_total_paise BIGINT NOT NULL CHECK (expected_total_paise >= 0),
-  submitted_amount_paise BIGINT NOT NULL CHECK (submitted_amount_paise > 0),
-  utr_number TEXT NOT NULL,
-  utr_normalized TEXT NOT NULL,
-  payment_date DATE NOT NULL,
-  payer_name TEXT NOT NULL,
-  upi_id_used TEXT NOT NULL,
-  payment_type TEXT NOT NULL DEFAULT 'initial' CHECK (payment_type IN ('initial', 'renewal', 'resubmission')),
-  status TEXT NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'verified', 'rejected', 'resubmission_required')),
-  admin_note TEXT,
-  rejection_reason TEXT,
-  verified_by TEXT REFERENCES users(id),
-  verified_at TIMESTAMPTZ,
-  submitted_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  payment_reference text NOT NULL UNIQUE,
+  invoice_number text NOT NULL UNIQUE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  package_id text NOT NULL REFERENCES subscription_packages(id),
+  package_code text NOT NULL,
+  package_name text NOT NULL,
+  validity_years integer NOT NULL CHECK (validity_years > 0),
+  base_fee_paise bigint NOT NULL CHECK (base_fee_paise >= 0),
+  gst_rate_bps integer NOT NULL CHECK (gst_rate_bps BETWEEN 0 AND 10000),
+  gst_amount_paise bigint NOT NULL CHECK (gst_amount_paise >= 0),
+  expected_total_paise bigint NOT NULL CHECK (expected_total_paise >= 0),
+  submitted_amount_paise bigint NOT NULL CHECK (submitted_amount_paise > 0),
+  utr_number text NOT NULL,
+  utr_normalized text NOT NULL,
+  payment_date date NOT NULL,
+  payer_name text NOT NULL,
+  upi_id_used text NOT NULL,
+  payment_type text NOT NULL DEFAULT 'initial' CHECK (payment_type IN ('initial', 'renewal', 'resubmission')),
+  status text NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'verified', 'rejected', 'resubmission_required')),
+  admin_note text,
+  rejection_reason text,
+  verified_by text REFERENCES users(id),
+  verified_at timestamptz,
+  submitted_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_subscription_payments_institute
@@ -109,64 +109,64 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_subscription_payments_active_utr
   WHERE status IN ('pending_verification', 'verified');
 
 CREATE TABLE IF NOT EXISTS payment_receipts (
-  id TEXT PRIMARY KEY,
-  payment_id TEXT NOT NULL REFERENCES subscription_payments(id) ON DELETE CASCADE,
-  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  storage_key TEXT NOT NULL,
-  original_filename TEXT NOT NULL,
-  media_type TEXT NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'application/pdf')),
-  size_bytes BIGINT NOT NULL CHECK (size_bytes > 0),
-  sha256 TEXT NOT NULL,
-  uploaded_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  payment_id text NOT NULL REFERENCES subscription_payments(id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  storage_key text NOT NULL,
+  original_filename text NOT NULL,
+  media_type text NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'application/pdf')),
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  sha256 text NOT NULL,
+  uploaded_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_receipts_payment
   ON payment_receipts (payment_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS payment_verifications (
-  id TEXT PRIMARY KEY,
-  payment_id TEXT NOT NULL REFERENCES subscription_payments(id) ON DELETE CASCADE,
-  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  decision TEXT NOT NULL CHECK (decision IN ('verified', 'rejected', 'resubmission_required')),
-  reason TEXT,
-  admin_note TEXT,
-  utr_checked TEXT NOT NULL,
-  amount_verified_paise BIGINT NOT NULL CHECK (amount_verified_paise >= 0),
-  decided_by TEXT NOT NULL REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  payment_id text NOT NULL REFERENCES subscription_payments(id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  decision text NOT NULL CHECK (decision IN ('verified', 'rejected', 'resubmission_required')),
+  reason text,
+  admin_note text,
+  utr_checked text NOT NULL,
+  amount_verified_paise bigint NOT NULL CHECK (amount_verified_paise >= 0),
+  decided_by text NOT NULL REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_verifications_payment
   ON payment_verifications (payment_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS payment_transactions (
-  id TEXT PRIMARY KEY,
-  payment_id TEXT NOT NULL UNIQUE REFERENCES subscription_payments(id) ON DELETE CASCADE,
-  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  transaction_ref TEXT NOT NULL UNIQUE,
-  utr_number TEXT NOT NULL,
-  base_fee_paise BIGINT NOT NULL CHECK (base_fee_paise >= 0),
-  gst_amount_paise BIGINT NOT NULL CHECK (gst_amount_paise >= 0),
-  total_paise BIGINT NOT NULL CHECK (total_paise >= 0),
-  currency TEXT NOT NULL DEFAULT 'INR',
-  payment_method TEXT NOT NULL DEFAULT 'UPI',
-  recorded_by TEXT NOT NULL REFERENCES users(id),
-  recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  payment_id text NOT NULL UNIQUE REFERENCES subscription_payments(id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  transaction_ref text NOT NULL UNIQUE,
+  utr_number text NOT NULL,
+  base_fee_paise bigint NOT NULL CHECK (base_fee_paise >= 0),
+  gst_amount_paise bigint NOT NULL CHECK (gst_amount_paise >= 0),
+  total_paise bigint NOT NULL CHECK (total_paise >= 0),
+  currency text NOT NULL DEFAULT 'INR',
+  payment_method text NOT NULL DEFAULT 'UPI',
+  recorded_by text NOT NULL REFERENCES users(id),
+  recorded_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_transactions_institute
   ON payment_transactions (institute_id, recorded_at DESC);
 
 CREATE TABLE IF NOT EXISTS payment_audit_logs (
-  id TEXT PRIMARY KEY,
-  payment_id TEXT REFERENCES subscription_payments(id) ON DELETE SET NULL,
-  institute_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  action TEXT NOT NULL,
-  actor_id TEXT REFERENCES users(id),
-  actor_role TEXT NOT NULL,
-  details JSONB NOT NULL DEFAULT '{}'::jsonb,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  payment_id text REFERENCES subscription_payments(id) ON DELETE SET NULL,
+  institute_id text REFERENCES users(id) ON DELETE SET NULL,
+  action text NOT NULL,
+  actor_id text REFERENCES users(id),
+  actor_role text NOT NULL,
+  details jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_audit_logs_created
@@ -176,49 +176,49 @@ CREATE INDEX IF NOT EXISTS idx_payment_audit_logs_payment
   ON payment_audit_logs (payment_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS subscription_renewals (
-  id TEXT PRIMARY KEY,
-  subscription_id TEXT NOT NULL REFERENCES institute_subscriptions(id) ON DELETE CASCADE,
-  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  payment_id TEXT NOT NULL REFERENCES subscription_payments(id) ON DELETE CASCADE,
-  package_id TEXT NOT NULL REFERENCES subscription_packages(id),
-  previous_expires_at TIMESTAMPTZ,
-  new_starts_at TIMESTAMPTZ NOT NULL,
-  new_expires_at TIMESTAMPTZ NOT NULL,
-  approved_by TEXT NOT NULL REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  subscription_id text NOT NULL REFERENCES institute_subscriptions(id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  payment_id text NOT NULL REFERENCES subscription_payments(id) ON DELETE CASCADE,
+  package_id text NOT NULL REFERENCES subscription_packages(id),
+  previous_expires_at timestamptz,
+  new_starts_at timestamptz NOT NULL,
+  new_expires_at timestamptz NOT NULL,
+  approved_by text NOT NULL REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_subscription_renewals_institute
   ON subscription_renewals (institute_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS domain_renewals (
-  id TEXT PRIMARY KEY,
-  institute_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-  domain_label TEXT,
-  first_year_free_until TIMESTAMPTZ NOT NULL,
-  next_renewal_due_at TIMESTAMPTZ NOT NULL,
-  annual_fee_paise BIGINT NOT NULL DEFAULT 90000 CHECK (annual_fee_paise >= 0),
-  status TEXT NOT NULL DEFAULT 'first_year_included' CHECK (status IN ('first_year_included', 'renewal_due', 'renewed', 'overdue', 'waived')),
-  last_renewed_at TIMESTAMPTZ,
-  notes TEXT,
-  updated_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  institute_id text NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  domain_label text,
+  first_year_free_until timestamptz NOT NULL,
+  next_renewal_due_at timestamptz NOT NULL,
+  annual_fee_paise bigint NOT NULL DEFAULT 90000 CHECK (annual_fee_paise >= 0),
+  status text NOT NULL DEFAULT 'first_year_included' CHECK (status IN ('first_year_included', 'renewal_due', 'renewed', 'overdue', 'waived')),
+  last_renewed_at timestamptz,
+  notes text,
+  updated_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS institute_homepage_listings (
-  id TEXT PRIMARY KEY,
-  institute_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
-  is_eligible BOOLEAN NOT NULL DEFAULT FALSE,
-  is_approved BOOLEAN NOT NULL DEFAULT TRUE,
-  is_visible BOOLEAN NOT NULL DEFAULT TRUE,
-  display_order INTEGER NOT NULL DEFAULT 100,
-  tagline_override TEXT,
-  approved_by TEXT REFERENCES users(id),
-  approved_at TIMESTAMPTZ,
-  updated_by TEXT REFERENCES users(id),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  id text PRIMARY KEY,
+  institute_id text NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+  is_eligible boolean NOT NULL DEFAULT false,
+  is_approved boolean NOT NULL DEFAULT true,
+  is_visible boolean NOT NULL DEFAULT true,
+  display_order integer NOT NULL DEFAULT 100,
+  tagline_override text,
+  approved_by text REFERENCES users(id),
+  approved_at timestamptz,
+  updated_by text REFERENCES users(id),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX IF NOT EXISTS idx_institute_homepage_listings_visible
