@@ -780,10 +780,10 @@ export function createInstituteWebsiteRouter(
         [instituteId],
       ),
       client.query(`SELECT institute_code, organization_type_code, created_at FROM institute_identifiers WHERE institute_id = $1`, [instituteId]),
-      client.query(`SELECT draft_json, published_json, draft_updated_at, published_at FROM website_content WHERE institute_id = $1`, [instituteId]),
-      client.query(`SELECT username, primary_domain, custom_domain, domain_status, valid_from, valid_until, renewal_fee_paise FROM website_domains WHERE institute_id = $1`, [instituteId]),
-      client.query(`SELECT id, status, completion_percent, note, review_note, requested_at, reviewed_at FROM website_publish_requests WHERE institute_id = $1 ORDER BY requested_at DESC LIMIT 10`, [instituteId]),
-      client.query(`SELECT version_number, template_family, summary, published_at FROM website_versions WHERE institute_id = $1 ORDER BY version_number DESC LIMIT 15`, [instituteId]),
+      client.query(`SELECT draft_json, published_json, updated_at FROM website_content WHERE institute_id = $1`, [instituteId]),
+      client.query(`SELECT username, primary_domain, custom_domain, domain_status, created_at, valid_until, annual_renewal_fee_paise FROM website_domains WHERE institute_id = $1`, [instituteId]),
+      client.query(`SELECT id, status, completion_percent, review_note, requested_at, reviewed_at FROM website_publish_requests WHERE institute_id = $1 ORDER BY requested_at DESC LIMIT 10`, [instituteId]),
+      client.query(`SELECT version_number, template_family, created_at FROM website_versions WHERE institute_id = $1 ORDER BY version_number DESC LIMIT 15`, [instituteId]),
       client.query(WEBSITE_SQL.media, [instituteId]),
       client.query(PROFILE_SQL.profile, [instituteId]),
     ]);
@@ -832,24 +832,24 @@ export function createInstituteWebsiteRouter(
             primaryDomain: String(domainRes.rows[0].primary_domain),
             customDomain: domainRes.rows[0].custom_domain ? String(domainRes.rows[0].custom_domain) : null,
             domainStatus: String(domainRes.rows[0].domain_status),
-            validFrom: iso(domainRes.rows[0].valid_from),
+            validFrom: iso(domainRes.rows[0].created_at),
             validUntil: iso(domainRes.rows[0].valid_until),
-            renewalFeePaise: Number(domainRes.rows[0].renewal_fee_paise ?? 90000),
+            renewalFeePaise: Number(domainRes.rows[0].annual_renewal_fee_paise ?? 90000),
           }
         : username
           ? { username, primaryDomain: `${username}.eltnoy.com`, customDomain: site?.custom_domain ? String(site.custom_domain) : null, domainStatus: site?.status === 'active' ? 'active' : 'reserved', validFrom: iso(site?.activated_at), validUntil: null, renewalFeePaise: 90000 }
           : null,
       draft,
       published: contentRes.rows[0]?.published_json ?? null,
-      draftUpdatedAt: iso(contentRes.rows[0]?.draft_updated_at),
-      publishedAt: iso(contentRes.rows[0]?.published_at),
+      draftUpdatedAt: iso(contentRes.rows[0]?.updated_at),
+      publishedAt: iso(site?.activated_at),
       completion,
       media: mediaRows,
       publishRequests: reqRes.rows.map((r) => ({
         id: String(r.id),
         status: String(r.status),
         completionPercent: Number(r.completion_percent ?? 0),
-        note: String(r.note ?? ''),
+        note: '',
         reviewNote: String(r.review_note ?? ''),
         requestedAt: iso(r.requested_at),
         reviewedAt: iso(r.reviewed_at),
@@ -857,8 +857,8 @@ export function createInstituteWebsiteRouter(
       versions: verRes.rows.map((v) => ({
         versionNumber: Number(v.version_number),
         templateFamily: String(v.template_family),
-        summary: String(v.summary ?? ''),
-        publishedAt: iso(v.published_at),
+        summary: `Published snapshot v${Number(v.version_number)}`,
+        publishedAt: iso(v.created_at),
       })),
       facts,
     };
@@ -917,11 +917,11 @@ export function createInstituteWebsiteRouter(
         [user.id, orgCode, data.templateFamily, mappedTemplate, data.instituteName, data.tagline, data.about, completion.percent, nextPublishStatus],
       );
       await client.query(
-        `INSERT INTO website_content (institute_id, draft_json, draft_updated_at, updated_by)
-         VALUES ($1, $2::jsonb, now(), $3)
+        `INSERT INTO website_content (institute_id, draft_json, updated_at)
+         VALUES ($1, $2::jsonb, now())
          ON CONFLICT (institute_id) DO UPDATE
-           SET draft_json = EXCLUDED.draft_json, draft_updated_at = now(), updated_by = EXCLUDED.updated_by`,
-        [user.id, JSON.stringify(data), user.id],
+           SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
+        [user.id, JSON.stringify(data)],
       );
       await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily], completion_percent: completion.percent } });
       return loadBuilderSnapshot(client, user.id);
@@ -945,9 +945,9 @@ export function createInstituteWebsiteRouter(
       );
       if (openReqs[0]) throw new HttpError(409, 'A website publish request is already pending Super Admin review.', 'DUPLICATE_REQUEST');
       await client.query(
-        `INSERT INTO website_publish_requests (id, institute_id, status, completion_percent, note, requested_by)
-         VALUES ($1, $2, 'pending_approval', $3, $4, $5)`,
-        [randomUUID(), user.id, snap.completion.percent, data.note ?? '', user.id],
+        `INSERT INTO website_publish_requests (id, institute_id, status, completion_percent, missing_items, review_note)
+         VALUES ($1, $2, 'pending_approval', $3, $4::jsonb, $5)`,
+        [randomUUID(), user.id, snap.completion.percent, JSON.stringify(snap.completion.missingItems), data.note ?? ''],
       );
       await client.query(
         `UPDATE institute_websites
@@ -977,10 +977,10 @@ export function createInstituteWebsiteRouter(
       );
       if (!rows[0]) throw new HttpError(404, 'Website version not found.', 'NOT_FOUND');
       await client.query(
-        `INSERT INTO website_content (institute_id, draft_json, draft_updated_at, updated_by)
-         VALUES ($1, $2::jsonb, now(), $3)
-         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, draft_updated_at = now(), updated_by = EXCLUDED.updated_by`,
-        [user.id, JSON.stringify(rows[0].snapshot_json), user.id],
+        `INSERT INTO website_content (institute_id, draft_json, updated_at)
+         VALUES ($1, $2::jsonb, now())
+         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
+        [user.id, JSON.stringify(rows[0].snapshot_json)],
       );
       await client.query(
         `UPDATE institute_websites SET template_family = $2, updated_at = now() WHERE institute_id = $1`,
@@ -1006,13 +1006,13 @@ export function createInstituteWebsiteRouter(
               idn.institute_code,
               d.primary_domain, d.domain_status, d.valid_until,
               (SELECT count(*)::int FROM institute_website_media m WHERE m.institute_id = w.institute_id AND m.removed_at IS NULL) AS photo_count,
-              lr.requested_at AS latest_request_date, lr.review_note AS latest_review_note, lr.note AS latest_request_note
+              lr.requested_at AS latest_request_date, lr.review_note AS latest_review_note
          FROM institute_websites w
          JOIN users u ON u.id = w.institute_id
          LEFT JOIN institute_identifiers idn ON idn.institute_id = w.institute_id
          LEFT JOIN website_domains d ON d.institute_id = w.institute_id
          LEFT JOIN LATERAL (
-           SELECT requested_at, review_note, note FROM website_publish_requests r
+           SELECT requested_at, review_note FROM website_publish_requests r
             WHERE r.institute_id = w.institute_id ORDER BY r.requested_at DESC LIMIT 1
          ) lr ON true
         WHERE ($1::text IS NULL OR w.publish_status = $1 OR w.status = $1)
@@ -1073,7 +1073,7 @@ export function createInstituteWebsiteRouter(
           photoCount: Number(row.photo_count ?? 0),
           domainValidUntil: iso(row.valid_until),
           latestRequestDate: iso(row.latest_request_date),
-          latestRequestNote: String(row.latest_request_note ?? ''),
+          latestRequestNote: String(row.latest_review_note ?? ''),
           latestReviewNote: String(row.latest_review_note ?? ''),
           updatedAt: iso(row.updated_at),
           activatedAt: iso(row.activated_at),
@@ -1086,7 +1086,6 @@ export function createInstituteWebsiteRouter(
     const id = INSTITUTE_ID.safeParse(request.params.instituteId);
     if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
     const data = body(builderDraftSchema, request);
-    const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
       await own(client, id.data, true);
       const orgCode = (data.organizationTypeCode || 'ET-001') as OrgTypeCode;
@@ -1103,10 +1102,10 @@ export function createInstituteWebsiteRouter(
         [id.data, data.organizationTypeCode ?? null, data.templateFamily, mapOrgCodeToSiteTemplate(orgCode), data.instituteName, data.tagline, data.about],
       );
       await client.query(
-        `INSERT INTO website_content (institute_id, draft_json, draft_updated_at, updated_by)
-         VALUES ($1, $2::jsonb, now(), $3)
-         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, draft_updated_at = now(), updated_by = EXCLUDED.updated_by`,
-        [id.data, JSON.stringify(data), user.id],
+        `INSERT INTO website_content (institute_id, draft_json, updated_at)
+         VALUES ($1, $2::jsonb, now())
+         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
+        [id.data, JSON.stringify(data)],
       );
       await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit'] } });
       return loadBuilderSnapshot(client, id.data);
@@ -1127,22 +1126,23 @@ export function createInstituteWebsiteRouter(
       const current = await own(client, id.data, true);
       const slug = String(current.requested_slug ?? current.slug ?? '').trim();
       const { rows: metaRows } = await client.query(
-        `SELECT template_family, live_version, publish_status FROM institute_websites WHERE institute_id = $1`,
+        `SELECT organization_type_code, template_family, live_version, publish_status FROM institute_websites WHERE institute_id = $1`,
         [id.data],
       );
+      const orgTypeCode = metaRows[0]?.organization_type_code ? String(metaRows[0].organization_type_code) : 'ET-001';
       const templateFamily = String(metaRows[0]?.template_family || 'premium_modern');
       const liveVersion = Number(metaRows[0]?.live_version ?? 0);
 
       if (data.action === 'under_review') {
         await client.query(`UPDATE institute_websites SET publish_status = 'under_review', updated_at = now() WHERE institute_id = $1`, [id.data]);
-        await client.query(`UPDATE website_publish_requests SET status = 'under_review', reviewed_by = $2, reviewed_at = now() WHERE institute_id = $1 AND status = 'pending_approval'`, [id.data, user.id]);
+        await client.query(`UPDATE website_publish_requests SET status = 'under_review', reviewer_id = $2, reviewed_at = now(), updated_at = now() WHERE institute_id = $1 AND status = 'pending_approval'`, [id.data, user.id]);
       } else if (data.action === 'changes_requested') {
         await client.query(
           `UPDATE institute_websites SET publish_status = 'changes_requested', status = CASE WHEN status = 'pending_approval' THEN 'rejected' ELSE status END, status_reason = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now() WHERE institute_id = $1`,
           [id.data, reason, user.id],
         );
         await client.query(
-          `UPDATE website_publish_requests SET status = 'changes_requested', review_note = $2, reviewed_by = $3, reviewed_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,
+          `UPDATE website_publish_requests SET status = 'changes_requested', review_note = $2, reviewer_id = $3, reviewed_at = now(), updated_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,
           [id.data, reason, user.id],
         );
         await notify.user(client, id.data, 'website.changes_requested', 'Website changes requested', `Super Admin requested updates before publishing: ${reason}`.slice(0, 500), id.data, 'institute-website-publish');
@@ -1154,29 +1154,28 @@ export function createInstituteWebsiteRouter(
         const { rows: contentRows } = await client.query(`SELECT draft_json FROM website_content WHERE institute_id = $1`, [id.data]);
         const snapshotJson = (contentRows[0]?.draft_json as Record<string, unknown> | undefined) ?? {};
         await client.query(
-          `INSERT INTO website_content (institute_id, draft_json, published_json, draft_updated_at, published_at, updated_by)
-           VALUES ($1, $2::jsonb, $2::jsonb, now(), now(), $3)
+          `INSERT INTO website_content (institute_id, draft_json, published_json, updated_at)
+           VALUES ($1, $2::jsonb, $2::jsonb, now())
            ON CONFLICT (institute_id) DO UPDATE
-             SET published_json = EXCLUDED.published_json, published_at = now(), updated_by = EXCLUDED.updated_by`,
-          [id.data, JSON.stringify(snapshotJson), user.id],
+             SET published_json = EXCLUDED.published_json, updated_at = now()`,
+          [id.data, JSON.stringify(snapshotJson)],
         );
         await client.query(
-          `INSERT INTO website_versions (id, institute_id, version_number, template_family, snapshot_json, summary, published_by)
-           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+          `INSERT INTO website_versions (id, institute_id, version_number, template_family, organization_type_code, snapshot_json, published_by)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
            ON CONFLICT (institute_id, version_number) DO NOTHING`,
-          [randomUUID(), id.data, nextVersion, templateFamily, JSON.stringify(snapshotJson), reason || `Published version v${nextVersion}`, user.id],
+          [randomUUID(), id.data, nextVersion, templateFamily, orgTypeCode, JSON.stringify(snapshotJson), user.id],
         );
         await client.query(
-          `INSERT INTO website_domains (institute_id, username, primary_domain, domain_status, valid_from, valid_until, renewal_fee_paise)
-           VALUES ($1, $2, $3, 'active', now(), now() + interval '1 year', 90000)
+          `INSERT INTO website_domains (id, institute_id, username, primary_domain, domain_status, valid_until, annual_renewal_fee_paise)
+           VALUES ($1, $2, $3, $4, 'active', now() + interval '1 year', 90000)
            ON CONFLICT (institute_id) DO UPDATE
              SET username = EXCLUDED.username,
                  primary_domain = EXCLUDED.primary_domain,
                  domain_status = 'active',
-                 valid_from = COALESCE(website_domains.valid_from, now()),
                  valid_until = COALESCE(website_domains.valid_until, now() + interval '1 year'),
                  updated_at = now()`,
-          [id.data, slug, `${slug}.eltnoy.com`],
+          [randomUUID(), id.data, slug, `${slug}.eltnoy.com`],
         );
         await client.query(
           `UPDATE institute_websites
@@ -1187,7 +1186,7 @@ export function createInstituteWebsiteRouter(
           [id.data, slug, nextVersion, user.id],
         );
         await client.query(
-          `UPDATE website_publish_requests SET status = 'published', review_note = $2, reviewed_by = $3, reviewed_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,
+          `UPDATE website_publish_requests SET status = 'published', review_note = $2, reviewer_id = $3, reviewed_at = now(), published_at = now(), updated_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,
           [id.data, reason || 'Approved & published', user.id],
         );
         await notify.user(client, id.data, 'website.published', 'Your website is now live!', `ELTNOY published your website (v${nextVersion}) at ${slug}.eltnoy.com and /i/${slug}.`, id.data, 'institute-website-publish');
