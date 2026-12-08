@@ -184,6 +184,16 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'workspace_paper.answer_key_viewed': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { tender_code: 'string', version: 'integer' }, required: ['version'] },
   'workspace_paper.created': { category: 'exam', resourceType: 'institute_paper', retention: 'governance', metadata: { question_count: 'integer', duration_minutes: 'integer' }, required: ['question_count'] },
   'workspace_report.saved': { category: 'operations', resourceType: 'institute_saved_report', retention: 'operational', metadata: { dataset: 'string', output_format: 'string' }, required: ['dataset'] },
+  // Subscription & Payments module
+  'subscription.payment_submitted': { category: 'payment', resourceType: 'subscription_payment', retention: 'financial', metadata: { payment_ref: 'string', package_code: 'string', amount_paise: 'integer', payment_type: 'string' }, required: ['payment_ref', 'package_code', 'amount_paise'] },
+  'subscription.payment_verified': { category: 'payment', resourceType: 'subscription_payment', retention: 'financial', metadata: { payment_ref: 'string', package_code: 'string', amount_paise: 'integer', validity_years: 'integer' }, required: ['payment_ref', 'package_code', 'amount_paise'] },
+  'subscription.payment_rejected': { category: 'payment', resourceType: 'subscription_payment', retention: 'financial', metadata: { payment_ref: 'string', reason_text: 'string' }, required: ['payment_ref', 'reason_text'] },
+  'subscription.resubmission_requested': { category: 'payment', resourceType: 'subscription_payment', retention: 'financial', metadata: { payment_ref: 'string', reason_text: 'string' }, required: ['payment_ref', 'reason_text'] },
+  'subscription.settings_updated': { category: 'admin', resourceType: 'subscription_settings', retention: 'governance', metadata: { changed_fields: 'string[]', gst_rate_bps: 'integer' }, required: ['changed_fields'] },
+  'subscription.package_updated': { category: 'admin', resourceType: 'subscription_package', retention: 'governance', metadata: { package_code: 'string', base_fee_paise: 'integer', validity_years: 'integer' }, required: ['package_code'] },
+  'subscription.service_pricing_updated': { category: 'admin', resourceType: 'service_pricing', retention: 'governance', metadata: { service_code: 'string', display_label: 'string' }, required: ['service_code'] },
+  'subscription.homepage_listing_updated': { category: 'admin', resourceType: 'institute_homepage_listing', retention: 'governance', metadata: { is_approved: 'boolean', is_visible: 'boolean', display_order: 'integer' } },
+  'subscription.domain_renewal_updated': { category: 'finance', resourceType: 'domain_renewal', retention: 'financial', metadata: { new_status: 'string', annual_fee_paise: 'integer' }, required: ['new_status'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

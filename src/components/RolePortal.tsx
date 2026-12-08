@@ -72,8 +72,11 @@ import { RecordReviewPanel } from './admin/RecordReviewPanel';
 import { ExamManagementPanel } from './workspace/ExamManagementPanel';
 import { MyInstituteSection } from './workspace/profile/MyInstituteSection';
 import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
+import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
 import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
 import { WebsiteQueue } from './admin/WebsiteQueue';
+import { SubscriptionPaymentsQueue } from './admin/SubscriptionPaymentsQueue';
+import type { SubscriptionStatus } from '../utils/subscription';
 import { NotificationBell } from './NotificationBell';
 import { SettingsSupportSection } from './workspace/settings/SettingsSupportSection';
 import { InstituteSupportQueue } from './admin/InstituteSupportQueue';
@@ -656,7 +659,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'exams' | 'institutes' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'exams' | 'institutes' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -786,7 +789,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-subscription',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -1220,6 +1223,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-interviews', label: 'Online Interview', icon: UserRound },
     { id: 'institute-training', label: 'Online Training', icon: Award },
     { id: 'institute-website', label: 'My Website', icon: Globe },
+    { id: 'institute-subscription', label: 'Subscription & Payments', icon: CreditCard },
     { id: 'institute-settings', label: 'Settings & Support', icon: LockKeyhole },
   ];
   const selectedInstituteSection = instituteNavItems.find((item) => item.id === activeInstituteSection) ?? instituteNavItems[0];
@@ -1262,6 +1266,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-overview': 'Manage examinations, applicants and institute activity in one place.',
     'institute-profile': 'Manage your institute profile, documents and request changes with Super Admin approval.',
     'institute-website': 'Manage your institute public website, content and appearance.',
+    'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-exam-management': 'Create examinations, track their ELTNOY review and manage public listings.',
@@ -1324,6 +1329,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     ? [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'institutes', label: 'Institute approvals & wallet', icon: Building2 },
+      { id: 'subscription-payments', label: 'Subscription & Payments', icon: CreditCard },
       { id: 'website-management', label: 'Website Management', icon: Globe },
       { id: 'profile-requests', label: 'Profile Requests', icon: UserRound },
       { id: 'institution-documents', label: 'Institution documents', icon: FolderOpen },
@@ -1416,9 +1422,51 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     setIsInstituteMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  const [instituteSubscription, setInstituteSubscription] = useState<{ loaded: boolean; isActive: boolean; effectiveStatus: SubscriptionStatus }>({
+    loaded: false,
+    isActive: false,
+    effectiveStatus: 'not_submitted',
+  });
+  const [subscriptionFromCreateExam, setSubscriptionFromCreateExam] = useState(false);
+
+  useEffect(() => {
+    if (user.role !== 'center') return;
+    let active = true;
+    fetch('/api/center/subscription/overview', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { isActive?: boolean; effectiveStatus?: SubscriptionStatus } | null) => {
+        if (active && payload) {
+          setInstituteSubscription({
+            loaded: true,
+            isActive: Boolean(payload.isActive),
+            effectiveStatus: payload.effectiveStatus ?? 'not_submitted',
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [user.role, user.id]);
+
+  const continueToCreateExamWizard = () => {
+    setSubscriptionFromCreateExam(false);
+    setActiveInstituteSection('institute-create-exam');
+    setIsInstituteMenuOpen(false);
+    setError(null);
+    setNotice(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const jumpToInstituteSection = (sectionId: string) => {
-    // Choosing Create Examination again always starts a fresh wizard.
-    if (sectionId === 'institute-create-exam') setCreateExamVisit((visit) => visit + 1);
+    if (sectionId === 'institute-create-exam') {
+      setSubscriptionFromCreateExam(true);
+      setActiveInstituteSection('institute-subscription');
+      setIsInstituteMenuOpen(false);
+      setError(null);
+      setNotice(null);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setSubscriptionFromCreateExam(false);
     setActiveInstituteSection(sectionId);
     setIsInstituteMenuOpen(false);
     setError(null);
@@ -2034,7 +2082,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           {user.role === 'center' ? (
             <div className="flex shrink-0 items-center gap-2">
               <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 md:inline-flex">{t('Public website')}</button>
-              <NotificationBell onOpenSection={(section) => jumpToInstituteSection(section === 'institute-website' ? 'institute-website' : 'institute-profile')} />
+              <NotificationBell onOpenSection={(section) => jumpToInstituteSection(section === 'institute-subscription' ? 'institute-subscription' : section === 'institute-website' ? 'institute-website' : 'institute-profile')} />
               <button type="button" aria-label={t('Open institute profile')} onClick={() => jumpToInstituteSection('institute-profile')} className="hidden h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 sm:grid"><UserRound className="h-5 w-5" /></button>
               {/* Below 320px the logo and these two buttons do not fit on one row: they move into the
                   menu ("Payments & fees" and the Sign out item at the bottom of the menu). */}
@@ -2263,6 +2311,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && tab === 'institution-documents' && (
           <InstitutionDocumentManagement role="official" canOpenDocuments={permissions.canOpenInstitutionDocuments} canReviewDocuments={permissions.canReviewInstitutionDocuments} />
         )}
+        {user.role === 'official' && user.isSuperAdmin && tab === 'subscription-payments' && <SubscriptionPaymentsQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'website-management' && <WebsiteQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'profile-requests' && <ProfileRequestQueue />}
             {user.role === 'official' && tab === 'notices' && (
@@ -2793,6 +2842,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <div className="mt-4 grid grid-cols-2 gap-2">
                       {[
                         { label: 'Review Institute Approvals', tab: 'institutes', icon: ShieldCheck },
+                        { label: 'Subscription Payments', tab: 'subscription-payments', icon: CreditCard },
                         { label: 'Website Management', tab: 'website-management', icon: Globe },
                         { label: 'Profile Requests', tab: 'profile-requests', icon: UserRound },
                         { label: 'View All Applications', tab: 'applications', icon: FileText },
@@ -3019,7 +3069,32 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-staff' && <div id="institute-staff" className="scroll-mt-28"><StaffRolesSection /></div>}
 
             {user.role === 'center' && activeInstituteSection === 'institute-profile' && <div id="institute-profile" className="scroll-mt-28"><MyInstituteSection /></div>}
+            {user.role === 'center' && instituteSubscription.loaded && !instituteSubscription.isActive && activeInstituteSection !== 'institute-subscription' && (
+              <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+                <span>
+                  <strong>Subscription status: {instituteSubscription.effectiveStatus.replace(/_/g, ' ')}</strong> — Complete or await Super Admin verification of your ELTNOY institute subscription to unlock examination creation.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => jumpToInstituteSection('institute-subscription')}
+                  className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold"
+                >
+                  Open Subscription &amp; Payments
+                </button>
+              </div>
+            )}
+
             {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-subscription' && (
+              <div id="institute-subscription" className="scroll-mt-28">
+                <SubscriptionPaymentsSection
+                  instituteName={user.name}
+                  fromCreateExam={subscriptionFromCreateExam}
+                  onContinueToCreateExam={continueToCreateExamWizard}
+                  onStatusLoaded={(status) => setInstituteSubscription({ loaded: true, ...status })}
+                />
+              </div>
+            )}
 
             {user.role === 'center' && activeInstituteSection === 'institute-create-exam' && (
               <ExamManagementPanel key={createExamVisit} startWizard onWizardExit={(message) => { jumpToInstituteSection('institute-exam-management'); if (message) setNotice(message); }} />

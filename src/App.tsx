@@ -13,6 +13,7 @@ import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
 import { FAQAccordion } from './components/FAQAccordion';
 import { FooterValueProp } from './components/FooterValueProp';
+import { VerifiedInstitutesStrip } from './components/VerifiedInstitutesStrip';
 import { AdmitCardModal } from './components/AdmitCardModal';
 import { CbtMockExamModal } from './components/CbtMockExamModal';
 import { GlobalSearchModal } from './components/GlobalSearchModal';
@@ -641,6 +642,7 @@ export default function App() {
       </main>
 
       {/* FOOTER VALUE PROP: "Why Choose ELTNOY?" 4-Item Horizontal Strip + Full Directory */}
+      <VerifiedInstitutesStrip />
       <FooterValueProp
         onOpenGrievance={handleOpenGrievance}
         onOpenAdmitCard={handleOpenAdmitCard}

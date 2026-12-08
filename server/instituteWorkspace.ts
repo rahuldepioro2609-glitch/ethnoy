@@ -16,6 +16,7 @@ import {
 import { isValidTimeZone } from '../src/utils/examSchedule.js';
 import { isInstituteEditableExam } from '../src/utils/workspaceExams.js';
 import { examCategoryFor, examConfigDateIssues, examDbModeFor, examConfigSchema, examConfigTooLarge } from '../src/utils/examConfig.js';
+import { checkInstituteActiveSubscription, isSubscriptionSchemaMissing } from './instituteSubscription.js';
 
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): express.RequestHandler {
   return (request, response, next: NextFunction) => {
@@ -1641,6 +1642,22 @@ export function createInstituteWorkspaceRouter(): Router {
     }
     const { category, mode, feePaise } = examColumns(d)!;
     const instituteId = instituteIdOf(request);
+    // Enforce active, verified institute subscription before creating an examination.
+    try {
+      const subCheck = await checkInstituteActiveSubscription(pool, instituteId);
+      if (!subCheck.active) {
+        response.status(402).json({
+          error: subCheck.status === 'pending_verification'
+            ? 'Your institute subscription payment is pending Super Admin verification. Examination creation unlocks once verified.'
+            : 'An active, verified ELTNOY institute subscription is required before creating an examination.',
+          code: 'SUBSCRIPTION_REQUIRED',
+          subscriptionStatus: subCheck.status,
+        });
+        return;
+      }
+    } catch (subErr) {
+      if (!isSubscriptionSchemaMissing(subErr)) throw subErr;
+    }
     const initialStatus = d.submitForApproval ? 'pending_approval' : 'draft';
     try {
       const rows = await auditedQuery(request,

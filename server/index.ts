@@ -88,6 +88,7 @@ import { createInstituteWorkspaceAdminRouter } from './instituteWorkspaceAdmin.j
 import { createInstituteSettingsRouter } from './instituteSettings.js';
 import { createInstituteProfileRouter } from './instituteProfile.js';
 import { createInstituteWebsiteRouter } from './instituteWebsite.js';
+import { createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
 import {
   createInstitutionSubmissionRouter,
   createSubmissionCycle,
@@ -1965,6 +1966,13 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     registrationNumber: z.string().trim().min(3).max(100),
     registeredAddress: z.string().trim().min(10).max(500),
     website: z.string().trim().max(200).optional().or(z.literal('')),
+    subscriptionPayment: z.object({
+      packageCode: z.string().trim().min(1).max(64),
+      utrNumber: z.string().trim().min(6).max(40),
+      amountPaidInr: z.coerce.number().positive().max(10_000_000),
+      paymentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/),
+      payerName: z.string().trim().min(2).max(120),
+    }).optional(),
   }).safeParse(request.body);
   if (!parsed.success) {
     sendValidationError(response, parsed.error);
@@ -2021,6 +2029,13 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       'INSERT INTO institute_verifications (institution_id, mobile_destination, email_destination) VALUES ($1, $2, $3)',
       [institutionId, contactMobile, normalisedEmail],
     );
+    // Subscription payment submitted during registration stays pending_verification until Super Admin verifies it.
+    if (parsed.data.subscriptionPayment) {
+      await recordRegistrationSubscriptionPayment(client, {
+        instituteId: institutionId,
+        ...parsed.data.subscriptionPayment,
+      });
+    }
     createdInstitutionId = institutionId;
     await client.query('COMMIT');
   } catch (error) {
@@ -3140,6 +3155,8 @@ app.use('/api', createInstituteSettingsRouter());
 app.use('/api', createInstituteProfileRouter());
 // My Website: one shared public template per Institute (eltnoy.com/i/<username>), Super Admin approval.
 app.use('/api', createInstituteWebsiteRouter());
+// Subscription & Payments: package pricing, UPI proof submission, Super Admin manual verification.
+app.use('/api', createInstituteSubscriptionRouter());
 if (existsSync(builtClient)) {
   app.use(express.static(builtClient));
   app.get('*', (request, response, next) => {

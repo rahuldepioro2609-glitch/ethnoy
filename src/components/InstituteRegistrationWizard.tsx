@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { ApiError, apiRequest } from '../api';
 import { BrandLogo } from './BrandLogo';
+import { buildUpiUri, calculateSubscriptionTotals, formatInrFromPaise, type SubscriptionPackage, type SubscriptionSettings } from '../utils/subscription';
+import { generateQrSvgMarkup } from '../utils/qrCode';
 
 const DRAFT_KEY = 'eltnoy:institute-registration-draft:v1';
 const GST_RATE = 0.18;
@@ -273,6 +275,32 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
   const [smsUpdates, setSmsUpdates] = useState(initialDraft.smsUpdates);
   const [selectedPlan, setSelectedPlan] = useState(initialDraft.selectedPlan);
   const [step, setStep] = useState(initialDraft.step);
+  const [livePackages, setLivePackages] = useState<SubscriptionPackage[]>([]);
+  const [liveSettings, setLiveSettings] = useState<SubscriptionSettings>({
+    upiId: '8816876007@jio',
+    upiPayeeName: 'ELTNOY',
+    gstRateBps: 1800,
+    domainRenewalFeePaise: 90000,
+    maxReceiptBytes: 2_097_152,
+  });
+  const [payUtr, setPayUtr] = useState('');
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [payPayer, setPayPayer] = useState('');
+  const [payAmount, setPayAmount] = useState('');
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/subscription-packages')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { packages?: SubscriptionPackage[]; settings?: SubscriptionSettings } | null) => {
+        if (!active || !payload) return;
+        if (Array.isArray(payload.packages) && payload.packages.length > 0) setLivePackages(payload.packages);
+        if (payload.settings) setLiveSettings(payload.settings);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
   const [files, setFiles] = useState<Record<string, File>>({});
   const [error, setError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -484,6 +512,18 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
     }
     setBusy(true);
     try {
+      const activePkg = livePackages[selectedPlan];
+      const fallbackCode = selectedPlan === 0 ? '2_year' : selectedPlan === 1 ? '5_year' : '15_year';
+      const trimmedUtr = payUtr.trim();
+      const subscriptionPayment = trimmedUtr.length >= 6
+        ? {
+            packageCode: activePkg?.code ?? fallbackCode,
+            utrNumber: trimmedUtr,
+            amountPaidInr: Number(payAmount || total),
+            paymentDate: payDate,
+            payerName: (payPayer.trim() || fields.organizationName.trim()),
+          }
+        : undefined;
       const response = await apiRequest<{ message: string; verification?: unknown }>('/api/center/register', {
         method: 'POST',
         body: JSON.stringify({
@@ -495,6 +535,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           registeredAddress,
           website: fields.website.trim(),
           password: fields.password,
+          ...(subscriptionPayment ? { subscriptionPayment } : {}),
         }),
       });
       window.localStorage.removeItem(DRAFT_KEY);
@@ -913,21 +954,72 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   </div>
                 </div>
 
-                <section className="rounded-2xl border border-eltnoy-border bg-white p-5 sm:p-6">
-                  <h3 className="font-extrabold text-eltnoy-navy-800">Selected Plan Breakdown</h3>
-                  <dl className="mt-4 space-y-3 text-sm">
-                    <div className="flex justify-between gap-4"><dt className="text-slate-600">{selected.label} · base price</dt><dd className="font-bold">₹{selected.price.toLocaleString('en-IN')}</dd></div>
-                    <div className="flex justify-between gap-4"><dt className="text-slate-600">GST (18%)</dt><dd className="font-bold">₹{gst.toLocaleString('en-IN')}</dd></div>
-                    <div className="flex justify-between gap-4 border-t border-eltnoy-border pt-3 text-base"><dt className="font-extrabold text-eltnoy-navy-800">Total</dt><dd className="font-black text-brand-800">₹{total.toLocaleString('en-IN')}</dd></div>
-                  </dl>
-                </section>
-                <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-950">
-                  No payment is collected now. The current registration API does not accept or store subscription plan preferences; your selection is shown here for discussion only and is not sent to ELTNOY.
-                </div>
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-950">
-                  <strong className="block">Current registration API limitations</strong>
-                  This endpoint stores only the institute ID, organization name, official email and mobile, registration number, composed registered address, website, and password. It does not accept the additional organization/contact details, module permissions, communication preferences, selected plan, or document files in this form. The secure document submission flow currently has uploads disabled.
-                </div>
+                {(() => {
+                  const activePkg = livePackages[selectedPlan];
+                  const basePaise = activePkg ? activePkg.baseFeePaise : selected.price * 100;
+                  const calc = calculateSubscriptionTotals(basePaise, liveSettings.gstRateBps);
+                  const uri = buildUpiUri({
+                    upiId: liveSettings.upiId,
+                    payeeName: liveSettings.upiPayeeName,
+                    amountPaise: calc.totalPayablePaise,
+                    note: `ELTNOY ${activePkg?.name ?? selected.label}`,
+                  });
+                  const svg = generateQrSvgMarkup(uri, 3);
+                  return (
+                    <section className="rounded-2xl border border-eltnoy-border bg-white p-5 sm:p-6 space-y-5">
+                      <div className="grid gap-6 lg:grid-cols-2">
+                        <div className="space-y-3">
+                          <h3 className="font-extrabold text-eltnoy-navy-800">Pay via Official ELTNOY UPI</h3>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-lg bg-purple-50 border border-purple-200 px-3 py-1.5 font-mono text-xs font-bold text-eltnoy-navy-800">{liveSettings.upiId}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard.writeText(liveSettings.upiId);
+                                setCopiedUpi(true);
+                                window.setTimeout(() => setCopiedUpi(false), 1800);
+                              }}
+                              className="rounded-lg border border-purple-200 px-3 py-1.5 text-xs font-bold text-purple-700 hover:bg-purple-50"
+                            >
+                              {copiedUpi ? 'Copied UPI' : 'Copy UPI ID'}
+                            </button>
+                          </div>
+                          <div className="w-36 h-36 p-2 rounded-xl border border-purple-100 bg-white [&>svg]:w-full [&>svg]:h-full" dangerouslySetInnerHTML={{ __html: svg }} />
+                          <dl className="space-y-2 text-xs pt-2 border-t border-eltnoy-border">
+                            <div className="flex justify-between"><dt className="text-slate-600">Registration Fee</dt><dd className="font-bold">{formatInrFromPaise(calc.baseFeePaise)}</dd></div>
+                            <div className="flex justify-between"><dt className="text-slate-600">GST ({calc.gstRatePercent}%)</dt><dd className="font-bold">{formatInrFromPaise(calc.gstAmountPaise)}</dd></div>
+                            <div className="flex justify-between text-sm font-black text-brand-800 pt-1 border-t border-eltnoy-border"><dt>Total Payable</dt><dd>{formatInrFromPaise(calc.totalPayablePaise)}</dd></div>
+                          </dl>
+                        </div>
+                        <div className="space-y-3">
+                          <h3 className="font-extrabold text-eltnoy-navy-800">Submit UPI Payment Reference (Optional Now)</h3>
+                          <p className="text-xs text-slate-600">Enter your UTR now to submit your subscription payment for Super Admin verification alongside registration, or submit it later from the Subscription &amp; Payments section.</p>
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <label className="block text-xs font-semibold text-slate-700">
+                              UTR / UPI Transaction ID
+                              <input type="text" value={payUtr} onChange={(e) => setPayUtr(e.target.value)} placeholder="e.g. 432198765432" className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Amount Paid (₹)
+                              <input type="number" step="0.01" value={payAmount || String(calc.totalPayableInr)} onChange={(e) => setPayAmount(e.target.value)} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Payment Date
+                              <input type="date" value={payDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setPayDate(e.target.value)} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                            </label>
+                            <label className="block text-xs font-semibold text-slate-700">
+                              Payer Name
+                              <input type="text" value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder={fields.organizationName || 'Payer name'} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
+                            </label>
+                          </div>
+                          <div className="rounded-xl border border-purple-100 bg-purple-50 p-3 text-xs text-purple-900">
+                            Subscription activates only after ELTNOY Super Admin verifies your UTR and payment. You can also upload your payment screenshot from <strong>Subscription &amp; Payments</strong> after signing in.
+                          </div>
+                        </div>
+                      </div>
+                    </section>
+                  );
+                })()}
                 <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-eltnoy-border bg-white p-4 text-sm leading-6 text-slate-700">
                   <input type="checkbox" checked={declared} onChange={(event) => setDeclared(event.target.checked)} className="mt-1 h-4 w-4 shrink-0 accent-brand-700" />
                   <span>I hereby declare that the information provided is true and complete to the best of my knowledge, and I agree to the <a href="/terms" className="font-bold text-brand-800 underline">Terms &amp; Conditions</a> and <a href="/privacy" className="font-bold text-brand-800 underline">Privacy Policy</a>.</span>

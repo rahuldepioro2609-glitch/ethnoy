@@ -56,6 +56,8 @@ export const MIGRATION_FILES = [
   'meritListMigration.sql',
   // Institute Workspace (25 tables); before the grants migration, which must stay last.
   'instituteWorkspaceMigration.sql',
+  // Subscription & Payments module (12 tables); before the grants migration, which must stay last.
+  'subscriptionMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

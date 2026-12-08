@@ -31,6 +31,9 @@ async function call(method: 'get' | 'post' | 'patch' | 'put', path: string, opti
   // Audit rows count only once their transaction commits; a ROLLBACK discards them, as PostgreSQL would.
   const audits: AuditRow[] = [];
   mutable.query = async (text: string, values: unknown[] = []) => {
+    if (text.includes('FROM institute_subscriptions') && !options.handler?.(text, values)) {
+      return { rows: [{ status: 'active', expires_at: '2040-12-31T00:00:00.000Z', package_name: '15 Year Registration' }], rowCount: 1 };
+    }
     queries.push({ text, values });
     return options.handler?.(text, values) ?? { rows: [], rowCount: 0 };
   };

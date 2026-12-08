@@ -80,7 +80,7 @@ export const SUPER_ADMIN_ONLY_TEXT = {
 } as const;
 
 export const ADMIN_DASHBOARD_TABS = [
-  'overview', 'institutes', 'website-management', 'profile-requests', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
+  'overview', 'institutes', 'subscription-payments', 'website-management', 'profile-requests', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
   'answer-keys', 'applications', 'feedback', 'attempts', 'results', 'data-export', 'platform-staff',
   'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review', 'record-review',
 ] as const;
@@ -90,7 +90,7 @@ export type AdminDashboardTab = (typeof ADMIN_DASHBOARD_TABS)[number];
 /** Whether an Official dashboard tab is shown. Hidden tabs are also never loaded. */
 export function canSeeAdminTab(user: PermissionSubject | null | undefined, tab: AdminDashboardTab): boolean {
   const permissions = adminPermissions(user);
-  if (tab === 'website-management' || tab === 'profile-requests') return isSuperAdminOfficial(user);
+  if (tab === 'subscription-payments' || tab === 'website-management' || tab === 'profile-requests') return isSuperAdminOfficial(user);
   if (tab === 'feedback') return permissions.canAccessHelpdesk;
   if (tab === 'data-export') return permissions.canExportData;
   // SM-1: Platform Staff management and Organization Staff activation (Q115) are Super Admin only.

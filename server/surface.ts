@@ -523,6 +523,11 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Institute public websites (one template, eltnoy.com/i/<username>): live sites only; approved facts and published content.
   entry('GET', '/api/public/sites/:username', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/public/sites/:username/media/:mediaId', 'public_content', only('marketing', allow('anonymous'))),
+  // Verified institutes strip on public homepage + public subscription package catalog for Institute registration.
+  entry('GET', '/api/public/homepage-institutes', 'public_content', only('marketing', allow('anonymous'))),
+  entry('GET', '/api/public/subscription-packages', 'public_content', Object.freeze({
+    marketing: allow('anonymous'), exam: DENY, institution: allow('anonymous'), admin: DENY,
+  })),
   entry('GET', '/api/institute-forms', 'public_content', Object.freeze({
     marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY,
   })),
@@ -597,6 +602,11 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/website/notices'),
   institution('PUT', '/api/center/website/notices/:noticeId'),
   institution('POST', '/api/center/website/notices/:noticeId/remove'),
+  // Subscription & Payments (server/instituteSubscription.ts): own Institute only.
+  institution('GET', '/api/center/subscription/overview'),
+  institution('POST', '/api/center/subscription/payments'),
+  institution('GET', '/api/center/subscription/payments/:paymentId/receipt'),
+  institution('GET', '/api/center/subscription/payments/:paymentId/invoice'),
   // In-app notifications: each account reads and marks only its own.
   entry('GET', '/api/notifications', 'institution', Object.freeze({ marketing: DENY, exam: DENY, institution: allow('center'), admin: allow('official') }), { authenticationVariesBySurface: true }),
   entry('POST', '/api/notifications/read', 'institution', Object.freeze({ marketing: DENY, exam: DENY, institution: allow('center'), admin: allow('official') }), { authenticationVariesBySurface: true }),
@@ -778,6 +788,21 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/websites/:institutionId/suspend'),
   superAdmin('POST', '/api/admin/websites/:institutionId/restore'),
   superAdmin('GET', '/api/admin/websites/:institutionId/media/:mediaId/content'),
+  // Subscription & Payments verification and configuration: Super Admin only.
+  superAdmin('GET', '/api/admin/subscriptions/overview'),
+  superAdmin('GET', '/api/admin/subscriptions/payments'),
+  superAdmin('GET', '/api/admin/subscriptions/payments/:paymentId'),
+  superAdmin('GET', '/api/admin/subscriptions/payments/:paymentId/receipt'),
+  superAdmin('POST', '/api/admin/subscriptions/payments/:paymentId/verify'),
+  superAdmin('POST', '/api/admin/subscriptions/payments/:paymentId/reject'),
+  superAdmin('POST', '/api/admin/subscriptions/payments/:paymentId/request-resubmission'),
+  superAdmin('PUT', '/api/admin/subscriptions/settings'),
+  superAdmin('PUT', '/api/admin/subscriptions/packages/:packageId'),
+  superAdmin('PUT', '/api/admin/subscriptions/service-pricing/:serviceId'),
+  superAdmin('GET', '/api/admin/subscriptions/homepage-listings'),
+  superAdmin('PATCH', '/api/admin/subscriptions/homepage-listings/:instituteId'),
+  superAdmin('PATCH', '/api/admin/subscriptions/domain-renewals/:instituteId'),
+  superAdmin('GET', '/api/admin/subscriptions/audit-logs'),
   official('GET', '/api/admin/applications'),
   official('PATCH', '/api/admin/applications/:id'),
   official('POST', '/api/admin/results'),
