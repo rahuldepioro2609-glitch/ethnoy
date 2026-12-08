@@ -400,6 +400,7 @@ export const examConfigSchema = z.object({
     exemptionNotes: text(1000),
   }).strict(),
   documents: z.array(documentSchema).max(20),
+  showOnPersonalWebsite: z.boolean().optional(),
 }).strict().superRefine((config, context) => {
   const issue = (path: (string | number)[], message: string) => context.addIssue({ code: 'custom', path, message });
   const sectionKeys = new Set<string>();

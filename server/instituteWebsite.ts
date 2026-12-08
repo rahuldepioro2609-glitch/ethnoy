@@ -178,7 +178,10 @@ export const WEBSITE_SQL = Object.freeze({
   publicNotices: `SELECT id, title, body, link_url, published_at FROM institute_website_notices
       WHERE institute_id = $1 AND is_published AND removed_at IS NULL ORDER BY published_at DESC LIMIT 20`,
   publicExams: `SELECT id, exam_code, title, category, mode, app_open_date, app_close_date, exam_date, fee_paise, lifecycle_status
-       FROM institute_exams WHERE institute_id = $1 AND lifecycle_status IN ('published', 'registration_open', 'closed')
+       FROM institute_exams
+      WHERE institute_id = $1
+        AND lifecycle_status IN ('published', 'registration_open', 'closed')
+        AND COALESCE((exam_config_json ->> 'showOnPersonalWebsite')::boolean, true) = true
       ORDER BY exam_date DESC LIMIT 50`,
   // institute_forms has no contact column; listings without an apply link point to the institute's approved e-mail.
   publicListings: `SELECT id, form_type, title, description, eligibility, application_deadline, external_url

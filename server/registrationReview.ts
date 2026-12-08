@@ -237,6 +237,10 @@ export function createRegistrationReviewRouter(): express.Router {
       statusHistRes,
       docRevRes,
       payAuditRes,
+      examsRes,
+      listingsRes,
+      websiteEventsRes,
+      auditEventsRes,
     ] = await Promise.all([
       pool.query(
         `SELECT
@@ -402,6 +406,51 @@ export function createRegistrationReviewRouter(): express.Router {
           LIMIT 30`,
         [instituteId],
       ),
+      pool.query(
+        `SELECT e.id, e.exam_code, e.title, e.category, e.mode, e.academic_year,
+                to_char(e.app_open_date, 'YYYY-MM-DD') AS app_open_date,
+                to_char(e.app_close_date, 'YYYY-MM-DD') AS app_close_date,
+                to_char(e.exam_date, 'YYYY-MM-DD') AS exam_date,
+                e.fee_paise, e.lifecycle_status, e.status_reason,
+                COALESCE((e.exam_config_json ->> 'showOnPersonalWebsite')::boolean, true) AS show_on_personal_website,
+                e.created_at, e.updated_at,
+                count(a.id)::int AS application_count
+           FROM institute_exams e
+           LEFT JOIN institute_candidate_applications a ON a.exam_id = e.id AND a.institute_id = e.institute_id
+          WHERE e.institute_id = $1
+          GROUP BY e.id
+          ORDER BY e.created_at DESC
+          LIMIT 100`,
+        [instituteId],
+      ).catch(() => ({ rows: [] as Row[] })),
+      pool.query(
+        `SELECT id, form_type, title, eligibility,
+                to_char(application_deadline, 'YYYY-MM-DD') AS application_deadline,
+                external_url, status, created_at, reviewed_at
+           FROM institute_forms
+          WHERE institute_id = $1
+          ORDER BY created_at DESC
+          LIMIT 50`,
+        [instituteId],
+      ).catch(() => ({ rows: [] as Row[] })),
+      pool.query(
+        `SELECT id, action, actor_side, slug, message, created_at
+           FROM institute_website_events
+          WHERE institute_id = $1
+          ORDER BY created_at DESC
+          LIMIT 50`,
+        [instituteId],
+      ).catch(() => ({ rows: [] as Row[] })),
+      pool.query(
+        `SELECT ae.id, ae.occurred_at, ae.category, ae.action, ae.outcome, ae.actor_role, ae.resource_type, ae.resource_id, ae.metadata,
+                u.display_name AS actor_name
+           FROM audit_events ae
+           LEFT JOIN users u ON u.id = ae.actor_user_id
+          WHERE ae.organization_id = $1
+          ORDER BY ae.occurred_at DESC
+          LIMIT 150`,
+        [instituteId],
+      ).catch(() => ({ rows: [] as Row[] })),
     ]);
 
     const base = baseRes.rows[0];
@@ -507,7 +556,40 @@ export function createRegistrationReviewRouter(): express.Router {
     }));
     const websiteLogo = websiteMedia.find((m) => m.kind === 'logo') ?? null;
 
-    // Build unified chronological activity timeline
+    const exams = examsRes.rows.map((e) => ({
+      id: String(e.id),
+      examCode: String(e.exam_code),
+      title: String(e.title),
+      category: String(e.category),
+      mode: String(e.mode),
+      academicYear: String(e.academic_year ?? ''),
+      appOpenDate: e.app_open_date ? String(e.app_open_date) : null,
+      appCloseDate: e.app_close_date ? String(e.app_close_date) : null,
+      examDate: e.exam_date ? String(e.exam_date) : null,
+      feePaise: Number(e.fee_paise ?? 0),
+      lifecycleStatus: String(e.lifecycle_status),
+      statusReason: e.status_reason ? String(e.status_reason) : null,
+      showOnPersonalWebsite: e.show_on_personal_website !== false,
+      applicationCount: Number(e.application_count ?? 0),
+      createdAt: iso(e.created_at),
+      updatedAt: iso(e.updated_at),
+    }));
+
+    const publicListings = listingsRes.rows.map((f) => ({
+      id: String(f.id),
+      formType: String(f.form_type),
+      title: String(f.title),
+      eligibility: String(f.eligibility ?? ''),
+      applicationDeadline: f.application_deadline ? String(f.application_deadline) : null,
+      externalUrl: f.external_url ? String(f.external_url) : null,
+      status: String(f.status),
+      createdAt: iso(f.created_at),
+      reviewedAt: iso(f.reviewed_at),
+    }));
+
+    const examTitleByCode = new Map(exams.map((e) => [e.examCode, `${e.title} (${e.category})`]));
+
+    // Build unified chronological activity timeline across registration, exams/forms, website, documents, payments & workspace
     type TimelineItem = {
       id: string;
       action: string;
@@ -515,7 +597,7 @@ export function createRegistrationReviewRouter(): express.Router {
       actorRole: string;
       actorName: string | null;
       createdAt: string;
-      source: 'registration' | 'status' | 'document' | 'payment';
+      source: 'registration' | 'status' | 'document' | 'payment' | 'exam' | 'website' | 'workspace';
     };
     const timeline: TimelineItem[] = [];
     for (const a of activityRes.rows) {
@@ -562,6 +644,116 @@ export function createRegistrationReviewRouter(): express.Router {
         source: 'payment',
       });
     }
+    for (const we of websiteEventsRes.rows) {
+      timeline.push({
+        id: `web-${String(we.id)}`,
+        action: `website_${String(we.action)}`,
+        summary: `Website ${String(we.action).replace(/_/g, ' ')}${we.slug ? ` (/i/${String(we.slug)})` : ''}${we.message ? ` — ${String(we.message)}` : ''}`,
+        actorRole: String(we.actor_side) === 'eltnoy' ? 'super_admin' : 'center',
+        actorName: String(we.actor_side) === 'eltnoy' ? 'Super Admin' : String(base.display_name),
+        createdAt: iso(we.created_at) ?? '',
+        source: 'website',
+      });
+    }
+
+    const auditedCreatedExamCodes = new Set<string>();
+    const SKIP_AUDIT_ACTIONS = new Set([
+      'institution.status_changed',
+      'document.decision_recorded',
+      'institute_website.status_changed',
+    ]);
+
+    for (const ae of auditEventsRes.rows) {
+      const action = String(ae.action);
+      if (SKIP_AUDIT_ACTIONS.has(action)) continue;
+      const meta = (ae.metadata && typeof ae.metadata === 'object' ? ae.metadata : {}) as Record<string, unknown>;
+      const examCode = typeof meta.exam_code === 'string' ? meta.exam_code : null;
+      if (action === 'workspace_exam.created' && examCode) auditedCreatedExamCodes.add(examCode);
+
+      const examLabel = examCode ? `${examCode}${examTitleByCode.has(examCode) ? ` — ${examTitleByCode.get(examCode)}` : ''}` : '';
+      let source: TimelineItem['source'] = 'workspace';
+      if (action.startsWith('workspace_exam.') || action.startsWith('institution.form_')) source = 'exam';
+      else if (action.startsWith('institute_website.')) source = 'website';
+      else if (action.startsWith('document.')) source = 'document';
+      else if (action.startsWith('subscription.') || action.startsWith('wallet.') || action.startsWith('withdrawal.')) source = 'payment';
+
+      let summary = action.replace(/[._]/g, ' ');
+      if (action === 'workspace_exam.created') {
+        summary = `Created exam / form ${examLabel}${meta.new_status ? ` (status: ${String(meta.new_status).replace(/_/g, ' ')})` : ''}`;
+      } else if (action === 'workspace_exam.updated') {
+        const fields = Array.isArray(meta.changed_fields) ? (meta.changed_fields as string[]).join(', ') : '';
+        summary = fields.includes('show_on_personal_website')
+          ? `Updated Personal Website visibility permission for ${examLabel}`
+          : `Updated exam / form ${examLabel}${fields ? ` (${fields})` : ''}`;
+      } else if (action === 'workspace_exam.status_changed') {
+        summary = `Exam ${examLabel} moved from ${String(meta.previous_status ?? '').replace(/_/g, ' ')} to ${String(meta.new_status ?? '').replace(/_/g, ' ')}`;
+      } else if (action === 'workspace_exam.approved' || action === 'workspace_exam.published' || action === 'workspace_exam.changes_requested') {
+        summary = `ELTNOY ${action.replace('workspace_exam.', '').replace(/_/g, ' ')} exam ${examLabel}${meta.reason_text ? ` — ${String(meta.reason_text)}` : ''}`;
+      } else if (action === 'institution.form_submitted') {
+        summary = `Submitted public listing form (${String(meta.form_type ?? 'listing').replace(/_/g, ' ')})`;
+      } else if (action === 'institution.form_decided') {
+        summary = `Public listing form ${String(meta.decision ?? 'reviewed')}`;
+      } else if (action === 'institute_website.updated') {
+        const fields = Array.isArray(meta.changed_fields) ? (meta.changed_fields as string[]).join(', ') : '';
+        summary = `Updated personal website settings${fields ? ` (${fields})` : ''}`;
+      } else if (action === 'institute_website.media_changed') {
+        summary = `Website media ${String(meta.change ?? 'updated')} (${String(meta.kind ?? 'file')})`;
+      } else if (action === 'institute_website.notice_changed') {
+        summary = `Personal website notice ${String(meta.change ?? 'updated')}`;
+      } else if (action === 'document.uploaded') {
+        summary = `Uploaded document: ${String(meta.category ?? 'Compliance document')}${meta.version ? ` (v${String(meta.version)})` : ''}`;
+      } else if (action === 'institution.profile_change_requested') {
+        const fields = Array.isArray(meta.changed_fields) ? (meta.changed_fields as string[]).join(', ') : '';
+        summary = `Requested institute profile update${fields ? ` (${fields})` : ''}`;
+      } else if (action.startsWith('workspace_application.')) {
+        summary = `Application ${String(meta.application_number ?? '')} ${action.replace('workspace_application.', '').replace(/_/g, ' ')}${meta.new_status ? ` (${String(meta.new_status)})` : ''}`;
+      } else if (action.startsWith('workspace_admit_cards.')) {
+        summary = `Admit cards ${action.replace('workspace_admit_cards.', '')} for ${examLabel || 'exam'}${meta.row_count ? ` (${String(meta.row_count)} cards)` : ''}`;
+      } else if (action.startsWith('workspace_question.')) {
+        summary = `Question bank: ${action.replace('workspace_question.', '').replace(/_/g, ' ')}${meta.row_count ? ` (${String(meta.row_count)} items)` : ''}`;
+      } else if (action.startsWith('workspace_record_list.')) {
+        summary = `Results & Records list ${action.replace('workspace_record_list.', '').replace(/_/g, ' ')}${meta.row_count ? ` (${String(meta.row_count)} records)` : ''}`;
+      }
+
+      timeline.push({
+        id: `aud-${String(ae.id)}`,
+        action,
+        summary,
+        actorRole: String(ae.actor_role ?? 'center'),
+        actorName: ae.actor_name ? String(ae.actor_name) : (String(ae.actor_role) === 'center' ? String(base.display_name) : null),
+        createdAt: iso(ae.occurred_at) ?? '',
+        source,
+      });
+    }
+
+    for (const exam of exams) {
+      if (!auditedCreatedExamCodes.has(exam.examCode) && exam.createdAt) {
+        timeline.push({
+          id: `exam-created-${exam.id}`,
+          action: 'workspace_exam.created',
+          summary: `Created ${exam.category} form: ${exam.title} (${exam.examCode}) · Current status: ${exam.lifecycleStatus.replace(/_/g, ' ')}`,
+          actorRole: 'center',
+          actorName: String(base.display_name),
+          createdAt: exam.createdAt,
+          source: 'exam',
+        });
+      }
+    }
+
+    for (const listing of publicListings) {
+      if (listing.createdAt) {
+        timeline.push({
+          id: `listing-${listing.id}`,
+          action: 'public_listing_submitted',
+          summary: `Submitted public listing: ${listing.title} (${listing.formType.replace(/_/g, ' ')}) · Status: ${listing.status}`,
+          actorRole: 'center',
+          actorName: String(base.display_name),
+          createdAt: listing.createdAt,
+          source: 'exam',
+        });
+      }
+    }
+
     if (timeline.length === 0 && base.created_at) {
       timeline.push({
         id: `reg-${instituteId}`,
@@ -665,6 +857,8 @@ export function createRegistrationReviewRouter(): express.Router {
             }
           : null,
       },
+      exams,
+      publicListings,
       activityLog: timeline,
     });
   }));

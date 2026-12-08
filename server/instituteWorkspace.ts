@@ -1542,9 +1542,11 @@ export function createInstituteWorkspaceRouter(): Router {
     const category = typeof request.query.category === 'string' && request.query.category !== 'all' ? request.query.category : null;
     const search = typeof request.query.search === 'string' && request.query.search.trim() ? `%${request.query.search.trim()}%` : null;
 
-    const [listRes, countsRes] = await Promise.all([
+    const [listRes, countsRes, websiteRes] = await Promise.all([
       pool.query(
-        `SELECT e.*, count(a.id)::int AS application_count
+        `SELECT e.*,
+                COALESCE((e.exam_config_json ->> 'showOnPersonalWebsite')::boolean, true) AS show_on_personal_website,
+                count(a.id)::int AS application_count
          FROM institute_exams e
          LEFT JOIN institute_candidate_applications a ON a.exam_id = e.id AND a.institute_id = e.institute_id
          WHERE e.institute_id = $1
@@ -1566,8 +1568,22 @@ export function createInstituteWorkspaceRouter(): Router {
          FROM institute_exams WHERE institute_id = $1`,
         [instituteId],
       ),
+      pool.query(
+        `SELECT slug, requested_slug, status, publish_status FROM institute_websites WHERE institute_id = $1`,
+        [instituteId],
+      ).catch(() => ({ rows: [] })),
     ]);
-    response.json({ exams: listRes.rows, summary: countsRes.rows[0] });
+    const w = websiteRes.rows[0];
+    response.json({
+      exams: listRes.rows,
+      summary: countsRes.rows[0],
+      website: w ? {
+        slug: w.slug ? String(w.slug) : null,
+        requestedSlug: w.requested_slug ? String(w.requested_slug) : null,
+        status: String(w.status ?? 'draft'),
+        publishStatus: String(w.publish_status ?? w.status ?? 'draft'),
+      } : null,
+    });
   }));
 
   // Fields an Institute prepares for an examination. With a wizard configuration (`config`, validated by the
@@ -1688,6 +1704,7 @@ export function createInstituteWorkspaceRouter(): Router {
          to_char(app_open_date, 'YYYY-MM-DD') AS app_open_date, to_char(app_close_date, 'YYYY-MM-DD') AS app_close_date,
          to_char(exam_date, 'YYYY-MM-DD') AS exam_date, exam_time, duration_minutes, fee_paise::text AS fee_paise,
          instructions, lifecycle_status, status_reason, exam_config_json,
+         COALESCE((exam_config_json ->> 'showOnPersonalWebsite')::boolean, true) AS show_on_personal_website,
          to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
        FROM institute_exams WHERE id = $1 AND institute_id = $2`;
 
@@ -1767,6 +1784,38 @@ export function createInstituteWorkspaceRouter(): Router {
     }
     const { rows: fresh } = await pool.query(EXAM_FOR_EDIT_SQL, [current.id, instituteId]);
     response.json({ exam: fresh[0] ?? rows[0] });
+  }));
+
+  // Institute permission toggle: decide whether this examination form appears on the institute's personal website.
+  router.patch('/center/exams/:id/website-visibility', ...guards, asyncRoute(async (request, response) => {
+    if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
+    const parsed = z.object({ showOnPersonalWebsite: z.boolean() }).strict().safeParse(request.body);
+    if (!parsed.success) {
+      sendValidationError(response, parsed.error);
+      return;
+    }
+    const instituteId = instituteIdOf(request);
+    const rows = await auditedQuery(request,
+      `UPDATE institute_exams
+       SET exam_config_json = jsonb_set(COALESCE(exam_config_json, '{}'::jsonb), '{showOnPersonalWebsite}', to_jsonb($3::boolean), true),
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING id, exam_code, lifecycle_status,
+                 COALESCE((exam_config_json ->> 'showOnPersonalWebsite')::boolean, true) AS show_on_personal_website`,
+      [request.params.id, instituteId, parsed.data.showOnPersonalWebsite],
+      (row) => ({
+        action: 'workspace_exam.updated',
+        resourceId: String(row.id),
+        metadata: {
+          exam_code: String(row.exam_code),
+          changed_fields: ['show_on_personal_website'],
+          previous_status: String(row.lifecycle_status),
+          new_status: String(row.lifecycle_status),
+        },
+      }),
+    );
+    if (!rows[0]) { sendNotFound(response, 'Examination'); return; }
+    response.json({ exam: rows[0], showOnPersonalWebsite: parsed.data.showOnPersonalWebsite });
   }));
 
   router.post('/center/exams/:id/transition', ...guards, asyncRoute(async (request, response) => {

@@ -646,6 +646,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/exams'),
   institution('GET', '/api/center/exams/:id'),
   institution('PATCH', '/api/center/exams/:id'),
+  institution('PATCH', '/api/center/exams/:id/website-visibility'),
   institution('POST', '/api/center/exams/:id/transition'),
   institution('GET', '/api/center/exams/:id/broadcasts'),
   institution('POST', '/api/center/exams/:id/broadcasts'),

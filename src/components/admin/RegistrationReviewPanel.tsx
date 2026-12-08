@@ -199,6 +199,35 @@ interface RegistrationDetailPayload {
       publishedAt: string | null;
     } | null;
   };
+  exams?: Array<{
+    id: string;
+    examCode: string;
+    title: string;
+    category: string;
+    mode: string;
+    academicYear: string;
+    appOpenDate: string | null;
+    appCloseDate: string | null;
+    examDate: string | null;
+    feePaise: number;
+    lifecycleStatus: string;
+    statusReason: string | null;
+    showOnPersonalWebsite: boolean;
+    applicationCount: number;
+    createdAt: string | null;
+    updatedAt: string | null;
+  }>;
+  publicListings?: Array<{
+    id: string;
+    formType: string;
+    title: string;
+    eligibility: string;
+    applicationDeadline: string | null;
+    externalUrl: string | null;
+    status: string;
+    createdAt: string | null;
+    reviewedAt: string | null;
+  }>;
   activityLog: Array<{
     id: string;
     action: string;
@@ -255,6 +284,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
   const [detail, setDetail] = useState<RegistrationDetailPayload | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<ReviewTab>('details');
+  const [activityFilter, setActivityFilter] = useState<'all' | 'exam' | 'website' | 'document' | 'payment' | 'workspace' | 'status'>('all');
 
   const [remarks, setRemarks] = useState('');
   const [busy, setBusy] = useState(false);
@@ -611,7 +641,12 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
   const docs = detail?.documents ?? [];
   const payment = detail?.payment ?? null;
   const website = detail?.website;
+  const instituteExams = detail?.exams ?? [];
+  const instituteListings = detail?.publicListings ?? [];
   const activity = detail?.activityLog ?? [];
+  const filteredActivity = activityFilter === 'all'
+    ? activity
+    : activity.filter((ev) => (activityFilter === 'status' ? (ev.source === 'status' || ev.source === 'registration') : ev.source === activityFilter));
   const allDocsVerified = docs.length > 0 && docs.every((d) => d.status === 'verified');
   const logoSrc = reg?.logoVersionId
     ? `/api/admin/institution-documents/versions/${encodeURIComponent(reg.logoVersionId)}/content`
@@ -657,7 +692,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
           { id: 'documents', label: `Documents (${docs.length})`, icon: FileText },
           { id: 'payment', label: 'Payment Details', icon: CreditCard },
           { id: 'website', label: 'Website Preview', icon: Globe2 },
-          { id: 'activity', label: `Activity Log (${activity.length})`, icon: History },
+          { id: 'activity', label: `Activity & Forms (${activity.length})`, icon: History },
         ] as const).map(({ id, label, icon: Icon }) => {
           const active = activeTab === id;
           return (
@@ -1267,32 +1302,170 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
           )}
 
           {/* =============================================================== */}
-          {/* TAB 5: ACTIVITY LOG                                             */}
+          {/* TAB 5: ACTIVITY & FORMS HISTORY                                 */}
           {/* =============================================================== */}
           {activeTab === 'activity' && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h3 className="mb-4 text-sm font-black text-eltnoy-navy-800">Registration Verification Activity Log</h3>
-              {activity.length === 0 ? (
-                <p className="text-xs text-slate-500">No activity recorded yet.</p>
-              ) : (
-                <ol className="relative space-y-4 border-l-2 border-indigo-100 pl-5">
-                  {activity.map((ev) => (
-                    <li key={ev.id} className="relative">
-                      <span className="absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 border-white bg-brand-600 shadow" />
-                      <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-eltnoy-navy-800">{prettyStatus(ev.action)}</span>
-                          <span className="text-[11px] text-slate-400">{fmtDate(ev.createdAt)}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-slate-700">{ev.summary}</p>
-                        <p className="mt-1 text-[11px] text-slate-500">
-                          By <strong className="text-slate-700">{ev.actorName || prettyStatus(ev.actorRole)}</strong> · {prettyStatus(ev.actorRole)}
-                        </p>
+            <div className="space-y-5">
+              {/* Exams, Scholarship & Recruitment Forms created by this institute */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-eltnoy-navy-800">
+                      Exams, Scholarship &amp; Application Forms Created ({instituteExams.length + instituteListings.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Every examination, scholarship, admission, recruitment form and public listing created by this institute.
+                    </p>
+                  </div>
+                </div>
+
+                {instituteExams.length === 0 && instituteListings.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-xs text-slate-500">
+                    This institute has not created any examination or scholarship forms yet.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {instituteExams.length > 0 && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[720px] text-left text-xs">
+                          <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                            <tr>
+                              <th className="px-3 py-2.5">Form / Exam</th>
+                              <th className="px-3 py-2.5">Dates</th>
+                              <th className="px-3 py-2.5">Fee</th>
+                              <th className="px-3 py-2.5">Apps</th>
+                              <th className="px-3 py-2.5">ELTNOY Status</th>
+                              <th className="px-3 py-2.5">Personal Website</th>
+                              <th className="px-3 py-2.5">Created</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {instituteExams.map((ex) => (
+                              <tr key={ex.id} className="hover:bg-slate-50/70">
+                                <td className="px-3 py-2.5">
+                                  <p className="font-bold text-slate-900">{ex.title}</p>
+                                  <p className="text-[11px] text-slate-500">{ex.examCode} · {ex.category} · {ex.mode}</p>
+                                </td>
+                                <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                                  Apply: {ex.appOpenDate || '—'} to {ex.appCloseDate || '—'}<br />
+                                  Exam: {ex.examDate || '—'}
+                                </td>
+                                <td className="px-3 py-2.5 font-semibold text-slate-700">{formatInrFromPaise(ex.feePaise)}</td>
+                                <td className="px-3 py-2.5 font-semibold text-slate-700">{ex.applicationCount}</td>
+                                <td className="px-3 py-2.5">
+                                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${statusPill(ex.lifecycleStatus === 'published' || ex.lifecycleStatus === 'registration_open' ? 'approved' : ex.lifecycleStatus)}`}>
+                                    {prettyStatus(ex.lifecycleStatus)}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <span className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-bold ${ex.showOnPersonalWebsite ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-600'}`}>
+                                    {ex.showOnPersonalWebsite ? 'Allowed' : 'Hidden'}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 text-[11px] text-slate-500">{fmtDate(ex.createdAt)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
                       </div>
-                    </li>
-                  ))}
-                </ol>
-              )}
+                    )}
+
+                    {instituteListings.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
+                        <p className="mb-2 text-xs font-bold text-slate-700">Public External Listings ({instituteListings.length})</p>
+                        <div className="space-y-2">
+                          {instituteListings.map((l) => (
+                            <div key={l.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs border border-slate-100">
+                              <div>
+                                <p className="font-bold text-slate-900">{l.title}</p>
+                                <p className="text-[11px] text-slate-500">{prettyStatus(l.formType)} · Deadline: {l.applicationDeadline || '—'}</p>
+                              </div>
+                              <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusPill(l.status)}`}>{prettyStatus(l.status)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Complete Chronological Institute Activity Log */}
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-black text-eltnoy-navy-800">Complete Institute Activity History</h3>
+                    <p className="text-xs text-slate-500">All forms created, website updates, document uploads, payments, and review actions.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {([
+                      ['all', `All (${activity.length})`],
+                      ['exam', 'Exams & Forms'],
+                      ['website', 'Website'],
+                      ['document', 'Documents'],
+                      ['payment', 'Payments'],
+                      ['workspace', 'Workspace'],
+                      ['status', 'Account & Reg'],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setActivityFilter(key)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${activityFilter === key ? 'bg-brand-700 text-white' : 'border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {filteredActivity.length === 0 ? (
+                  <p className="text-xs text-slate-500">No activity recorded for this category yet.</p>
+                ) : (
+                  <ol className="relative space-y-4 border-l-2 border-indigo-100 pl-5">
+                    {filteredActivity.map((ev) => {
+                      const sourceBadge: Record<string, string> = {
+                        exam: 'border-purple-200 bg-purple-50 text-purple-800',
+                        website: 'border-sky-200 bg-sky-50 text-sky-800',
+                        document: 'border-amber-200 bg-amber-50 text-amber-800',
+                        payment: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+                        workspace: 'border-indigo-200 bg-indigo-50 text-indigo-800',
+                        status: 'border-slate-200 bg-slate-100 text-slate-700',
+                        registration: 'border-slate-200 bg-slate-100 text-slate-700',
+                      };
+                      const sourceLabel: Record<string, string> = {
+                        exam: 'Exam / Form',
+                        website: 'Website',
+                        document: 'Document',
+                        payment: 'Payment',
+                        workspace: 'Workspace',
+                        status: 'Account Status',
+                        registration: 'Registration',
+                      };
+                      return (
+                        <li key={ev.id} className="relative">
+                          <span className="absolute -left-[27px] top-1 h-3 w-3 rounded-full border-2 border-white bg-brand-600 shadow" />
+                          <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${sourceBadge[ev.source] ?? 'border-slate-200 bg-slate-100 text-slate-700'}`}>
+                                  {sourceLabel[ev.source] ?? prettyStatus(ev.source)}
+                                </span>
+                                <span className="text-xs font-extrabold text-eltnoy-navy-800">{prettyStatus(ev.action.replace(/\./g, '_'))}</span>
+                              </div>
+                              <span className="text-[11px] text-slate-400">{fmtDate(ev.createdAt)}</span>
+                            </div>
+                            <p className="mt-1 text-xs text-slate-700">{ev.summary}</p>
+                            <p className="mt-1 text-[11px] text-slate-500">
+                              By <strong className="text-slate-700">{ev.actorName || prettyStatus(ev.actorRole)}</strong> · {prettyStatus(ev.actorRole)}
+                            </p>
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </div>
             </div>
           )}
         </>
