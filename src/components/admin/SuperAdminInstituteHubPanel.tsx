@@ -565,6 +565,16 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
     });
   };
 
+  const decideNgoVerification = (kind: 'students' | 'volunteers', userId: string, verificationStatus: 'verified' | 'rejected', name: string) => {
+    void runAction(`ngo-${kind}-${userId}-${verificationStatus}`, async () => {
+      await apiRequest(`/api/admin/ngo-${kind}/${encodeURIComponent(userId)}/verification`, {
+        method: 'PATCH',
+        body: JSON.stringify({ verificationStatus }),
+      });
+      return `${kind === 'students' ? 'Student' : 'Volunteer'} ${name} marked ${verificationStatus}.`;
+    });
+  };
+
   const submitManualCredit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!detail) return;
@@ -1771,12 +1781,34 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       ) : (
                         <div className="mt-3 space-y-2">
                           {detail.ngo.students.slice(0, 20).map((s) => (
-                            <div key={s.userId} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                            <div key={s.userId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
                               <div>
                                 <p className="font-bold text-slate-900">{s.displayName} <span className="font-mono text-[10px] text-slate-500">({s.studentCode})</span></p>
                                 <p className="text-slate-500">{s.classOrCourse || '—'} · {[s.city, s.state].filter(Boolean).join(', ') || '—'}</p>
                               </div>
-                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(s.verificationStatus)}`}>{s.verificationStatus}</span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(s.verificationStatus)}`}>{s.verificationStatus}</span>
+                                {s.verificationStatus !== 'verified' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoVerification('students', s.userId, 'verified', s.displayName)}
+                                    className="rounded-md bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                  >
+                                    Verify
+                                  </button>
+                                )}
+                                {s.verificationStatus !== 'rejected' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoVerification('students', s.userId, 'rejected', s.displayName)}
+                                    className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -1792,12 +1824,34 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       ) : (
                         <div className="mt-3 space-y-2">
                           {detail.ngo.volunteers.slice(0, 20).map((v) => (
-                            <div key={v.userId} className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                            <div key={v.userId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
                               <div>
                                 <p className="font-bold text-slate-900">{v.displayName} <span className="font-mono text-[10px] text-slate-500">({v.volunteerCode})</span></p>
                                 <p className="text-slate-500">{v.occupation || '—'} · {[v.city, v.state].filter(Boolean).join(', ') || '—'}</p>
                               </div>
-                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(v.verificationStatus)}`}>{v.verificationStatus}</span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(v.verificationStatus)}`}>{v.verificationStatus}</span>
+                                {v.verificationStatus !== 'verified' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'verified', v.displayName)}
+                                    className="rounded-md bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                  >
+                                    Verify
+                                  </button>
+                                )}
+                                {v.verificationStatus !== 'rejected' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'rejected', v.displayName)}
+                                    className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>

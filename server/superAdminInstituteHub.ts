@@ -906,6 +906,110 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
   }));
 
   /**
+   * PATCH /api/admin/ngo-students/:userId/verification
+   * Super Admin verifies or rejects an NGO student profile directly from Institutes 360° Hub.
+   */
+  router.patch('/admin/ngo-students/:userId/verification', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const studentUserId = String(request.params.userId ?? '');
+    if (!INSTITUTE_ID_RE.test(studentUserId)) {
+      response.status(404).json({ error: 'Student not found.' });
+      return;
+    }
+    const parsed = z.object({
+      verificationStatus: z.enum(['pending', 'verified', 'rejected']),
+    }).strict().safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Invalid verification status.' });
+      return;
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE student_profiles
+            SET verification_status = $2, updated_at = now()
+          WHERE user_id = $1
+          RETURNING user_id, institute_id, student_code, verification_status, updated_at`,
+        [studentUserId, parsed.data.verificationStatus],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Student profile not found.' });
+        return;
+      }
+      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+        action: 'ngo_student.verification_changed',
+        actor: auditActor(request),
+        organizationId: rows[0].institute_id ? String(rows[0].institute_id) : null,
+        resourceId: studentUserId,
+        metadata: {
+          student_code: String(rows[0].student_code),
+          new_status: parsed.data.verificationStatus,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({ student: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  /**
+   * PATCH /api/admin/ngo-volunteers/:userId/verification
+   * Super Admin verifies or rejects an NGO volunteer profile directly from Institutes 360° Hub.
+   */
+  router.patch('/admin/ngo-volunteers/:userId/verification', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const volunteerUserId = String(request.params.userId ?? '');
+    if (!INSTITUTE_ID_RE.test(volunteerUserId)) {
+      response.status(404).json({ error: 'Volunteer not found.' });
+      return;
+    }
+    const parsed = z.object({
+      verificationStatus: z.enum(['pending', 'verified', 'rejected']),
+    }).strict().safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Invalid verification status.' });
+      return;
+    }
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE volunteer_profiles
+            SET verification_status = $2, updated_at = now()
+          WHERE user_id = $1
+          RETURNING user_id, institute_id, volunteer_code, verification_status, updated_at`,
+        [volunteerUserId, parsed.data.verificationStatus],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Volunteer profile not found.' });
+        return;
+      }
+      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+        action: 'ngo_volunteer.verification_changed',
+        actor: auditActor(request),
+        organizationId: rows[0].institute_id ? String(rows[0].institute_id) : null,
+        resourceId: volunteerUserId,
+        metadata: {
+          volunteer_code: String(rows[0].volunteer_code),
+          new_status: parsed.data.verificationStatus,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({ volunteer: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  /**
    * GET /api/admin/eltnoy-wallet
    * Super Admin ELTNOY Platform Commission Wallet: aggregates all platform commissions
    * (e.g., 7% = ₹28 + ₹100 exam conduct fee = ₹128 per ₹400 NGO scholarship form, plus exam platform fees).
