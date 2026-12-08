@@ -32,6 +32,7 @@ import {
   PlusCircle,
   RefreshCw,
   Search,
+  Send,
   Settings,
   ShieldCheck,
   Upload,
@@ -72,6 +73,7 @@ import { RecordReviewPanel } from './admin/RecordReviewPanel';
 import { ExamManagementPanel } from './workspace/ExamManagementPanel';
 import { MyInstituteSection } from './workspace/profile/MyInstituteSection';
 import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
+import { WebsitePublishRequestSection } from './workspace/website/WebsitePublishRequestSection';
 import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
 import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
 import { WebsiteQueue } from './admin/WebsiteQueue';
@@ -789,7 +791,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-subscription',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -1223,6 +1225,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-interviews', label: 'Online Interview', icon: UserRound },
     { id: 'institute-training', label: 'Online Training', icon: Award },
     { id: 'institute-website', label: 'My Website', icon: Globe },
+    { id: 'institute-website-publish', label: 'Website Publish Request', icon: Send },
     { id: 'institute-subscription', label: 'Subscription & Payments', icon: CreditCard },
     { id: 'institute-settings', label: 'Settings & Support', icon: LockKeyhole },
   ];
@@ -1266,6 +1269,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-overview': 'Manage examinations, applicants and institute activity in one place.',
     'institute-profile': 'Manage your institute profile, documents and request changes with Super Admin approval.',
     'institute-website': 'Manage your institute public website, content and appearance.',
+    'institute-website-publish': 'Check website readiness, track Super Admin approval, and submit your website to go live.',
     'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
@@ -2082,7 +2086,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           {user.role === 'center' ? (
             <div className="flex shrink-0 items-center gap-2">
               <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 md:inline-flex">{t('Public website')}</button>
-              <NotificationBell onOpenSection={(section) => jumpToInstituteSection(section === 'institute-subscription' ? 'institute-subscription' : section === 'institute-website' ? 'institute-website' : 'institute-profile')} />
+              <NotificationBell onOpenSection={(section) => jumpToInstituteSection(section === 'institute-subscription' ? 'institute-subscription' : section === 'institute-website-publish' ? 'institute-website-publish' : section === 'institute-website' ? 'institute-website' : 'institute-profile')} />
               <button type="button" aria-label={t('Open institute profile')} onClick={() => jumpToInstituteSection('institute-profile')} className="hidden h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 sm:grid"><UserRound className="h-5 w-5" /></button>
               {/* Below 320px the logo and these two buttons do not fit on one row: they move into the
                   menu ("Payments & fees" and the Sign out item at the bottom of the menu). */}
@@ -3084,7 +3088,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </div>
             )}
 
-            {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-website-publish' && <div id="institute-website-publish" className="scroll-mt-28"><WebsitePublishRequestSection onOpenMyWebsite={() => jumpToInstituteSection('institute-website')} /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-subscription' && (
               <div id="institute-subscription" className="scroll-mt-28">
                 <SubscriptionPaymentsSection

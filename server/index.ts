@@ -90,6 +90,8 @@ import { createInstituteProfileRouter } from './instituteProfile.js';
 import { createInstituteWebsiteRouter } from './instituteWebsite.js';
 import { createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
+import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
+import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { generateRegistrationConfirmationPdf, sendRegistrationPdfEmail } from './registrationPdf.js';
 import {
   createInstitutionSubmissionRouter,
@@ -1968,6 +1970,10 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     registrationNumber: z.string().trim().min(3).max(100),
     registeredAddress: z.string().trim().min(10).max(500),
     website: z.string().trim().max(200).optional().or(z.literal('')),
+    organizationTypeCode: z.enum(ORG_TYPE_CODES).default('ET-001'),
+    websiteUsername: z.string().trim().max(40).optional().or(z.literal('')),
+    templateFamily: z.enum(TEMPLATE_FAMILIES).default('premium_modern'),
+    about: z.string().trim().max(1000).optional().or(z.literal('')),
     subscriptionPayment: z.object({
       packageCode: z.string().trim().min(1).max(64),
       utrNumber: z.string().trim().min(6).max(40),
@@ -1998,7 +2004,9 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     return;
   }
   let createdInstitutionId: string | undefined;
-  const { loginId, name, password, contactEmail, registrationNumber, registeredAddress, website } = parsed.data;
+  let generatedInstituteCode: string | null = null;
+  let reservedWebsite: { username: string; primaryDomain: string } | null = null;
+  const { loginId, name, password, contactEmail, registrationNumber, registeredAddress, website, organizationTypeCode, websiteUsername, templateFamily, about } = parsed.data;
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   let issue: Awaited<ReturnType<typeof issueSubmissionCapability>> | undefined;
@@ -2020,6 +2028,20 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       return;
     }
     const institutionId = String(rows[0].id);
+    const allocated = await allocateInstituteIdentifier(client, institutionId, organizationTypeCode);
+    generatedInstituteCode = allocated.instituteCode;
+    if (websiteUsername && websiteUsername.trim().length >= 3) {
+      reservedWebsite = await reserveInitialInstituteWebsite(client, {
+        instituteId: institutionId,
+        instituteName: name,
+        orgTypeCode: organizationTypeCode,
+        username: websiteUsername.trim(),
+        templateFamily,
+        contactEmail: contactEmail.toLowerCase(),
+        address: registeredAddress,
+        about: about || '',
+      });
+    }
     const cycleId = await createSubmissionCycle(client, {
       institutionId,
       submissionVersion: 1,
@@ -2042,6 +2064,10 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
+    if (error instanceof BuilderError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return;
+    }
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === '42P01') {
       response.status(503).json({
         error: 'Institution document submission is not configured. Review and apply the separate submission migration before registering institutions.',
@@ -2053,8 +2079,6 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     client.release();
   }
   if (issue) setInstitutionSubmissionCookie(response, issue);
-  // Institute mobile is verified first, then email (email only while mobile verification is off).
-  // No portal session is created yet.
   let verification: Awaited<ReturnType<typeof startInstituteVerification>> | { error: string; code: string } | null = null;
   try {
     verification = await startInstituteVerification(response, createdInstitutionId!, normalisedEmail, {
@@ -2068,6 +2092,10 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     message: mobileRequired
       ? 'Institute request submitted. Verify your mobile number and email; Super Admin will verify the registration details before approval.'
       : 'Institute request submitted. Verify your email; Super Admin will verify the registration details before approval.',
+    instituteCode: generatedInstituteCode,
+    organizationTypeCode,
+    websiteUsername: reservedWebsite?.username ?? null,
+    primaryDomain: reservedWebsite?.primaryDomain ?? null,
     verification,
   });
 }));

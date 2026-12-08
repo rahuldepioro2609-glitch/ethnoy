@@ -1,11 +1,15 @@
 // Institute Workspace → My Website. Manages the Institute's public website (eltnoy.com/i/<username>), rendered by the
 // shared template. Every action calls the real API; the website goes live only after ELTNOY approval.
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Plus, RefreshCw, Settings as SettingsIcon, ShieldCheck, Sparkles, Trash2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Monitor, Plus, RefreshCw, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Trash2, Upload, XCircle } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
   BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
+import {
+  ORGANIZATION_TYPES, WEBSITE_TEMPLATES, defaultBuilderContent,
+  type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
+} from '../../../utils/websiteBuilder';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../../utils/settingsView';
 import { Badge, ErrorBox, Panel, Skeleton } from '../finance/parts';
@@ -29,14 +33,23 @@ interface Payload {
   events: Array<{ id: string; action: string; side: string; username: string | null; message: string; at: string | null }>;
   facts: SiteData['institute']; uploads: { enabled: boolean; maxBytes: number; maxVideoBytes: number; maxVideos: number }; examinations: SiteExam[]; listings: SiteListing[];
 }
-type Tab = 'setup' | 'content' | 'appearance' | 'preview' | 'settings';
+interface BuilderState {
+  instituteCode: string | null;
+  organizationTypeCode: OrgTypeCode;
+  templateFamily: TemplateFamily;
+  publishStatus: string;
+  completion: { percent: number; missingItems: string[]; readyForSubmission: boolean };
+  draft: BuilderContentPayload;
+}
+type Tab = 'setup' | 'builder' | 'content' | 'appearance' | 'preview' | 'settings';
 const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
 const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requested', activation_requested: 'Sent for ELTNOY approval', approved: 'Approved by ELTNOY', rejected: 'Not approved by ELTNOY', suspended: 'Suspended by ELTNOY', restored: 'Restored by ELTNOY', unpublished: 'Taken offline by the institute' };
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
 
-export const MyWebsiteSection: React.FC = () => {
+export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> = ({ onOpenPublishRequest }) => {
   const resource = useWorkspaceResource<Payload>('/api/center/website');
+  const builderRes = useWorkspaceResource<BuilderState>('/api/center/website-builder');
   const [tab, setTab] = useState<Tab>('setup');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [host, setHost] = useState('eltnoy.com');
@@ -53,26 +66,50 @@ export const MyWebsiteSection: React.FC = () => {
       });
   }, []);
   const data = resource.state.status === 'success' ? resource.state.data : null;
-  const done = (text: string) => { setNotice({ ok: true, text }); resource.reload(); };
+  const builder = builderRes.state.status === 'success' ? builderRes.state.data : null;
+  const reloadAll = () => { resource.reload(); builderRes.reload(); };
+  const done = (text: string) => { setNotice({ ok: true, text }); reloadAll(); };
   const fail = (error: unknown) => setNotice({ ok: false, text: errorText(error) });
-  const tabs: Array<[Tab, string, React.ReactNode]> = [['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />], ['content', 'Manage Content', <Layout key="c" className="h-4 w-4" />], ['appearance', 'Appearance', <ImageIcon key="a" className="h-4 w-4" />], ['preview', 'Preview', <Eye key="p" className="h-4 w-4" />], ['settings', 'Settings', <SettingsIcon key="t" className="h-4 w-4" />]];
+  const tabs: Array<[Tab, string, React.ReactNode]> = [
+    ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
+    ['builder', 'Design & CMS Builder', <Sparkles key="b" className="h-4 w-4" />],
+    ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
+    ['appearance', 'Photos & Videos', <ImageIcon key="a" className="h-4 w-4" />],
+    ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
+    ['settings', 'Settings & White-Label', <SettingsIcon key="t" className="h-4 w-4" />],
+  ];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="text-sm text-slate-600">Your institute's public website: one ELTNOY template filled with your approved details, images, notices and published examinations.</p>
-        <button type="button" onClick={() => { setNotice(null); resource.reload(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</button>
+        <div>
+          <p className="text-sm text-slate-600">Build your multi-section organization website with 5 premium designs, live Desktop/Mobile preview, and Super Admin approval workflow.</p>
+          {builder?.instituteCode && (
+            <p className="mt-1 text-xs font-semibold text-brand-800">
+              Institute ID: <span className="font-mono font-black">{builder.instituteCode}</span> · Completion: <strong>{builder.completion.percent}%</strong>
+            </p>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenPublishRequest && (
+            <button type="button" onClick={onOpenPublishRequest} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-brand-600">
+              <Send className="h-3.5 w-3.5" /> Website Publish Request
+            </button>
+          )}
+          <button type="button" onClick={() => { setNotice(null); reloadAll(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Refresh</button>
+        </div>
       </div>
       <div role="tablist" aria-label="Website sections" className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {tabs.map(([key, label, icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setNotice(null); }} className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{icon}{label}</button>)}
       </div>
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-sm ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
       {resource.state.status === 'loading' && <Skeleton rows={6} label="Loading website" />}
-      {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={resource.reload} />}
+      {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={reloadAll} />}
       {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
+      {data && tab === 'builder' && <BuilderCmsTab builder={builder} fallbackName={data.facts?.name ?? data.website.title} done={done} fail={fail} onOpenPublishRequest={onOpenPublishRequest} />}
       {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
       {data && tab === 'appearance' && <AppearanceTab data={data} done={done} fail={fail} />}
-      {data && tab === 'preview' && <PreviewTab data={data} host={host} candidatePortal={candidatePortal} />}
+      {data && tab === 'preview' && <PreviewTab data={data} builder={builder} host={host} candidatePortal={candidatePortal} />}
       {data && tab === 'settings' && <SettingsTab data={data} done={done} fail={fail} />}
     </div>
   );
@@ -343,13 +380,142 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
   );
 };
 
-function previewData(data: Payload): SiteData {
+const BuilderCmsTab: React.FC<{ builder: BuilderState | null; fallbackName: string; done: (text: string) => void; fail: (error: unknown) => void; onOpenPublishRequest?: () => void }> = ({ builder, fallbackName, done, fail, onOpenPublishRequest }) => {
+  const initialDraft = builder?.draft ?? defaultBuilderContent('ET-001', fallbackName);
+  const [orgCode, setOrgCode] = useState<OrgTypeCode>(builder?.organizationTypeCode ?? 'ET-001');
+  const [templateFamily, setTemplateFamily] = useState<TemplateFamily>(builder?.templateFamily ?? 'premium_modern');
+  const [form, setForm] = useState<BuilderContentPayload>(initialDraft);
+  const [facilitiesText, setFacilitiesText] = useState((initialDraft.facilities ?? []).join(', '));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!builder) return;
+    setOrgCode(builder.organizationTypeCode);
+    setTemplateFamily(builder.templateFamily);
+    setForm(builder.draft);
+    setFacilitiesText((builder.draft.facilities ?? []).join(', '));
+  }, [builder]);
+
+  const saveDraft = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
+      await apiRequest('/api/center/website-builder/draft', {
+        method: 'PUT',
+        body: JSON.stringify({
+          organizationTypeCode: orgCode,
+          templateFamily,
+          ...form,
+          facilities,
+        }),
+      });
+      done('Website draft saved! Your currently live site stays untouched until Super Admin publishes your update.');
+    } catch (e) { fail(e); } finally { setSaving(false); }
+  };
+
+  return (
+    <form onSubmit={(e) => void saveDraft(e)} className="space-y-4">
+      <Panel title="1. Organization Type & 5 Website Design Templates" description="Switch between any of the 5 visual templates tailored to your organization type.">
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-bold text-slate-700">Organization Type
+            <select className={input} value={orgCode} onChange={(e) => setOrgCode(e.target.value as OrgTypeCode)}>
+              {ORGANIZATION_TYPES.map((org) => <option key={org.code} value={org.code}>{org.name} ({org.code}) — {org.idExample}</option>)}
+            </select>
+          </label>
+          <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-xs">
+            <p className="font-bold text-brand-900">Draft Completion: {builder?.completion.percent ?? 0}%</p>
+            <p className="mt-0.5 text-slate-600">Editing draft never breaks your live published website. Submit in <strong>Website Publish Request</strong> when ready.</p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {WEBSITE_TEMPLATES.map((tpl) => {
+            const active = templateFamily === tpl.key;
+            return (
+              <button key={tpl.key} type="button" onClick={() => setTemplateFamily(tpl.key)} className={`overflow-hidden rounded-xl border-2 text-left transition ${active ? 'border-brand-600 ring-2 ring-brand-600/20 shadow-sm' : 'border-slate-200 hover:border-brand-300'}`}>
+                <div className={`bg-gradient-to-r ${tpl.heroGradient} px-3 py-3 text-white`}>
+                  <div className="flex items-center justify-between text-[10px] font-black uppercase">
+                    <span>{tpl.shortTag}</span>
+                    {active && <CheckCircle2 className="h-3.5 w-3.5" />}
+                  </div>
+                  <p className="mt-1 text-xs font-extrabold">{tpl.name}</p>
+                </div>
+                <p className="p-2.5 text-[11px] leading-4 text-slate-600">{tpl.description}</p>
+              </button>
+            );
+          })}
+        </div>
+      </Panel>
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Panel title="2. Core Identity, Mission & Vision">
+          <div className="space-y-3">
+            <label className="block text-xs font-bold text-slate-700">Organization Display Name<input className={input} maxLength={160} value={form.instituteName} onChange={(e) => setForm({ ...form, instituteName: e.target.value })} /></label>
+            <label className="block text-xs font-bold text-slate-700">Hero Tagline<input className={input} maxLength={220} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} placeholder="e.g. Learn · Grow · Excel" /></label>
+            <label className="block text-xs font-bold text-slate-700">About Organization<textarea className={input} rows={4} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} /></label>
+            <label className="block text-xs font-bold text-slate-700">Mission<textarea className={input} rows={2} maxLength={2000} value={form.mission} onChange={(e) => setForm({ ...form, mission: e.target.value })} /></label>
+            <label className="block text-xs font-bold text-slate-700">Vision<textarea className={input} rows={2} maxLength={2000} value={form.vision} onChange={(e) => setForm({ ...form, vision: e.target.value })} /></label>
+          </div>
+        </Panel>
+
+        <Panel title="3. Facilities, Services, Courses & Footer">
+          <div className="space-y-3">
+            <label className="block text-xs font-bold text-slate-700">Facilities (comma-separated)<input className={input} value={facilitiesText} onChange={(e) => setFacilitiesText(e.target.value)} placeholder="Smart Classrooms, Science Lab, Library, Sports Complex" /></label>
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-bold text-slate-700">Services / Departments / Programs</legend>
+              {form.services.map((svc, idx) => (
+                <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                  <input className={input} placeholder="Service / Dept title" value={svc.title} onChange={(e) => setForm({ ...form, services: form.services.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s)) })} />
+                  <input className={input} placeholder="Short description" value={svc.description} onChange={(e) => setForm({ ...form, services: form.services.map((s, i) => (i === idx ? { ...s, description: e.target.value } : s)) })} />
+                  <button type="button" onClick={() => setForm({ ...form, services: form.services.filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
+                </div>
+              ))}
+              {form.services.length < 20 && <button type="button" onClick={() => setForm({ ...form, services: [...form.services, { title: '', description: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"><Plus className="h-3.5 w-3.5" /> Add Service / Program</button>}
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-bold text-slate-700">Courses / Schemes / Projects</legend>
+              {form.courses.map((course, idx) => (
+                <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                  <input className={input} placeholder="Course / Scheme title" value={course.title} onChange={(e) => setForm({ ...form, courses: form.courses.map((c, i) => (i === idx ? { ...c, title: e.target.value } : c)) })} />
+                  <input className={input} placeholder="Eligibility / details" value={course.detail} onChange={(e) => setForm({ ...form, courses: form.courses.map((c, i) => (i === idx ? { ...c, detail: e.target.value } : c)) })} />
+                  <button type="button" onClick={() => setForm({ ...form, courses: form.courses.filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
+                </div>
+              ))}
+              {form.courses.length < 30 && <button type="button" onClick={() => setForm({ ...form, courses: [...form.courses, { title: '', detail: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"><Plus className="h-3.5 w-3.5" /> Add Course / Scheme</button>}
+            </fieldset>
+            <label className="block text-xs font-bold text-slate-700">Custom Footer Note<input className={input} maxLength={400} value={form.footerText} onChange={(e) => setForm({ ...form, footerText: e.target.value })} placeholder="e.g. Affiliated to CBSE · Office Hours 9 AM – 5 PM" /></label>
+          </div>
+        </Panel>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+        <p className="text-xs text-slate-600">Draft changes are auto-versioned and only go live after Super Admin approval.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={saving} className="rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-50">
+            {saving ? 'Saving Draft…' : 'Save Draft'}
+          </button>
+          {onOpenPublishRequest && (
+            <button type="button" onClick={onOpenPublishRequest} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-bold text-brand-800 hover:bg-brand-100">
+              <Send className="h-4 w-4" /> Go to Publish Request
+            </button>
+          )}
+        </div>
+      </div>
+    </form>
+  );
+};
+
+function previewData(data: Payload, builder: BuilderState | null): SiteData {
   const site = data.website;
   const media = (kind: string) => data.media.filter((m) => m.kind === kind);
   return {
     site: {
       username: site.username ?? site.requestedUsername ?? 'preview', title: site.title, tagline: site.tagline, about: site.about,
       siteTemplate: site.siteTemplate ?? 'institute',
+      organizationTypeCode: builder?.organizationTypeCode ?? 'ET-001',
+      templateFamily: builder?.templateFamily ?? 'premium_modern',
+      instituteCode: builder?.instituteCode ?? null,
+      builderContent: builder?.draft ?? null,
       customDomain: site.customDomainStatus === 'active' ? site.customDomain : null,
       brandingRemoved: Boolean(site.brandingRemoved),
       brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },
@@ -361,17 +527,24 @@ function previewData(data: Payload): SiteData {
   };
 }
 
-const PreviewTab: React.FC<{ data: Payload; host: string; candidatePortal: string }> = ({ data, host, candidatePortal }) => {
+const PreviewTab: React.FC<{ data: Payload; builder: BuilderState | null; host: string; candidatePortal: string }> = ({ data, builder, host, candidatePortal }) => {
   const site = data.website;
   const live = site.status === 'active' && site.username;
+  const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-100 bg-white p-3 text-sm">
         <span className="flex items-center gap-2"><Link2 className="h-4 w-4 text-brand-600" aria-hidden="true" />{live ? `${subdomainUrl(site.username!)} (${siteUrl(site.username!, host)})` : 'Not live yet — preview only'}</span>
-        {live && <a href={siteUrl(site.username!, host)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
+            <button type="button" onClick={() => setViewport('desktop')} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${viewport === 'desktop' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600'}`}><Monitor className="h-3.5 w-3.5" /> Desktop</button>
+            <button type="button" onClick={() => setViewport('mobile')} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${viewport === 'mobile' ? 'bg-white text-brand-800 shadow-sm' : 'text-slate-600'}`}><Smartphone className="h-3.5 w-3.5" /> Mobile</button>
+          </div>
+          {live && <a href={siteUrl(site.username!, host)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
+        </div>
       </div>
-      <div className="overflow-hidden rounded-2xl border border-brand-200 shadow-sm">
-        <InstituteSite preview data={previewData(data)} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/center/website/media/${encodeURIComponent(id)}/content`} />
+      <div className={`mx-auto overflow-hidden rounded-2xl border border-brand-200 shadow-sm transition-all ${viewport === 'mobile' ? 'max-w-[400px]' : 'w-full'}`}>
+        <InstituteSite preview data={previewData(data, builder)} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/center/website/media/${encodeURIComponent(id)}/content`} />
       </div>
     </div>
   );

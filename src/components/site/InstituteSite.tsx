@@ -8,6 +8,7 @@ import {
   Mail, MapPin, Megaphone, Phone, School, ShieldCheck, Stethoscope, Users, X,
 } from 'lucide-react';
 import { SECTION_LABEL, type SectionKey, type SiteTemplate } from '../../utils/instituteWebsite';
+import { ORG_TYPE_BY_CODE, TEMPLATE_BY_KEY, type BuilderContentPayload, type OrgTypeCode, type TemplateFamily } from '../../utils/websiteBuilder';
 import { dateText } from '../../utils/settingsView';
 
 export interface SiteExam {
@@ -41,6 +42,10 @@ export interface SiteData {
     tagline: string;
     about: string;
     siteTemplate?: SiteTemplate;
+    organizationTypeCode?: OrgTypeCode | string;
+    templateFamily?: TemplateFamily | string;
+    instituteCode?: string | null;
+    builderContent?: Partial<BuilderContentPayload> | null;
     customDomain?: string | null;
     brandingRemoved?: boolean;
     brandingCompany?: { name: string; email: string };
@@ -203,11 +208,21 @@ export const InstituteSite: React.FC<{
     ? data.site.siteTemplate
     : 'institute';
   const theme = TEMPLATE_THEMES[template];
+  const orgMeta = data.site.organizationTypeCode && data.site.organizationTypeCode in ORG_TYPE_BY_CODE
+    ? ORG_TYPE_BY_CODE[data.site.organizationTypeCode as OrgTypeCode]
+    : null;
+  const tplMeta = data.site.templateFamily && data.site.templateFamily in TEMPLATE_BY_KEY
+    ? TEMPLATE_BY_KEY[data.site.templateFamily as TemplateFamily]
+    : TEMPLATE_BY_KEY.premium_modern;
+  const cms = data.site.builderContent ?? null;
+  const heroBgClass = data.site.templateFamily ? `bg-gradient-to-br ${tplMeta.heroGradient}` : theme.heroBg;
+  const isMinimal = tplMeta.key === 'minimal_premium';
+  const isCorporate = tplMeta.key === 'corporate_professional';
   const brandingRemoved = Boolean(data.site.brandingRemoved);
   const companyName = data.site.brandingCompany?.name || 'ELTNOY Pvt Ltd';
   const companyEmail = data.site.brandingCompany?.email || 'support@eltnoy.com';
 
-  const name = data.institute?.name || data.site.title || 'Organization';
+  const name = cms?.instituteName || data.institute?.name || data.site.title || 'Organization';
   const title = data.site.title || name;
   const address = [data.institute?.address, data.institute?.district, data.institute?.state, data.institute?.pinCode]
     .filter(Boolean)
@@ -392,15 +407,22 @@ export const InstituteSite: React.FC<{
         </div>
       </header>
 
-      <section className={`relative overflow-hidden ${theme.heroBg} text-white`}>
+      <section className={`relative overflow-hidden ${isMinimal ? 'bg-slate-900 border-b-4 border-brand-600' : heroBgClass} text-white`}>
         {data.media.banner && (
-          <img src={mediaUrl(data.media.banner)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30" />
+          <img src={mediaUrl(data.media.banner)} alt="" className={`absolute inset-0 h-full w-full object-cover ${isMinimal ? 'opacity-20' : 'opacity-30'}`} />
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/30 to-transparent" aria-hidden="true" />
-        <div className="relative mx-auto max-w-6xl px-4 py-14 sm:py-20">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-bold text-white/95 backdrop-blur">
-            <BadgeCheck className="h-3.5 w-3.5 text-white" aria-hidden="true" />
-            {theme.badgeText}
+        <div className={`relative mx-auto max-w-6xl px-4 ${isCorporate ? 'py-12 sm:py-16' : 'py-14 sm:py-20'}`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-bold text-white/95 backdrop-blur">
+              <BadgeCheck className="h-3.5 w-3.5 text-white" aria-hidden="true" />
+              {orgMeta ? `${orgMeta.name} (${orgMeta.code}) · ${tplMeta.name}` : theme.badgeText}
+            </div>
+            {data.site.instituteCode && (
+              <span className="rounded-full border border-white/20 bg-black/25 px-3 py-1 font-mono text-[11px] font-bold text-white/90">
+                ID: {data.site.instituteCode}
+              </span>
+            )}
           </div>
           <h1 className="mt-4 max-w-3xl text-3xl font-black leading-tight sm:text-5xl">{name}</h1>
           {data.site.tagline && <p className="mt-3 max-w-2xl text-base text-white/90 sm:text-lg">{data.site.tagline}</p>}
@@ -475,6 +497,83 @@ export const InstituteSite: React.FC<{
             <span><strong className="text-slate-900">{data.media.gallery.length + videos.length}</strong> media item{data.media.gallery.length + videos.length === 1 ? '' : 's'}</span>
           </div>
         </section>
+
+        {/* Rich CMS Builder Sections: Mission & Vision, Facilities, Services, Courses, Announcements */}
+        {cms && (cms.mission || cms.vision) && (
+          <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {cms.mission && (
+              <div className={`rounded-2xl border bg-white p-6 shadow-sm ${theme.cardBorder}`}>
+                <p className={`text-xs font-extrabold uppercase tracking-wider ${theme.accentText}`}>Our Mission</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{cms.mission}</p>
+              </div>
+            )}
+            {cms.vision && (
+              <div className={`rounded-2xl border bg-white p-6 shadow-sm ${theme.cardBorder}`}>
+                <p className={`text-xs font-extrabold uppercase tracking-wider ${theme.accentText}`}>Our Vision</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{cms.vision}</p>
+              </div>
+            )}
+          </section>
+        )}
+
+        {cms && Array.isArray(cms.facilities) && cms.facilities.length > 0 && (
+          <section>
+            <h2 className="text-2xl font-black text-slate-900">Facilities &amp; Infrastructure</h2>
+            <ul className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {cms.facilities.map((facility, idx) => (
+                <li key={`${facility}-${idx}`} className={`flex items-center gap-2 rounded-xl border bg-white px-4 py-3 text-sm font-bold text-slate-800 shadow-sm ${theme.cardBorder}`}>
+                  <ShieldCheck className={`h-4 w-4 shrink-0 ${theme.accentText}`} aria-hidden="true" />
+                  <span>{facility}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {cms && Array.isArray(cms.services) && cms.services.length > 0 && (
+          <section>
+            <h2 className="text-2xl font-black text-slate-900">{orgMeta?.slug === 'hospital' ? 'Departments & Medical Services' : orgMeta?.slug === 'ngo' ? 'Active Programs & Campaigns' : 'Services & Key Offerings'}</h2>
+            <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {cms.services.map((svc, idx) => (
+                <article key={`${svc.title}-${idx}`} className={`rounded-2xl border bg-white p-5 shadow-sm ${theme.cardBorder}`}>
+                  <h3 className="text-base font-extrabold text-slate-900">{svc.title}</h3>
+                  {svc.description && <p className="mt-1.5 text-sm leading-6 text-slate-600">{svc.description}</p>}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {cms && Array.isArray(cms.courses) && cms.courses.length > 0 && (
+          <section>
+            <h2 className="text-2xl font-black text-slate-900">{orgMeta?.slug === 'government' || orgMeta?.slug === 'psu' ? 'Schemes & Projects' : 'Courses & Academic Programs'}</h2>
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+              {cms.courses.map((course, idx) => (
+                <article key={`${course.title}-${idx}`} className={`rounded-2xl border bg-white p-4 shadow-sm ${theme.cardBorder}`}>
+                  <h3 className="text-sm font-extrabold text-slate-900">{course.title}</h3>
+                  {course.detail && <p className="mt-1 text-xs leading-5 text-slate-600">{course.detail}</p>}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {cms && Array.isArray(cms.announcements) && cms.announcements.length > 0 && (
+          <section>
+            <h2 className="text-2xl font-black text-slate-900">Announcements</h2>
+            <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm">
+              {cms.announcements.map((ann, idx) => (
+                <li key={`${ann.title}-${idx}`} className="px-5 py-3.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">{ann.title}</h3>
+                    {ann.date && <span className="text-xs font-medium text-slate-500">{ann.date}</span>}
+                  </div>
+                  {ann.body && <p className="mt-1 text-sm text-slate-600">{ann.body}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* Organization-type specific showcase section (School / NGO / Hospital) */}
         {theme.highlights.length > 0 && (
@@ -739,7 +838,10 @@ export const InstituteSite: React.FC<{
       {/* Footer: ELTNOY Pvt Ltd + logo + email (NO mobile number), hidden ONLY when white-label ₹20,000 is approved */}
       <footer className={`${theme.footerBg} px-4 py-6 text-xs`}>
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
-          <p>© {new Date().getFullYear()} {name}. All rights reserved.</p>
+          <div>
+            <p>© {new Date().getFullYear()} {name}. All rights reserved.</p>
+            {cms?.footerText && <p className="mt-1 opacity-80">{cms.footerText}</p>}
+          </div>
           {!brandingRemoved && (
             <div className="inline-flex items-center gap-2 font-semibold">
               <EltLogoMark className="h-4 w-4 shrink-0" />

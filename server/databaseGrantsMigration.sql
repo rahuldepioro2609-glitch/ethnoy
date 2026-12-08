@@ -238,7 +238,7 @@ BEGIN
     ('institute_profile_change_events',    'SELECT, INSERT',         NULL),  -- append-only request timeline
     ('institute_profile_change_documents', 'SELECT, INSERT',         NULL),
     ('portal_notifications',               'SELECT, INSERT',         ARRAY['read_at']),
-    ('institute_websites',                 'SELECT, INSERT',         ARRAY['slug', 'requested_slug', 'status', 'title', 'tagline', 'about', 'site_template', 'custom_domain', 'custom_domain_status', 'custom_domain_utr', 'branding_removed', 'branding_removal_status', 'branding_removal_utr', 'branding_removal_payer_name', 'branding_removal_payment_date', 'branding_removal_note', 'social_links', 'important_links', 'show_sections', 'status_reason', 'reviewed_by', 'reviewed_at', 'activated_at', 'version', 'updated_at']),
+    ('institute_websites',                 'SELECT, INSERT',         ARRAY['slug', 'requested_slug', 'status', 'title', 'tagline', 'about', 'site_template', 'organization_type_code', 'template_family', 'publish_status', 'completion_percent', 'live_version', 'custom_domain', 'custom_domain_status', 'custom_domain_utr', 'branding_removed', 'branding_removal_status', 'branding_removal_utr', 'branding_removal_payer_name', 'branding_removal_payment_date', 'branding_removal_note', 'social_links', 'important_links', 'show_sections', 'status_reason', 'reviewed_by', 'reviewed_at', 'activated_at', 'version', 'updated_at']),
     ('institute_website_media',            'SELECT, INSERT',         ARRAY['removed_at']),  -- soft removal only
     ('institute_website_notices',          'SELECT, INSERT',         ARRAY['title', 'body', 'link_url', 'is_published', 'published_at', 'removed_at', 'updated_at']),
     ('institute_website_events',           'SELECT, INSERT',         NULL),  -- append-only history
@@ -258,6 +258,14 @@ BEGIN
     ('institute_homepage_listings',        'SELECT, INSERT',         ARRAY['is_eligible', 'is_approved', 'is_visible', 'display_order', 'tagline_override', 'approved_by', 'approved_at', 'updated_by', 'updated_at']),
     -- Single-use Form-Fee Coupons (clientFeaturesMigration.sql, separate from Institute Subscriptions).
     ('form_fee_coupons',                   'SELECT, INSERT',         ARRAY['status', 'redeemed_at', 'redeemed_by_user_id', 'redeemed_application_id', 'updated_at']),
+    -- Multi-Organization Website Builder (websiteBuilderMigration.sql, 7 tables).
+    ('organization_types',                 'SELECT',                 ARRAY['next_sequence']),
+    ('institute_identifiers',              'SELECT, INSERT',         NULL),
+    ('website_templates',                  'SELECT',                 NULL),
+    ('website_content',                    'SELECT, INSERT',         ARRAY['draft_json', 'published_json', 'updated_at']),
+    ('website_domains',                    'SELECT, INSERT',         ARRAY['username', 'primary_domain', 'custom_domain', 'domain_status', 'valid_until', 'annual_renewal_fee_paise', 'updated_at']),
+    ('website_publish_requests',           'SELECT, INSERT',         ARRAY['status', 'completion_percent', 'missing_items', 'reviewer_id', 'review_note', 'requested_at', 'reviewed_at', 'published_at', 'updated_at']),
+    ('website_versions',                   'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

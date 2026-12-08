@@ -528,6 +528,18 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('GET', '/api/public/subscription-packages', 'public_content', Object.freeze({
     marketing: allow('anonymous'), exam: DENY, institution: allow('anonymous'), admin: DENY,
   })),
+  entry('GET', '/api/public/organization-types', 'public_content', Object.freeze({
+    marketing: allow('anonymous'), exam: DENY, institution: allow('anonymous'), admin: DENY,
+  })),
+  entry('GET', '/api/public/website-templates', 'public_content', Object.freeze({
+    marketing: allow('anonymous'), exam: DENY, institution: allow('anonymous'), admin: DENY,
+  })),
+  entry('GET', '/api/public/username-check', 'public_content', Object.freeze({
+    marketing: allow('anonymous'), exam: DENY, institution: allow('anonymous'), admin: DENY,
+  })),
+  entry('GET', '/api/public/domains/resolve', 'public_content', Object.freeze({
+    marketing: allow('anonymous'), exam: DENY, institution: allow('anonymous'), admin: DENY,
+  })),
   entry('GET', '/api/institute-forms', 'public_content', Object.freeze({
     marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY,
   })),
@@ -606,6 +618,10 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/website/notices/:noticeId/remove'),
   institution('POST', '/api/center/website/custom-domain'),
   institution('POST', '/api/center/website/branding-removal'),
+  institution('GET', '/api/center/website-builder'),
+  institution('PUT', '/api/center/website-builder/draft'),
+  institution('POST', '/api/center/website-builder/publish-request'),
+  institution('POST', '/api/center/website-builder/rollback/:versionNumber'),
   // Subscription & Payments (server/instituteSubscription.ts): own Institute only.
   institution('GET', '/api/center/subscription/overview'),
   institution('POST', '/api/center/subscription/payments'),
@@ -793,6 +809,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/websites/:institutionId/restore'),
   superAdmin('POST', '/api/admin/websites/:institutionId/custom-domain'),
   superAdmin('POST', '/api/admin/websites/:institutionId/branding-removal'),
+  superAdmin('GET', '/api/admin/website-builder/queue'),
+  superAdmin('PUT', '/api/admin/website-builder/:instituteId/content'),
+  superAdmin('POST', '/api/admin/website-builder/:instituteId/decision'),
   superAdmin('GET', '/api/admin/websites/:institutionId/media/:mediaId/content'),
   // Single-use Form-Fee Coupons (separate from Institute Subscriptions): Super Admin only.
   superAdmin('GET', '/api/admin/coupons'),

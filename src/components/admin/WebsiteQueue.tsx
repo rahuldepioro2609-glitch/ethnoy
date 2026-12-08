@@ -1,32 +1,62 @@
-// Super Admin: institute websites — activation and username-change approvals, custom domain mapping,
-// ₹20,000 white-label branding removal verification, suspension and restore, preview link.
+// Super Admin: Institute Website Management — 8 KPI stats, organization type & publish status filters,
+// Desktop/Mobile in-app preview, Publish/Approve with version snapshots, Request Changes with reason,
+// Suspend/Reactivate, custom domain mapping, and ₹20,000 white-label ELTNOY branding removal.
 import React, { useCallback, useEffect, useState } from 'react';
+import { Monitor, Smartphone } from 'lucide-react';
 import { apiRequest } from '../../api';
 import {
-  SECTION_KEYS, SITE_TEMPLATE_META, WEBSITE_STATUSES, WEBSITE_STATUS_LABEL, siteUrl, subdomainUrl,
+  SECTION_KEYS, siteUrl, subdomainUrl,
   type SiteTemplate, type WebsiteStatus,
 } from '../../utils/instituteWebsite';
+import {
+  ORGANIZATION_TYPES, ORG_TYPE_BY_CODE, PUBLISH_STATUSES, PUBLISH_STATUS_META, TEMPLATE_BY_KEY,
+  type OrgTypeCode, type PublishStatus, type TemplateFamily,
+} from '../../utils/websiteBuilder';
 import { type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
-import { dateTimeText } from '../../utils/settingsView';
+import { dateText, dateTimeText } from '../../utils/settingsView';
 import { Badge } from '../workspace/finance/parts';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../site/InstituteSite';
 import { LiveMetricStrip } from './LiveMetricStrip';
 
-interface Row {
+interface QueueRow {
   instituteId: string;
+  instituteCode: string | null;
   instituteName: string;
   instituteLoginId: string;
+  organizationTypeCode: string;
   username: string | null;
   requestedUsername: string | null;
+  primaryDomain: string | null;
+  customDomain: string | null;
+  customDomainStatus: string;
+  customDomainUtr: string | null;
+  brandingRemoved: boolean;
+  brandingRemovalStatus: string;
+  brandingRemovalUtr: string | null;
+  templateFamily: string;
+  siteTemplate: SiteTemplate;
   status: WebsiteStatus;
-  siteTemplate?: SiteTemplate;
-  customDomain?: string | null;
-  customDomainStatus?: string;
-  customDomainUtr?: string | null;
-  brandingRemoved?: boolean;
-  brandingRemovalStatus?: string;
-  brandingRemovalUtr?: string | null;
+  publishStatus: PublishStatus;
+  completionPercent: number;
+  liveVersion: number;
+  photoCount: number;
+  domainValidUntil: string | null;
+  latestRequestDate: string | null;
+  latestRequestNote: string;
+  latestReviewNote: string;
   updatedAt: string | null;
+  activatedAt: string | null;
+}
+
+interface QueueStats {
+  totalWebsites: number;
+  draftWebsites: number;
+  pendingApproval: number;
+  underReview: number;
+  changesRequested: number;
+  publishedWebsites: number;
+  suspendedWebsites: number;
+  expiringSoon: number;
 }
 
 interface AdminSiteDetail {
@@ -44,13 +74,16 @@ interface AdminSiteDetail {
   listings?: SiteListing[];
 }
 
-function toAdminPreviewData(detail: AdminSiteDetail): SiteData {
+function toAdminPreviewData(detail: AdminSiteDetail, row: QueueRow): SiteData {
   const w = detail.website;
   const media = (kind: string) => detail.media.filter((m) => m.kind === kind);
   return {
     site: {
       username: w.username ?? w.requestedUsername ?? 'preview', title: w.title, tagline: w.tagline, about: w.about,
-      siteTemplate: w.siteTemplate ?? 'institute',
+      siteTemplate: w.siteTemplate ?? row.siteTemplate ?? 'institute',
+      organizationTypeCode: row.organizationTypeCode,
+      templateFamily: row.templateFamily,
+      instituteCode: row.instituteCode,
       customDomain: w.customDomainStatus === 'active' ? (w.customDomain ?? null) : null,
       brandingRemoved: Boolean(w.brandingRemoved),
       brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },
@@ -64,26 +97,47 @@ function toAdminPreviewData(detail: AdminSiteDetail): SiteData {
   };
 }
 
-const TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
+type BuilderAction = 'under_review' | 'changes_requested' | 'published' | 'suspended' | 'reactivated';
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
 
 export const WebsiteQueue: React.FC = () => {
   const [status, setStatus] = useState('');
+  const [orgType, setOrgType] = useState('');
   const [search, setSearch] = useState('');
-  const [data, setData] = useState<{ counts: Record<string, number>; websites: Row[] } | null>(null);
+  const [data, setData] = useState<{ stats: QueueStats; websites: QueueRow[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pending, setPending] = useState<{ row: Row; action: 'approve' | 'reject' | 'suspend' | 'restore'; reason: string } | null>(null);
+  const [pending, setPending] = useState<{ row: QueueRow; action: BuilderAction; reason: string } | null>(null);
   const [busyAddon, setBusyAddon] = useState<string | null>(null);
   const [publicHost, setPublicHost] = useState('eltnoy.com');
-  const [previewState, setPreviewState] = useState<{ row: Row; loading: boolean; error: string | null; detail: AdminSiteDetail | null } | null>(null);
+  const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [previewState, setPreviewState] = useState<{ row: QueueRow; loading: boolean; error: string | null; detail: AdminSiteDetail | null } | null>(null);
+
   useEffect(() => {
     apiRequest<{ hostnames: DisclosedSurfaceHostnames }>('/api/surface-hostnames')
       .then(({ hostnames }) => { if (hostnames.marketing) setPublicHost(hostnames.marketing); })
       .catch(() => undefined);
   }, []);
-  const openAdminPreview = async (row: Row) => {
+
+  const load = useCallback(async () => {
+    setError(null);
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (orgType) params.set('orgType', orgType);
+    if (search.trim()) params.set('search', search.trim());
+    const q = params.toString();
+    try {
+      setData(await apiRequest(`/api/admin/website-builder/queue${q ? `?${q}` : ''}`));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [status, orgType, search]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const openAdminPreview = async (row: QueueRow) => {
+    setPreviewViewport('desktop');
     setPreviewState({ row, loading: true, error: null, detail: null });
     try {
       const detail = await apiRequest<AdminSiteDetail>(`/api/admin/websites/${encodeURIComponent(row.instituteId)}`);
@@ -93,23 +147,36 @@ export const WebsiteQueue: React.FC = () => {
     }
   };
 
-  const load = useCallback(async () => {
-    setError(null);
-    const q = new URLSearchParams({ ...(status ? { status } : {}), ...(search.trim() ? { search: search.trim() } : {}) }).toString();
-    try { setData(await apiRequest(`/api/admin/websites${q ? `?${q}` : ''}`)); } catch (e) { setError(errorText(e)); }
-  }, [status, search]);
-  useEffect(() => { void load(); }, [load]);
-
-  const decide = async () => {
+  const runDecision = async () => {
     if (!pending) return;
+    setNotice(null);
     try {
-      await apiRequest(`/api/admin/websites/${encodeURIComponent(pending.row.instituteId)}/${pending.action}`, { method: 'POST', body: JSON.stringify(pending.action === 'approve' ? {} : { reason: pending.reason.trim() }) });
-      setNotice({ ok: true, text: `${pending.row.instituteName}: ${pending.action === 'approve' ? 'approved' : pending.action === 'reject' ? 'not approved' : pending.action === 'suspend' ? 'suspended' : 'restored'}. The institute is notified.` });
-      setPending(null); await load();
-    } catch (e) { setNotice({ ok: false, text: errorText(e) }); }
+      await apiRequest(`/api/admin/website-builder/${encodeURIComponent(pending.row.instituteId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ action: pending.action, ...(pending.reason.trim() ? { reason: pending.reason.trim() } : {}) }),
+      });
+      setNotice({ ok: true, text: `${pending.row.instituteName}: website updated (${pending.action.replace(/_/g, ' ')}). Institute notified.` });
+      setPending(null);
+      await load();
+    } catch (e) {
+      setNotice({ ok: false, text: errorText(e) });
+    }
   };
 
-  const decideCustomDomain = async (row: Row, decision: 'active' | 'rejected') => {
+  const quickMarkUnderReview = async (row: QueueRow) => {
+    setBusyAddon(`review:${row.instituteId}`);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/admin/website-builder/${encodeURIComponent(row.instituteId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'under_review' }),
+      });
+      setNotice({ ok: true, text: `${row.instituteName} marked as Under Review.` });
+      await load();
+    } catch (e) { setNotice({ ok: false, text: errorText(e) }); } finally { setBusyAddon(null); }
+  };
+
+  const decideCustomDomain = async (row: QueueRow, decision: 'active' | 'rejected') => {
     setBusyAddon(`domain:${row.instituteId}`);
     setNotice(null);
     try {
@@ -122,7 +189,7 @@ export const WebsiteQueue: React.FC = () => {
     } catch (e) { setNotice({ ok: false, text: errorText(e) }); } finally { setBusyAddon(null); }
   };
 
-  const decideBrandingRemoval = async (row: Row, decision: 'approved' | 'rejected') => {
+  const decideBrandingRemoval = async (row: QueueRow, decision: 'approved' | 'rejected') => {
     setBusyAddon(`brand:${row.instituteId}`);
     setNotice(null);
     try {
@@ -135,96 +202,215 @@ export const WebsiteQueue: React.FC = () => {
     } catch (e) { setNotice({ ok: false, text: errorText(e) }); } finally { setBusyAddon(null); }
   };
 
-  const count = (key: string) => data?.counts[key] ?? 0;
+  const s = data?.stats;
+  const candidatePortalUrl = `${window.location.protocol}//${publicHost}/login/candidate`;
+
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="websites-heading">
       <div>
-        <h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute websites</h2>
-        <p className="text-sm text-slate-600">Approve website activation, username changes, custom domain requests, and ₹20,000 white-label ELTNOY branding removal requests.</p>
+        <h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute Website Management</h2>
+        <p className="text-sm text-slate-600">Review organization websites across all 8 types &amp; 5 templates, publish versioned updates, request changes, manage custom domains, and verify ₹20,000 white-label branding removal.</p>
       </div>
-      {data && <LiveMetricStrip items={[
-        { label: 'Total websites', value: WEBSITE_STATUSES.reduce((total, key) => total + count(key), 0) },
-        { label: 'Pending approval', value: count('pending_approval') + count('username_change') },
-        { label: 'Active', value: count('active') },
-        { label: 'Suspended', value: count('suspended') },
-      ]} />}
-      <div className="flex flex-wrap gap-2">
-        <label className="text-xs font-bold text-slate-700">Status<select className={input} value={status} onChange={(e) => setStatus(e.target.value)}><option value="">All</option>{WEBSITE_STATUSES.map((s) => <option key={s} value={s}>{WEBSITE_STATUS_LABEL[s]} ({data?.counts[s] ?? 0})</option>)}<option value="username_change">Username change requested ({data?.counts.username_change ?? 0})</option></select></label>
-        <label className="text-xs font-bold text-slate-700">Search<input className={input} value={search} maxLength={80} placeholder="Institute, ID, username or domain" onChange={(e) => setSearch(e.target.value)} /></label>
+
+      {s && (
+        <div className="space-y-2">
+          <LiveMetricStrip items={[
+            { label: 'Total Websites', value: s.totalWebsites },
+            { label: 'Draft / Incomplete', value: s.draftWebsites },
+            { label: 'Pending Approval', value: s.pendingApproval },
+            { label: 'Under Review', value: s.underReview },
+          ]} />
+          <LiveMetricStrip items={[
+            { label: 'Changes Requested', value: s.changesRequested },
+            { label: 'Published Live', value: s.publishedWebsites },
+            { label: 'Suspended', value: s.suspendedWebsites },
+            { label: 'Domains Expiring (≤30d)', value: s.expiringSoon },
+          ]} />
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-3">
+        <label className="text-xs font-bold text-slate-700">
+          Publish Status
+          <select className={input} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <option value="">All Statuses</option>
+            {PUBLISH_STATUSES.map((st) => <option key={st} value={st}>{PUBLISH_STATUS_META[st].label}</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-bold text-slate-700">
+          Organization Type
+          <select className={input} value={orgType} onChange={(e) => setOrgType(e.target.value)}>
+            <option value="">All 8 Types</option>
+            {ORGANIZATION_TYPES.map((org) => <option key={org.code} value={org.code}>{org.name} ({org.code})</option>)}
+          </select>
+        </label>
+        <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-700">
+          Search
+          <input className={input} value={search} maxLength={80} placeholder="Institute ID (EL-001-...), name, username or domain" onChange={(e) => setSearch(e.target.value)} />
+        </label>
       </div>
+
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-lg p-3 text-sm ${notice.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
-      {data && (data.websites.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-600">No institute websites match.</p> : (
-        <div className="relative overflow-x-auto"><table className="w-full min-w-[880px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Institute</th><th className="p-3">Subdomain &amp; Template</th><th className="p-3">Custom Domain / White-Label</th><th className="p-3">Status</th><th className="p-3">Updated</th><th className="p-3">Actions</th></tr></thead>
-          <tbody className="divide-y divide-slate-100">{data.websites.map((w) => {
-            const tpl = (w.siteTemplate && w.siteTemplate in SITE_TEMPLATE_META ? w.siteTemplate : 'institute') as SiteTemplate;
-            return (
-              <tr key={w.instituteId} className="align-top">
-                <td className="p-3">{w.instituteName}<span className="block font-mono text-xs text-slate-500">{w.instituteLoginId}</span></td>
-                <td className="p-3 text-xs">
-                  <span className="font-mono font-bold text-brand-800">{w.username ? subdomainUrl(w.username) : '—'}</span>
-                  {w.requestedUsername && <span className="block font-sans font-bold text-amber-800">requests: {w.requestedUsername}</span>}
-                  <span className="mt-1 inline-block rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700">{SITE_TEMPLATE_META[tpl].label}</span>
-                </td>
-                <td className="p-3 text-xs space-y-1.5">
-                  {w.customDomain ? (
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
-                      <div className="font-mono font-bold text-slate-800">{w.customDomain}</div>
-                      <div className="text-[11px] text-slate-500">Domain: <strong className="capitalize">{w.customDomainStatus}</strong>{w.customDomainUtr ? ` · UTR ${w.customDomainUtr}` : ''}</div>
-                      {w.customDomainStatus === 'requested' && (
-                        <div className="mt-1 flex gap-1.5">
-                          <button type="button" disabled={busyAddon === `domain:${w.instituteId}`} onClick={() => void decideCustomDomain(w, 'active')} className="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-bold text-white">Approve Domain</button>
-                          <button type="button" disabled={busyAddon === `domain:${w.instituteId}`} onClick={() => void decideCustomDomain(w, 'rejected')} className="rounded border border-rose-300 px-2 py-0.5 text-[11px] font-bold text-rose-700">Reject</button>
-                        </div>
-                      )}
-                    </div>
-                  ) : <div className="text-[11px] text-slate-400">No custom domain</div>}
-                  {w.brandingRemoved ? (
-                    <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-700">White-Label Active (₹20,000 Paid)</span>
-                  ) : w.brandingRemovalStatus === 'pending_verification' ? (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
-                      <div className="font-bold text-amber-900">₹20,000 Branding Removal Requested</div>
-                      {w.brandingRemovalUtr && <div className="font-mono text-[11px] text-amber-800">UTR: {w.brandingRemovalUtr}</div>}
-                      <div className="mt-1 flex gap-1.5">
-                        <button type="button" disabled={busyAddon === `brand:${w.instituteId}`} onClick={() => void decideBrandingRemoval(w, 'approved')} className="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-bold text-white">Approve White-Label</button>
-                        <button type="button" disabled={busyAddon === `brand:${w.instituteId}`} onClick={() => void decideBrandingRemoval(w, 'rejected')} className="rounded border border-rose-300 px-2 py-0.5 text-[11px] font-bold text-rose-700">Reject</button>
-                      </div>
-                    </div>
-                  ) : <div className="text-[11px] text-slate-500">ELTNOY Pvt Ltd branding active</div>}
-                </td>
-                <td className="p-3"><Badge tone={TONE[w.status]}>{WEBSITE_STATUS_LABEL[w.status]}</Badge></td>
-                <td className="p-3 text-xs">{dateTimeText(w.updatedAt)}</td>
-                <td className="p-3"><div className="flex flex-wrap gap-1.5 text-xs font-bold">
-                  <button type="button" onClick={() => void openAdminPreview(w)} className="rounded-lg border border-brand-300 bg-brand-50 px-2 py-1 text-brand-800 hover:bg-brand-100">Preview</button>
-                  {w.status === 'active' && w.username && <a href={siteUrl(w.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1 text-slate-700">Open Live</a>}
-                  {(w.status === 'pending_approval' || (w.status === 'active' && w.requestedUsername)) && <>
-                    <button type="button" onClick={() => setPending({ row: w, action: 'approve', reason: '' })} className="rounded-lg bg-emerald-700 px-2 py-1 text-white">Approve</button>
-                    <button type="button" onClick={() => setPending({ row: w, action: 'reject', reason: '' })} className="rounded-lg border border-rose-300 px-2 py-1 text-rose-700">Reject</button>
-                  </>}
-                  {w.status === 'active' && <button type="button" onClick={() => setPending({ row: w, action: 'suspend', reason: '' })} className="rounded-lg border border-rose-300 px-2 py-1 text-rose-700">Suspend</button>}
-                  {w.status === 'suspended' && <button type="button" onClick={() => setPending({ row: w, action: 'restore', reason: '' })} className="rounded-lg border border-slate-300 px-2 py-1">Restore</button>}
-                </div></td>
+
+      {data && (data.websites.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No institute websites match your filters.</p>
+      ) : (
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[1060px] text-left text-sm">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+              <tr>
+                <th className="p-3">Institute &amp; ID</th>
+                <th className="p-3">Org Type &amp; Design</th>
+                <th className="p-3">Domain &amp; Validity</th>
+                <th className="p-3">Completion &amp; Photos</th>
+                <th className="p-3">Custom Domain / White-Label</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Actions</th>
               </tr>
-            );
-          })}</tbody></table></div>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.websites.map((w) => {
+                const orgMeta = ORG_TYPE_BY_CODE[w.organizationTypeCode as OrgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
+                const tplMeta = TEMPLATE_BY_KEY[w.templateFamily as TemplateFamily] ?? TEMPLATE_BY_KEY.premium_modern;
+                const stMeta = PUBLISH_STATUS_META[w.publishStatus] ?? PUBLISH_STATUS_META.draft;
+                const displaySlug = w.username ?? w.requestedUsername;
+                return (
+                  <tr key={w.instituteId} className="align-top">
+                    <td className="p-3">
+                      <p className="font-bold text-slate-900">{w.instituteName}</p>
+                      <p className="font-mono text-xs font-bold text-brand-700">{w.instituteCode ?? w.instituteLoginId}</p>
+                      {w.latestRequestDate && <p className="mt-0.5 text-[11px] text-slate-500">Req: {dateTimeText(w.latestRequestDate)}</p>}
+                    </td>
+                    <td className="p-3 text-xs">
+                      <span className={`inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold ${orgMeta.badgeClass}`}>
+                        {orgMeta.name} · {orgMeta.code}
+                      </span>
+                      <p className="mt-1 font-semibold text-slate-800">{tplMeta.shortTag} – {tplMeta.name}</p>
+                      <p className="text-[11px] text-slate-500">{w.liveVersion > 0 ? `Live v${w.liveVersion}` : 'Unpublished'}</p>
+                    </td>
+                    <td className="p-3 text-xs">
+                      <p className="font-mono font-bold text-brand-800">{displaySlug ? subdomainUrl(displaySlug) : 'No username'}</p>
+                      {w.requestedUsername && w.username && w.requestedUsername !== w.username && (
+                        <p className="font-semibold text-amber-800">Change req: {w.requestedUsername}</p>
+                      )}
+                      {w.domainValidUntil && (
+                        <p className="mt-0.5 text-[11px] text-slate-500">Valid till {dateText(w.domainValidUntil)}</p>
+                      )}
+                    </td>
+                    <td className="p-3 text-xs">
+                      <div className="flex items-center gap-2">
+                        <div className="h-2 w-16 overflow-hidden rounded-full bg-slate-100">
+                          <div className={`h-full rounded-full ${w.completionPercent >= 80 ? 'bg-emerald-600' : 'bg-brand-600'}`} style={{ width: `${w.completionPercent}%` }} />
+                        </div>
+                        <span className="font-bold text-slate-800">{w.completionPercent}%</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500">{w.photoCount} media file{w.photoCount === 1 ? '' : 's'}</p>
+                    </td>
+                    <td className="p-3 text-xs space-y-1.5">
+                      {w.customDomain ? (
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 p-2">
+                          <div className="font-mono font-bold text-slate-800">{w.customDomain}</div>
+                          <div className="text-[11px] text-slate-500">Domain: <strong className="capitalize">{w.customDomainStatus}</strong>{w.customDomainUtr ? ` · UTR ${w.customDomainUtr}` : ''}</div>
+                          {w.customDomainStatus === 'requested' && (
+                            <div className="mt-1 flex gap-1.5">
+                              <button type="button" disabled={busyAddon === `domain:${w.instituteId}`} onClick={() => void decideCustomDomain(w, 'active')} className="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-bold text-white">Approve</button>
+                              <button type="button" disabled={busyAddon === `domain:${w.instituteId}`} onClick={() => void decideCustomDomain(w, 'rejected')} className="rounded border border-rose-300 px-2 py-0.5 text-[11px] font-bold text-rose-700">Reject</button>
+                            </div>
+                          )}
+                        </div>
+                      ) : <div className="text-[11px] text-slate-400">No custom domain</div>}
+                      {w.brandingRemoved ? (
+                        <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">White-Label Active (₹20k)</span>
+                      ) : w.brandingRemovalStatus === 'pending_verification' ? (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                          <div className="font-bold text-amber-900">₹20,000 White-Label Req</div>
+                          {w.brandingRemovalUtr && <div className="font-mono text-[11px] text-amber-800">UTR: {w.brandingRemovalUtr}</div>}
+                          <div className="mt-1 flex gap-1.5">
+                            <button type="button" disabled={busyAddon === `brand:${w.instituteId}`} onClick={() => void decideBrandingRemoval(w, 'approved')} className="rounded bg-emerald-700 px-2 py-0.5 text-[11px] font-bold text-white">Approve</button>
+                            <button type="button" disabled={busyAddon === `brand:${w.instituteId}`} onClick={() => void decideBrandingRemoval(w, 'rejected')} className="rounded border border-rose-300 px-2 py-0.5 text-[11px] font-bold text-rose-700">Reject</button>
+                          </div>
+                        </div>
+                      ) : <div className="text-[11px] text-slate-500">ELTNOY branding</div>}
+                    </td>
+                    <td className="p-3">
+                      <Badge tone={stMeta.tone}>{stMeta.label}</Badge>
+                      {w.latestRequestNote && <p className="mt-1 max-w-[160px] truncate text-[11px] text-slate-500" title={w.latestRequestNote}>Note: {w.latestRequestNote}</p>}
+                    </td>
+                    <td className="p-3">
+                      <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+                        <button type="button" onClick={() => void openAdminPreview(w)} className="rounded-lg border border-brand-300 bg-brand-50 px-2 py-1 text-brand-800 hover:bg-brand-100">Preview</button>
+                        {w.status === 'active' && w.username && (
+                          <a href={siteUrl(w.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50">Open Live</a>
+                        )}
+                        {w.publishStatus === 'pending_approval' && (
+                          <button type="button" disabled={busyAddon === `review:${w.instituteId}`} onClick={() => void quickMarkUnderReview(w)} className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900">Under Review</button>
+                        )}
+                        {w.publishStatus !== 'suspended' && displaySlug && (
+                          <button type="button" onClick={() => setPending({ row: w, action: 'published', reason: '' })} className="rounded-lg bg-emerald-700 px-2 py-1 text-white hover:bg-emerald-600">
+                            {w.status === 'active' ? 'Publish Update' : 'Approve & Publish'}
+                          </button>
+                        )}
+                        {['pending_approval', 'under_review', 'draft', 'ready_for_submission'].includes(w.publishStatus) && (
+                          <button type="button" onClick={() => setPending({ row: w, action: 'changes_requested', reason: '' })} className="rounded-lg border border-amber-300 px-2 py-1 text-amber-800">Request Changes</button>
+                        )}
+                        {w.status === 'active' && (
+                          <button type="button" onClick={() => setPending({ row: w, action: 'suspended', reason: '' })} className="rounded-lg border border-rose-300 px-2 py-1 text-rose-700">Suspend</button>
+                        )}
+                        {(w.status === 'suspended' || w.publishStatus === 'suspended') && (
+                          <button type="button" onClick={() => setPending({ row: w, action: 'reactivated', reason: '' })} className="rounded-lg border border-emerald-300 px-2 py-1 text-emerald-800">Reactivate</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       ))}
+
       {pending && (
-        <form className="space-y-2 rounded-xl border border-brand-200 bg-brand-50/40 p-4" onSubmit={(e) => { e.preventDefault(); void decide(); }} aria-label="Confirm website decision">
-          <p className="text-sm font-bold text-eltnoy-navy-800">{pending.action === 'approve' ? `Approve ${pending.row.requestedUsername ?? pending.row.username} for ${pending.row.instituteName}? The website goes live at https://${publicHost}/i/${pending.row.requestedUsername ?? pending.row.username}.` : `${pending.action[0].toUpperCase()}${pending.action.slice(1)} the website of ${pending.row.instituteName}`}</p>
-          {pending.action !== 'approve' && <label className="block text-xs font-bold text-slate-700">Reason (10–500 characters, shown to the institute)<textarea className={input} rows={2} value={pending.reason} onChange={(e) => setPending({ ...pending, reason: e.target.value })} /></label>}
-          <div className="flex gap-2"><button type="submit" disabled={pending.action !== 'approve' && pending.reason.trim().length < 10} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold">Cancel</button></div>
+        <form className="space-y-2 rounded-xl border border-brand-200 bg-brand-50/40 p-4" onSubmit={(e) => { e.preventDefault(); void runDecision(); }} aria-label="Confirm website decision">
+          <p className="text-sm font-bold text-eltnoy-navy-800">
+            {pending.action === 'published'
+              ? `Publish website for ${pending.row.instituteName} (${pending.row.requestedUsername ?? pending.row.username})? This snapshots a new version and activates 1-year domain validity.`
+              : pending.action === 'changes_requested'
+                ? `Request changes from ${pending.row.instituteName}`
+                : pending.action === 'suspended'
+                  ? `Suspend website of ${pending.row.instituteName}`
+                  : `Reactivate website of ${pending.row.instituteName}?`}
+          </p>
+          {['changes_requested', 'suspended'].includes(pending.action) && (
+            <label className="block text-xs font-bold text-slate-700">
+              Reason / Feedback (min 5 characters, shown to the institute)
+              <textarea className={input} rows={2} value={pending.reason} onChange={(e) => setPending({ ...pending, reason: e.target.value })} />
+            </label>
+          )}
+          <div className="flex gap-2">
+            <button type="submit" disabled={['changes_requested', 'suspended'].includes(pending.action) && pending.reason.trim().length < 5} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Confirm</button>
+            <button type="button" onClick={() => setPending(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold">Cancel</button>
+          </div>
         </form>
       )}
+
       {previewState && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4" role="dialog" aria-modal="true" aria-label={`Preview ${previewState.row.instituteName}`}>
           <div className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
               <div>
-                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">Admin Preview — {previewState.row.instituteName}</h3>
-                <p className="text-xs text-slate-500">{previewState.row.username ? siteUrl(previewState.row.username, publicHost) : 'Not published yet'}</p>
+                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">
+                  Admin Preview — {previewState.row.instituteName} {previewState.row.instituteCode ? `(${previewState.row.instituteCode})` : ''}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {previewState.row.username ? siteUrl(previewState.row.username, publicHost) : 'Not published yet'}
+                </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs font-bold">
+                  <button type="button" onClick={() => setPreviewViewport('desktop')} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${previewViewport === 'desktop' ? 'bg-brand-50 text-brand-800' : 'text-slate-600'}`}><Monitor className="h-3.5 w-3.5" /> Desktop</button>
+                  <button type="button" onClick={() => setPreviewViewport('mobile')} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${previewViewport === 'mobile' ? 'bg-brand-50 text-brand-800' : 'text-slate-600'}`}><Smartphone className="h-3.5 w-3.5" /> Mobile</button>
+                </div>
                 {previewState.row.status === 'active' && previewState.row.username && (
                   <a href={siteUrl(previewState.row.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open Live Website</a>
                 )}
@@ -235,8 +421,13 @@ export const WebsiteQueue: React.FC = () => {
               {previewState.loading && <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-600">Loading institute website preview…</div>}
               {previewState.error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900">{previewState.error}</div>}
               {previewState.detail && (
-                <div className="overflow-hidden rounded-xl border border-brand-200 bg-white shadow-sm">
-                  <InstituteSite preview data={toAdminPreviewData(previewState.detail)} candidatePortal={`https://${publicHost}/login/candidate`} mediaUrl={(id) => `/api/admin/websites/${encodeURIComponent(previewState.row.instituteId)}/media/${encodeURIComponent(id)}/content`} />
+                <div className={`mx-auto overflow-hidden rounded-xl border border-brand-200 bg-white shadow-sm transition-all ${previewViewport === 'mobile' ? 'max-w-[400px]' : 'w-full'}`}>
+                  <InstituteSite
+                    preview
+                    data={toAdminPreviewData(previewState.detail, previewState.row)}
+                    candidatePortal={candidatePortalUrl}
+                    mediaUrl={(id) => `/api/admin/websites/${encodeURIComponent(previewState.row.instituteId)}/media/${encodeURIComponent(id)}/content`}
+                  />
                 </div>
               )}
             </div>

@@ -1,0 +1,395 @@
+/**
+ * Shared Multi-Organization Website Builder domain model (No React).
+ * Used by both frontend (registration wizard, institute CMS, publish request, Super Admin, public site)
+ * and backend (API validation, auto Institute ID formatting, completion scoring, domain helpers).
+ */
+import { z } from 'zod';
+
+export const ORG_TYPE_CODES = [
+  'ET-001',
+  'ET-002',
+  'ET-003',
+  'ET-004',
+  'ET-005',
+  'ET-006',
+  'ET-007',
+  'ET-008',
+] as const;
+export type OrgTypeCode = typeof ORG_TYPE_CODES[number];
+
+export const ORG_TYPE_SLUGS = [
+  'school',
+  'ngo',
+  'hospital',
+  'college',
+  'academy',
+  'industry',
+  'government',
+  'psu',
+] as const;
+export type OrgTypeSlug = typeof ORG_TYPE_SLUGS[number];
+
+export interface OrganizationTypeMeta {
+  code: OrgTypeCode;
+  slug: OrgTypeSlug;
+  name: string;
+  shortLabel: string;
+  idPrefix: string;
+  idDigits: number;
+  idExample: string;
+  description: string;
+  accentHex: string;
+  badgeClass: string;
+  defaultSections: readonly string[];
+  recommendedFields: readonly string[];
+}
+
+export const ORGANIZATION_TYPES: readonly OrganizationTypeMeta[] = Object.freeze([
+  {
+    code: 'ET-001',
+    slug: 'school',
+    name: 'School',
+    shortLabel: 'K-12 School',
+    idPrefix: 'EL-001-S',
+    idDigits: 9,
+    idExample: 'EL-001-S000000001',
+    description: 'Primary, secondary, and senior secondary schools with admissions, academics, exams, results & gallery.',
+    accentHex: '#4F46E5',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    defaultSections: ['Home', 'About School', 'Academics', 'Admissions', 'Examinations', 'Results', 'Notices', 'Gallery', 'Contact'],
+    recommendedFields: ['Affiliation Board (CBSE/ICSE/State)', 'UDISE / School Code', 'Classes Offered'],
+  },
+  {
+    code: 'ET-002',
+    slug: 'ngo',
+    name: 'NGO',
+    shortLabel: 'NGO / Trust',
+    idPrefix: 'EL-001-NGO',
+    idDigits: 6,
+    idExample: 'EL-001-NGO000001',
+    description: 'Non-profits, trusts, and foundations showcasing missions, social projects, campaigns, donations & reports.',
+    accentHex: '#059669',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    defaultSections: ['Home', 'About Us', 'Our Mission', 'Projects', 'Campaigns', 'Donations', 'Gallery', 'Reports', 'Contact'],
+    recommendedFields: ['NGO Darpan / 12A / 80G Number', 'Focus Areas', 'Operational States'],
+  },
+  {
+    code: 'ET-003',
+    slug: 'hospital',
+    name: 'Hospital',
+    shortLabel: 'Hospital & Clinic',
+    idPrefix: 'EL-001-HOS',
+    idDigits: 6,
+    idExample: 'EL-001-HOS000001',
+    description: 'Hospitals and healthcare centers featuring departments, doctors, services, facilities, appointments & health notices.',
+    accentHex: '#0284C7',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+    defaultSections: ['Home', 'About Hospital', 'Departments', 'Doctors', 'Services', 'Facilities', 'Appointments', 'Health Notices', 'Contact'],
+    recommendedFields: ['NABH / Clinical Reg. No.', 'Bed Capacity', 'Emergency / OPD Hours'],
+  },
+  {
+    code: 'ET-004',
+    slug: 'college',
+    name: 'College',
+    shortLabel: 'College / University',
+    idPrefix: 'EL-001-COL',
+    idDigits: 6,
+    idExample: 'EL-001-COL000001',
+    description: 'Higher education colleges with departments, courses, admissions, faculty, exams, results & placements.',
+    accentHex: '#6D28D9',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+    defaultSections: ['Home', 'About College', 'Departments', 'Courses', 'Admissions', 'Faculty', 'Examinations', 'Results', 'Placements', 'Contact'],
+    recommendedFields: ['Affiliating University / AICTE / UGC', 'AISHE Code', 'Degree Streams'],
+  },
+  {
+    code: 'ET-005',
+    slug: 'academy',
+    name: 'Academy',
+    shortLabel: 'Coaching / Academy',
+    idPrefix: 'EL-001-ACA',
+    idDigits: 6,
+    idExample: 'EL-001-ACA000001',
+    description: 'Coaching academies and training institutes with courses, batches, faculty, results, admissions & gallery.',
+    accentHex: '#D97706',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    defaultSections: ['Home', 'About Academy', 'Courses', 'Batches', 'Faculty', 'Results', 'Admissions', 'Gallery', 'Contact'],
+    recommendedFields: ['Target Competitive Exams', 'Batch Mode (Online/Offline)', 'Center Branches'],
+  },
+  {
+    code: 'ET-006',
+    slug: 'industry',
+    name: 'Industry',
+    shortLabel: 'Industry / Enterprise',
+    idPrefix: 'EL-001-IND',
+    idDigits: 6,
+    idExample: 'EL-001-IND000001',
+    description: 'Manufacturing and corporate enterprises showcasing products, services, certifications, careers & contact.',
+    accentHex: '#334155',
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+    defaultSections: ['Home', 'About Company', 'Products', 'Services', 'Manufacturing', 'Certifications', 'Careers', 'Contact'],
+    recommendedFields: ['CIN / MSME / Udyam Number', 'Industry Sector', 'ISO Certifications'],
+  },
+  {
+    code: 'ET-007',
+    slug: 'government',
+    name: 'Government Sector',
+    shortLabel: 'Government Dept.',
+    idPrefix: 'EL-001-GOV',
+    idDigits: 6,
+    idExample: 'EL-001-GOV000001',
+    description: 'Government departments and public bodies publishing department profiles, schemes, citizen services, notices & circulars.',
+    accentHex: '#1D4ED8',
+    badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
+    defaultSections: ['Home', 'Department Profile', 'Schemes', 'Citizen Services', 'Notices', 'Circulars', 'Documents', 'Contact'],
+    recommendedFields: ['Ministry / State Department', 'Jurisdiction', 'Official Gazette Code'],
+  },
+  {
+    code: 'ET-008',
+    slug: 'psu',
+    name: 'PSUs',
+    shortLabel: 'Public Sector Undertaking',
+    idPrefix: 'EL-001-PSU',
+    idDigits: 6,
+    idExample: 'EL-001-PSU000001',
+    description: 'Public Sector Undertakings highlighting operations, projects, tenders, careers, notices & annual reports.',
+    accentHex: '#0F766E',
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+    defaultSections: ['Home', 'About PSU', 'Operations', 'Projects', 'Tenders', 'Careers', 'Notices', 'Reports', 'Contact'],
+    recommendedFields: ['PSU Category (Maharatna/Navratna/State)', 'Administrative Ministry', 'Tender Portal Reference'],
+  },
+]);
+
+export const ORG_TYPE_BY_CODE: Readonly<Record<OrgTypeCode, OrganizationTypeMeta>> = Object.freeze(
+  Object.fromEntries(ORGANIZATION_TYPES.map((t) => [t.code, t])) as Record<OrgTypeCode, OrganizationTypeMeta>,
+);
+
+export const ORG_TYPE_BY_SLUG: Readonly<Record<OrgTypeSlug, OrganizationTypeMeta>> = Object.freeze(
+  Object.fromEntries(ORGANIZATION_TYPES.map((t) => [t.slug, t])) as Record<OrgTypeSlug, OrganizationTypeMeta>,
+);
+
+export function formatInstituteId(code: OrgTypeCode, sequenceNumber: number): string {
+  const meta = ORG_TYPE_BY_CODE[code];
+  const padded = String(Math.max(1, Math.trunc(sequenceNumber))).padStart(meta.idDigits, '0');
+  return `${meta.idPrefix}${padded}`;
+}
+
+export const TEMPLATE_FAMILIES = [
+  'premium_modern',
+  'corporate_professional',
+  'education_hub',
+  'creative_visual',
+  'minimal_premium',
+] as const;
+export type TemplateFamily = typeof TEMPLATE_FAMILIES[number];
+
+export interface WebsiteTemplateMeta {
+  key: TemplateFamily;
+  designNumber: 1 | 2 | 3 | 4 | 5;
+  name: string;
+  shortTag: string;
+  description: string;
+  highlights: readonly string[];
+  heroGradient: string;
+  cardAccent: string;
+}
+
+export const WEBSITE_TEMPLATES: readonly WebsiteTemplateMeta[] = Object.freeze([
+  {
+    key: 'premium_modern',
+    designNumber: 1,
+    name: 'Premium Modern',
+    shortTag: 'Design 1',
+    description: 'Large hero banner, bold navigation, full-width organization photography, modern cards, stats & premium footer.',
+    highlights: ['Large Hero Banner', 'Modern KPI Stats', 'Card Grid Highlights', 'Premium Footer'],
+    heroGradient: 'from-[#1E1450] via-[#4C1D95] to-[#6D28D9]',
+    cardAccent: '#6D28D9',
+  },
+  {
+    key: 'corporate_professional',
+    designNumber: 2,
+    name: 'Corporate Professional',
+    shortTag: 'Design 2',
+    description: 'Clean executive layout with structured typography, leadership desk, services/facilities matrix & corporate palette.',
+    highlights: ['Executive Header', 'Leadership Desk', 'Structured Services', 'Corporate Palette'],
+    heroGradient: 'from-[#0F172A] via-[#1E3A5F] to-[#1D4ED8]',
+    cardAccent: '#1E3A5F',
+  },
+  {
+    key: 'education_hub',
+    designNumber: 3,
+    name: 'Education / Institution Hub',
+    shortTag: 'Design 3',
+    description: 'Dynamic portal built for programs, courses, examination notices, admissions, results & live announcements.',
+    highlights: ['Programs & Courses', 'Exam & Notice Hub', 'Admissions & Results', 'Events Ticker'],
+    heroGradient: 'from-[#1E1B4B] via-[#3730A3] to-[#4F46E5]',
+    cardAccent: '#4338CA',
+  },
+  {
+    key: 'creative_visual',
+    designNumber: 4,
+    name: 'Creative Visual',
+    shortTag: 'Design 4',
+    description: 'Large immersive photography, vibrant visual sections, rich media gallery, testimonials & highlighted services.',
+    highlights: ['Visual Storytelling', 'Photo & Video Gallery', 'Testimonials Strip', 'Bold CTAs'],
+    heroGradient: 'from-[#064E3B] via-[#0F766E] to-[#0284C7]',
+    cardAccent: '#0F766E',
+  },
+  {
+    key: 'minimal_premium',
+    designNumber: 5,
+    name: 'Minimal Premium',
+    shortTag: 'Design 5',
+    description: 'Ultra-clean editorial layout with refined typography, fast loading, accessible spacing & distraction-free reading.',
+    highlights: ['Minimal Editorial', 'Fast & Accessible', 'Clean Typography', 'Focused Navigation'],
+    heroGradient: 'from-[#18181B] via-[#27272A] to-[#3F3F46]',
+    cardAccent: '#27272A',
+  },
+]);
+
+export const TEMPLATE_BY_KEY: Readonly<Record<TemplateFamily, WebsiteTemplateMeta>> = Object.freeze(
+  Object.fromEntries(WEBSITE_TEMPLATES.map((t) => [t.key, t])) as Record<TemplateFamily, WebsiteTemplateMeta>,
+);
+
+export const PUBLISH_STATUSES = [
+  'draft',
+  'incomplete',
+  'ready_for_submission',
+  'pending_approval',
+  'under_review',
+  'changes_requested',
+  'approved',
+  'published',
+  'suspended',
+] as const;
+export type PublishStatus = typeof PUBLISH_STATUSES[number];
+
+export const PUBLISH_STATUS_META: Readonly<Record<PublishStatus, { label: string; tone: 'slate' | 'amber' | 'green' | 'red' }>> = Object.freeze({
+  draft: { label: 'Draft', tone: 'slate' },
+  incomplete: { label: 'Incomplete', tone: 'amber' },
+  ready_for_submission: { label: 'Ready for Submission', tone: 'green' },
+  pending_approval: { label: 'Pending Approval', tone: 'amber' },
+  under_review: { label: 'Under Review', tone: 'amber' },
+  changes_requested: { label: 'Changes Requested', tone: 'red' },
+  approved: { label: 'Approved', tone: 'green' },
+  published: { label: 'Published', tone: 'green' },
+  suspended: { label: 'Suspended', tone: 'red' },
+});
+
+/** Suggest a clean lowercase URL username from an organization name. */
+export function suggestUsernameFromName(name: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 26);
+  if (cleaned.length >= 3) return cleaned;
+  return `${cleaned || 'org'}portal`;
+}
+
+export interface BuilderContentPayload {
+  instituteName: string;
+  tagline: string;
+  about: string;
+  mission: string;
+  vision: string;
+  facilities: string[];
+  services: Array<{ title: string; description: string }>;
+  courses: Array<{ title: string; detail: string }>;
+  announcements: Array<{ title: string; date: string; body: string }>;
+  contactEmail: string;
+  contactPhone: string;
+  address: string;
+  mapEmbedUrl: string;
+  footerText: string;
+  sectionOrder: string[];
+  enabledSections: Record<string, boolean>;
+}
+
+export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', instituteName = ''): BuilderContentPayload => {
+  const meta = ORG_TYPE_BY_CODE[orgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
+  return {
+    instituteName,
+    tagline: '',
+    about: '',
+    mission: '',
+    vision: '',
+    facilities: [],
+    services: [],
+    courses: [],
+    announcements: [],
+    contactEmail: '',
+    contactPhone: '',
+    address: '',
+    mapEmbedUrl: '',
+    footerText: '',
+    sectionOrder: [...meta.defaultSections],
+    enabledSections: Object.fromEntries(meta.defaultSections.map((s) => [s, true])),
+  };
+};
+
+export interface CompletionAssessment {
+  percent: number;
+  missingItems: string[];
+  readyForSubmission: boolean;
+}
+
+export function evaluateWebsiteCompletion(input: {
+  username?: string | null;
+  instituteName?: string | null;
+  about?: string | null;
+  mission?: string | null;
+  contactEmail?: string | null;
+  address?: string | null;
+  hasLogo: boolean;
+  hasBanner: boolean;
+  photoCount: number;
+}): CompletionAssessment {
+  const checks: Array<{ label: string; ok: boolean; weight: number }> = [
+    { label: 'Website username reserved', ok: Boolean(input.username && input.username.trim().length >= 3), weight: 15 },
+    { label: 'Organization name', ok: Boolean(input.instituteName && input.instituteName.trim().length >= 2), weight: 10 },
+    { label: 'About organization (min 20 chars)', ok: Boolean(input.about && input.about.trim().length >= 20), weight: 15 },
+    { label: 'Mission / Vision details', ok: Boolean(input.mission && input.mission.trim().length >= 10), weight: 10 },
+    { label: 'Contact email & address', ok: Boolean(input.contactEmail?.trim() && input.address?.trim()), weight: 10 },
+    { label: 'Organization logo uploaded', ok: input.hasLogo, weight: 15 },
+    { label: 'Hero banner uploaded', ok: input.hasBanner, weight: 15 },
+    { label: 'Organization photographs (at least 1)', ok: input.photoCount >= 1, weight: 10 },
+  ];
+  let percent = 0;
+  const missingItems: string[] = [];
+  for (const c of checks) {
+    if (c.ok) percent += c.weight;
+    else missingItems.push(c.label);
+  }
+  return {
+    percent: Math.min(100, percent),
+    missingItems,
+    // Allow submission once core identity & about are filled (>= 50%); photos can be uploaded if storage enabled.
+    readyForSubmission: Boolean(input.username && input.instituteName?.trim() && input.about && input.about.trim().length >= 20),
+  };
+}
+
+export const builderDraftSchema = z.object({
+  organizationTypeCode: z.enum(ORG_TYPE_CODES).optional(),
+  templateFamily: z.enum(TEMPLATE_FAMILIES),
+  instituteName: z.string().trim().max(160).default(''),
+  tagline: z.string().trim().max(220).default(''),
+  about: z.string().trim().max(5000).default(''),
+  mission: z.string().trim().max(2000).default(''),
+  vision: z.string().trim().max(2000).default(''),
+  facilities: z.array(z.string().trim().min(1).max(160)).max(24).default([]),
+  services: z.array(z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().max(500).default('') }).strict()).max(20).default([]),
+  courses: z.array(z.object({ title: z.string().trim().min(1).max(140), detail: z.string().trim().max(500).default('') }).strict()).max(30).default([]),
+  announcements: z.array(z.object({ title: z.string().trim().min(1).max(160), date: z.string().trim().max(30).default(''), body: z.string().trim().max(1500).default('') }).strict()).max(20).default([]),
+  contactEmail: z.string().trim().max(254).default(''),
+  contactPhone: z.string().trim().max(40).default(''),
+  address: z.string().trim().max(500).default(''),
+  mapEmbedUrl: z.string().trim().max(600).refine((v) => v === '' || /^https:\/\//i.test(v), 'Map URL must start with https://').default(''),
+  footerText: z.string().trim().max(400).default(''),
+  sectionOrder: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  enabledSections: z.record(z.string(), z.boolean()).default({}),
+}).strict();
+
+export const adminBuilderDecisionSchema = z.object({
+  action: z.enum(['under_review', 'changes_requested', 'approved', 'published', 'suspended', 'reactivated']),
+  reason: z.string().trim().max(600).optional(),
+}).strict();

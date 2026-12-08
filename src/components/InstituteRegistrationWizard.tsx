@@ -27,6 +27,11 @@ import { ApiError, apiRequest } from '../api';
 import { BrandLogo } from './BrandLogo';
 import { buildUpiUri, calculateSubscriptionTotals, formatInrFromPaise, type SubscriptionPackage, type SubscriptionSettings } from '../utils/subscription';
 import { generateQrSvgMarkup } from '../utils/qrCode';
+import { checkUsername, subdomainUrl } from '../utils/instituteWebsite';
+import {
+  ORGANIZATION_TYPES, ORG_TYPE_BY_CODE, TEMPLATE_BY_KEY, WEBSITE_TEMPLATES, suggestUsernameFromName,
+  type OrgTypeCode, type TemplateFamily,
+} from '../utils/websiteBuilder';
 
 const DRAFT_KEY = 'eltnoy:institute-registration-draft:v1';
 const GST_RATE = 0.18;
@@ -64,6 +69,9 @@ const modules = [
 interface RegistrationFields {
   organizationName: string;
   organizationType: string;
+  organizationTypeCode: string;
+  websiteUsername: string;
+  templateFamily: string;
   loginId: string;
   registrationNumber: string;
   registrationDate: string;
@@ -96,7 +104,10 @@ type RegistrationField = keyof RegistrationFields;
 
 const emptyFields: RegistrationFields = {
   organizationName: '',
-  organizationType: '',
+  organizationType: 'School',
+  organizationTypeCode: 'ET-001',
+  websiteUsername: '',
+  templateFamily: 'premium_modern',
   loginId: '',
   registrationNumber: '',
   registrationDate: '',
@@ -126,7 +137,7 @@ const emptyFields: RegistrationFields = {
 };
 
 const draftFieldKeys: RegistrationField[] = [
-  'organizationName', 'organizationType', 'loginId', 'registrationNumber', 'registrationDate',
+  'organizationName', 'organizationType', 'organizationTypeCode', 'websiteUsername', 'templateFamily', 'loginId', 'registrationNumber', 'registrationDate',
   'establishmentYear', 'panNumber', 'gstNumber', 'registrationAuthority', 'website', 'about',
   'address', 'state', 'district', 'city', 'pinCode', 'contactName', 'designation', 'mobile',
   'email', 'alternateMobile', 'alternateEmail', 'landline', 'whatsapp', 'alternateContactPerson',
@@ -312,6 +323,8 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [usernameStatus, setUsernameStatus] = useState<{ state: 'idle' | 'checking' | 'ok' | 'bad'; text: string }>({ state: 'idle', text: '' });
+  const [templatePreview, setTemplatePreview] = useState<TemplateFamily | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const year = new Date().getFullYear();
 
@@ -353,6 +366,26 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
       setStorageError(true);
     }
   }, [fields, permissions, emailUpdates, smsUpdates, selectedPlan, step]);
+
+  useEffect(() => {
+    const raw = fields.websiteUsername.trim();
+    if (!raw) { setUsernameStatus({ state: 'idle', text: '' }); return; }
+    const local = checkUsername(raw);
+    if (!local.ok) { setUsernameStatus({ state: 'bad', text: local.reason }); return; }
+    setUsernameStatus({ state: 'checking', text: 'Checking availability…' });
+    const timer = window.setTimeout(() => {
+      fetch(`/api/public/username-check?username=${encodeURIComponent(local.username)}`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { available?: boolean; reason?: string; username?: string } | null) => {
+          if (!data) { setUsernameStatus({ state: 'idle', text: '' }); return; }
+          setUsernameStatus(data.available
+            ? { state: 'ok', text: `Available · ${subdomainUrl(data.username || local.username)}` }
+            : { state: 'bad', text: data.reason || 'This username is already taken.' });
+        })
+        .catch(() => setUsernameStatus({ state: 'idle', text: '' }));
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [fields.websiteUsername]);
 
   useEffect(() => () => {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
@@ -524,7 +557,8 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
             payerName: (payPayer.trim() || fields.organizationName.trim()),
           }
         : undefined;
-      const response = await apiRequest<{ message: string; verification?: unknown }>('/api/center/register', {
+      const checkedUser = checkUsername(fields.websiteUsername);
+      const response = await apiRequest<{ message: string; instituteCode?: string; primaryDomain?: string; websiteUsername?: string; verification?: unknown }>('/api/center/register', {
         method: 'POST',
         body: JSON.stringify({
           loginId: fields.loginId.trim(),
@@ -534,13 +568,18 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           registrationNumber: fields.registrationNumber.trim(),
           registeredAddress,
           website: fields.website.trim(),
+          about: fields.about.trim(),
+          organizationTypeCode: fields.organizationTypeCode || 'ET-001',
+          templateFamily: fields.templateFamily || 'premium_modern',
+          ...(checkedUser.ok ? { websiteUsername: checkedUser.username } : {}),
           password: fields.password,
           ...(subscriptionPayment ? { subscriptionPayment } : {}),
         }),
       });
       window.localStorage.removeItem(DRAFT_KEY);
       setFields((current) => ({ ...current, password: '', confirmPassword: '' }));
-      onSubmitted(response.message, response.verification);
+      const extraMeta = [response.instituteCode ? `Auto Institute ID: ${response.instituteCode}` : '', response.primaryDomain ? `Reserved Domain: ${response.primaryDomain}` : ''].filter(Boolean).join(' · ');
+      onSubmitted(extraMeta ? `${response.message} (${extraMeta})` : response.message, response.verification);
     } catch (caught) {
       setApiError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : 'Could not submit registration. Please try again.');
     } finally {
@@ -721,15 +760,110 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           <div className="mt-7">
             {step === 1 && (
               <div className="space-y-5">
+                <div className="rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50/50 via-white to-white p-4 sm:p-6">
+                  <CardTitle icon={Globe2} title="Organization Type & Website Configuration" subtitle="Select your organization type to auto-generate your permanent Institute ID format and load tailored website templates." />
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {ORGANIZATION_TYPES.map((org) => {
+                      const active = (fields.organizationTypeCode || 'ET-001') === org.code;
+                      return (
+                        <button
+                          key={org.code}
+                          type="button"
+                          onClick={() => {
+                            setFields((cur) => ({ ...cur, organizationTypeCode: org.code, organizationType: org.name }));
+                          }}
+                          className={`group flex flex-col justify-between rounded-2xl border-2 p-3.5 text-left transition ${active ? 'border-brand-600 bg-brand-50/70 shadow-sm ring-2 ring-brand-600/15' : 'border-slate-200 bg-white hover:border-brand-300'}`}
+                        >
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`inline-flex rounded-full border px-2 py-0.5 font-mono text-[10px] font-extrabold ${org.badgeClass}`}>{org.code}</span>
+                              {active && <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-700" />}
+                            </div>
+                            <p className="mt-2 text-sm font-black text-eltnoy-navy-800">{org.name}</p>
+                            <p className="mt-0.5 font-mono text-[10px] font-semibold text-brand-700">{org.idExample}</p>
+                            <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{org.description}</p>
+                          </div>
+                          <span className={`mt-2.5 inline-block text-[11px] font-bold ${active ? 'text-brand-800' : 'text-slate-500 group-hover:text-brand-700'}`}>
+                            {active ? 'Selected ✓' : 'Select Type →'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {(() => {
+                    const activeOrg = ORG_TYPE_BY_CODE[(fields.organizationTypeCode as OrgTypeCode) || 'ET-001'] ?? ORGANIZATION_TYPES[0];
+                    return (
+                      <div className="mt-4 rounded-xl border border-brand-100 bg-white p-3.5 text-xs">
+                        <p className="font-bold text-eltnoy-navy-800">Auto-Generated Institute ID Pattern: <span className="font-mono text-brand-700">{activeOrg.idPrefix}{'X'.repeat(activeOrg.idDigits)}</span></p>
+                        <p className="mt-1 text-slate-600">Recommended {activeOrg.name} website sections: <span className="font-semibold text-slate-800">{activeOrg.defaultSections.join(' · ')}</span></p>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+                    <div className="rounded-xl border border-eltnoy-border bg-white p-4">
+                      <label className="block text-sm font-semibold text-slate-700">
+                        Reserve Website Username (Subdomain)
+                        <div className="mt-1.5 flex gap-2">
+                          <input
+                            type="text"
+                            maxLength={40}
+                            value={fields.websiteUsername}
+                            onChange={(e) => setField('websiteUsername', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                            placeholder="e.g. abcschool"
+                            className="min-w-0 flex-1 rounded-xl border border-eltnoy-border bg-white px-3.5 py-2.5 text-sm font-mono outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setField('websiteUsername', suggestUsernameFromName(fields.organizationName || fields.loginId || 'myorg'))}
+                            className="shrink-0 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800 hover:bg-brand-100"
+                          >
+                            Auto-Suggest
+                          </button>
+                        </div>
+                      </label>
+                      <p className={`mt-1.5 text-xs font-semibold ${usernameStatus.state === 'ok' ? 'text-emerald-700' : usernameStatus.state === 'bad' ? 'text-rose-700' : 'text-slate-500'}`}>
+                        {usernameStatus.text || 'Your starter domain will be <username>.eltnoy.com and eltnoy.com/i/<username>.'}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-eltnoy-border bg-white p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-slate-700">Choose Your Website Template (5 Designs)</p>
+                        <button type="button" onClick={() => setTemplatePreview((fields.templateFamily as TemplateFamily) || 'premium_modern')} className="text-xs font-bold text-brand-700 hover:underline">Preview Selected</button>
+                      </div>
+                      <div className="mt-2.5 grid gap-2 sm:grid-cols-5">
+                        {WEBSITE_TEMPLATES.map((tpl) => {
+                          const active = (fields.templateFamily || 'premium_modern') === tpl.key;
+                          return (
+                            <button
+                              key={tpl.key}
+                              type="button"
+                              onClick={() => setField('templateFamily', tpl.key)}
+                              className={`overflow-hidden rounded-xl border-2 text-left transition ${active ? 'border-brand-600 ring-2 ring-brand-600/15' : 'border-slate-200 hover:border-brand-300'}`}
+                            >
+                              <div className={`h-10 bg-gradient-to-r ${tpl.heroGradient} p-1.5 text-[9px] font-black text-white flex items-end justify-between`}>
+                                <span>{tpl.shortTag}</span>
+                                {active && <Check className="h-3 w-3" />}
+                              </div>
+                              <div className="p-1.5">
+                                <p className="truncate text-[10px] font-extrabold text-slate-800">{tpl.name}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
                 <div className="rounded-2xl border border-eltnoy-border bg-white p-4 sm:p-6">
                   <CardTitle icon={Building2} title="Organization Details" subtitle="Provide the official identity and registration information for your institution." />
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                     <Field name="organizationName" label="Institute / Organization Name" fields={fields} setField={setField} required maxLength={120} />
-                    <label className="block text-sm font-semibold text-slate-700">Organization Type<span className="ml-1 text-rose-600">*</span>
-                      <select required value={fields.organizationType} onChange={(event) => setField('organizationType', event.target.value)} className="mt-1.5 w-full rounded-xl border border-eltnoy-border bg-white px-3.5 py-3 text-sm font-normal text-eltnoy-ink outline-none focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10">
-                        <option value="">Select type</option>
-                        {['School', 'College', 'University', 'Coaching Institute', 'NGO / Foundation', 'Recruitment Board', 'Training Center'].map((type) => <option key={type}>{type}</option>)}
-                      </select>
+                    <label className="block text-sm font-semibold text-slate-700">Selected Organization Category<span className="ml-1 text-rose-600">*</span>
+                      <input readOnly value={`${fields.organizationType || 'School'} (${fields.organizationTypeCode || 'ET-001'})`} className="mt-1.5 w-full rounded-xl border border-eltnoy-border bg-slate-50 px-3.5 py-3 text-sm font-semibold text-eltnoy-navy-800" />
                     </label>
                     <div>
                       <Field name="loginId" label="Choose Institute ID (Center ID)" fields={fields} setField={setField} required min={4} maxLength={50} pattern="[A-Za-z0-9._-]+" placeholder="e.g. institute_name" />
@@ -1056,6 +1190,38 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           <span className="inline-flex items-center gap-1.5 text-purple-200"><CalendarDays className="h-3.5 w-3.5" /> {year}</span>
         </div>
       </footer>
+
+      {templatePreview && (() => {
+        const tpl = TEMPLATE_BY_KEY[templatePreview];
+        const activeOrg = ORG_TYPE_BY_CODE[(fields.organizationTypeCode as OrgTypeCode) || 'ET-001'] ?? ORGANIZATION_TYPES[0];
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-eltnoy-navy-950/80 p-4" role="dialog" aria-modal="true" aria-label={`Template preview ${tpl.name}`} onMouseDown={(e) => { if (e.target === e.currentTarget) setTemplatePreview(null); }}>
+            <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+              <div className={`bg-gradient-to-r ${tpl.heroGradient} p-6 text-white`}>
+                <div className="flex items-center justify-between">
+                  <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">{tpl.shortTag} · {activeOrg.name} ({activeOrg.code})</span>
+                  <button type="button" onClick={() => setTemplatePreview(null)} className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20"><X className="h-4 w-4" /></button>
+                </div>
+                <h3 className="mt-4 text-2xl font-black">{fields.organizationName.trim() || `Welcome to Your ${activeOrg.name}`}</h3>
+                <p className="mt-1 text-sm text-white/85">{tpl.description}</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {activeOrg.defaultSections.slice(0, 6).map((sec) => <span key={sec} className="rounded-lg bg-white/15 px-2.5 py-1 text-xs font-semibold">{sec}</span>)}
+                </div>
+              </div>
+              <div className="p-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Included Design Highlights</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {tpl.highlights.map((h) => <div key={h} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800"><CheckCircle2 className="h-4 w-4 text-brand-700" />{h}</div>)}
+                </div>
+                <div className="mt-4 flex justify-end gap-2">
+                  <button type="button" onClick={() => setTemplatePreview(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Close</button>
+                  <button type="button" onClick={() => { setField('templateFamily', tpl.key); setTemplatePreview(null); }} className="rounded-xl bg-brand-700 px-4 py-2 text-xs font-extrabold text-white">Use {tpl.shortTag}</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {preview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-eltnoy-navy-950/80 p-4" role="dialog" aria-modal="true" aria-label={`Preview ${preview.file.name}`} onMouseDown={(event) => { if (event.target === event.currentTarget) closePreview(); }}>

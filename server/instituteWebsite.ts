@@ -20,6 +20,10 @@ import {
   brandingRemovalRequestSchema, checkUsername, customDomainRequestSchema, noticeSchema, websiteContentSchema,
   type SiteTemplate, type WebsiteStatus,
 } from '../src/utils/instituteWebsite.js';
+import {
+  ORGANIZATION_TYPES, ORG_TYPE_BY_CODE, WEBSITE_TEMPLATES, adminBuilderDecisionSchema, builderDraftSchema,
+  defaultBuilderContent, evaluateWebsiteCompletion, type OrgTypeCode, type PublishStatus, type TemplateFamily,
+} from '../src/utils/websiteBuilder.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient { query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }> }
@@ -664,6 +668,39 @@ export function createInstituteWebsiteRouter(
     await streamStoredObject(response, String(rows[0].storage_key), String(rows[0].detected_media_type));
   }));
 
+  router.get('/public/organization-types', route(async (_request, response) => {
+    response.set('Cache-Control', 'public, max-age=300').json({ organizationTypes: ORGANIZATION_TYPES });
+  }));
+
+  router.get('/public/website-templates', route(async (_request, response) => {
+    response.set('Cache-Control', 'public, max-age=300').json({ templates: WEBSITE_TEMPLATES });
+  }));
+
+  router.get('/public/username-check', checkLimiter, route(async (request, response) => {
+    const raw = typeof request.query.username === 'string' ? request.query.username : '';
+    const check = checkUsername(raw);
+    if (!check.ok) { response.json({ available: false, reason: check.reason }); return; }
+    const { rows } = await database.query(
+      `SELECT 1 FROM institute_websites WHERE slug = $1 OR requested_slug = $1 UNION ALL SELECT 1 FROM website_domains WHERE username = $1 LIMIT 1`,
+      [check.username],
+    );
+    if (rows[0]) { response.json({ available: false, username: check.username, reason: 'This username is already taken.' }); return; }
+    response.json({ available: true, username: check.username, primaryDomain: `${check.username}.eltnoy.com` });
+  }));
+
+  router.get('/public/domains/resolve', publicLimiter, route(async (request, response) => {
+    const host = typeof request.query.host === 'string' ? request.query.host.trim().toLowerCase().replace(/^www\./, '') : '';
+    if (!host || host.length > 150) throw new HttpError(400, 'Provide a valid host.', 'INVALID_REQUEST');
+    const { rows } = await database.query(
+      `SELECT d.username, d.primary_domain, d.custom_domain, d.domain_status, d.valid_until, w.status AS website_status
+         FROM website_domains d JOIN institute_websites w ON w.institute_id = d.institute_id
+        WHERE lower(d.primary_domain) = $1 OR lower(COALESCE(d.custom_domain, '')) = $1 LIMIT 1`,
+      [host],
+    );
+    if (!rows[0] || rows[0].website_status !== 'active') { response.status(404).json({ found: false }); return; }
+    response.json({ found: true, username: String(rows[0].username), primaryDomain: String(rows[0].primary_domain), customDomain: rows[0].custom_domain ? String(rows[0].custom_domain) : null, domainStatus: String(rows[0].domain_status), validUntil: iso(rows[0].valid_until) });
+  }));
+
   // ----- Public: one template, resolved by username -----
   router.get('/public/sites/:username', publicLimiter, route(async (request, response) => {
     const check = checkUsername(String(request.params.username ?? ''));
@@ -673,17 +710,30 @@ export function createInstituteWebsiteRouter(
     const site = rows[0];
     if (!site) { response.status(404).json({ status: 'not_found' }); return; }
     const instituteId = String(site.institute_id);
-    const [profile, notices, exams, listings, media] = await Promise.all([
+    const [profile, notices, exams, listings, media, metaRes] = await Promise.all([
       database.query(PROFILE_SQL.profile, [instituteId]), database.query(WEBSITE_SQL.publicNotices, [instituteId]),
       database.query(WEBSITE_SQL.publicExams, [instituteId]), database.query(WEBSITE_SQL.publicListings, [instituteId]),
       database.query(WEBSITE_SQL.publicMediaList, [instituteId]),
+      database.query(
+        `SELECT w.organization_type_code, w.template_family, idn.institute_code, wc.published_json, wc.draft_json
+           FROM institute_websites w
+           LEFT JOIN institute_identifiers idn ON idn.institute_id = w.institute_id
+           LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
+          WHERE w.institute_id = $1`,
+        [instituteId],
+      ).catch(() => ({ rows: [] as Row[] })),
     ]);
     const show = (site.show_sections ?? {}) as Record<string, boolean>;
     const examRows = exams.rows.map(publicExam);
+    const m = metaRes.rows[0];
     response.json({
       site: {
         username: check.username, title: String(site.title || ''), tagline: String(site.tagline ?? ''), about: String(site.about ?? ''),
         siteTemplate: String(site.site_template ?? 'institute') as SiteTemplate,
+        organizationTypeCode: m?.organization_type_code ? String(m.organization_type_code) : 'ET-001',
+        templateFamily: m?.template_family ? String(m.template_family) : 'premium_modern',
+        instituteCode: m?.institute_code ? String(m.institute_code) : null,
+        builderContent: m?.published_json ?? m?.draft_json ?? null,
         customDomain: site.custom_domain_status === 'active' && site.custom_domain ? String(site.custom_domain) : null,
         brandingRemoved: Boolean(site.branding_removed),
         brandingCompany: { name: 'ELTNOY Pvt Ltd', email: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com' },
@@ -709,6 +759,458 @@ export function createInstituteWebsiteRouter(
     const { rows } = await database.query(WEBSITE_SQL.publicMedia, [check.username, mediaId]);
     if (!rows[0]) throw new HttpError(404, 'Not found.', 'NOT_FOUND');
     await streamSiteMedia(request, response, rows[0], streamObject);
+  }));
+
+  // ----- Multi-Organization Website Builder (Institute + Super Admin) -----
+  const publishRequestBodySchema = z.object({ note: z.string().trim().max(500).optional() }).strict();
+
+  const mapOrgCodeToSiteTemplate = (code: OrgTypeCode): SiteTemplate => {
+    if (code === 'ET-001') return 'school';
+    if (code === 'ET-002') return 'ngo';
+    if (code === 'ET-003') return 'hospital';
+    return 'institute';
+  };
+
+  async function loadBuilderSnapshot(client: QueryClient, instituteId: string) {
+    await client.query(WEBSITE_SQL.ensure, [instituteId]);
+    const [siteRes, idnRes, contentRes, domainRes, reqRes, verRes, mediaRes, profileRes] = await Promise.all([
+      client.query(
+        `SELECT ${WEBSITE_COLUMNS}, organization_type_code, template_family, publish_status, completion_percent, live_version
+           FROM institute_websites WHERE institute_id = $1`,
+        [instituteId],
+      ),
+      client.query(`SELECT institute_code, organization_type_code, created_at FROM institute_identifiers WHERE institute_id = $1`, [instituteId]),
+      client.query(`SELECT draft_json, published_json, draft_updated_at, published_at FROM website_content WHERE institute_id = $1`, [instituteId]),
+      client.query(`SELECT username, primary_domain, custom_domain, domain_status, valid_from, valid_until, renewal_fee_paise FROM website_domains WHERE institute_id = $1`, [instituteId]),
+      client.query(`SELECT id, status, completion_percent, note, review_note, requested_at, reviewed_at FROM website_publish_requests WHERE institute_id = $1 ORDER BY requested_at DESC LIMIT 10`, [instituteId]),
+      client.query(`SELECT version_number, template_family, summary, published_at FROM website_versions WHERE institute_id = $1 ORDER BY version_number DESC LIMIT 15`, [instituteId]),
+      client.query(WEBSITE_SQL.media, [instituteId]),
+      client.query(PROFILE_SQL.profile, [instituteId]),
+    ]);
+    const site = siteRes.rows[0];
+    const orgCode = (String(site?.organization_type_code || idnRes.rows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
+    const templateFamily = (String(site?.template_family || 'premium_modern')) as TemplateFamily;
+    const facts = profileRes.rows[0] ? publicFacts(profileRes.rows[0]) : null;
+    const fallbackDraft = defaultBuilderContent(orgCode, String(site?.title || facts?.name || ''));
+    const rawDraft = (contentRes.rows[0]?.draft_json as Record<string, unknown> | undefined) ?? {};
+    const draft = {
+      ...fallbackDraft,
+      ...rawDraft,
+      instituteName: String(rawDraft.instituteName || site?.title || facts?.name || ''),
+      tagline: String(rawDraft.tagline ?? site?.tagline ?? ''),
+      about: String(rawDraft.about ?? site?.about ?? ''),
+      contactEmail: String(rawDraft.contactEmail || facts?.email || ''),
+      contactPhone: String(rawDraft.contactPhone || facts?.phone || ''),
+      address: String(rawDraft.address || facts?.address || ''),
+    };
+    const mediaRows = mediaRes.rows.map(mediaView);
+    const hasLogo = mediaRows.some((m) => m.kind === 'logo');
+    const hasBanner = mediaRows.some((m) => m.kind === 'banner');
+    const photoCount = mediaRows.filter((m) => m.kind === 'gallery').length;
+    const username = site?.slug ? String(site.slug) : site?.requested_slug ? String(site.requested_slug) : (domainRes.rows[0]?.username ? String(domainRes.rows[0].username) : null);
+    const completion = evaluateWebsiteCompletion({
+      username,
+      instituteName: draft.instituteName,
+      about: draft.about,
+      mission: String(draft.mission ?? ''),
+      contactEmail: draft.contactEmail,
+      address: draft.address,
+      hasLogo,
+      hasBanner,
+      photoCount,
+    });
+    return {
+      instituteCode: idnRes.rows[0]?.institute_code ? String(idnRes.rows[0].institute_code) : null,
+      organizationTypeCode: orgCode,
+      templateFamily,
+      publishStatus: String(site?.publish_status || (site?.status === 'active' ? 'published' : site?.status || 'draft')) as PublishStatus,
+      liveVersion: Number(site?.live_version ?? 0),
+      website: websiteView(site),
+      domain: domainRes.rows[0]
+        ? {
+            username: String(domainRes.rows[0].username),
+            primaryDomain: String(domainRes.rows[0].primary_domain),
+            customDomain: domainRes.rows[0].custom_domain ? String(domainRes.rows[0].custom_domain) : null,
+            domainStatus: String(domainRes.rows[0].domain_status),
+            validFrom: iso(domainRes.rows[0].valid_from),
+            validUntil: iso(domainRes.rows[0].valid_until),
+            renewalFeePaise: Number(domainRes.rows[0].renewal_fee_paise ?? 90000),
+          }
+        : username
+          ? { username, primaryDomain: `${username}.eltnoy.com`, customDomain: site?.custom_domain ? String(site.custom_domain) : null, domainStatus: site?.status === 'active' ? 'active' : 'reserved', validFrom: iso(site?.activated_at), validUntil: null, renewalFeePaise: 90000 }
+          : null,
+      draft,
+      published: contentRes.rows[0]?.published_json ?? null,
+      draftUpdatedAt: iso(contentRes.rows[0]?.draft_updated_at),
+      publishedAt: iso(contentRes.rows[0]?.published_at),
+      completion,
+      media: mediaRows,
+      publishRequests: reqRes.rows.map((r) => ({
+        id: String(r.id),
+        status: String(r.status),
+        completionPercent: Number(r.completion_percent ?? 0),
+        note: String(r.note ?? ''),
+        reviewNote: String(r.review_note ?? ''),
+        requestedAt: iso(r.requested_at),
+        reviewedAt: iso(r.reviewed_at),
+      })),
+      versions: verRes.rows.map((v) => ({
+        versionNumber: Number(v.version_number),
+        templateFamily: String(v.template_family),
+        summary: String(v.summary ?? ''),
+        publishedAt: iso(v.published_at),
+      })),
+      facts,
+    };
+  }
+
+  router.get('/center/website-builder', ...CENTER, route(async (request, response) => {
+    const id = userOf(request).id;
+    const snapshot = await inTransaction(database, (client) => loadBuilderSnapshot(client, id));
+    response.set('Cache-Control', 'no-store').json(snapshot);
+  }));
+
+  router.put('/center/website-builder/draft', ...CENTER, route(async (request, response) => {
+    const data = body(builderDraftSchema, request);
+    const user = userOf(request);
+    const snapshot = await inTransaction(database, async (client) => {
+      const current = await own(client, user.id, true);
+      const { rows: metaRows } = await client.query(
+        `SELECT organization_type_code, publish_status FROM institute_websites WHERE institute_id = $1`,
+        [user.id],
+      );
+      const orgCode = (data.organizationTypeCode || String(metaRows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
+      const currentPublishStatus = String(metaRows[0]?.publish_status || 'draft');
+      const mediaRes = await client.query(WEBSITE_SQL.media, [user.id]);
+      const hasLogo = mediaRes.rows.some((m) => m.kind === 'logo');
+      const hasBanner = mediaRes.rows.some((m) => m.kind === 'banner');
+      const photoCount = mediaRes.rows.filter((m) => m.kind === 'gallery').length;
+      const username = current.slug ? String(current.slug) : current.requested_slug ? String(current.requested_slug) : null;
+      const completion = evaluateWebsiteCompletion({
+        username,
+        instituteName: data.instituteName,
+        about: data.about,
+        mission: data.mission,
+        contactEmail: data.contactEmail,
+        address: data.address,
+        hasLogo,
+        hasBanner,
+        photoCount,
+      });
+      const nextPublishStatus = ['draft', 'incomplete', 'ready_for_submission', 'changes_requested'].includes(currentPublishStatus)
+        ? (completion.readyForSubmission ? 'ready_for_submission' : 'incomplete')
+        : currentPublishStatus;
+      const mappedTemplate = mapOrgCodeToSiteTemplate(orgCode);
+      await client.query(
+        `UPDATE institute_websites
+            SET organization_type_code = $2,
+                template_family = $3,
+                site_template = $4,
+                title = COALESCE(NULLIF($5, ''), title),
+                tagline = $6,
+                about = $7,
+                completion_percent = $8,
+                publish_status = $9,
+                version = version + 1,
+                updated_at = now()
+          WHERE institute_id = $1`,
+        [user.id, orgCode, data.templateFamily, mappedTemplate, data.instituteName, data.tagline, data.about, completion.percent, nextPublishStatus],
+      );
+      await client.query(
+        `INSERT INTO website_content (institute_id, draft_json, draft_updated_at, updated_by)
+         VALUES ($1, $2::jsonb, now(), $3)
+         ON CONFLICT (institute_id) DO UPDATE
+           SET draft_json = EXCLUDED.draft_json, draft_updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [user.id, JSON.stringify(data), user.id],
+      );
+      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily], completion_percent: completion.percent } });
+      return loadBuilderSnapshot(client, user.id);
+    });
+    response.json(snapshot);
+  }));
+
+  router.post('/center/website-builder/publish-request', ...CENTER, route(async (request, response) => {
+    const data = body(publishRequestBodySchema, request);
+    const user = userOf(request);
+    const snapshot = await inTransaction(database, async (client) => {
+      const snap = await loadBuilderSnapshot(client, user.id);
+      const username = snap.website?.requestedUsername ?? snap.website?.username ?? snap.domain?.username;
+      if (!username) throw new HttpError(409, 'Reserve a website username before submitting a publish request.', 'USERNAME_REQUIRED');
+      if (!snap.completion.readyForSubmission) {
+        throw new HttpError(400, `Complete required website content before requesting publication: ${snap.completion.missingItems.slice(0, 3).join(', ')}.`, 'INCOMPLETE_WEBSITE');
+      }
+      const { rows: openReqs } = await client.query(
+        `SELECT id FROM website_publish_requests WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review') LIMIT 1`,
+        [user.id],
+      );
+      if (openReqs[0]) throw new HttpError(409, 'A website publish request is already pending Super Admin review.', 'DUPLICATE_REQUEST');
+      await client.query(
+        `INSERT INTO website_publish_requests (id, institute_id, status, completion_percent, note, requested_by)
+         VALUES ($1, $2, 'pending_approval', $3, $4, $5)`,
+        [randomUUID(), user.id, snap.completion.percent, data.note ?? '', user.id],
+      );
+      await client.query(
+        `UPDATE institute_websites
+            SET publish_status = 'pending_approval',
+                completion_percent = $2,
+                status = CASE WHEN status IN ('draft', 'rejected') THEN 'pending_approval' ELSE status END,
+                updated_at = now()
+          WHERE institute_id = $1`,
+        [user.id, snap.completion.percent],
+      );
+      await event(client, user.id, 'activation_requested', 'institute', user.id, username, data.note ?? 'Website publish request submitted');
+      await audit(client, { action: 'institute_website.status_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { slug: username, new_status: 'pending_approval', completion_percent: snap.completion.percent } });
+      await notify.superAdmins(client, 'website.publish_requested', `Website Publish Request: ${username}`, `${snap.draft.instituteName || username} submitted its website (${snap.completion.percent}% complete) for Super Admin approval.`, user.id, 'websites');
+      return loadBuilderSnapshot(client, user.id);
+    });
+    response.status(201).json(snapshot);
+  }));
+
+  router.post('/center/website-builder/rollback/:versionNumber', ...CENTER, route(async (request, response) => {
+    const versionNumber = Number(request.params.versionNumber);
+    if (!Number.isInteger(versionNumber) || versionNumber < 1) throw new HttpError(400, 'Invalid version number.', 'INVALID_REQUEST');
+    const user = userOf(request);
+    const snapshot = await inTransaction(database, async (client) => {
+      const { rows } = await client.query(
+        `SELECT template_family, snapshot_json FROM website_versions WHERE institute_id = $1 AND version_number = $2`,
+        [user.id, versionNumber],
+      );
+      if (!rows[0]) throw new HttpError(404, 'Website version not found.', 'NOT_FOUND');
+      await client.query(
+        `INSERT INTO website_content (institute_id, draft_json, draft_updated_at, updated_by)
+         VALUES ($1, $2::jsonb, now(), $3)
+         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, draft_updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [user.id, JSON.stringify(rows[0].snapshot_json), user.id],
+      );
+      await client.query(
+        `UPDATE institute_websites SET template_family = $2, updated_at = now() WHERE institute_id = $1`,
+        [user.id, String(rows[0].template_family)],
+      );
+      await event(client, user.id, 'version_rolled_back', 'institute', user.id, null, `Restored draft to version v${versionNumber}`);
+      return loadBuilderSnapshot(client, user.id);
+    });
+    response.json(snapshot);
+  }));
+
+  router.get('/admin/website-builder/queue', ...SUPER_ADMIN, route(async (request, response) => {
+    const statusFilter = typeof request.query.status === 'string' && request.query.status.trim() ? request.query.status.trim() : null;
+    const orgTypeFilter = typeof request.query.orgType === 'string' && request.query.orgType.trim() ? request.query.orgType.trim() : null;
+    const search = typeof request.query.search === 'string' && request.query.search.trim() ? like(request.query.search.trim()) : null;
+    const { rows } = await database.query(
+      `SELECT w.institute_id, w.slug, w.requested_slug, w.status, w.publish_status, w.organization_type_code,
+              w.template_family, w.completion_percent, w.live_version, w.title, w.site_template,
+              w.custom_domain, w.custom_domain_status, w.custom_domain_utr,
+              w.branding_removed, w.branding_removal_status, w.branding_removal_utr,
+              w.updated_at, w.activated_at,
+              u.display_name AS institute_name, u.login_id,
+              idn.institute_code,
+              d.primary_domain, d.domain_status, d.valid_until,
+              (SELECT count(*)::int FROM institute_website_media m WHERE m.institute_id = w.institute_id AND m.removed_at IS NULL) AS photo_count,
+              lr.requested_at AS latest_request_date, lr.review_note AS latest_review_note, lr.note AS latest_request_note
+         FROM institute_websites w
+         JOIN users u ON u.id = w.institute_id
+         LEFT JOIN institute_identifiers idn ON idn.institute_id = w.institute_id
+         LEFT JOIN website_domains d ON d.institute_id = w.institute_id
+         LEFT JOIN LATERAL (
+           SELECT requested_at, review_note, note FROM website_publish_requests r
+            WHERE r.institute_id = w.institute_id ORDER BY r.requested_at DESC LIMIT 1
+         ) lr ON true
+        WHERE ($1::text IS NULL OR w.publish_status = $1 OR w.status = $1)
+          AND ($2::text IS NULL OR w.organization_type_code = $2)
+          AND ($3::text IS NULL OR u.display_name ILIKE $3 OR u.login_id ILIKE $3 OR COALESCE(idn.institute_code, '') ILIKE $3 OR COALESCE(w.slug, '') ILIKE $3 OR COALESCE(w.requested_slug, '') ILIKE $3 OR COALESCE(d.primary_domain, '') ILIKE $3)
+        ORDER BY CASE WHEN w.publish_status IN ('pending_approval', 'under_review') OR w.status = 'pending_approval' THEN 0 ELSE 1 END, w.updated_at DESC
+        LIMIT 300`,
+      [statusFilter, orgTypeFilter, search],
+    );
+    const statsRes = await database.query(
+      `SELECT
+         count(*)::int AS total_websites,
+         count(*) FILTER (WHERE w.publish_status IN ('draft', 'incomplete', 'ready_for_submission') AND w.status <> 'active')::int AS draft_websites,
+         count(*) FILTER (WHERE w.publish_status = 'pending_approval' OR w.status = 'pending_approval')::int AS pending_approval,
+         count(*) FILTER (WHERE w.publish_status = 'under_review')::int AS under_review,
+         count(*) FILTER (WHERE w.publish_status = 'changes_requested' OR w.status = 'rejected')::int AS changes_requested,
+         count(*) FILTER (WHERE w.publish_status = 'published' OR w.status = 'active')::int AS published_websites,
+         count(*) FILTER (WHERE w.publish_status = 'suspended' OR w.status = 'suspended')::int AS suspended_websites,
+         count(*) FILTER (WHERE d.valid_until IS NOT NULL AND d.valid_until <= now() + interval '30 days')::int AS expiring_soon
+       FROM institute_websites w
+       LEFT JOIN website_domains d ON d.institute_id = w.institute_id`,
+    );
+    const s = statsRes.rows[0] ?? {};
+    response.set('Cache-Control', 'no-store').json({
+      stats: {
+        totalWebsites: Number(s.total_websites ?? 0),
+        draftWebsites: Number(s.draft_websites ?? 0),
+        pendingApproval: Number(s.pending_approval ?? 0),
+        underReview: Number(s.under_review ?? 0),
+        changesRequested: Number(s.changes_requested ?? 0),
+        publishedWebsites: Number(s.published_websites ?? 0),
+        suspendedWebsites: Number(s.suspended_websites ?? 0),
+        expiringSoon: Number(s.expiring_soon ?? 0),
+      },
+      websites: rows.map((row) => {
+        const username = row.slug ? String(row.slug) : row.requested_slug ? String(row.requested_slug) : null;
+        return {
+          instituteId: String(row.institute_id),
+          instituteCode: row.institute_code ? String(row.institute_code) : null,
+          instituteName: String(row.institute_name),
+          instituteLoginId: String(row.login_id),
+          organizationTypeCode: String(row.organization_type_code || 'ET-001'),
+          username: row.slug ? String(row.slug) : null,
+          requestedUsername: row.requested_slug ? String(row.requested_slug) : null,
+          primaryDomain: row.primary_domain ? String(row.primary_domain) : (username ? `${username}.eltnoy.com` : null),
+          customDomain: row.custom_domain ? String(row.custom_domain) : null,
+          customDomainStatus: String(row.custom_domain_status ?? 'none'),
+          customDomainUtr: row.custom_domain_utr ? String(row.custom_domain_utr) : null,
+          brandingRemoved: Boolean(row.branding_removed),
+          brandingRemovalStatus: String(row.branding_removal_status ?? 'none'),
+          brandingRemovalUtr: row.branding_removal_utr ? String(row.branding_removal_utr) : null,
+          templateFamily: String(row.template_family || 'premium_modern'),
+          siteTemplate: String(row.site_template || 'institute'),
+          status: String(row.status),
+          publishStatus: String(row.publish_status || (row.status === 'active' ? 'published' : row.status)),
+          completionPercent: Number(row.completion_percent ?? 0),
+          liveVersion: Number(row.live_version ?? 0),
+          photoCount: Number(row.photo_count ?? 0),
+          domainValidUntil: iso(row.valid_until),
+          latestRequestDate: iso(row.latest_request_date),
+          latestRequestNote: String(row.latest_request_note ?? ''),
+          latestReviewNote: String(row.latest_review_note ?? ''),
+          updatedAt: iso(row.updated_at),
+          activatedAt: iso(row.activated_at),
+        };
+      }),
+    });
+  }));
+
+  router.put('/admin/website-builder/:instituteId/content', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.instituteId);
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const data = body(builderDraftSchema, request);
+    const user = userOf(request);
+    const snapshot = await inTransaction(database, async (client) => {
+      await own(client, id.data, true);
+      const orgCode = (data.organizationTypeCode || 'ET-001') as OrgTypeCode;
+      await client.query(
+        `UPDATE institute_websites
+            SET organization_type_code = COALESCE($2, organization_type_code),
+                template_family = $3,
+                site_template = $4,
+                title = COALESCE(NULLIF($5, ''), title),
+                tagline = $6,
+                about = $7,
+                updated_at = now()
+          WHERE institute_id = $1`,
+        [id.data, data.organizationTypeCode ?? null, data.templateFamily, mapOrgCodeToSiteTemplate(orgCode), data.instituteName, data.tagline, data.about],
+      );
+      await client.query(
+        `INSERT INTO website_content (institute_id, draft_json, draft_updated_at, updated_by)
+         VALUES ($1, $2::jsonb, now(), $3)
+         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, draft_updated_at = now(), updated_by = EXCLUDED.updated_by`,
+        [id.data, JSON.stringify(data), user.id],
+      );
+      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit'] } });
+      return loadBuilderSnapshot(client, id.data);
+    });
+    response.json(snapshot);
+  }));
+
+  router.post('/admin/website-builder/:instituteId/decision', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.instituteId);
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const data = body(adminBuilderDecisionSchema, request);
+    const reason = (data.reason ?? '').trim();
+    if (['changes_requested', 'suspended'].includes(data.action) && reason.length < 5) {
+      throw new HttpError(400, 'Please provide a clear reason (at least 5 characters).', 'REASON_REQUIRED');
+    }
+    const user = userOf(request);
+    const result = await inTransaction(database, async (client) => {
+      const current = await own(client, id.data, true);
+      const slug = String(current.requested_slug ?? current.slug ?? '').trim();
+      const { rows: metaRows } = await client.query(
+        `SELECT template_family, live_version, publish_status FROM institute_websites WHERE institute_id = $1`,
+        [id.data],
+      );
+      const templateFamily = String(metaRows[0]?.template_family || 'premium_modern');
+      const liveVersion = Number(metaRows[0]?.live_version ?? 0);
+
+      if (data.action === 'under_review') {
+        await client.query(`UPDATE institute_websites SET publish_status = 'under_review', updated_at = now() WHERE institute_id = $1`, [id.data]);
+        await client.query(`UPDATE website_publish_requests SET status = 'under_review', reviewed_by = $2, reviewed_at = now() WHERE institute_id = $1 AND status = 'pending_approval'`, [id.data, user.id]);
+      } else if (data.action === 'changes_requested') {
+        await client.query(
+          `UPDATE institute_websites SET publish_status = 'changes_requested', status = CASE WHEN status = 'pending_approval' THEN 'rejected' ELSE status END, status_reason = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now() WHERE institute_id = $1`,
+          [id.data, reason, user.id],
+        );
+        await client.query(
+          `UPDATE website_publish_requests SET status = 'changes_requested', review_note = $2, reviewed_by = $3, reviewed_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,
+          [id.data, reason, user.id],
+        );
+        await notify.user(client, id.data, 'website.changes_requested', 'Website changes requested', `Super Admin requested updates before publishing: ${reason}`.slice(0, 500), id.data, 'institute-website-publish');
+      } else if (data.action === 'approved' || data.action === 'published') {
+        if (!slug) throw new HttpError(409, 'Institute must reserve a website username before publishing.', 'USERNAME_REQUIRED');
+        const { rows: taken } = await client.query(WEBSITE_SQL.usernameTaken, [id.data, slug]);
+        if (taken[0]) throw new HttpError(409, 'Another institute already owns this username.', 'USERNAME_TAKEN');
+        const nextVersion = liveVersion + 1;
+        const { rows: contentRows } = await client.query(`SELECT draft_json FROM website_content WHERE institute_id = $1`, [id.data]);
+        const snapshotJson = (contentRows[0]?.draft_json as Record<string, unknown> | undefined) ?? {};
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, published_json, draft_updated_at, published_at, updated_by)
+           VALUES ($1, $2::jsonb, $2::jsonb, now(), now(), $3)
+           ON CONFLICT (institute_id) DO UPDATE
+             SET published_json = EXCLUDED.published_json, published_at = now(), updated_by = EXCLUDED.updated_by`,
+          [id.data, JSON.stringify(snapshotJson), user.id],
+        );
+        await client.query(
+          `INSERT INTO website_versions (id, institute_id, version_number, template_family, snapshot_json, summary, published_by)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+           ON CONFLICT (institute_id, version_number) DO NOTHING`,
+          [randomUUID(), id.data, nextVersion, templateFamily, JSON.stringify(snapshotJson), reason || `Published version v${nextVersion}`, user.id],
+        );
+        await client.query(
+          `INSERT INTO website_domains (institute_id, username, primary_domain, domain_status, valid_from, valid_until, renewal_fee_paise)
+           VALUES ($1, $2, $3, 'active', now(), now() + interval '1 year', 90000)
+           ON CONFLICT (institute_id) DO UPDATE
+             SET username = EXCLUDED.username,
+                 primary_domain = EXCLUDED.primary_domain,
+                 domain_status = 'active',
+                 valid_from = COALESCE(website_domains.valid_from, now()),
+                 valid_until = COALESCE(website_domains.valid_until, now() + interval '1 year'),
+                 updated_at = now()`,
+          [id.data, slug, `${slug}.eltnoy.com`],
+        );
+        await client.query(
+          `UPDATE institute_websites
+              SET slug = $2, requested_slug = NULL, status = 'active', publish_status = 'published',
+                  status_reason = '', live_version = $3, reviewed_by = $4, reviewed_at = now(),
+                  activated_at = COALESCE(activated_at, now()), version = version + 1, updated_at = now()
+            WHERE institute_id = $1`,
+          [id.data, slug, nextVersion, user.id],
+        );
+        await client.query(
+          `UPDATE website_publish_requests SET status = 'published', review_note = $2, reviewed_by = $3, reviewed_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,
+          [id.data, reason || 'Approved & published', user.id],
+        );
+        await notify.user(client, id.data, 'website.published', 'Your website is now live!', `ELTNOY published your website (v${nextVersion}) at ${slug}.eltnoy.com and /i/${slug}.`, id.data, 'institute-website-publish');
+      } else if (data.action === 'suspended') {
+        await client.query(
+          `UPDATE institute_websites SET status = 'suspended', publish_status = 'suspended', status_reason = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now() WHERE institute_id = $1`,
+          [id.data, reason, user.id],
+        );
+        await client.query(`UPDATE website_domains SET domain_status = 'suspended', updated_at = now() WHERE institute_id = $1`, [id.data]);
+        await notify.user(client, id.data, 'website.suspended', 'Your website has been suspended', `Reason: ${reason}`.slice(0, 500), id.data, 'institute-website-publish');
+      } else if (data.action === 'reactivated') {
+        await client.query(
+          `UPDATE institute_websites SET status = 'active', publish_status = 'published', status_reason = '', reviewed_by = $2, reviewed_at = now(), updated_at = now() WHERE institute_id = $1`,
+          [id.data, user.id],
+        );
+        await client.query(`UPDATE website_domains SET domain_status = 'active', updated_at = now() WHERE institute_id = $1`, [id.data]);
+        await notify.user(client, id.data, 'website.restored', 'Your website is live again', 'Super Admin reactivated your public website.', id.data, 'institute-website-publish');
+      }
+      await event(client, id.data, data.action, 'eltnoy', user.id, slug || null, reason);
+      await audit(client, { action: 'institute_website.status_changed', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { slug, new_status: data.action } });
+      return loadBuilderSnapshot(client, id.data);
+    });
+    response.json(result);
   }));
 
   return router;
