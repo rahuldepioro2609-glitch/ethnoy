@@ -35,6 +35,8 @@ import { useLanguage } from './utils/languageContext';
 import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
 import { clearPortalHintInBrowser, readPortalHintFromBrowser, type PortalHint } from './utils/portalHint';
 
+const CANDIDATE_REDIRECT_INTENT_KEY = 'eltnoy:candidate-redirect-intent';
+
 function mapPublishedExam(exam: Record<string, unknown>, locale: string): ExamItem {
   const examDate = String(exam.examDate).slice(0, 10);
   const regStart = String(exam.regStart).slice(0, 10);
@@ -126,6 +128,24 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, [language]);
+
+  useEffect(() => {
+    if (!/^\/login\/candidate\/?$/.test(pathname)) return;
+    const params = new URLSearchParams(window.location.search);
+    const exam = params.get('exam')?.trim() ?? '';
+    const service = params.get('service');
+    const intent = /^[A-Za-z0-9._-]{1,100}$/.test(exam)
+      ? { exam }
+      : service === 'admit-card' || service === 'results'
+        ? { service }
+        : null;
+    if (!intent) return;
+    try {
+      window.sessionStorage.setItem(CANDIDATE_REDIRECT_INTENT_KEY, JSON.stringify(intent));
+    } catch {
+      setSystemAlert('Your requested portal destination could not be saved for sign-in. Please open it again after signing in.');
+    }
+  }, [pathname]);
 
   // Keyboard shortcut listener for Ctrl+K / Cmd+K
   useEffect(() => {

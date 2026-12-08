@@ -6,7 +6,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 process.env.DATABASE_URL ??= 'postgresql://127.0.0.1:9/website_unit_tests';
 
-const [{ createInstituteWebsiteRouter, WEBSITE_SQL }, { PROFILE_SQL }, { AUDIT_INSERT_SQL }, rules] = await Promise.all([
+const [{ createInstituteWebsiteRouter, videoSignatureIsValid, WEBSITE_SQL }, { PROFILE_SQL }, { AUDIT_INSERT_SQL }, rules] = await Promise.all([
   import('./instituteWebsite.js'), import('./instituteProfile.js'), import('./audit.js'), import('../src/utils/instituteWebsite.js'),
 ]);
 
@@ -16,11 +16,19 @@ const ADMIN = 'synthetic-super-admin';
 const admin = { id: ADMIN, role: 'official', isSuperAdmin: true };
 type Rows = { rows: Record<string, unknown>[]; rowCount?: number };
 type Handler = (text: string, values: unknown[]) => Rows | undefined;
-interface Result { status: number; body: Record<string, unknown> | undefined; queries: Array<{ text: string; values: unknown[] }>; audits: string[] }
+interface Result { status: number; body: Record<string, unknown> | undefined; headers: Record<string, string>; queries: Array<{ text: string; values: unknown[] }>; audits: string[] }
 type Route = { path: string; methods: Record<string, boolean>; stack: Array<{ name: string; handle: (req: Request, res: Response, next: NextFunction) => unknown }> };
 
-async function run(method: 'get' | 'post' | 'put', path: string, o: { user?: { id: string; role: string; isSuperAdmin?: boolean } | null; params?: Record<string, string>; query?: Record<string, string>; body?: unknown; handler?: Handler } = {}): Promise<Result> {
-  const result: Result = { status: 200, body: undefined, queries: [], audits: [] };
+async function run(method: 'get' | 'post' | 'put', path: string, o: {
+  user?: { id: string; role: string; isSuperAdmin?: boolean } | null;
+  params?: Record<string, string>;
+  query?: Record<string, string>;
+  headers?: Record<string, string>;
+  body?: unknown;
+  handler?: Handler;
+  streamObject?: (response: Response, key: string, mediaType: string) => Promise<void>;
+} = {}): Promise<Result> {
+  const result: Result = { status: 200, body: undefined, headers: {}, queries: [], audits: [] };
   const answer = (text: string, values: unknown[]) => o.handler?.(text, values) ?? { rows: [], rowCount: 0 };
   const database = {
     query: async (text: string, values: unknown[] = []) => { result.queries.push({ text, values }); return answer(text, values); },
@@ -38,11 +46,18 @@ async function run(method: 'get' | 'post' | 'put', path: string, o: { user?: { i
       };
     },
   };
-  const layer = (createInstituteWebsiteRouter(database).stack as Array<{ route?: Route }>).find((item) => item.route?.path === path && item.route.methods[method]);
+  const streamObject = o.streamObject ?? (async (response: Response) => { response.end(); });
+  const layer = (createInstituteWebsiteRouter(database, streamObject).stack as Array<{ route?: Route }>).find((item) => item.route?.path === path && item.route.methods[method]);
   assert.ok(layer, `${method} ${path} exists`);
   await new Promise<void>((resolve, reject) => {
-    const res = { status(code: number) { result.status = code; return res; }, json(value: Record<string, unknown>) { result.body = value; resolve(); return res; }, set() { return res; }, setHeader() { return res; } } as unknown as Response;
-    const req = { params: o.params ?? {}, query: o.query ?? {}, body: o.body ?? {}, headers: {}, user: o.user === null ? undefined : o.user ?? { id: A, role: 'center', isSuperAdmin: false } } as unknown as Request;
+    const res = {
+      status(code: number) { result.status = code; return res; },
+      json(value: Record<string, unknown>) { result.body = value; resolve(); return res; },
+      set() { return res; },
+      setHeader(name: string, value: string) { result.headers[name.toLowerCase()] = value; return res; },
+      end() { resolve(); return res; },
+    } as unknown as Response;
+    const req = { params: o.params ?? {}, query: o.query ?? {}, body: o.body ?? {}, headers: o.headers ?? {}, user: o.user === null ? undefined : o.user ?? { id: A, role: 'center', isSuperAdmin: false } } as unknown as Request;
     Promise.resolve(layer!.route!.stack.at(-1)!.handle(req, res, (error?: unknown) => (error ? reject(error) : resolve()))).catch(reject);
   });
   return result;
@@ -125,11 +140,53 @@ test('content: strict, https links only, compare-and-set on version, audited', a
   assert.deepEqual([off.status, off.body?.code], [503, 'UPLOADS_DISABLED']);
 });
 
+test('video upload signatures accept MP4/WebM magic bytes and reject invalid payloads', () => {
+  const mp4 = Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x88]);
+  const invalid = Buffer.from('<html>not a video</html>');
+  assert.equal(videoSignatureIsValid('video/mp4', mp4), true);
+  assert.equal(videoSignatureIsValid('video/webm', webm), true);
+  assert.equal(videoSignatureIsValid('video/mp4', invalid), false);
+  assert.equal(videoSignatureIsValid('video/webm', mp4), false);
+});
+
+test('video media routes return byte-range headers and stream the requested video', async () => {
+  const mediaId = '00000000-0000-4000-8000-0000000000c1';
+  const rangeHeaders: Record<string, string>[] = [];
+  const streamObject = async (response: Response, key: string, mediaType: string) => {
+    assert.equal(key, 'synthetic-video-object');
+    assert.equal(mediaType, 'video/mp4');
+    response.end();
+  };
+  const cases: Array<{ path: string; user: { id: string; role: string } | null; params: Record<string, string> }> = [
+    { path: '/center/website/media/:mediaId/content', user: { id: A, role: 'center' }, params: { mediaId } },
+    { path: '/public/sites/:username/media/:mediaId', user: null, params: { username: 'rosevalley', mediaId } },
+  ];
+  for (const item of cases) {
+    const result = await run('get', item.path, {
+      user: item.user,
+      params: item.params,
+      headers: { range: 'bytes=2-5' },
+      handler: (text) => text === WEBSITE_SQL.ownMedia || text === WEBSITE_SQL.publicMedia
+        ? { rows: [{ storage_key: 'synthetic-video-object', detected_media_type: 'video/mp4', file_size_bytes: 10 }] }
+        : undefined,
+      streamObject,
+    });
+    assert.equal(result.status, 206);
+    assert.equal(result.headers['accept-ranges'], 'bytes');
+    assert.equal(result.headers['content-range'], 'bytes 2-5/10');
+    assert.equal(result.headers['content-length'], '4');
+    rangeHeaders.push(result.headers);
+  }
+  assert.equal(rangeHeaders.length, 2);
+});
+
 test('public site: one template resolved by username; only that institute\'s approved facts and published content', async () => {
   const handler: Handler = (text, values) => {
     if (text === WEBSITE_SQL.publicSite) return { rows: values[0] === 'rosevalley' ? [{ institute_id: A, slug: 'rosevalley', title: '', tagline: 'Synthetic', about: '', social_links: {}, important_links: [], show_sections: { gallery: false }, updated_at: new Date() }] : [] };
     if (text === PROFILE_SQL.profile) return { rows: [{ id: values[0], display_name: values[0] === A ? 'Rose Valley Synthetic School' : 'Other', contact_email: 'office@synthetic.test' }] };
     if (text === WEBSITE_SQL.publicExams) return { rows: [{ id: 'x1', exam_code: 'RV-2027', title: 'Synthetic Admission Test', category: 'Admission', mode: 'Offline', app_open_date: '2027-01-01', app_close_date: '2027-01-31', exam_date: '2027-02-15', fee_paise: 50000, lifecycle_status: 'registration_open' }] };
+    if (text === WEBSITE_SQL.publicMediaList) return { rows: [{ id: 'video-1', kind: 'video' }] };
     return undefined;
   };
   const found = await run('get', '/public/sites/:username', { user: null, params: { username: 'RoseValley' }, handler });
@@ -139,6 +196,7 @@ test('public site: one template resolved by username; only that institute\'s app
   assert.equal((found.body!.institute as { name: string }).name, 'Rose Valley Synthetic School');
   assert.deepEqual((found.body!.examinations as Array<{ section: string; feeRupees: number }>).map((e) => [e.section, e.feeRupees]), [['admissions', 500]]);
   assert.equal((found.body!.site as { showSections: Record<string, boolean> }).showSections.gallery, false);
+  assert.deepEqual((found.body!.media as { videos: string[] }).videos, ['video-1']);
   for (const username of ['shivam', 'admin', 'ro', "rose' OR '1'='1"]) {
     const missing = await run('get', '/public/sites/:username', { user: null, params: { username }, handler });
     assert.deepEqual([missing.status, missing.body], [404, { status: 'not_found' }], username);

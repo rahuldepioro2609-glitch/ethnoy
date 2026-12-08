@@ -1,13 +1,30 @@
 // Public route eltnoy.com/i/<username>: resolves the Institute by username and renders the shared template.
 import React, { useEffect, useState } from 'react';
 import { checkUsername } from '../../utils/instituteWebsite';
+import { urlForSurface, type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { InstituteSite, type SiteData } from './InstituteSite';
 
 type State = { kind: 'loading' } | { kind: 'found'; data: SiteData } | { kind: 'not_found' } | { kind: 'error'; message: string };
 
 export const InstituteSitePage: React.FC<{ username: string; onHome: () => void }> = ({ username, onHome }) => {
   const [state, setState] = useState<State>({ kind: 'loading' });
+  const [candidatePortal, setCandidatePortal] = useState(() => `${window.location.origin}/login/candidate`);
   const check = checkUsername(username);
+  useEffect(() => {
+    let active = true;
+    const fallback = `${window.location.origin}/login/candidate`;
+    fetch('/api/surface-hostnames', { credentials: 'omit' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Surface hostnames are unavailable.');
+        return response.json() as Promise<{ hostnames: DisclosedSurfaceHostnames }>;
+      })
+      .then(({ hostnames }) => {
+        if (!active) return;
+        setCandidatePortal(urlForSurface(fallback, 'exam', hostnames) ?? fallback);
+      })
+      .catch(() => { if (active) setCandidatePortal(fallback); });
+    return () => { active = false; };
+  }, []);
   useEffect(() => {
     if (!check.ok) { setState({ kind: 'not_found' }); return; }
     let active = true;
@@ -26,7 +43,7 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
   }, [check.ok ? check.username : '']);
 
   if (state.kind === 'found') {
-    return <InstituteSite data={state.data} candidatePortal="/login/candidate" mediaUrl={(id) => `/api/public/sites/${encodeURIComponent(state.data.site.username)}/media/${encodeURIComponent(id)}`} />;
+    return <InstituteSite data={state.data} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/public/sites/${encodeURIComponent(state.data.site.username)}/media/${encodeURIComponent(id)}`} />;
   }
   return (
     <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted px-4">

@@ -6,6 +6,7 @@ import { apiRequest } from '../../../api';
 import {
   SECTION_KEYS, SECTION_LABEL, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
+import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../../utils/settingsView';
 import { Badge, ErrorBox, Panel, Skeleton } from '../finance/parts';
 import { useWorkspaceResource } from '../useWorkspaceResource';
@@ -14,10 +15,10 @@ import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '.
 
 interface Website { username: string | null; requestedUsername: string | null; status: WebsiteStatus; statusReason: string; title: string; tagline: string; about: string; socialLinks: Record<string, string>; importantLinks: Array<{ label: string; url: string }>; showSections: Record<string, boolean>; version: number; activatedAt: string | null; updatedAt: string | null }
 interface Payload {
-  website: Website; media: Array<{ id: string; kind: string; sizeBytes: number; uploadedAt: string | null }>;
+  website: Website; media: Array<{ id: string; kind: string; mediaType?: string; sizeBytes: number; uploadedAt: string | null }>;
   notices: Array<{ id: string; title: string; body: string; linkUrl: string; published: boolean; publishedAt: string | null; updatedAt: string | null }>;
   events: Array<{ id: string; action: string; side: string; username: string | null; message: string; at: string | null }>;
-  facts: SiteData['institute']; uploads: { enabled: boolean; maxBytes: number }; examinations: SiteExam[]; listings: SiteListing[];
+  facts: SiteData['institute']; uploads: { enabled: boolean; maxBytes: number; maxVideoBytes: number; maxVideos: number }; examinations: SiteExam[]; listings: SiteListing[];
 }
 type Tab = 'setup' | 'content' | 'appearance' | 'preview' | 'settings';
 const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
@@ -30,7 +31,18 @@ export const MyWebsiteSection: React.FC = () => {
   const [tab, setTab] = useState<Tab>('setup');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [host, setHost] = useState('eltnoy.com');
-  useEffect(() => { apiRequest<{ hostnames: Record<string, string> }>('/api/surface-hostnames').then((r) => r.hostnames.marketing && setHost(r.hostnames.marketing)).catch(() => undefined); }, []);
+  const [candidatePortal, setCandidatePortal] = useState(() => `${window.location.origin}/login/candidate`);
+  useEffect(() => {
+    const fallback = `${window.location.origin}/login/candidate`;
+    apiRequest<{ hostnames: DisclosedSurfaceHostnames }>('/api/surface-hostnames')
+      .then(({ hostnames }) => {
+        if (hostnames.marketing) setHost(hostnames.marketing);
+        setCandidatePortal(urlForSurface(fallback, 'exam', hostnames) ?? fallback);
+      })
+      .catch(() => {
+        setCandidatePortal(fallback);
+      });
+  }, []);
   const data = resource.state.status === 'success' ? resource.state.data : null;
   const done = (text: string) => { setNotice({ ok: true, text }); resource.reload(); };
   const fail = (error: unknown) => setNotice({ ok: false, text: errorText(error) });
@@ -51,7 +63,7 @@ export const MyWebsiteSection: React.FC = () => {
       {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
       {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
       {data && tab === 'appearance' && <AppearanceTab data={data} done={done} fail={fail} />}
-      {data && tab === 'preview' && <PreviewTab data={data} host={host} />}
+      {data && tab === 'preview' && <PreviewTab data={data} host={host} candidatePortal={candidatePortal} />}
       {data && tab === 'settings' && <SettingsTab data={data} done={done} fail={fail} />}
     </div>
   );
@@ -199,19 +211,45 @@ const NoticesPanel: React.FC<TabProps> = ({ data, done, fail }) => {
 };
 
 const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
-  const refs = { logo: useRef<HTMLInputElement>(null), banner: useRef<HTMLInputElement>(null), gallery: useRef<HTMLInputElement>(null) };
+  const refs = useRef<Record<string, HTMLInputElement | null>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const upload = async (kind: 'logo' | 'banner' | 'gallery', file: File | undefined) => {
+  const [dragging, setDragging] = useState<string | null>(null);
+  const upload = async (kind: 'logo' | 'banner' | 'gallery' | 'video', file: File | undefined) => {
     if (!file) return;
-    if (file.size > data.uploads.maxBytes) { fail(new Error('The image is larger than 5 MB.')); return; }
+    const isVideo = kind === 'video';
+    const supported = isVideo ? ['video/mp4', 'video/webm'].includes(file.type) : ['image/png', 'image/jpeg'].includes(file.type);
+    if (!supported) { fail(new Error(isVideo ? 'Choose an MP4 or WebM video.' : 'Choose a PNG or JPG image.')); return; }
+    const maxBytes = isVideo ? data.uploads.maxVideoBytes : data.uploads.maxBytes;
+    if (file.size > maxBytes) { fail(new Error(isVideo ? 'The video is larger than 50 MB.' : 'The image is larger than 5 MB.')); return; }
+    if (kind === 'gallery' && current(kind).length >= 12) { fail(new Error('The photo gallery can contain at most 12 images.')); return; }
+    if (isVideo && current(kind).length >= data.uploads.maxVideos) { fail(new Error(`An institute can have at most ${data.uploads.maxVideos} videos.`)); return; }
     setBusy(kind);
-    try { await uploadFile(`/api/center/website/media?kind=${kind}`, 'POST', file); done(kind === 'gallery' ? 'Image added to the gallery.' : `${kind === 'logo' ? 'Logo' : 'Banner'} updated.`); } catch (e) { fail(e); } finally { setBusy(null); }
+    try {
+      await uploadFile(`/api/center/website/media?kind=${kind}`, 'POST', file);
+      done(isVideo ? 'Video uploaded.' : kind === 'gallery' ? 'Image added to the gallery.' : `${kind === 'logo' ? 'Logo' : 'Banner'} updated.`);
+    } catch (e) { fail(e); } finally { setBusy(null); }
   };
-  const remove = (id: string) => void apiRequest(`/api/center/website/media/${encodeURIComponent(id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Image removed.')).catch(fail);
+  const remove = (id: string) => void apiRequest(`/api/center/website/media/${encodeURIComponent(id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Media removed.')).catch(fail);
   const current = (kind: string) => data.media.filter((m) => m.kind === kind);
+  const picker = (kind: 'logo' | 'banner' | 'gallery' | 'video', video = false) => (
+    <div
+      onDragOver={(event) => { event.preventDefault(); setDragging(kind); }}
+      onDragLeave={() => setDragging(null)}
+      onDrop={(event) => { event.preventDefault(); setDragging(null); void upload(kind, event.dataTransfer.files[0]); }}
+      className={`mt-3 rounded-xl border border-dashed p-4 text-center transition ${dragging === kind ? 'border-brand-600 bg-brand-50' : 'border-slate-300 bg-slate-50'}`}
+    >
+      <Upload className="mx-auto h-5 w-5 text-brand-700" aria-hidden="true" />
+      <p className="mt-1 text-xs font-semibold text-slate-700">Drag &amp; drop or choose a file</p>
+      <button type="button" disabled={busy !== null || (kind === 'gallery' && current(kind).length >= 12) || (kind === 'video' && current(kind).length >= data.uploads.maxVideos)} onClick={() => refs.current[kind]?.click()} className="mt-2 rounded-lg border border-brand-300 bg-white px-3 py-1.5 text-xs font-bold text-brand-800 disabled:opacity-50">
+        {busy === kind ? 'Uploading…' : 'Choose file'}
+      </button>
+      <input ref={(element) => { refs.current[kind] = element; }} type="file" className="sr-only" tabIndex={-1} aria-label={`Choose ${kind} ${video ? 'video' : 'image'}`} accept={video ? 'video/mp4,video/webm,.mp4,.webm' : 'image/png,image/jpeg,.png,.jpg,.jpeg'} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void upload(kind, file); }} />
+      <p className="mt-1 text-[11px] text-slate-500">{video ? 'MP4 or WebM · max 50 MB · 4 videos' : 'PNG or JPG · max 5 MB'}</p>
+    </div>
+  );
   return (
     <div className="space-y-4">
-      {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image uploads are switched off on this server until ELTNOY enables private file storage. Your website shows your initials and the ELTNOY gradient meanwhile.</p>}
+      {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image and video uploads are switched off on this server until ELTNOY enables private file storage. Your website uses a monogram and ELTNOY gradient in place of uploaded branding.</p>}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {(['logo', 'banner', 'gallery'] as const).map((kind) => (
           <Panel key={kind} title={kind === 'logo' ? 'Institute logo' : kind === 'banner' ? 'Hero banner / photo' : 'Gallery (up to 12)'} description="PNG or JPG, up to 5 MB.">
@@ -220,13 +258,21 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
                 <button type="button" aria-label={`Remove ${kind} image`} onClick={() => remove(m.id)} className="absolute right-1 top-1 rounded-md bg-white/90 p-1 text-rose-700 shadow"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button></li>
             ))}</ul>
             {!current(kind).length && <p className="text-sm text-slate-500">No image yet.</p>}
-            {data.uploads.enabled && <>
-              <button type="button" disabled={busy !== null} onClick={() => refs[kind].current?.click()} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-brand-300 px-3 py-1.5 text-xs font-bold text-brand-800 disabled:opacity-50"><Upload className="h-3.5 w-3.5" aria-hidden="true" />{busy === kind ? 'Uploading…' : kind === 'gallery' ? 'Add image' : 'Upload'}</button>
-              <input ref={refs[kind]} type="file" className="sr-only" tabIndex={-1} aria-label={`Choose ${kind} image`} accept=".png,.jpg,.jpeg,image/png,image/jpeg" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void upload(kind, f); }} />
-            </>}
+            {data.uploads.enabled && picker(kind)}
           </Panel>
         ))}
       </div>
+      <Panel title="Campus & Intro Videos" description={`Upload up to ${data.uploads.maxVideos} MP4 or WebM videos, maximum 50 MB each.`}>
+        {current('video').length > 0 && <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">{current('video').map((media) => (
+          <li key={media.id} className="relative rounded-xl border border-slate-200 bg-black p-2">
+            <video controls playsInline preload="metadata" src={`/api/center/website/media/${encodeURIComponent(media.id)}/content`} className="aspect-video w-full rounded-lg" aria-label="Institute campus video" />
+            <p className="mt-1 truncate text-xs text-white">{media.mediaType ?? 'Video'} · {(media.sizeBytes / (1024 * 1024)).toFixed(1)} MB</p>
+            <button type="button" aria-label="Remove institute video" onClick={() => remove(media.id)} className="absolute right-3 top-3 rounded-md bg-white/90 p-1.5 text-rose-700 shadow"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
+          </li>
+        ))}</ul>}
+        {!current('video').length && <p className="text-sm text-slate-500">No campus or introduction videos yet.</p>}
+        {data.uploads.enabled && current('video').length < data.uploads.maxVideos && picker('video', true)}
+      </Panel>
     </div>
   );
 };
@@ -236,13 +282,13 @@ function previewData(data: Payload): SiteData {
   const media = (kind: string) => data.media.filter((m) => m.kind === kind);
   return {
     site: { username: site.username ?? site.requestedUsername ?? 'preview', title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])) },
-    institute: data.facts, media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id) },
+    institute: data.facts, media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id), videos: media('video').map((m) => m.id) },
     notices: data.notices.filter((n) => n.published).map((n) => ({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publishedAt: n.publishedAt })),
     examinations: data.examinations, listings: data.listings,
   };
 }
 
-const PreviewTab: React.FC<{ data: Payload; host: string }> = ({ data, host }) => {
+const PreviewTab: React.FC<{ data: Payload; host: string; candidatePortal: string }> = ({ data, host, candidatePortal }) => {
   const site = data.website;
   const live = site.status === 'active' && site.username;
   return (
@@ -252,7 +298,7 @@ const PreviewTab: React.FC<{ data: Payload; host: string }> = ({ data, host }) =
         {live && <a href={sitePath(site.username!)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
       </div>
       <div className="overflow-hidden rounded-2xl border border-brand-200 shadow-sm">
-        <InstituteSite preview data={previewData(data)} candidatePortal="/login/candidate" mediaUrl={(id) => `/api/center/website/media/${encodeURIComponent(id)}/content`} />
+        <InstituteSite preview data={previewData(data)} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/center/website/media/${encodeURIComponent(id)}/content`} />
       </div>
     </div>
   );

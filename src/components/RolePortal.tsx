@@ -1788,6 +1788,54 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     }
     setCandidateApplyExam(exam);
   };
+  useEffect(() => {
+    if (user.role !== 'candidate') return;
+    let raw: string | null;
+    try {
+      raw = window.sessionStorage.getItem('eltnoy:candidate-redirect-intent');
+    } catch {
+      setNotice('The requested destination could not be restored. Choose a section from the candidate menu.');
+      return;
+    }
+    if (!raw) return;
+    let intent: { exam?: string; service?: 'admit-card' | 'results' } | null = null;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      if (typeof parsed.exam === 'string' && /^[A-Za-z0-9._-]{1,100}$/.test(parsed.exam)) intent = { exam: parsed.exam };
+      else if (parsed.service === 'admit-card' || parsed.service === 'results') intent = { service: parsed.service };
+    } catch {
+      intent = null;
+    }
+    const examLoad = sectionStatuses['candidate:exams']?.state;
+    if (intent?.exam && examLoad !== 'success' && examLoad !== 'error') return;
+    try {
+      window.sessionStorage.removeItem('eltnoy:candidate-redirect-intent');
+    } catch {
+      setNotice('The requested destination could not be cleared. Choose a section from the candidate menu.');
+      return;
+    }
+    if (intent?.service) {
+      openCandidateSection(intent.service === 'admit-card' ? 'admit-cards' : 'results');
+      return;
+    }
+    if (!intent?.exam) return;
+    openCandidateSection('apply-exam');
+    setCandidateExamSearch(intent.exam);
+    if (examLoad === 'error') {
+      setNotice('Examinations could not be loaded. Retry the section to continue with this application.');
+      return;
+    }
+    const exam = candidateExamItems.find((item) => item.code === intent!.exam);
+    if (!exam) {
+      setNotice(`Examination ${intent.exam} is not available on this candidate account.`);
+      return;
+    }
+    if (!exam.isButtonActive) {
+      setNotice(`Applications for ${exam.name} are not open.`);
+      return;
+    }
+    openCandidateExamApply(exam);
+  }, [candidateExamItems, sectionStatuses, user.role]);
   const renderCandidateExams = (openOnly = false) => (
     <>
       <div className="mb-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">

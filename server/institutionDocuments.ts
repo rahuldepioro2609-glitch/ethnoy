@@ -18,7 +18,14 @@ export const SUPPORTED_DOCUMENT_MEDIA_TYPES = [
   'image/png',
 ] as const;
 
+export const SUPPORTED_WEBSITE_VIDEO_MEDIA_TYPES = [
+  'video/mp4',
+  'video/webm',
+] as const;
+
 type SupportedDocumentMediaType = typeof SUPPORTED_DOCUMENT_MEDIA_TYPES[number];
+type SupportedVideoMediaType = typeof SUPPORTED_WEBSITE_VIDEO_MEDIA_TYPES[number];
+export type SupportedMediaType = SupportedDocumentMediaType | SupportedVideoMediaType;
 type CategoryCardinality = 'single' | 'multiple';
 
 export interface InstitutionDocumentPolicy {
@@ -45,11 +52,11 @@ interface DocumentEnvironment {
   INSTITUTION_DOCUMENT_REVIEW_DECISION_CODES?: string;
 }
 
-export interface StagedDocument {
+export interface StagedDocument<T extends SupportedMediaType = SupportedDocumentMediaType> {
   quarantinePath: string;
   fileSizeBytes: number;
   contentSha256: string;
-  detectedMediaType: SupportedDocumentMediaType;
+  detectedMediaType: T;
 }
 
 interface DocumentPool {
@@ -84,6 +91,10 @@ const DEFAULT_MAX_VERSIONS = 20;
 
 function isSupportedMediaType(value: string): value is SupportedDocumentMediaType {
   return SUPPORTED_DOCUMENT_MEDIA_TYPES.includes(value as SupportedDocumentMediaType);
+}
+
+function isSupportedVideoMediaType(value: string): value is SupportedVideoMediaType {
+  return SUPPORTED_WEBSITE_VIDEO_MEDIA_TYPES.includes(value as SupportedVideoMediaType);
 }
 
 export function getInstitutionDocumentPolicy(
@@ -214,6 +225,22 @@ export function detectDocumentMediaType(
   return null;
 }
 
+function detectUploadMediaType(
+  prefix: Uint8Array,
+  tail: Uint8Array,
+): SupportedMediaType | null {
+  const documentType = detectDocumentMediaType(prefix, tail);
+  if (documentType) return documentType;
+  const start = Buffer.from(prefix);
+  if (start.length >= 8 && start.subarray(4, 8).toString('ascii') === 'ftyp') {
+    return 'video/mp4';
+  }
+  if (start.length >= 4 && start.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))) {
+    return 'video/webm';
+  }
+  return null;
+}
+
 function inside(parent: string, candidate: string): boolean {
   const pathFromParent = relative(parent, candidate);
   return pathFromParent === ''
@@ -283,10 +310,10 @@ async function removeGeneratedFile(filePath: string): Promise<void> {
   }
 }
 
-export async function stageUpload(
+export async function stageUpload<T extends SupportedMediaType = SupportedDocumentMediaType>(
   request: Request,
-  policy: Pick<InstitutionDocumentPolicy, 'maxBytes' | 'allowedMediaTypes'>,
-): Promise<StagedDocument> {
+  policy: { maxBytes: number | null; allowedMediaTypes: readonly T[] },
+): Promise<StagedDocument<T>> {
   if (!policy.maxBytes || !policy.allowedMediaTypes.length || !process.env.INSTITUTION_DOCUMENT_STORAGE_DIR) {
     throw new DocumentHttpError(503, 'Document uploads are unavailable until the document policy is configured.');
   }
@@ -329,8 +356,8 @@ export async function stageUpload(
     throw new DocumentHttpError(400, 'Choose a non-empty document to upload.');
   }
 
-  const detectedMediaType = detectDocumentMediaType(prefix, tail);
-  if (!detectedMediaType || !policy.allowedMediaTypes.includes(detectedMediaType)) {
+  const detectedMediaType = detectUploadMediaType(prefix, tail);
+  if (!detectedMediaType || !(policy.allowedMediaTypes as readonly string[]).includes(detectedMediaType)) {
     await removeGeneratedFile(quarantinePath);
     throw new DocumentHttpError(415, 'The document content is not a configured supported file type.');
   }
@@ -338,7 +365,7 @@ export async function stageUpload(
     quarantinePath,
     fileSizeBytes: totalBytes,
     contentSha256: hash.digest('hex'),
-    detectedMediaType,
+    detectedMediaType: detectedMediaType as T,
   };
 }
 
@@ -360,7 +387,7 @@ export async function finalizeStagedFile(
   return finalPath;
 }
 
-export async function cleanupUpload(staged: StagedDocument | undefined, finalPath: string | undefined) {
+export async function cleanupUpload(staged: StagedDocument<SupportedMediaType> | undefined, finalPath: string | undefined) {
   if (staged) await removeGeneratedFile(staged.quarantinePath);
   if (finalPath) await removeGeneratedFile(finalPath);
 }
@@ -487,8 +514,13 @@ async function sendDocumentContent(
 }
 
 /** Streams one private stored object (document version or support attachment) with locked-down headers. */
-export async function streamStoredObject(response: Response, storageKey: string, mediaType: string): Promise<void> {
-  if (!validOpaqueId(storageKey) || !isSupportedMediaType(mediaType)) {
+export async function streamStoredObject(
+  response: Response,
+  storageKey: string,
+  mediaType: string,
+  range?: { start: number; end: number },
+): Promise<void> {
+  if (!validOpaqueId(storageKey) || (!isSupportedMediaType(mediaType) && !isSupportedVideoMediaType(mediaType))) {
     throw new Error('Stored institution document metadata is invalid.');
   }
   const storageDirectory = process.env.INSTITUTION_DOCUMENT_STORAGE_DIR;
@@ -509,7 +541,7 @@ export async function streamStoredObject(response: Response, storageKey: string,
     'Content-Type': mediaType,
     'Content-Disposition': 'inline',
   });
-  const stream = createReadStream(filePath);
+  const stream = createReadStream(filePath, range ? { start: range.start, end: range.end } : undefined);
   stream.on('error', (error) => {
     console.error('Institution document retrieval failed:', error);
     if (!response.headersSent) {

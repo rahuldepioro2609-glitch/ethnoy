@@ -6,6 +6,7 @@
 //   published notices, ELTNOY-published examinations and approved listings, and only while the site is live and the
 //   Institute is approved and not suspended. Every query is scoped by the resolved Institute (tenant isolation).
 import { randomUUID } from 'node:crypto';
+import { open } from 'node:fs/promises';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -27,10 +28,31 @@ const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] a
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INSTITUTE_ID = z.string().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/);
 const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 const MAX_GALLERY = 12;
+const MAX_VIDEOS = 4;
+const VIDEO_WEBM_MAGIC = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
 
 /** 42P01 undefined table, 42703 undefined column: the release's migration has not been applied. */
 export const isSchemaMissing = (error: unknown) => typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code));
+
+export function videoSignatureIsValid(mediaType: string, header: Uint8Array): boolean {
+  const bytes = Buffer.from(header);
+  if (mediaType === 'video/mp4') return bytes.length >= 8 && bytes.subarray(4, 8).toString('ascii') === 'ftyp';
+  if (mediaType === 'video/webm') return bytes.length >= VIDEO_WEBM_MAGIC.length && bytes.subarray(0, 4).equals(VIDEO_WEBM_MAGIC);
+  return false;
+}
+
+async function stagedVideoSignatureIsValid(path: string, mediaType: string): Promise<boolean> {
+  const file = await open(path, 'r');
+  try {
+    const header = Buffer.alloc(12);
+    const { bytesRead } = await file.read(header, 0, header.length, 0);
+    return videoSignatureIsValid(mediaType, header.subarray(0, bytesRead));
+  } finally {
+    await file.close();
+  }
+}
 
 class HttpError extends Error { constructor(public readonly status: number, message: string, public readonly code: string, public readonly extra: Row = {}) { super(message); } }
 function route(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
@@ -98,10 +120,11 @@ export const WEBSITE_SQL = Object.freeze({
       WHERE institute_id = $1 AND removed_at IS NULL ORDER BY kind, created_at DESC`,
   removeKind: "UPDATE institute_website_media SET removed_at = now() WHERE institute_id = $1 AND kind = $2 AND removed_at IS NULL",
   galleryCount: "SELECT count(*)::int AS n FROM institute_website_media WHERE institute_id = $1 AND kind = 'gallery' AND removed_at IS NULL",
+  videoCount: "SELECT count(*)::int AS n FROM institute_website_media WHERE institute_id = $1 AND kind = 'video' AND removed_at IS NULL",
   insertMedia: `INSERT INTO institute_website_media (id, institute_id, kind, storage_key, detected_media_type, file_size_bytes, content_sha256, uploaded_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id, kind, detected_media_type, file_size_bytes, created_at`,
   removeMedia: 'UPDATE institute_website_media SET removed_at = now() WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL RETURNING id, kind',
-  ownMedia: 'SELECT storage_key, detected_media_type FROM institute_website_media WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL',
+  ownMedia: 'SELECT storage_key, detected_media_type, file_size_bytes FROM institute_website_media WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL',
   notices: `SELECT id, title, body, link_url, is_published, published_at, created_at, updated_at FROM institute_website_notices
       WHERE institute_id = $1 AND removed_at IS NULL ORDER BY created_at DESC LIMIT 100`,
   insertNotice: `INSERT INTO institute_website_notices (id, institute_id, title, body, link_url, is_published, published_at)
@@ -164,6 +187,45 @@ function publicFacts(profileRow: Row) {
   };
 }
 
+function parseByteRange(header: string, size: number): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match) return null;
+  if (size <= 0) return 'unsatisfiable';
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return null;
+  if (!rawStart) {
+    const suffixLength = Number(rawEnd);
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return 'unsatisfiable';
+    return { start: Math.max(0, size - suffixLength), end: size - 1 };
+  }
+  const start = Number(rawStart);
+  const end = rawEnd ? Math.min(Number(rawEnd), size - 1) : size - 1;
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= size || end < start) return 'unsatisfiable';
+  return { start, end };
+}
+
+type StoredObjectStreamer = (response: Response, storageKey: string, mediaType: string, range?: { start: number; end: number }) => Promise<void>;
+async function streamSiteMedia(request: Request, response: Response, media: Row, streamObject: StoredObjectStreamer): Promise<void> {
+  const mediaType = String(media.detected_media_type);
+  const fileSize = Number(media.file_size_bytes);
+  response.setHeader('Accept-Ranges', 'bytes');
+  let byteRange: { start: number; end: number } | undefined;
+  if (mediaType.startsWith('video/') && typeof request.headers.range === 'string') {
+    const range = parseByteRange(request.headers.range, fileSize);
+    if (range === 'unsatisfiable') {
+      response.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+      return;
+    }
+    if (range) {
+      byteRange = range;
+      response.status(206)
+        .setHeader('Content-Range', `bytes ${range.start}-${range.end}/${fileSize}`)
+        .setHeader('Content-Length', String(range.end - range.start + 1));
+    }
+  }
+  await streamObject(response, String(media.storage_key), mediaType, byteRange);
+}
+
 
 /** Public shape of an ELTNOY-published institute examination and of an approved listing (shared by site and preview). */
 export function publicExam(row: Row) {
@@ -189,7 +251,10 @@ const like = (search?: string) => (search ? `%${search.replace(/[\\%_]/g, (m) =>
 const publicLimiter = rateLimit({ windowMs: 60 * 1000, limit: 120, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many requests. Try again in a minute.' } });
 const checkLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many checks. Try again in a minute.' } });
 
-export function createInstituteWebsiteRouter(database: WebsitePool = pool as unknown as WebsitePool): Router {
+export function createInstituteWebsiteRouter(
+  database: WebsitePool = pool as unknown as WebsitePool,
+  streamObject: StoredObjectStreamer = streamStoredObject,
+): Router {
   const router = express.Router();
 
   async function own(client: QueryClient, instituteId: string, lock = false) {
@@ -211,7 +276,8 @@ export function createInstituteWebsiteRouter(database: WebsitePool = pool as unk
     const policy = getInstitutionDocumentPolicy();
     response.set('Cache-Control', 'no-store').json({
       website: websiteView(site), media: media.rows.map(mediaView), notices: notices.rows.map(noticeView), events: events.rows.map(eventView),
-      facts: profile.rows[0] ? publicFacts(profile.rows[0]) : null, uploads: { enabled: policy.uploadEnabled, maxBytes: IMAGE_MAX_BYTES },
+      facts: profile.rows[0] ? publicFacts(profile.rows[0]) : null,
+      uploads: { enabled: policy.uploadEnabled, maxBytes: IMAGE_MAX_BYTES, maxVideoBytes: VIDEO_MAX_BYTES, maxVideos: MAX_VIDEOS },
       examinations: exams.rows.map(publicExam), listings: listings.rows.map(publicListing),
     });
   }));
@@ -300,20 +366,31 @@ export function createInstituteWebsiteRouter(database: WebsitePool = pool as unk
   const imageLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many uploads. Try again later.' } });
   router.post('/center/website/media', ...CENTER, imageLimiter, route(async (request, response) => {
     const kind = String(request.query.kind ?? '');
-    if (!['logo', 'banner', 'gallery'].includes(kind)) throw new HttpError(400, 'Choose logo, banner or gallery.', 'INVALID_REQUEST');
+    if (!['logo', 'banner', 'gallery', 'video'].includes(kind)) throw new HttpError(400, 'Choose logo, banner, gallery or video.', 'INVALID_REQUEST');
     const policy = getInstitutionDocumentPolicy();
-    if (!policy.uploadEnabled) throw new HttpError(503, 'Images cannot be uploaded yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
+    if (!policy.uploadEnabled) throw new HttpError(503, 'Media cannot be uploaded yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
     if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
     const user = userOf(request);
     await inTransaction(database, (client) => own(client, user.id));
-    const staged = await stageUpload(request, { maxBytes: IMAGE_MAX_BYTES, allowedMediaTypes: ['image/jpeg', 'image/png'] });
+    const isVideo = kind === 'video';
+    const staged = await stageUpload(request, {
+      maxBytes: isVideo ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES,
+      allowedMediaTypes: isVideo ? ['video/mp4', 'video/webm'] : ['image/jpeg', 'image/png'],
+    });
     let finalPath: string | undefined; let committed = false;
     try {
+      if (isVideo && !(await stagedVideoSignatureIsValid(staged.quarantinePath, staged.detectedMediaType))) {
+        throw new HttpError(415, 'The file does not contain a valid MP4 or WebM signature.', 'INVALID_VIDEO');
+      }
       const media = await inTransaction(database, async (client) => {
         await own(client, user.id, true);
-        if (kind === 'gallery') {
-          const { rows } = await client.query(WEBSITE_SQL.galleryCount, [user.id]);
-          if (Number(rows[0]?.n ?? 0) >= MAX_GALLERY) throw new HttpError(409, `The gallery can hold at most ${MAX_GALLERY} images. Remove one first.`, 'GALLERY_FULL');
+        if (kind === 'gallery' || isVideo) {
+          const countSql = isVideo ? WEBSITE_SQL.videoCount : WEBSITE_SQL.galleryCount;
+          const maxCount = isVideo ? MAX_VIDEOS : MAX_GALLERY;
+          const { rows } = await client.query(countSql, [user.id]);
+          if (Number(rows[0]?.n ?? 0) >= maxCount) {
+            throw new HttpError(409, isVideo ? `An institute can have at most ${MAX_VIDEOS} videos.` : `The gallery can hold at most ${MAX_GALLERY} images. Remove one first.`, isVideo ? 'VIDEO_LIMIT' : 'GALLERY_FULL');
+          }
         } else {
           await client.query(WEBSITE_SQL.removeKind, [user.id, kind]); // one current logo / banner; earlier ones kept as removed
         }
@@ -336,7 +413,7 @@ export function createInstituteWebsiteRouter(database: WebsitePool = pool as unk
     const user = userOf(request);
     await inTransaction(database, async (client) => {
       const { rows } = await client.query(WEBSITE_SQL.removeMedia, [id, user.id]);
-      if (!rows[0]) throw new HttpError(404, 'Image not found.', 'NOT_FOUND');
+      if (!rows[0]) throw new HttpError(404, 'Media not found.', 'NOT_FOUND');
       await audit(client, { action: 'institute_website.media_changed', actor: auditActor(request), organizationId: user.id, resourceId: id, metadata: { kind: String(rows[0].kind), change: 'removed' } });
     });
     response.json({ ok: true });
@@ -345,8 +422,8 @@ export function createInstituteWebsiteRouter(database: WebsitePool = pool as unk
   router.get('/center/website/media/:mediaId/content', ...CENTER, route(async (request, response) => {
     const id = uuidParam(request, 'mediaId');
     const { rows } = await database.query(WEBSITE_SQL.ownMedia, [id, userOf(request).id]);
-    if (!rows[0]) throw new HttpError(404, 'Image not found.', 'NOT_FOUND');
-    await streamStoredObject(response, String(rows[0].storage_key), String(rows[0].detected_media_type));
+    if (!rows[0]) throw new HttpError(404, 'Media not found.', 'NOT_FOUND');
+    await streamSiteMedia(request, response, rows[0], streamObject);
   }));
 
   router.post('/center/website/notices', ...CENTER, route(async (request, response) => {
@@ -504,6 +581,7 @@ export function createInstituteWebsiteRouter(database: WebsitePool = pool as unk
       media: {
         logo: media.rows.find((m) => m.kind === 'logo')?.id ?? null, banner: media.rows.find((m) => m.kind === 'banner')?.id ?? null,
         gallery: media.rows.filter((m) => m.kind === 'gallery').map((m) => String(m.id)),
+        videos: media.rows.filter((m) => m.kind === 'video').map((m) => String(m.id)),
       },
       notices: notices.rows.map((row) => ({ id: String(row.id), title: String(row.title), body: String(row.body ?? ''), linkUrl: String(row.link_url ?? ''), publishedAt: iso(row.published_at) })),
       examinations: examRows,
@@ -517,7 +595,7 @@ export function createInstituteWebsiteRouter(database: WebsitePool = pool as unk
     if (!check.ok || !UUID.test(mediaId)) throw new HttpError(404, 'Not found.', 'NOT_FOUND');
     const { rows } = await database.query(WEBSITE_SQL.publicMedia, [check.username, mediaId]);
     if (!rows[0]) throw new HttpError(404, 'Not found.', 'NOT_FOUND');
-    await streamStoredObject(response, String(rows[0].storage_key), String(rows[0].detected_media_type));
+    await streamSiteMedia(request, response, rows[0], streamObject);
   }));
 
   return router;

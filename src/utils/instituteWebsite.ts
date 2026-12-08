@@ -37,11 +37,11 @@ export const WEBSITE_STATUS_LABEL: Readonly<Record<WebsiteStatus, string>> = Obj
 });
 
 export const SOCIAL_KEYS = ['facebook', 'instagram', 'youtube', 'x', 'linkedin'] as const;
-export const SECTION_KEYS = ['examinations', 'admissions', 'recruitment', 'scholarships', 'notices', 'gallery', 'about', 'contact'] as const;
+export const SECTION_KEYS = ['examinations', 'admissions', 'recruitment', 'scholarships', 'notices', 'gallery', 'videos', 'about', 'contact'] as const;
 export type SectionKey = typeof SECTION_KEYS[number];
 export const SECTION_LABEL: Readonly<Record<SectionKey, string>> = Object.freeze({
   examinations: 'Examinations', admissions: 'Admissions', recruitment: 'Recruitment', scholarships: 'Scholarships',
-  notices: 'Latest notices', gallery: 'Gallery', about: 'About the institute', contact: 'Contact information',
+  notices: 'Latest notices', gallery: 'Gallery', videos: 'Campus videos', about: 'About the institute', contact: 'Contact information',
 });
 
 const https = z.string().trim().max(300).refine((v) => v === '' || /^https:\/\/[^\s/]+\.[^\s]+$/.test(v), 'Links must start with https://');
