@@ -184,6 +184,9 @@ export function calculateSubscriptionTotals(baseFeePaise: number, gstRateBps: nu
 }
 
 export const FORM_PLATFORM_FEE_BPS = 500; // 5.00% ELTNOY platform fee on top of form fee
+export const NGO_SCHOLARSHIP_FORM_FEE_PAISE = 40_000; // ₹400 default NGO scholarship form fee
+export const ELTNOY_SCHOLARSHIP_COMMISSION_BPS = 700; // 7.00% commission (₹28 on ₹400)
+export const ELTNOY_EXAM_CONDUCT_FEE_PAISE = 10_000; // ₹100 fixed exam conduct fee
 
 export interface FormFeeBreakdown {
   baseFeePaise: number;
@@ -191,6 +194,43 @@ export interface FormFeeBreakdown {
   platformFeePercent: number;
   platformFeePaise: number;
   totalPayablePaise: number;
+}
+
+export interface NgoScholarshipFeeSplit {
+  grossFeePaise: number;
+  commissionBps: number;
+  commissionPercent: number;
+  commissionPaise: number;
+  examConductFeePaise: number;
+  totalEltnoyFeePaise: number;
+  clientNetPaise: number;
+}
+
+/**
+ * Authoritative integer-paise calculation for NGO Scholarship Form Fee split:
+ * On ₹400 (40,000 paise): 7% commission = ₹28 (2,800 paise) + ₹100 exam conduct fee (10,000 paise)
+ * = ₹128 (12,800 paise) credited to ELTNOY Platform Wallet; remaining ₹272 (27,200 paise) to Client/NGO Wallet.
+ */
+export function calculateNgoScholarshipFeeSplit(
+  grossFeePaise: number = NGO_SCHOLARSHIP_FORM_FEE_PAISE,
+  commissionBps: number = ELTNOY_SCHOLARSHIP_COMMISSION_BPS,
+  examConductFeePaise: number = ELTNOY_EXAM_CONDUCT_FEE_PAISE,
+): NgoScholarshipFeeSplit {
+  const safeGross = Math.max(0, Math.round(grossFeePaise));
+  const safeBps = Math.max(0, Math.min(5000, Math.round(commissionBps)));
+  const commissionPaise = safeGross > 0 ? Math.round((safeGross * safeBps) / 10000) : 0;
+  const safeConduct = safeGross > 0 ? Math.min(Math.max(0, Math.round(examConductFeePaise)), Math.max(0, safeGross - commissionPaise)) : 0;
+  const totalEltnoyFeePaise = Math.min(safeGross, commissionPaise + safeConduct);
+  const clientNetPaise = Math.max(0, safeGross - totalEltnoyFeePaise);
+  return {
+    grossFeePaise: safeGross,
+    commissionBps: safeBps,
+    commissionPercent: Number((safeBps / 100).toFixed(2)),
+    commissionPaise,
+    examConductFeePaise: safeConduct,
+    totalEltnoyFeePaise,
+    clientNetPaise,
+  };
 }
 
 /**

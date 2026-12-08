@@ -796,5 +796,101 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     }
   }));
 
+  /**
+   * GET /api/admin/eltnoy-wallet
+   * Super Admin ELTNOY Platform Commission Wallet: aggregates all platform commissions
+   * (e.g., 7% = ₹28 + ₹100 exam conduct fee = ₹128 per ₹400 NGO scholarship form, plus exam platform fees).
+   */
+  router.get('/admin/eltnoy-wallet', ...SUPER_ADMIN, asyncRoute(async (_request, response) => {
+    const [summaryRes, byInstituteRes, entriesRes] = await Promise.all([
+      safeQuery(
+        database,
+        `SELECT
+           COUNT(*)::int AS total_transactions,
+           COALESCE(SUM(gross_fee_paise), 0)::bigint AS total_gross_paise,
+           COALESCE(SUM(commission_paise), 0)::bigint AS total_commission_paise,
+           COALESCE(SUM(exam_conduct_fee_paise), 0)::bigint AS total_exam_conduct_paise,
+           COALESCE(SUM(total_eltnoy_credit_paise), 0)::bigint AS total_eltnoy_balance_paise,
+           COALESCE(SUM(client_net_paise), 0)::bigint AS total_client_net_paise
+         FROM eltnoy_platform_wallet_entries`,
+      ),
+      safeQuery(
+        database,
+        `SELECT
+           e.institute_id,
+           COALESCE(u.display_name, 'Platform / Unassigned') AS institute_name,
+           COALESCE(idn.institute_code, u.login_id, '') AS institute_code,
+           COUNT(*)::int AS transactions_count,
+           COALESCE(SUM(e.gross_fee_paise), 0)::bigint AS gross_fee_paise,
+           COALESCE(SUM(e.commission_paise), 0)::bigint AS commission_paise,
+           COALESCE(SUM(e.exam_conduct_fee_paise), 0)::bigint AS exam_conduct_fee_paise,
+           COALESCE(SUM(e.total_eltnoy_credit_paise), 0)::bigint AS total_eltnoy_credit_paise,
+           COALESCE(SUM(e.client_net_paise), 0)::bigint AS client_net_paise
+         FROM eltnoy_platform_wallet_entries e
+         LEFT JOIN users u ON u.id = e.institute_id
+         LEFT JOIN institute_identifiers idn ON idn.institute_id = e.institute_id
+         GROUP BY e.institute_id, u.display_name, idn.institute_code, u.login_id
+         ORDER BY total_eltnoy_credit_paise DESC
+         LIMIT 200`,
+      ),
+      safeQuery(
+        database,
+        `SELECT
+           e.id, e.institute_id, COALESCE(u.display_name, 'Platform') AS institute_name,
+           COALESCE(idn.institute_code, u.login_id, '') AS institute_code,
+           e.source_type, e.application_code, e.exam_or_scheme, e.candidate_name,
+           e.gross_fee_paise, e.commission_bps, e.commission_paise, e.exam_conduct_fee_paise,
+           e.total_eltnoy_credit_paise, e.client_net_paise, e.payment_reference, e.description, e.created_at
+         FROM eltnoy_platform_wallet_entries e
+         LEFT JOIN users u ON u.id = e.institute_id
+         LEFT JOIN institute_identifiers idn ON idn.institute_id = e.institute_id
+         ORDER BY e.created_at DESC
+         LIMIT 300`,
+      ),
+    ]);
+
+    const s = summaryRes.rows[0] ?? {};
+    response.set('Cache-Control', 'no-store').json({
+      summary: {
+        totalTransactions: Number(s.total_transactions ?? 0),
+        totalGrossCollectedPaise: Number(s.total_gross_paise ?? 0),
+        totalCommissionPaise: Number(s.total_commission_paise ?? 0),
+        totalExamConductPaise: Number(s.total_exam_conduct_paise ?? 0),
+        totalEltnoyBalancePaise: Number(s.total_eltnoy_balance_paise ?? 0),
+        totalClientNetPaise: Number(s.total_client_net_paise ?? 0),
+      },
+      byInstitute: byInstituteRes.rows.map((r) => ({
+        instituteId: r.institute_id ? String(r.institute_id) : null,
+        instituteName: String(r.institute_name),
+        instituteCode: String(r.institute_code || ''),
+        transactionsCount: Number(r.transactions_count ?? 0),
+        grossFeePaise: Number(r.gross_fee_paise ?? 0),
+        commissionPaise: Number(r.commission_paise ?? 0),
+        examConductFeePaise: Number(r.exam_conduct_fee_paise ?? 0),
+        totalEltnoyCreditPaise: Number(r.total_eltnoy_credit_paise ?? 0),
+        clientNetPaise: Number(r.client_net_paise ?? 0),
+      })),
+      entries: entriesRes.rows.map((r) => ({
+        id: String(r.id),
+        instituteId: r.institute_id ? String(r.institute_id) : null,
+        instituteName: String(r.institute_name),
+        instituteCode: String(r.institute_code || ''),
+        sourceType: String(r.source_type),
+        applicationCode: String(r.application_code || ''),
+        examOrScheme: String(r.exam_or_scheme || ''),
+        candidateName: String(r.candidate_name || ''),
+        grossFeePaise: Number(r.gross_fee_paise ?? 0),
+        commissionBps: Number(r.commission_bps ?? 700),
+        commissionPaise: Number(r.commission_paise ?? 0),
+        examConductFeePaise: Number(r.exam_conduct_fee_paise ?? 0),
+        totalEltnoyCreditPaise: Number(r.total_eltnoy_credit_paise ?? 0),
+        clientNetPaise: Number(r.client_net_paise ?? 0),
+        paymentReference: r.payment_reference ? String(r.payment_reference) : null,
+        description: String(r.description || ''),
+        createdAt: iso(r.created_at),
+      })),
+    });
+  }));
+
   return router;
 }

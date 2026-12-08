@@ -234,3 +234,42 @@ CREATE TABLE IF NOT EXISTS ngo_donations (
 );
 CREATE INDEX IF NOT EXISTS ngo_donations_institute_idx
   ON ngo_donations(institute_id, status, created_at DESC);
+
+-- 12. K. ngo_scholarship_email_otps (6-digit Email OTP challenges for NGO Scholarship OTR registration)
+CREATE TABLE IF NOT EXISTS ngo_scholarship_email_otps (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email text NOT NULL,
+  otp_hash text NOT NULL,
+  payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  attempts smallint NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  expires_at timestamptz NOT NULL,
+  verified_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_scholarship_email_otps_email_idx
+  ON ngo_scholarship_email_otps(lower(email), created_at DESC);
+
+-- 13. L. eltnoy_platform_wallet_entries (Super Admin ELTNOY Wallet — 7% commission + ₹100 exam conduct fee ledger)
+CREATE TABLE IF NOT EXISTS eltnoy_platform_wallet_entries (
+  id text PRIMARY KEY,
+  institute_id text REFERENCES users(id) ON DELETE SET NULL,
+  source_type text NOT NULL CHECK (source_type IN ('ngo_scholarship_form', 'exam_form', 'manual_adjustment')),
+  application_id text,
+  application_code text NOT NULL DEFAULT '',
+  exam_or_scheme text NOT NULL DEFAULT '',
+  candidate_name text NOT NULL DEFAULT '',
+  gross_fee_paise bigint NOT NULL CHECK (gross_fee_paise >= 0),
+  commission_bps integer NOT NULL DEFAULT 700 CHECK (commission_bps BETWEEN 0 AND 10000),
+  commission_paise bigint NOT NULL CHECK (commission_paise >= 0),
+  exam_conduct_fee_paise bigint NOT NULL DEFAULT 0 CHECK (exam_conduct_fee_paise >= 0),
+  total_eltnoy_credit_paise bigint NOT NULL CHECK (total_eltnoy_credit_paise >= 0),
+  client_net_paise bigint NOT NULL CHECK (client_net_paise >= 0),
+  payment_reference text UNIQUE,
+  description text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS eltnoy_platform_wallet_entries_created_idx
+  ON eltnoy_platform_wallet_entries(created_at DESC);
+CREATE INDEX IF NOT EXISTS eltnoy_platform_wallet_entries_institute_idx
+  ON eltnoy_platform_wallet_entries(institute_id, created_at DESC);

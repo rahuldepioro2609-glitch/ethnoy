@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
+import { NgoScholarshipPortal } from './NgoScholarshipPortal';
 import { dateText } from '../../utils/settingsView';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
@@ -646,35 +647,27 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   }
 
   // =========================================================================
-  // SCHOLARSHIP PROGRAMME
+  // SCHOLARSHIP PROGRAMME (Dedicated NGO Scholarship Examination Portal)
   // =========================================================================
   if (page === 'scholarship') {
     const scholarshipExams = data.examinations.filter((e) => e.section === 'scholarships');
     return (
-      <div className="space-y-5">
-        <PageHeroBanner
-          icon={<GraduationCap className="h-7 w-7" />}
-          title="Scholarship"
-          highlight="Programme"
-          subtitle="Merit and need-based scholarships empowering deserving students to pursue higher education without financial barriers."
-          badgeText="Zero Application Fee (₹0)"
+      <div className="space-y-6">
+        <NgoScholarshipPortal
+          organizationName={name}
+          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+          tagline={tagline}
+          contactEmail={contactEmail}
+          contactPhone={contactPhone}
+          siteSlug={siteSlug}
+          brandingRemoved={Boolean(data.site.brandingRemoved)}
+          paymentGateway={paymentGateway}
+          onContactClick={() => onNavigatePage('contact')}
         />
-        <div className="grid gap-4 md:grid-cols-3">
-          {[
-            { title: 'Merit-Based Support', desc: 'Awards for top academic performers across school and college streams.' },
-            { title: 'Need-Based Financial Aid', desc: 'Tuition, book, and examination support for EWS and rural students.' },
-            { title: 'Girl Child Education Grant', desc: 'Dedicated scholarships encouraging higher studies for girls.' },
-          ].map((c) => (
-            <div key={c.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <GraduationCap className="h-6 w-6 text-[#15803D]" />
-              <h2 className="mt-2 text-base font-black text-[#1E1B4B]">{c.title}</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-600">{c.desc}</p>
-            </div>
-          ))}
-        </div>
+
         {scholarshipExams.length > 0 && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="text-base font-black text-[#240B52]">Active Scholarship Examinations</h2>
+            <h2 className="text-base font-black text-[#240B52]">Other Published Scholarship Examinations</h2>
             <div className="mt-3 grid gap-3 md:grid-cols-2">
               {scholarshipExams.map((e) => (
                 <article key={e.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
@@ -701,19 +694,6 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </div>
           </section>
         )}
-        <FourStepStrip
-          title="How to Apply for Scholarship?"
-          steps={[
-            { num: '01', label: 'Enter Email & Mobile', icon: <UserPlus className="h-5 w-5" /> },
-            { num: '02', label: 'Fill Scholarship Form', icon: <FileText className="h-5 w-5" /> },
-            { num: '03', label: 'Get Application ID', icon: <Upload className="h-5 w-5" /> },
-            { num: '04', label: 'Create Account Anytime', icon: <CheckCircle2 className="h-5 w-5" /> },
-          ]}
-          ctaLabel="Apply for Scholarship Now"
-          ctaHref={applyScholarshipHref}
-          ctaTargetProps={applyTargetProps}
-          onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application' }) : undefined}
-        />
       </div>
     );
   }

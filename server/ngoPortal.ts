@@ -28,8 +28,8 @@ import {
   stageUpload,
   streamStoredObject,
 } from './institutionDocuments.js';
-import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail } from './registrationPdf.js';
+import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
+import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail } from './registrationPdf.js';
 
 export interface NgoDbClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
@@ -182,6 +182,67 @@ const otrRegisterSchema = z.object({
   declarationAccepted: z.literal(true, { error: 'Please accept the declaration to register.' }),
   examCode: z.string().trim().max(40).optional().default(''),
   programTitle: z.string().trim().max(160).optional().default(''),
+}).strict();
+
+const SCHOLARSHIP_CLASSES = ['Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'] as const;
+
+const scholarshipOtrStartSchema = z.object({
+  fullName: z.string().trim().min(2, 'Candidate full name is required.').max(160),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date of birth.'),
+  gender: z.enum(['Male', 'Female', 'Other']),
+  email: z.string().trim().email('A valid email address is required.').max(254),
+  mobile: z.string().trim().regex(/^[0-9+\-\s]{10,20}$/, 'Enter a valid 10-digit mobile number.'),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+}).strict();
+
+const scholarshipOtrVerifySchema = z.object({
+  otpId: z.string().uuid('Invalid OTP session.'),
+  otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.'),
+}).strict();
+
+const scholarshipLoginSchema = z.object({
+  identifier: z.string().trim().min(3, 'Enter your Registration Number or Email ID.').max(254),
+  password: z.string().min(1, 'Enter your password.').max(128),
+}).strict();
+
+const scholarshipApplySchema = z.object({
+  registrationNumber: z.string().trim().min(4).max(60),
+  candidateName: z.string().trim().min(2).max(160),
+  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  gender: z.enum(['Male', 'Female', 'Other']),
+  category: z.enum(['General', 'OBC', 'OBC-NCL', 'SC', 'ST', 'EWS', 'Gen-EWS']),
+  nationality: z.string().trim().min(2).max(60).default('Indian'),
+  aadhaarNumber: z.string().trim().max(20).optional().default(''),
+  email: z.string().trim().email().max(254),
+  mobile: z.string().trim().regex(/^[0-9+\-\s]{10,20}$/),
+  fatherName: z.string().trim().min(2, 'Father name is required.').max(120),
+  motherName: z.string().trim().min(2, 'Mother name is required.').max(120),
+  parentOccupation: z.string().trim().min(2).max(120),
+  annualIncome: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(5).max(400),
+  state: z.string().trim().min(2).max(80),
+  district: z.string().trim().min(2).max(80),
+  city: z.string().trim().min(2).max(80),
+  pinCode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code.'),
+  currentClass: z.string().trim().min(1).max(40),
+  schoolName: z.string().trim().min(2).max(180),
+  schoolType: z.enum(['Government', 'Private', 'Other']),
+  lastPassingYear: z.string().trim().min(4).max(10),
+  selectedClasses: z.array(z.enum(SCHOLARSHIP_CLASSES)).min(1, 'Select at least one class (Class 3 to Class 10) in Scholarship Scheme.'),
+  testType: z.enum(['Online (CBT)', 'Offline (OMR)']),
+  examCentreFirst: z.string().trim().min(2).max(120),
+  examCentreSecond: z.string().trim().min(2).max(120),
+  examMedium: z.string().trim().min(2).max(60),
+  documents: z.object({
+    photograph: z.string().trim().max(200).optional().default(''),
+    signature: z.string().trim().max(200).optional().default(''),
+    incomeCertificate: z.string().trim().max(200).optional().default(''),
+    lastMarksheet: z.string().trim().max(200).optional().default(''),
+    categoryCertificate: z.string().trim().max(200).optional().default(''),
+  }).optional().default({ photograph: '', signature: '', incomeCertificate: '', lastMarksheet: '', categoryCertificate: '' }),
+  paymentMethod: z.enum(['UPI', 'Card', 'NetBanking']).default('UPI'),
+  utrNumber: z.string().trim().min(6, 'Enter a valid 12-digit UPI UTR / Transaction ID.').max(40),
+  declarationAccepted: z.literal(true, { error: 'Please accept the declaration.' }),
 }).strict();
 
 const studentProfileUpdateSchema = z.object({
@@ -631,6 +692,30 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           response.status(409).json({ error: 'This UPI Transaction ID / UTR has already been used for another form payment.' });
           return;
         }
+        if (feeBreakdown.platformFeePaise > 0) {
+          await client.query(
+            `INSERT INTO eltnoy_platform_wallet_entries
+             (id, institute_id, source_type, application_id, application_code, exam_or_scheme, candidate_name,
+              gross_fee_paise, commission_bps, commission_paise, exam_conduct_fee_paise,
+              total_eltnoy_credit_paise, client_net_paise, payment_reference, description)
+             VALUES ($1, $2, 'exam_form', $3, $4, $5, $6, $7, $8, $9, 0, $9, $10, $11, $12)
+             ON CONFLICT (payment_reference) DO NOTHING`,
+            [
+              randomUUID(),
+              institute.instituteId,
+              String(inserted.id),
+              String(inserted.application_number),
+              examCode,
+              input.candidateName,
+              feeBreakdown.totalPayablePaise,
+              feeBreakdown.platformFeeBps,
+              feeBreakdown.platformFeePaise,
+              feeBreakdown.baseFeePaise,
+              `ELTNOY-EXAM-${normalizedUtr}`,
+              `Platform fee (${feeBreakdown.platformFeePercent}%) on direct exam form ${examCode} (${String(inserted.application_number)})`,
+            ],
+          );
+        }
       }
 
       committedRow = inserted;
@@ -862,6 +947,471 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         emailDelivery: emailResult.status,
       },
       message: `OTR registration successful! Your Registration Number is ${registrationNumber}. Use this Registration Number and your password to login and select your Test Category, Exam Center, and Paper Language.`,
+    });
+  }));
+
+  // =========================================================================
+  // 1B. DEDICATED NGO SCHOLARSHIP PORTAL APIs (OTR + Email OTP + Login + ₹400 Split)
+  // =========================================================================
+
+  router.post('/public/sites/:username/scholarship-otr/start', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = scholarshipOtrStartSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid registration details.' });
+      return;
+    }
+    const d = parsed.data;
+    const emailLower = d.email.toLowerCase();
+    const existing = await database.query(
+      `SELECT login_id FROM users WHERE lower(contact_email) = $1 AND role = 'candidate' LIMIT 1`,
+      [emailLower],
+    );
+    if (existing.rows[0]) {
+      response.status(409).json({
+        error: `This email is already registered with OTR Registration Number ${String(existing.rows[0].login_id)}. Please use Registered Candidate Login.`,
+      });
+      return;
+    }
+
+    const otpId = randomUUID();
+    const otpCode = String(randomInt(100000, 1_000_000));
+    const otpHash = createHash('sha256').update(`${otpId}:${otpCode}`).digest('hex');
+    const passwordHash = await bcrypt.hash(d.password, 12);
+    const mobileClean = d.mobile.replace(/[^0-9+]/g, '').slice(0, 20);
+    const pendingPayload = {
+      fullName: d.fullName,
+      dateOfBirth: d.dateOfBirth,
+      gender: d.gender,
+      email: emailLower,
+      mobile: mobileClean,
+      passwordHash,
+    };
+
+    await database.query(
+      `INSERT INTO ngo_scholarship_email_otps (id, institute_id, email, otp_hash, payload_json, expires_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, now() + interval '10 minutes')`,
+      [otpId, institute.instituteId, emailLower, otpHash, JSON.stringify(pendingPayload)],
+    );
+
+    const emailResult = await sendScholarshipOtpEmail({
+      email: emailLower,
+      studentName: d.fullName,
+      otpCode,
+      organizationName: institute.instituteName,
+    }).catch(() => ({ status: 'failed' as const }));
+
+    response.status(201).json({
+      otpId,
+      email: emailLower,
+      emailDelivery: emailResult.status,
+      expiresInSeconds: 600,
+      message: emailResult.status === 'sent'
+        ? `A 6-digit OTP has been sent to ${emailLower}.`
+        : 'OTP generated. If you do not receive the email within a minute, click Resend OTP.',
+    });
+  }));
+
+  router.post('/public/sites/:username/scholarship-otr/verify', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = scholarshipOtrVerifySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid OTP input.' });
+      return;
+    }
+    const { otpId, otpCode } = parsed.data;
+    const expectedHash = createHash('sha256').update(`${otpId}:${otpCode}`).digest('hex');
+
+    const client = await database.connect();
+    let registrationNumber = '';
+    let userId = '';
+    let pending: Record<string, string> = {};
+    try {
+      await client.query('BEGIN');
+      const otpRes = await client.query(
+        `SELECT id, institute_id, email, otp_hash, payload_json, attempts, expires_at, verified_at
+           FROM ngo_scholarship_email_otps
+          WHERE id = $1 AND institute_id = $2
+          FOR UPDATE`,
+        [otpId, institute.instituteId],
+      );
+      const row = otpRes.rows[0];
+      if (!row) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'OTP session not found. Please start registration again.' });
+        return;
+      }
+      if (row.verified_at) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'This OTP has already been verified. Please login with your Registration Number.' });
+        return;
+      }
+      if (new Date(String(row.expires_at)).getTime() <= Date.now()) {
+        await client.query('ROLLBACK');
+        response.status(410).json({ error: 'This OTP has expired. Please click Resend OTP.' });
+        return;
+      }
+      if (Number(row.attempts ?? 0) >= 5) {
+        await client.query('ROLLBACK');
+        response.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new OTP.' });
+        return;
+      }
+      if (String(row.otp_hash) !== expectedHash) {
+        await client.query('UPDATE ngo_scholarship_email_otps SET attempts = attempts + 1 WHERE id = $1', [otpId]);
+        await client.query('COMMIT');
+        response.status(400).json({ error: 'Incorrect 6-digit OTP. Please check your email and try again.' });
+        return;
+      }
+
+      pending = (row.payload_json && typeof row.payload_json === 'object' ? row.payload_json : {}) as Record<string, string>;
+      const emailLower = String(row.email).toLowerCase();
+      const existing = await client.query(
+        `SELECT login_id FROM users WHERE lower(contact_email) = $1 AND role = 'candidate' LIMIT 1`,
+        [emailLower],
+      );
+      if (existing.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: `An OTR account (${String(existing.rows[0].login_id)}) already exists for this email. Please login.`,
+        });
+        return;
+      }
+
+      userId = randomUUID();
+      let created = false;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const candidateRegNo = generateUniqueCode('OTR');
+        const ins = await client.query(
+          `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, account_status)
+           VALUES ($1, $2, $3, 'candidate', $4, $5, 'approved')
+           ON CONFLICT (login_id) DO NOTHING
+           RETURNING id, login_id`,
+          [userId, candidateRegNo, pending.fullName || 'Student', pending.passwordHash, emailLower],
+        );
+        if (ins.rows[0]) {
+          registrationNumber = String(ins.rows[0].login_id);
+          created = true;
+          break;
+        }
+      }
+      if (!created) {
+        await client.query('ROLLBACK');
+        response.status(500).json({ error: 'Could not allocate Registration Number. Please try again.' });
+        return;
+      }
+
+      await client.query(
+        `INSERT INTO student_profiles
+         (user_id, student_code, institute_id, date_of_birth, gender, mobile, profile_completion_pct)
+         VALUES ($1, $2, $3, $4, $5, $6, 25)`,
+        [userId, registrationNumber, institute.instituteId, pending.dateOfBirth || null, pending.gender || '', pending.mobile || ''],
+      );
+      await client.query('UPDATE ngo_scholarship_email_otps SET verified_at = now() WHERE id = $1', [otpId]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    const emailResult = await sendOtrRegistrationEmail({
+      registrationNumber,
+      studentName: pending.fullName || 'Student',
+      email: pending.email || '',
+      organizationName: institute.instituteName,
+    }).catch(() => ({ status: 'failed' as const }));
+
+    response.status(201).json({
+      registration: {
+        userId,
+        registrationNumber,
+        fullName: pending.fullName || 'Student',
+        dateOfBirth: pending.dateOfBirth || '',
+        gender: pending.gender || '',
+        email: pending.email || '',
+        mobile: pending.mobile || '',
+        organizationName: institute.instituteName,
+        emailDelivery: emailResult.status,
+      },
+      message: `Email verified! Your OTR Registration Number is ${registrationNumber}.`,
+    });
+  }));
+
+  router.post('/public/sites/:username/scholarship-login', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = scholarshipLoginSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter your credentials.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.trim();
+    const { rows } = await database.query(
+      `SELECT u.id, u.login_id, u.display_name, u.contact_email, u.password_hash, u.account_status,
+              sp.student_code, sp.date_of_birth, sp.gender, sp.mobile, sp.father_name, sp.mother_name,
+              sp.category, sp.address, sp.state, sp.district, sp.city, sp.pin_code, sp.class_or_course, sp.institution_name
+         FROM users u
+         LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'candidate'
+          AND (upper(u.login_id) = upper($1) OR lower(u.contact_email) = lower($1))
+        LIMIT 1`,
+      [identifier],
+    );
+    const u = rows[0];
+    if (!u || !(await bcrypt.compare(parsed.data.password, String(u.password_hash)))) {
+      response.status(401).json({ error: 'Invalid Registration Number / Email or Password.' });
+      return;
+    }
+    if (String(u.account_status) !== 'approved') {
+      response.status(403).json({ error: 'This candidate account is not active.' });
+      return;
+    }
+
+    const appsRes = await database.query(
+      `SELECT id, application_code, sub_category, status, fee_paise, utr_number, form_data, created_at
+         FROM ngo_program_applications
+        WHERE institute_id = $1 AND program_type = 'scholarship'
+          AND (user_id = $2 OR lower(applicant_email) = lower($3))
+        ORDER BY created_at DESC
+        LIMIT 20`,
+      [institute.instituteId, u.id, String(u.contact_email || '')],
+    );
+
+    response.json({
+      candidate: {
+        userId: String(u.id),
+        registrationNumber: String(u.student_code || u.login_id),
+        fullName: String(u.display_name),
+        email: String(u.contact_email || ''),
+        mobile: String(u.mobile || ''),
+        dateOfBirth: u.date_of_birth ? String(u.date_of_birth).slice(0, 10) : '',
+        gender: String(u.gender || ''),
+        fatherName: String(u.father_name || ''),
+        motherName: String(u.mother_name || ''),
+        category: String(u.category || ''),
+        address: String(u.address || ''),
+        state: String(u.state || ''),
+        district: String(u.district || ''),
+        city: String(u.city || ''),
+        pinCode: String(u.pin_code || ''),
+        currentClass: String(u.class_or_course || ''),
+        schoolName: String(u.institution_name || ''),
+      },
+      applications: appsRes.rows.map((a) => ({
+        id: String(a.id),
+        applicationCode: String(a.application_code),
+        subCategory: String(a.sub_category || ''),
+        status: String(a.status),
+        feePaise: Number(a.fee_paise ?? 0),
+        utrNumber: a.utr_number ? String(a.utr_number) : null,
+        formData: a.form_data,
+        createdAt: a.created_at,
+      })),
+    });
+  }));
+
+  router.post('/public/sites/:username/scholarship-apply', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = scholarshipApplySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid scholarship application details.' });
+      return;
+    }
+    const d = parsed.data;
+    if (!isValidUtr(d.utrNumber)) {
+      response.status(400).json({ error: 'Enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
+      return;
+    }
+    const normalizedUtr = normalizeUtr(d.utrNumber);
+    const split = calculateNgoScholarshipFeeSplit(NGO_SCHOLARSHIP_FORM_FEE_PAISE);
+    const emailLower = d.email.toLowerCase();
+    const aadhaarDigits = (d.aadhaarNumber || '').replace(/[^0-9]/g, '');
+    const aadhaarLast4 = aadhaarDigits.length === 12 ? aadhaarDigits.slice(-4) : '';
+    const aadhaarHash = aadhaarDigits.length === 12 ? createHash('sha256').update(aadhaarDigits).digest('hex') : '';
+
+    const client = await database.connect();
+    let insertedApp: Record<string, unknown> | undefined;
+    try {
+      await client.query('BEGIN');
+      const userRes = await client.query(
+        `SELECT id FROM users WHERE role = 'candidate' AND (upper(login_id) = upper($1) OR lower(contact_email) = $2) LIMIT 1`,
+        [d.registrationNumber, emailLower],
+      );
+      const candidateUserId = userRes.rows[0] ? String(userRes.rows[0].id) : null;
+
+      const appId = randomUUID();
+      const applicationCode = generateUniqueCode('SCH');
+      const schemeSummary = d.selectedClasses.join(', ');
+      const formData = {
+        registrationNumber: d.registrationNumber,
+        candidateName: d.candidateName,
+        dateOfBirth: d.dateOfBirth,
+        gender: d.gender,
+        category: d.category,
+        nationality: d.nationality,
+        aadhaarLast4,
+        email: emailLower,
+        mobile: d.mobile,
+        fatherName: d.fatherName,
+        motherName: d.motherName,
+        parentOccupation: d.parentOccupation,
+        annualIncome: d.annualIncome,
+        address: d.address,
+        state: d.state,
+        district: d.district,
+        city: d.city,
+        pinCode: d.pinCode,
+        currentClass: d.currentClass,
+        schoolName: d.schoolName,
+        schoolType: d.schoolType,
+        lastPassingYear: d.lastPassingYear,
+        selectedClasses: d.selectedClasses,
+        testType: d.testType,
+        examCentreFirst: d.examCentreFirst,
+        examCentreSecond: d.examCentreSecond,
+        examMedium: d.examMedium,
+        documents: d.documents,
+        paymentMethod: d.paymentMethod,
+        utrNumber: normalizedUtr,
+        feeSplit: split,
+        submissionMode: 'ngo_scholarship_portal',
+      };
+
+      // 1. Credit Client / NGO Wallet with Net Share (₹272 on ₹400) — UNIQUE payment_reference blocks UTR reuse
+      const clientPaymentRef = `SCH-UPI-${normalizedUtr}`;
+      const clientWalletRes = await client.query(
+        `INSERT INTO institute_wallet_entries
+         (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
+         VALUES ($1, $2, 'credit', $3, $4, $5, NULL)
+         ON CONFLICT (payment_reference) DO NOTHING
+         RETURNING id`,
+        [
+          randomUUID(),
+          institute.instituteId,
+          split.clientNetPaise,
+          `Scholarship form net share (${applicationCode} · ${schemeSummary} · Gross ${formatInrFromPaise(split.grossFeePaise)} - ELTNOY ${formatInrFromPaise(split.totalEltnoyFeePaise)} · UTR ${normalizedUtr})`.slice(0, 295),
+          clientPaymentRef,
+        ],
+      );
+      if (!clientWalletRes.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been used for another payment.' });
+        return;
+      }
+
+      // 2. Credit ELTNOY Platform Wallet (Super Admin) with 7% commission (₹28) + ₹100 Exam Conduct = ₹128
+      const eltnoyPaymentRef = `ELTNOY-SCH-${normalizedUtr}`;
+      const eltnoyWalletRes = await client.query(
+        `INSERT INTO eltnoy_platform_wallet_entries
+         (id, institute_id, source_type, application_id, application_code, exam_or_scheme, candidate_name,
+          gross_fee_paise, commission_bps, commission_paise, exam_conduct_fee_paise,
+          total_eltnoy_credit_paise, client_net_paise, payment_reference, description)
+         VALUES ($1, $2, 'ngo_scholarship_form', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         ON CONFLICT (payment_reference) DO NOTHING
+         RETURNING id`,
+        [
+          randomUUID(),
+          institute.instituteId,
+          appId,
+          applicationCode,
+          `Scholarship (${schemeSummary})`.slice(0, 140),
+          d.candidateName,
+          split.grossFeePaise,
+          split.commissionBps,
+          split.commissionPaise,
+          split.examConductFeePaise,
+          split.totalEltnoyFeePaise,
+          split.clientNetPaise,
+          eltnoyPaymentRef,
+          `7% Commission (${formatInrFromPaise(split.commissionPaise)}) + Exam Conduct (${formatInrFromPaise(split.examConductFeePaise)}) on ${formatInrFromPaise(split.grossFeePaise)} NGO Scholarship Form (${applicationCode} · UTR ${normalizedUtr})`,
+        ],
+      );
+      if (!eltnoyWalletRes.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been recorded.' });
+        return;
+      }
+
+      // 3. Persist the scholarship application
+      const appRes = await client.query(
+        `INSERT INTO ngo_program_applications
+         (id, application_code, institute_id, user_id, program_type, sub_category,
+          applicant_name, applicant_email, applicant_mobile, form_data, fee_paise, utr_number)
+         VALUES ($1, $2, $3, $4, 'scholarship', $5, $6, $7, $8, $9::jsonb, $10, $11)
+         RETURNING id, application_code, sub_category, status, fee_paise, utr_number, created_at`,
+        [
+          appId,
+          applicationCode,
+          institute.instituteId,
+          candidateUserId,
+          schemeSummary.slice(0, 80),
+          d.candidateName,
+          emailLower,
+          d.mobile,
+          JSON.stringify(formData),
+          split.grossFeePaise,
+          normalizedUtr,
+        ],
+      );
+      insertedApp = appRes.rows[0];
+
+      // 4. Sync OTR student profile with the newly submitted details
+      if (candidateUserId) {
+        await client.query(
+          `UPDATE student_profiles
+              SET father_name = $2, mother_name = $3, category = $4, address = $5, state = $6,
+                  district = $7, city = $8, pin_code = $9, class_or_course = $10, institution_name = $11,
+                  aadhaar_last4 = COALESCE(NULLIF($12, ''), aadhaar_last4),
+                  aadhaar_hash = COALESCE(NULLIF($13, ''), aadhaar_hash),
+                  profile_completion_pct = 100, updated_at = now()
+            WHERE user_id = $1`,
+          [
+            candidateUserId, d.fatherName, d.motherName, d.category, d.address, d.state,
+            d.district, d.city, d.pinCode, d.currentClass, d.schoolName, aadhaarLast4, aadhaarHash,
+          ],
+        );
+      }
+
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    response.status(201).json({
+      application: {
+        id: String(insertedApp!.id),
+        applicationCode: String(insertedApp!.application_code),
+        subCategory: String(insertedApp!.sub_category),
+        selectedClasses: d.selectedClasses,
+        examMedium: d.examMedium,
+        testType: d.testType,
+        examCentreFirst: d.examCentreFirst,
+        status: String(insertedApp!.status),
+        feePaise: Number(insertedApp!.fee_paise),
+        utrNumber: String(insertedApp!.utr_number),
+        feeSplit: split,
+        createdAt: insertedApp!.created_at,
+      },
+      message: `Scholarship application ${String(insertedApp!.application_code)} submitted and ₹400 payment recorded!`,
     });
   }));
 

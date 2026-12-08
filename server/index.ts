@@ -2908,6 +2908,30 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
         response.status(409).json({ error: 'This UPI Transaction ID / UTR has already been used for another form payment.' });
         return;
       }
+      if (feeBreakdown.platformFeePaise > 0) {
+        await client.query(
+          `INSERT INTO eltnoy_platform_wallet_entries
+           (id, institute_id, source_type, application_id, application_code, exam_or_scheme, candidate_name,
+            gross_fee_paise, commission_bps, commission_paise, exam_conduct_fee_paise,
+            total_eltnoy_credit_paise, client_net_paise, payment_reference, description)
+           VALUES ($1, $2, 'exam_form', $3, $4, $5, $6, $7, $8, $9, 0, $9, $10, $11, $12)
+           ON CONFLICT (payment_reference) DO NOTHING`,
+          [
+            randomUUID(),
+            owningInstituteId,
+            String(rows[0].id),
+            String(rows[0].application_number),
+            examCode,
+            input.candidateName,
+            feeBreakdown.totalPayablePaise,
+            feeBreakdown.platformFeeBps,
+            feeBreakdown.platformFeePaise,
+            feeBreakdown.baseFeePaise,
+            `ELTNOY-APP-${normalizeUtr(rawUtr)}`,
+            `Platform fee (${feeBreakdown.platformFeePercent}%) on exam application ${examCode} (${String(rows[0].application_number)})`,
+          ],
+        );
+      }
     }
 
     committedRow = rows[0];

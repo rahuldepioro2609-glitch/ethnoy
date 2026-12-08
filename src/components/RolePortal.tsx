@@ -85,6 +85,7 @@ import { WebsiteQueue } from './admin/WebsiteQueue';
 import { SubscriptionPaymentsQueue } from './admin/SubscriptionPaymentsQueue';
 import { RegistrationReviewPanel } from './admin/RegistrationReviewPanel';
 import { SuperAdminInstituteHubPanel } from './admin/SuperAdminInstituteHubPanel';
+import { SuperAdminEltnoyWalletPanel } from './admin/SuperAdminEltnoyWalletPanel';
 import type { SubscriptionStatus } from '../utils/subscription';
 import { NotificationBell } from './NotificationBell';
 import { SettingsSupportSection } from './workspace/settings/SettingsSupportSection';
@@ -674,7 +675,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'institute-hub' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'institute-hub' | 'eltnoy-wallet' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -1355,6 +1356,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     ? [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'institute-hub', label: 'Institutes 360° Hub', icon: Building2 },
+      { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
       { id: 'institutes', label: 'Institute approvals', icon: Building2 },
       { id: 'institute-wallet', label: 'Institute wallet', icon: Wallet },
       { id: 'subscription-payments', label: 'Subscription & Payments', icon: CreditCard },
@@ -2354,6 +2356,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && user.isSuperAdmin && tab === 'subscription-payments' && <SubscriptionPaymentsQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'website-management' && <WebsiteQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'institute-hub' && <SuperAdminInstituteHubPanel user={user} onDataChanged={() => void refresh()} />}
+        {user.role === 'official' && user.isSuperAdmin && tab === 'eltnoy-wallet' && <SuperAdminEltnoyWalletPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'profile-requests' && <ProfileRequestQueue />}
             {user.role === 'official' && tab === 'notices' && (
               <section className="space-y-5">
@@ -2893,6 +2896,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <div className="mt-4 grid grid-cols-2 gap-2">
                       {[
                         { label: 'Institutes 360° Hub', tab: 'institute-hub', icon: Building2 },
+                        { label: 'ELTNOY Wallet', tab: 'eltnoy-wallet', icon: Wallet },
                         { label: 'Review Institute Approvals', tab: 'institutes', icon: ShieldCheck },
                         { label: 'Subscription Payments', tab: 'subscription-payments', icon: CreditCard },
                         { label: 'Website Management', tab: 'website-management', icon: Globe },

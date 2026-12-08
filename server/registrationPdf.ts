@@ -419,3 +419,86 @@ export async function sendOtrRegistrationEmail(
     return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
   }
 }
+
+export interface ScholarshipOtpEmailPayload {
+  email: string;
+  studentName: string;
+  otpCode: string;
+  organizationName: string;
+}
+
+/**
+ * Emails a 6-digit OTP verification code during NGO Scholarship OTR registration.
+ */
+export async function sendScholarshipOtpEmail(
+  payload: ScholarshipOtpEmailPayload,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<EmailPdfResult> {
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const companyName = DEFAULT_COMPANY_NAME;
+  const safeName = payload.studentName.replace(/[<>&]/g, '');
+  const safeOrg = payload.organizationName.replace(/[<>&]/g, '');
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    'Idempotency-Key': `sch-otp-${Date.now()}-${payload.otpCode}`,
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.email],
+    subject: `${safeOrg} — Email Verification OTP (${payload.otpCode})`,
+    text: [
+      `Dear ${payload.studentName},`,
+      '',
+      `Your 6-digit Email Verification OTP for ${payload.organizationName} Scholarship Examination Portal (OTR) is: ${payload.otpCode}`,
+      '',
+      'This OTP is valid for 10 minutes. Do not share it with anyone.',
+      '',
+      `— ${companyName}`,
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#29195c;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${safeOrg}</div>
+        <div style="font-size:12px;color:#d8ccf8;margin-top:2px;">Scholarship Examination Portal · Email OTP Verification</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Use the 6-digit verification code below to complete your One Time Registration (OTR):</p>
+        <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:14px 16px;margin:16px 0;text-align:center;">
+          <div style="font-size:11px;text-transform:uppercase;color:#5b21b6;font-weight:700;">Email Verification OTP</div>
+          <div style="font-size:28px;letter-spacing:8px;font-family:monospace;font-weight:900;color:#1e1b4b;margin-top:6px;">${payload.otpCode}</div>
+        </div>
+        <p style="font-size:12px;color:#475569;">This OTP expires in 10 minutes. Powered by ${companyName}.</p>
+      </div>
+    </div>`,
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) {
+        return { status: 'sent' };
+      }
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}

@@ -526,6 +526,10 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/public/sites/:username/apply-exam', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/apply-form', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/otr-register', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/scholarship-otr/start', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/scholarship-otr/verify', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/scholarship-login', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/scholarship-apply', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   // Verified institutes strip on public homepage + public subscription package catalog for Institute registration.
   entry('GET', '/api/public/homepage-institutes', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/public/subscription-packages', 'public_content', Object.freeze({
@@ -897,6 +901,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('GET', '/api/admin/institutes-hub'),
   superAdmin('GET', '/api/admin/institutes/:id/hub'),
   superAdmin('POST', '/api/admin/ngo-donations/:id/decision'),
+  superAdmin('GET', '/api/admin/eltnoy-wallet'),
   superAdmin('POST', '/api/admin/institutes/:id/credits'),
   superAdmin('PATCH', '/api/admin/institute-withdrawals/:id'),
   superAdmin('GET', '/api/admin/feedback'),

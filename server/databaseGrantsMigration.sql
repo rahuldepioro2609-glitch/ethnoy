@@ -282,6 +282,8 @@ BEGIN
     ('ngo_certificates',                   'SELECT, INSERT',         NULL),
     ('ngo_notifications',                  'SELECT, INSERT',         ARRAY['is_read']),
     ('ngo_donations',                      'SELECT, INSERT',         ARRAY['status', 'wallet_entry_id', 'verified_by', 'verified_at', 'review_notes', 'updated_at']),
+    ('ngo_scholarship_email_otps',         'SELECT, INSERT',         ARRAY['attempts', 'verified_at']),
+    ('eltnoy_platform_wallet_entries',     'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
