@@ -89,6 +89,7 @@ import { createInstituteSettingsRouter } from './instituteSettings.js';
 import { createInstituteProfileRouter } from './instituteProfile.js';
 import { createInstituteWebsiteRouter } from './instituteWebsite.js';
 import { createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
+import { createRegistrationReviewRouter } from './registrationReview.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
@@ -1970,6 +1971,19 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     registrationNumber: z.string().trim().min(3).max(100),
     registeredAddress: z.string().trim().min(10).max(500),
     website: z.string().trim().max(200).optional().or(z.literal('')),
+    contactName: z.string().trim().max(120).optional().or(z.literal('')),
+    designation: z.string().trim().max(100).optional().or(z.literal('')),
+    registrationAuthority: z.string().trim().max(160).optional().or(z.literal('')),
+    registrationDate: z.string().trim().max(30).optional().or(z.literal('')),
+    establishmentYear: z.string().trim().max(10).optional().or(z.literal('')),
+    panNumber: z.string().trim().max(20).optional().or(z.literal('')),
+    gstNumber: z.string().trim().max(25).optional().or(z.literal('')),
+    alternateMobile: z.string().trim().max(20).optional().or(z.literal('')),
+    alternateEmail: z.string().trim().max(254).optional().or(z.literal('')),
+    state: z.string().trim().max(80).optional().or(z.literal('')),
+    district: z.string().trim().max(80).optional().or(z.literal('')),
+    city: z.string().trim().max(80).optional().or(z.literal('')),
+    pinCode: z.string().trim().max(12).optional().or(z.literal('')),
     organizationTypeCode: z.enum(ORG_TYPE_CODES).default('ET-001'),
     websiteUsername: z.string().trim().max(40).optional().or(z.literal('')),
     templateFamily: z.enum(TEMPLATE_FAMILIES).default('premium_modern'),
@@ -2006,7 +2020,12 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
   let createdInstitutionId: string | undefined;
   let generatedInstituteCode: string | null = null;
   let reservedWebsite: { username: string; primaryDomain: string } | null = null;
-  const { loginId, name, password, contactEmail, registrationNumber, registeredAddress, website, organizationTypeCode, websiteUsername, templateFamily, about } = parsed.data;
+  const {
+    loginId, name, password, contactEmail, registrationNumber, registeredAddress, website,
+    contactName, designation, registrationAuthority, registrationDate, establishmentYear,
+    panNumber, gstNumber, alternateMobile, alternateEmail, state, district, city, pinCode,
+    organizationTypeCode, websiteUsername, templateFamily, about,
+  } = parsed.data;
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   let issue: Awaited<ReturnType<typeof issueSubmissionCapability>> | undefined;
@@ -2042,6 +2061,59 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
         about: about || '',
       });
     }
+    // Persist Owner / Authorized Person & structured location details in institute_identity_profiles
+    await client.query(
+      `INSERT INTO institute_identity_profiles
+       (institution_id, institute_type, recognition_authority, registration_date,
+        authorized_person_name, authorized_person_designation, authorized_person_email,
+        authorized_person_phone, official_phone, state, district, pin_code)
+       VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), $7, $8, $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''))
+       ON CONFLICT (institution_id) DO UPDATE SET
+         institute_type = EXCLUDED.institute_type,
+         recognition_authority = COALESCE(EXCLUDED.recognition_authority, institute_identity_profiles.recognition_authority),
+         registration_date = COALESCE(EXCLUDED.registration_date, institute_identity_profiles.registration_date),
+         authorized_person_name = COALESCE(EXCLUDED.authorized_person_name, institute_identity_profiles.authorized_person_name),
+         authorized_person_designation = COALESCE(EXCLUDED.authorized_person_designation, institute_identity_profiles.authorized_person_designation),
+         authorized_person_email = COALESCE(EXCLUDED.authorized_person_email, institute_identity_profiles.authorized_person_email),
+         authorized_person_phone = COALESCE(EXCLUDED.authorized_person_phone, institute_identity_profiles.authorized_person_phone),
+         official_phone = COALESCE(EXCLUDED.official_phone, institute_identity_profiles.official_phone),
+         state = COALESCE(EXCLUDED.state, institute_identity_profiles.state),
+         district = COALESCE(EXCLUDED.district, institute_identity_profiles.district),
+         pin_code = COALESCE(EXCLUDED.pin_code, institute_identity_profiles.pin_code),
+         updated_at = now()`,
+      [
+        institutionId,
+        organizationTypeCode,
+        registrationAuthority || '',
+        registrationDate || '',
+        contactName || '',
+        designation || '',
+        contactEmail.toLowerCase(),
+        contactMobile,
+        state || '',
+        district || '',
+        pinCode || '',
+      ],
+    );
+    await client.query(
+      `INSERT INTO institute_registration_reviews
+       (institution_id, pan_number, gst_number, establishment_year, city, alternate_mobile, alternate_email, review_status)
+       VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), 'pending_verification')
+       ON CONFLICT (institution_id) DO NOTHING`,
+      [institutionId, (panNumber || '').toUpperCase(), (gstNumber || '').toUpperCase(), establishmentYear || '', city || '', alternateMobile || '', alternateEmail || ''],
+    );
+    await client.query(
+      `INSERT INTO institute_registration_activity
+       (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
+       VALUES ($1, $2, 'registration_submitted', $3, $4::jsonb, $2, 'center', $5)`,
+      [
+        randomUUID(),
+        institutionId,
+        `Registration submitted for ${name} (${generatedInstituteCode})`,
+        JSON.stringify({ organizationTypeCode, instituteCode: generatedInstituteCode, websiteUsername: reservedWebsite?.username ?? null }),
+        name,
+      ],
+    );
     const cycleId = await createSubmissionCycle(client, {
       institutionId,
       submissionVersion: 1,
@@ -2055,10 +2127,22 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
     );
     // Subscription payment submitted during registration stays pending_verification until Super Admin verifies it.
     if (parsed.data.subscriptionPayment) {
-      await recordRegistrationSubscriptionPayment(client, {
+      const payResult = await recordRegistrationSubscriptionPayment(client, {
         instituteId: institutionId,
         ...parsed.data.subscriptionPayment,
       });
+      await client.query(
+        `INSERT INTO institute_registration_activity
+         (id, institution_id, action, summary, details, actor_id, actor_role, actor_name)
+         VALUES ($1, $2, 'payment_submitted', $3, $4::jsonb, $2, 'center', $5)`,
+        [
+          randomUUID(),
+          institutionId,
+          `Registration payment submitted (${payResult.paymentReference}, UTR ${parsed.data.subscriptionPayment.utrNumber})`,
+          JSON.stringify({ paymentReference: payResult.paymentReference, utrNumber: parsed.data.subscriptionPayment.utrNumber, amountPaidInr: parsed.data.subscriptionPayment.amountPaidInr }),
+          name,
+        ],
+      );
     }
     createdInstitutionId = institutionId;
     await client.query('COMMIT');
@@ -3300,6 +3384,8 @@ app.use('/api', createInstituteProfileRouter());
 app.use('/api', createInstituteWebsiteRouter());
 // Subscription & Payments: package pricing, UPI proof submission, Super Admin manual verification.
 app.use('/api', createInstituteSubscriptionRouter());
+// Registration Review & Document/Payment Verification (Super Admin + Institute status).
+app.use('/api', createRegistrationReviewRouter());
 // Single-use Form-Fee Coupons (separate from Institute Subscriptions): cash / offline Paytm -> fee NIL.
 app.use('/api', createFormFeeCouponsRouter());
 if (existsSync(builtClient)) {

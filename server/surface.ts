@@ -765,11 +765,15 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/training/enrollments'),
   institution('POST', '/api/center/training/enrollments/:id/certificate'),
 
+  // Institution registration status (Institute Dashboard).
+  institution('GET', '/api/center/registration-status'),
+
   // Institution submission capability flow (Institution surface; no portal session).
   capability('POST', '/api/institution-document-submission/reissue'),
   capability('GET', '/api/institution-document-submission/status'),
   capability('GET', '/api/institution-document-submission/documents'),
   capability('POST', '/api/institution-document-submission/documents'),
+  capability('POST', '/api/institution-document-submission/payment-receipt'),
   capability('PUT', '/api/institution-document-submission/documents/:documentId/versions'),
   capability('POST', '/api/institution-document-submission/revoke'),
 
@@ -790,6 +794,13 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   official('PATCH', '/api/admin/exams/:id'),
   official('GET', '/api/admin/institutes'),
   official('PATCH', '/api/admin/institutes/:id'),
+  // Institute Registration Review & Document/Payment Verification: Super Admin only.
+  superAdmin('GET', '/api/admin/registrations'),
+  superAdmin('GET', '/api/admin/registrations/:instituteId'),
+  superAdmin('POST', '/api/admin/registrations/:instituteId/documents/:versionId/decision'),
+  superAdmin('POST', '/api/admin/registrations/:instituteId/approve'),
+  superAdmin('POST', '/api/admin/registrations/:instituteId/reject'),
+  superAdmin('POST', '/api/admin/registrations/:instituteId/request-changes'),
   official('GET', '/api/admin/institute-management'),
   official('PATCH', '/api/admin/institute-forms/:id'),
   // Institute profile update requests: Super Admin only (replaces the Official-wide profile-change route).

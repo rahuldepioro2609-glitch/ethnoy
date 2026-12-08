@@ -636,15 +636,17 @@ function appendUploadVersion(
 
       const versionId = randomUUID();
       const storageKey = randomUUID();
+      const rawFilename = typeof request.query.filename === 'string' ? request.query.filename : '';
+      const safeFilename = rawFilename ? rawFilename.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 160) : null;
       finalPath = await finalizeStagedFile(staged.quarantinePath, storageKey);
       await client.query(
         `INSERT INTO institution_document_versions
          (id, document_id, institution_id, category, version_number, storage_key,
-          detected_media_type, file_size_bytes, content_sha256, uploaded_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          detected_media_type, file_size_bytes, content_sha256, uploaded_by, original_filename)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [versionId, documentIdForVersion, institutionId, selectedCategory,
           Number(previousVersions[0]?.latest_version || 0) + 1, storageKey,
-          staged.detectedMediaType, staged.fileSizeBytes, staged.contentSha256, institutionId],
+          staged.detectedMediaType, staged.fileSizeBytes, staged.contentSha256, institutionId, safeFilename],
       );
       // A-11 (Settings & Support): every upload and re-upload is recorded with the version in one transaction.
       await recordAuditEvent(client as unknown as Parameters<typeof recordAuditEvent>[0], {

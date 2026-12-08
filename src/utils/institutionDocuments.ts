@@ -22,7 +22,12 @@ export const WORKSPACE_DOCUMENT_CATEGORIES = [
   'PAN Card',
 ] as const;
 export const IDENTITY_ASSET_CATEGORIES = ['Institute Logo', 'Seal / Stamp', 'Digital Signature'] as const;
-export const ALL_DOCUMENT_CATEGORIES = [...WORKSPACE_DOCUMENT_CATEGORIES, ...IDENTITY_ASSET_CATEGORIES] as const;
+export const SUPPORTING_DOCUMENT_CATEGORIES = ['Other Supporting Document'] as const;
+export const ALL_DOCUMENT_CATEGORIES = [
+  ...WORKSPACE_DOCUMENT_CATEGORIES,
+  ...IDENTITY_ASSET_CATEGORIES,
+  ...SUPPORTING_DOCUMENT_CATEGORIES,
+] as const;
 export type AnyDocumentCategory = typeof ALL_DOCUMENT_CATEGORIES[number];
 
 export function isDocumentCategory(value: unknown): value is AnyDocumentCategory {

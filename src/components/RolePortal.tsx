@@ -78,6 +78,7 @@ import { SubscriptionPaymentsSection } from './workspace/subscription/Subscripti
 import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
 import { WebsiteQueue } from './admin/WebsiteQueue';
 import { SubscriptionPaymentsQueue } from './admin/SubscriptionPaymentsQueue';
+import { RegistrationReviewPanel } from './admin/RegistrationReviewPanel';
 import type { SubscriptionStatus } from '../utils/subscription';
 import { NotificationBell } from './NotificationBell';
 import { SettingsSupportSection } from './workspace/settings/SettingsSupportSection';
@@ -1431,6 +1432,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     isActive: false,
     effectiveStatus: 'not_submitted',
   });
+  const [regStatus, setRegStatus] = useState<{
+    loaded: boolean;
+    reviewStatus: string;
+    adminRemarks: string | null;
+    requestedChanges: string[];
+    missingMandatoryCategories: string[];
+    documents: Array<{ category: string; status: string; remarks: string | null }>;
+  }>({ loaded: false, reviewStatus: 'approved', adminRemarks: null, requestedChanges: [], missingMandatoryCategories: [], documents: [] });
   const [subscriptionFromCreateExam, setSubscriptionFromCreateExam] = useState(false);
 
   useEffect(() => {
@@ -1444,6 +1453,21 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             loaded: true,
             isActive: Boolean(payload.isActive),
             effectiveStatus: payload.effectiveStatus ?? 'not_submitted',
+          });
+        }
+      })
+      .catch(() => undefined);
+    fetch('/api/center/registration-status', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { reviewStatus?: string; adminRemarks?: string | null; requestedChanges?: string[]; missingMandatoryCategories?: string[]; documents?: Array<{ category: string; status: string; remarks: string | null }> } | null) => {
+        if (active && payload) {
+          setRegStatus({
+            loaded: true,
+            reviewStatus: payload.reviewStatus ?? 'approved',
+            adminRemarks: payload.adminRemarks ?? null,
+            requestedChanges: Array.isArray(payload.requestedChanges) ? payload.requestedChanges : [],
+            missingMandatoryCategories: Array.isArray(payload.missingMandatoryCategories) ? payload.missingMandatoryCategories : [],
+            documents: Array.isArray(payload.documents) ? payload.documents : [],
           });
         }
       })
@@ -2538,7 +2562,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
 
             {user.role === 'official' && tab === 'institutes' && (
-              <div className="space-y-5">
+              <div className="space-y-6">
+              {user.isSuperAdmin && (
+                <RegistrationReviewPanel onDataChanged={() => void refresh()} />
+              )}
+              {!user.isSuperAdmin && (<>
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Pending document-submission cycles</h2>
                 <p className="mt-1 text-sm text-slate-500">Review visibility only. Category counts do not satisfy or enforce an approval gate; document uploads and completeness policy remain disabled.</p>
@@ -2643,6 +2671,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   </div>
                 ) : <p className="rounded-lg bg-slate-50 p-5 text-sm text-slate-600">No institute registrations yet.</p>}
               </section>
+              </>)}
 
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Institute form review</h2>
@@ -3073,6 +3102,42 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-staff' && <div id="institute-staff" className="scroll-mt-28"><StaffRolesSection /></div>}
 
             {user.role === 'center' && activeInstituteSection === 'institute-profile' && <div id="institute-profile" className="scroll-mt-28"><MyInstituteSection /></div>}
+            {user.role === 'center' && regStatus.loaded && (
+              regStatus.reviewStatus === 'changes_requested'
+              || regStatus.documents.some((d) => d.status === 'rejected' || d.status === 'reupload_requested')
+              || regStatus.missingMandatoryCategories.length > 0
+            ) && (
+              <div className="mb-4 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3.5 text-xs text-indigo-950 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-extrabold text-sm text-eltnoy-navy-800">
+                      Registration &amp; Document Verification Status: {regStatus.reviewStatus.replace(/_/g, ' ').toUpperCase()}
+                    </p>
+                    {regStatus.adminRemarks && <p className="mt-0.5 text-xs text-indigo-900"><strong>Super Admin Remarks:</strong> {regStatus.adminRemarks}</p>}
+                    {regStatus.requestedChanges.length > 0 && (
+                      <p className="mt-0.5 text-xs text-indigo-900"><strong>Action Required On:</strong> {regStatus.requestedChanges.join(', ')}</p>
+                    )}
+                    {regStatus.documents.filter((d) => d.status === 'rejected' || d.status === 'reupload_requested').length > 0 && (
+                      <p className="mt-0.5 text-xs text-rose-800">
+                        <strong>Documents requiring re-upload:</strong> {regStatus.documents.filter((d) => d.status === 'rejected' || d.status === 'reupload_requested').map((d) => `${d.category}${d.remarks ? ` (${d.remarks})` : ''}`).join(' · ')}
+                      </p>
+                    )}
+                    {regStatus.missingMandatoryCategories.length > 0 && (
+                      <p className="mt-0.5 text-xs text-amber-900">
+                        <strong>Pending mandatory documents:</strong> {regStatus.missingMandatoryCategories.join(', ')}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToInstituteSection('institute-settings')}
+                    className="shrink-0 rounded-xl bg-brand-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-brand-600"
+                  >
+                    Upload / Update Documents
+                  </button>
+                </div>
+              </div>
+            )}
             {user.role === 'center' && instituteSubscription.loaded && !instituteSubscription.isActive && activeInstituteSection !== 'institute-subscription' && (
               <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
                 <span>

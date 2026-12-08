@@ -61,6 +61,7 @@ export const MIGRATION_FILES = [
   // Client Features (single-use form-fee coupons, watermarked PDF receipt metadata, org-type templates, custom domain, white-label branding removal).
   'clientFeaturesMigration.sql',
   'websiteBuilderMigration.sql',
+  'registrationReviewMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

@@ -266,6 +266,9 @@ BEGIN
     ('website_domains',                    'SELECT, INSERT',         ARRAY['username', 'primary_domain', 'custom_domain', 'domain_status', 'valid_until', 'annual_renewal_fee_paise', 'updated_at']),
     ('website_publish_requests',           'SELECT, INSERT',         ARRAY['status', 'completion_percent', 'missing_items', 'reviewer_id', 'review_note', 'requested_at', 'reviewed_at', 'published_at', 'updated_at']),
     ('website_versions',                   'SELECT, INSERT',         NULL),
+    -- Institute Registration Review & Activity Log (registrationReviewMigration.sql, 2 tables).
+    ('institute_registration_reviews',     'SELECT, INSERT',         ARRAY['pan_number', 'gst_number', 'establishment_year', 'city', 'alternate_mobile', 'alternate_email', 'review_status', 'admin_remarks', 'requested_changes', 'reviewed_by', 'reviewed_at', 'updated_at']),
+    ('institute_registration_activity',    'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

@@ -198,6 +198,19 @@ interface DocumentSpec {
   imagesOnly?: boolean;
 }
 
+const DOCUMENT_CATEGORY_MAP: Record<string, string> = {
+  'registration-certificate': 'Registration Certificate',
+  'organization-pan': 'PAN Card',
+  'address-proof': 'Address Proof',
+  'authorized-id': 'Authorized Person’s ID Proof',
+  'authorized-photo': 'Other Supporting Document',
+  'recognition-certificate': 'Affiliation / Recognition Certificate',
+  'gst-certificate': 'Institution Recognition Certificate',
+  'bank-details': 'Other Supporting Document',
+  'institute-logo': 'Institute Logo',
+  'campus-photo': 'Other Supporting Document',
+};
+
 const mandatoryDocuments: DocumentSpec[] = [
   { id: 'registration-certificate', name: 'Registration / Incorporation Certificate', limit: 5 },
   { id: 'organization-pan', name: 'PAN Card of Organization', limit: 5 },
@@ -298,6 +311,8 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
   const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payPayer, setPayPayer] = useState('');
   const [payAmount, setPayAmount] = useState('');
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
 
   useEffect(() => {
@@ -544,6 +559,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
       return;
     }
     setBusy(true);
+    setUploadProgress('Creating institute registration…');
     try {
       const activePkg = livePackages[selectedPlan];
       const fallbackCode = selectedPlan === 0 ? '2_year' : selectedPlan === 1 ? '5_year' : '15_year';
@@ -569,6 +585,19 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           registeredAddress,
           website: fields.website.trim(),
           about: fields.about.trim(),
+          contactName: fields.contactName.trim(),
+          designation: fields.designation.trim(),
+          registrationAuthority: fields.registrationAuthority.trim(),
+          registrationDate: fields.registrationDate.trim(),
+          establishmentYear: fields.establishmentYear.trim(),
+          panNumber: fields.panNumber.trim(),
+          gstNumber: fields.gstNumber.trim(),
+          alternateMobile: fields.alternateMobile.trim(),
+          alternateEmail: fields.alternateEmail.trim(),
+          state: fields.state.trim(),
+          district: fields.district.trim(),
+          city: fields.city.trim(),
+          pinCode: fields.pinCode.trim(),
           organizationTypeCode: fields.organizationTypeCode || 'ET-001',
           templateFamily: fields.templateFamily || 'premium_modern',
           ...(checkedUser.ok ? { websiteUsername: checkedUser.username } : {}),
@@ -576,14 +605,66 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           ...(subscriptionPayment ? { subscriptionPayment } : {}),
         }),
       });
+
+      const docEntries = Object.entries(files);
+      let uploadedDocsCount = 0;
+      const failedUploads: string[] = [];
+      for (let idx = 0; idx < docEntries.length; idx += 1) {
+        const [slotId, file] = docEntries[idx];
+        const category = DOCUMENT_CATEGORY_MAP[slotId] ?? 'Other Supporting Document';
+        setUploadProgress(`Uploading document ${idx + 1} of ${docEntries.length}: ${file.name}…`);
+        try {
+          const upRes = await fetch(
+            `/api/institution-document-submission/documents?category=${encodeURIComponent(category)}&filename=${encodeURIComponent(file.name)}`,
+            {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: file,
+            },
+          );
+          if (upRes.ok) uploadedDocsCount += 1;
+          else failedUploads.push(file.name);
+        } catch {
+          failedUploads.push(file.name);
+        }
+      }
+
+      let receiptUploaded = false;
+      if (receiptFile && subscriptionPayment) {
+        setUploadProgress(`Uploading payment receipt: ${receiptFile.name}…`);
+        try {
+          const recRes = await fetch(
+            `/api/institution-document-submission/payment-receipt?filename=${encodeURIComponent(receiptFile.name)}`,
+            {
+              method: 'POST',
+              credentials: 'include',
+              headers: { 'Content-Type': 'application/octet-stream' },
+              body: receiptFile,
+            },
+          );
+          if (recRes.ok) receiptUploaded = true;
+          else failedUploads.push(`Payment Receipt (${receiptFile.name})`);
+        } catch {
+          failedUploads.push(`Payment Receipt (${receiptFile.name})`);
+        }
+      }
+
       window.localStorage.removeItem(DRAFT_KEY);
       setFields((current) => ({ ...current, password: '', confirmPassword: '' }));
-      const extraMeta = [response.instituteCode ? `Auto Institute ID: ${response.instituteCode}` : '', response.primaryDomain ? `Reserved Domain: ${response.primaryDomain}` : ''].filter(Boolean).join(' · ');
+      const extraMeta = [
+        response.instituteCode ? `Auto Institute ID: ${response.instituteCode}` : '',
+        response.primaryDomain ? `Reserved Domain: ${response.primaryDomain}` : '',
+        uploadedDocsCount > 0 ? `${uploadedDocsCount} document(s) uploaded` : '',
+        receiptUploaded ? 'Payment receipt uploaded' : '',
+        failedUploads.length > 0 ? `Pending upload: ${failedUploads.join(', ')}` : '',
+      ].filter(Boolean).join(' · ');
       onSubmitted(extraMeta ? `${response.message} (${extraMeta})` : response.message, response.verification);
     } catch (caught) {
       setApiError(caught instanceof ApiError ? caught.message : caught instanceof Error ? caught.message : 'Could not submit registration. Please try again.');
     } finally {
       setBusy(false);
+      setUploadProgress(null);
     }
   };
 
@@ -1028,13 +1109,13 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                     </div>
                   ) : <p className="px-5 pb-5 text-sm text-slate-500">No files selected yet.</p>}
                 </section>
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
-                  <h3 className="font-extrabold">Important Instructions</h3>
+                <div className="rounded-2xl border border-brand-200 bg-brand-50/70 p-4 text-sm leading-6 text-brand-950">
+                  <h3 className="font-extrabold">Document Submission Guidelines</h3>
                   <ul className="mt-2 list-disc space-y-1 pl-5 text-xs sm:text-sm">
-                    <li>Ensure documents are clear, current, and belong to this organization.</li>
-                    <li>Selected files are not uploaded or submitted by this registration form.</li>
-                    <li>The current secure document submission flow has uploads disabled. No selected file is received or verified by this form.</li>
-                    <li>Files are not stored in the local draft; reselect them if you reload this page.</li>
+                    <li>Ensure documents are clear, legible, and belong to this organization.</li>
+                    <li>All selected files will be securely uploaded to ELTNOY private storage when you submit your registration in Step 5.</li>
+                    <li>Super Admin will review and individually verify each document before final approval.</li>
+                    <li>Files are not stored in browser localStorage; reselect them if you reload this page before submitting.</li>
                   </ul>
                 </div>
               </div>
@@ -1061,7 +1142,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   <section className="rounded-2xl border border-eltnoy-border bg-white p-4 sm:p-5 xl:col-span-2">
                     <div className="mb-4 flex items-center justify-between"><h3 className="font-extrabold text-eltnoy-navy-800">Uploaded Documents ({selectedDocuments.length})</h3><button type="button" onClick={() => setStep(3)} className="rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-brand-50">Edit</button></div>
                     {selectedDocuments.length ? <ul className="grid gap-2 sm:grid-cols-2">{selectedDocuments.map(({ id, file, name }) => <li key={id} className="flex min-w-0 items-center gap-2 rounded-lg bg-eltnoy-surface-muted p-2.5 text-xs"><FileText className="h-4 w-4 shrink-0 text-brand-700" /><span className="truncate font-semibold">{name} · {file.name}</span><span className="shrink-0 text-slate-500">{displayFileSize(file.size)}</span></li>)}</ul> : <p className="text-sm text-slate-500">No files selected.</p>}
-                    <p className="mt-3 text-xs text-amber-800">Files are selected locally only. The current secure document submission flow has uploads disabled, so no file is received or verified.</p>
+                    <p className="mt-3 text-xs text-emerald-800">All selected documents will be uploaded securely to ELTNOY private storage for Super Admin review upon submission.</p>
                   </section>
                 </div>
                 <div className="rounded-xl border border-brand-100 bg-brand-50/60 p-4 text-xs leading-5 text-brand-950">
@@ -1146,8 +1227,46 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                               <input type="text" value={payPayer} onChange={(e) => setPayPayer(e.target.value)} placeholder={fields.organizationName || 'Payer name'} className="mt-1 w-full rounded-xl border border-eltnoy-border px-3 py-2 text-xs" />
                             </label>
                           </div>
+                          <div className="rounded-xl border border-dashed border-purple-300 bg-purple-50/40 p-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800">Upload Payment Receipt / Screenshot (JPG, PNG, PDF · max 5 MB)</p>
+                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                  {receiptFile ? `${receiptFile.name} (${displayFileSize(receiptFile.size)})` : 'Attach UPI payment screenshot so Super Admin can verify faster.'}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <label className="shrink-0 cursor-pointer rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-[11px] font-bold text-brand-800 hover:bg-brand-50">
+                                  {receiptFile ? 'Replace' : 'Choose Receipt'}
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,application/pdf"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (!f) return;
+                                      if (!['image/jpeg', 'image/png', 'application/pdf'].includes(f.type)) {
+                                        setError('Payment receipt must be a JPG, PNG, or PDF file.');
+                                        return;
+                                      }
+                                      if (f.size > 5 * 1024 * 1024) {
+                                        setError('Payment receipt must be 5 MB or smaller.');
+                                        return;
+                                      }
+                                      setError(null);
+                                      setReceiptFile(f);
+                                      e.currentTarget.value = '';
+                                    }}
+                                    className="sr-only"
+                                  />
+                                </label>
+                                {receiptFile && (
+                                  <button type="button" onClick={() => setReceiptFile(null)} className="text-[11px] font-bold text-rose-700 hover:underline">Remove</button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                           <div className="rounded-xl border border-purple-100 bg-purple-50 p-3 text-xs text-purple-900">
-                            Subscription activates only after ELTNOY Super Admin verifies your UTR and payment. You can also upload your payment screenshot from <strong>Subscription &amp; Payments</strong> after signing in.
+                            Subscription activates only after ELTNOY Super Admin verifies your UTR and payment receipt.
                           </div>
                         </div>
                       </div>
@@ -1174,7 +1293,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
               </button>
             ) : (
               <button type="button" disabled={busy} onClick={() => void submit()} className="inline-flex items-center gap-2 rounded-xl bg-brand-700 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-60">
-                {busy ? 'Submitting…' : 'Submit Registration'} <ChevronRight className="h-4 w-4" />
+                {busy ? (uploadProgress || 'Submitting…') : 'Submit Registration'} <ChevronRight className="h-4 w-4" />
               </button>
             )}
           </div>
