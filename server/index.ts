@@ -2062,37 +2062,39 @@ app.post('/api/center/register', authLimiter, asyncRoute(async (request, respons
       });
     }
     // Persist Owner / Authorized Person & structured location details in institute_identity_profiles
+    const safeRegDate = registrationDate && /^\d{4}-\d{2}-\d{2}$/.test(registrationDate) ? registrationDate : '';
+    const safePinCode = pinCode && /^[1-9][0-9]{5}$/.test(pinCode) ? pinCode : '';
     await client.query(
       `INSERT INTO institute_identity_profiles
-       (institution_id, institute_type, recognition_authority, registration_date,
+       (institute_id, institute_type, recognition_authority, registration_date,
         authorized_person_name, authorized_person_designation, authorized_person_email,
         authorized_person_phone, official_phone, state, district, pin_code)
-       VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), $7, $8, $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''))
-       ON CONFLICT (institution_id) DO UPDATE SET
+       VALUES ($1, $2, $3, NULLIF($4, '')::date, $5, $6, $7, $8, $8, $9, $10, $11)
+       ON CONFLICT (institute_id) DO UPDATE SET
          institute_type = EXCLUDED.institute_type,
-         recognition_authority = COALESCE(EXCLUDED.recognition_authority, institute_identity_profiles.recognition_authority),
+         recognition_authority = COALESCE(NULLIF(EXCLUDED.recognition_authority, ''), institute_identity_profiles.recognition_authority),
          registration_date = COALESCE(EXCLUDED.registration_date, institute_identity_profiles.registration_date),
-         authorized_person_name = COALESCE(EXCLUDED.authorized_person_name, institute_identity_profiles.authorized_person_name),
-         authorized_person_designation = COALESCE(EXCLUDED.authorized_person_designation, institute_identity_profiles.authorized_person_designation),
-         authorized_person_email = COALESCE(EXCLUDED.authorized_person_email, institute_identity_profiles.authorized_person_email),
-         authorized_person_phone = COALESCE(EXCLUDED.authorized_person_phone, institute_identity_profiles.authorized_person_phone),
-         official_phone = COALESCE(EXCLUDED.official_phone, institute_identity_profiles.official_phone),
-         state = COALESCE(EXCLUDED.state, institute_identity_profiles.state),
-         district = COALESCE(EXCLUDED.district, institute_identity_profiles.district),
-         pin_code = COALESCE(EXCLUDED.pin_code, institute_identity_profiles.pin_code),
+         authorized_person_name = COALESCE(NULLIF(EXCLUDED.authorized_person_name, ''), institute_identity_profiles.authorized_person_name),
+         authorized_person_designation = COALESCE(NULLIF(EXCLUDED.authorized_person_designation, ''), institute_identity_profiles.authorized_person_designation),
+         authorized_person_email = COALESCE(NULLIF(EXCLUDED.authorized_person_email, ''), institute_identity_profiles.authorized_person_email),
+         authorized_person_phone = COALESCE(NULLIF(EXCLUDED.authorized_person_phone, ''), institute_identity_profiles.authorized_person_phone),
+         official_phone = COALESCE(NULLIF(EXCLUDED.official_phone, ''), institute_identity_profiles.official_phone),
+         state = COALESCE(NULLIF(EXCLUDED.state, ''), institute_identity_profiles.state),
+         district = COALESCE(NULLIF(EXCLUDED.district, ''), institute_identity_profiles.district),
+         pin_code = COALESCE(NULLIF(EXCLUDED.pin_code, ''), institute_identity_profiles.pin_code),
          updated_at = now()`,
       [
         institutionId,
         organizationTypeCode,
         registrationAuthority || '',
-        registrationDate || '',
+        safeRegDate,
         contactName || '',
         designation || '',
         contactEmail.toLowerCase(),
         contactMobile,
         state || '',
         district || '',
-        pinCode || '',
+        safePinCode,
       ],
     );
     await client.query(

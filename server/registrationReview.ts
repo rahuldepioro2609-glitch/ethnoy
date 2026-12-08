@@ -17,8 +17,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next: NextFunction) => {
     handler(request, response).catch((error: unknown) => {
-      if (typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code))) {
-        console.error('Registration review schema error:', (error as { message?: string }).message);
+      if (typeof error === 'object' && error !== null && String((error as { code?: string }).code) === '42P01') {
+        console.error('Registration review missing table:', (error as { message?: string }).message);
         response.status(503).json({
           error: 'Registration review database update has not been applied yet. Run the migration container first.',
           code: 'SCHEMA_NOT_INSTALLED',
@@ -94,7 +94,7 @@ export function createRegistrationReviewRouter(): express.Router {
        FROM users u
        LEFT JOIN institute_identifiers ii ON ii.institute_id = u.id
        LEFT JOIN organization_types ot ON ot.code = ii.organization_type_code
-       LEFT JOIN institute_identity_profiles ip ON ip.institution_id = u.id
+       LEFT JOIN institute_identity_profiles ip ON ip.institute_id = u.id
        LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
        LEFT JOIN institute_registration_reviews rr ON rr.institution_id = u.id
        LEFT JOIN institute_websites w ON w.institute_id = u.id
@@ -287,7 +287,7 @@ export function createRegistrationReviewRouter(): express.Router {
          FROM users u
          LEFT JOIN institute_identifiers ii ON ii.institute_id = u.id
          LEFT JOIN organization_types ot ON ot.code = ii.organization_type_code
-         LEFT JOIN institute_identity_profiles ip ON ip.institution_id = u.id
+         LEFT JOIN institute_identity_profiles ip ON ip.institute_id = u.id
          LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
          LEFT JOIN institute_registration_reviews rr ON rr.institution_id = u.id
          LEFT JOIN users rev_u ON rev_u.id = rr.reviewed_by
@@ -350,7 +350,7 @@ export function createRegistrationReviewRouter(): express.Router {
         [instituteId],
       ),
       pool.query(
-        `SELECT id, kind, media_type, file_size_bytes, caption, created_at
+        `SELECT id, kind, detected_media_type, file_size_bytes, created_at
            FROM institute_website_media
           WHERE institute_id = $1 AND removed_at IS NULL
           ORDER BY created_at DESC
@@ -361,7 +361,7 @@ export function createRegistrationReviewRouter(): express.Router {
         `SELECT status, completion_percent, missing_items, review_note, requested_at, reviewed_at, published_at
            FROM website_publish_requests
           WHERE institute_id = $1
-          ORDER BY created_at DESC
+          ORDER BY requested_at DESC
           LIMIT 1`,
         [instituteId],
       ),
@@ -374,12 +374,12 @@ export function createRegistrationReviewRouter(): express.Router {
         [instituteId],
       ),
       pool.query(
-        `SELECT h.id, h.previous_status, h.new_status, h.decision_reason, h.created_at,
+        `SELECT h.id, h.previous_status, h.new_status, h.decision_reason, h.decision_at,
                 u.display_name AS reviewer_name
            FROM institute_status_history h
            LEFT JOIN users u ON u.id = h.reviewer_user_id
           WHERE h.institution_id = $1
-          ORDER BY h.created_at DESC
+          ORDER BY h.decision_at DESC
           LIMIT 30`,
         [instituteId],
       ),
@@ -500,9 +500,9 @@ export function createRegistrationReviewRouter(): express.Router {
     const websiteMedia = mediaRes.rows.map((m) => ({
       id: String(m.id),
       kind: String(m.kind),
-      mediaType: String(m.media_type),
+      mediaType: String(m.detected_media_type),
       sizeBytes: Number(m.file_size_bytes ?? 0),
-      caption: m.caption ? String(m.caption) : null,
+      caption: null,
       createdAt: iso(m.created_at),
     }));
     const websiteLogo = websiteMedia.find((m) => m.kind === 'logo') ?? null;
@@ -536,7 +536,7 @@ export function createRegistrationReviewRouter(): express.Router {
         summary: `Account status changed from ${String(h.previous_status)} to ${String(h.new_status)}: ${String(h.decision_reason ?? '')}`,
         actorRole: 'super_admin',
         actorName: h.reviewer_name ? String(h.reviewer_name) : 'Super Admin',
-        createdAt: iso(h.created_at) ?? '',
+        createdAt: iso(h.decision_at) ?? '',
         source: 'status',
       });
     }
@@ -690,8 +690,8 @@ export function createRegistrationReviewRouter(): express.Router {
       return;
     }
     const { decision, remarks } = parsed.data;
-    if ((decision === 'rejected' || decision === 'reupload_requested') && remarks.length < 5) {
-      response.status(400).json({ error: 'Provide a clear reason (at least 5 characters) when rejecting or requesting a re-upload.' });
+    if ((decision === 'rejected' || decision === 'reupload_requested') && remarks.length < 10) {
+      response.status(400).json({ error: 'Provide a clear reason (at least 10 characters) when rejecting or requesting a re-upload.' });
       return;
     }
     const effectiveRemarks = remarks || (decision === 'verified' ? 'Document verified by Super Admin.' : 'Marked under review by Super Admin.');
