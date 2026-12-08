@@ -136,9 +136,9 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     );
     assert.ok(html.length > 100, `Expected non-empty HTML for page ${page}`);
     if (page === 'donate') {
-      assert.match(html, /ELTNOY UPI QR Gateway/);
-      assert.match(html, /8816876007@jio/);
-      assert.match(html, /Confirm Donation &amp; Credit Wallet/);
+      assert.match(html, /Step 1 · Choose Donation Amount &amp; Details/);
+      assert.match(html, /Enter Donation Amount \(₹\)/);
+      assert.match(html, /Enter Amount &amp; Name to Proceed/);
     }
   }
 });

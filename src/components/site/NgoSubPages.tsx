@@ -3,6 +3,7 @@
 // with Lucide icons, zero static screenshot backgrounds, live APIs, and editable CMS content.
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Award,
   BarChart3,
@@ -194,12 +195,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   const [contactBusy, setContactBusy] = useState(false);
   const [contactResult, setContactResult] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // Donate form state (wired to POST /api/ngo/:username/donate using existing ELTNOY UPI QR gateway)
+  // Donate form state (connected 2-step flow -> POST /api/ngo/:username/donate using existing ELTNOY UPI QR gateway)
+  const [donateStep, setDonateStep] = useState<1 | 2>(1);
   const [donateForm, setDonateForm] = useState({
     donorName: '',
     mobile: '',
     email: '',
-    amountInr: '500',
+    amountInr: '',
     purpose: 'Education for All',
     utrNumber: '',
   });
@@ -217,7 +219,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
   const activeUpiPayee = paymentGateway?.upiPayeeName || 'ELTNOY';
   const parsedAmountInr = Number(donateForm.amountInr);
-  const donationAmountPaise = Number.isFinite(parsedAmountInr) && parsedAmountInr >= 10 && parsedAmountInr <= 500000
+  const donationAmountPaise = donateForm.amountInr.trim() !== '' && Number.isFinite(parsedAmountInr) && parsedAmountInr >= 10 && parsedAmountInr <= 500000
     ? Math.round(parsedAmountInr * 100)
     : 0;
   const donateUpiUri = useMemo(() => {
@@ -230,6 +232,20 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     });
   }, [activeUpiId, activeUpiPayee, donationAmountPaise, siteSlug, name]);
   const donateQrSvg = useMemo(() => (donateUpiUri ? generateQrSvgMarkup(donateUpiUri) : ''), [donateUpiUri]);
+
+  const handleDonateProceed = (event: React.FormEvent) => {
+    event.preventDefault();
+    setDonateError(null);
+    if (donationAmountPaise < 1000) {
+      setDonateError('Please select or enter a donation amount between ₹10 and ₹5,00,000.');
+      return;
+    }
+    if (donateForm.donorName.trim().length < 2) {
+      setDonateError('Please enter your full name to proceed to payment.');
+      return;
+    }
+    setDonateStep(2);
+  };
 
   const handleDonateSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -858,10 +874,12 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   }
 
   // =========================================================================
-  // DONATE NOW (Existing ELTNOY UPI QR Payment Gateway -> Direct Wallet Credit)
+  // DONATE NOW (Connected 2-Step Flow -> Existing ELTNOY UPI QR -> Direct Wallet Credit)
   // =========================================================================
   if (page === 'donate') {
     const presetAmounts = [100, 250, 500, 1000, 2500, 5000];
+    const currentStep = donateReceipt ? 3 : donateStep;
+    const payableLabel = donationAmountPaise > 0 ? formatInrFromPaise(donationAmountPaise) : '';
     return (
       <div className="space-y-5">
         <PageHeroBanner
@@ -871,6 +889,24 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           subtitle={`Contribute to ${name} via ELTNOY UPI QR Payment Gateway. Verified donations are credited directly to the organization wallet.`}
           badgeText="Direct Wallet Credit · UPI QR"
         />
+
+        {/* Connected 3-Step Progress Bar */}
+        <div className="mx-auto flex max-w-2xl items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-3 text-xs shadow-2xs">
+          <div className="flex items-center gap-2">
+            <span className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-black ${currentStep >= 1 ? 'bg-[#2E1065] text-white' : 'bg-slate-200 text-slate-500'}`}>1</span>
+            <span className={currentStep >= 1 ? 'font-extrabold text-[#1E1B4B]' : 'font-semibold text-slate-400'}>Amount &amp; Details</span>
+          </div>
+          <span className="h-px flex-1 mx-3 bg-slate-200" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            <span className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-black ${currentStep >= 2 ? 'bg-[#15803D] text-white' : 'bg-slate-200 text-slate-500'}`}>2</span>
+            <span className={currentStep >= 2 ? 'font-extrabold text-[#14532D]' : 'font-semibold text-slate-400'}>UPI QR Payment</span>
+          </div>
+          <span className="h-px flex-1 mx-3 bg-slate-200" aria-hidden="true" />
+          <div className="flex items-center gap-2">
+            <span className={`grid h-6 w-6 place-items-center rounded-full text-[11px] font-black ${currentStep >= 3 ? 'bg-[#15803D] text-white' : 'bg-slate-200 text-slate-500'}`}>3</span>
+            <span className={currentStep >= 3 ? 'font-extrabold text-[#14532D]' : 'font-semibold text-slate-400'}>Receipt</span>
+          </div>
+        </div>
 
         {donateReceipt ? (
           <div className="mx-auto max-w-xl rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm space-y-4">
@@ -908,7 +944,11 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex flex-wrap justify-center gap-3 pt-2">
               <button
                 type="button"
-                onClick={() => setDonateReceipt(null)}
+                onClick={() => {
+                  setDonateReceipt(null);
+                  setDonateStep(1);
+                  setDonateForm((prev) => ({ ...prev, amountInr: '', utrNumber: '' }));
+                }}
                 className="rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#166534]"
               >
                 Make Another Donation
@@ -922,187 +962,224 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               </button>
             </div>
           </div>
-        ) : (
-          <form onSubmit={(e) => void handleDonateSubmit(e)} className="grid gap-5 lg:grid-cols-12">
-            {/* Left: Donor Info & Amount Selection */}
-            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-6">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2E1065] px-4 py-1 text-xs font-extrabold text-white">
-                <Heart className="h-3.5 w-3.5 text-rose-400" /> 1. Choose Donation Amount &amp; Details
-              </span>
+        ) : donateStep === 1 ? (
+          <form onSubmit={handleDonateProceed} className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2E1065] px-4 py-1 text-xs font-extrabold text-white">
+              <Heart className="h-3.5 w-3.5 text-rose-400" /> Step 1 · Choose Donation Amount &amp; Details
+            </span>
 
-              {donateError && (
-                <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
-                  {donateError}
-                </div>
-              )}
-
-              <div>
-                <p className="text-xs font-bold text-slate-700">Select Amount (₹)</p>
-                <div className="mt-2 grid grid-cols-3 gap-2">
-                  {presetAmounts.map((amt) => {
-                    const active = Number(donateForm.amountInr) === amt;
-                    return (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setDonateForm((f) => ({ ...f, amountInr: String(amt) }))}
-                        className={active
-                          ? 'rounded-xl border-2 border-[#15803D] bg-emerald-50 py-2 text-sm font-black text-[#14532D]'
-                          : 'rounded-xl border border-slate-200 bg-slate-50 py-2 text-sm font-bold text-slate-700 hover:border-emerald-400'}
-                      >
-                        ₹{amt.toLocaleString('en-IN')}
-                      </button>
-                    );
-                  })}
-                </div>
+            {donateError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
+                {donateError}
               </div>
+            )}
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-xs font-bold text-slate-700">
-                  Custom Amount (₹) *
-                  <input
-                    required
-                    type="number"
-                    min={10}
-                    max={500000}
-                    step={1}
-                    value={donateForm.amountInr}
-                    onChange={(e) => setDonateForm((f) => ({ ...f, amountInr: e.target.value }))}
-                    placeholder="Enter amount in ₹"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-bold"
-                  />
-                </label>
-                <label className="text-xs font-bold text-slate-700">
-                  Donation Cause / Purpose
-                  <select
-                    value={donateForm.purpose}
-                    onChange={(e) => setDonateForm((f) => ({ ...f, purpose: e.target.value }))}
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
-                  >
-                    <option value="Education for All">Education for All</option>
-                    <option value="Scholarship Fund">Scholarship Fund</option>
-                    <option value="Child Welfare">Child Welfare</option>
-                    <option value="Women Empowerment">Women Empowerment</option>
-                    <option value="Rural Development">Rural Development</option>
-                    <option value="General Donation">General Donation</option>
-                  </select>
-                </label>
+            <div>
+              <p className="text-xs font-bold text-slate-700">Quick Select Amount (₹)</p>
+              <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                {presetAmounts.map((amt) => {
+                  const active = donateForm.amountInr.trim() !== '' && Number(donateForm.amountInr) === amt;
+                  return (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => {
+                        setDonateError(null);
+                        setDonateForm((f) => ({ ...f, amountInr: String(amt) }));
+                      }}
+                      className={active
+                        ? 'rounded-xl border-2 border-[#15803D] bg-emerald-50 py-2 text-sm font-black text-[#14532D]'
+                        : 'rounded-xl border border-slate-200 bg-slate-50 py-2 text-sm font-bold text-slate-700 hover:border-emerald-400'}
+                    >
+                      ₹{amt.toLocaleString('en-IN')}
+                    </button>
+                  );
+                })}
               </div>
+            </div>
 
-              <label className="block text-xs font-bold text-slate-700">
-                Donor Full Name *
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-bold text-slate-700">
+                Enter Donation Amount (₹) *
                 <input
                   required
-                  minLength={2}
-                  maxLength={160}
-                  value={donateForm.donorName}
-                  onChange={(e) => setDonateForm((f) => ({ ...f, donorName: e.target.value }))}
-                  placeholder="Enter your full name"
+                  type="number"
+                  min={10}
+                  max={500000}
+                  step={1}
+                  value={donateForm.amountInr}
+                  onChange={(e) => {
+                    setDonateError(null);
+                    setDonateForm((f) => ({ ...f, amountInr: e.target.value }));
+                  }}
+                  placeholder="Enter any amount (min ₹10)"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-bold"
+                />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Donation Cause / Purpose
+                <select
+                  value={donateForm.purpose}
+                  onChange={(e) => setDonateForm((f) => ({ ...f, purpose: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="Education for All">Education for All</option>
+                  <option value="Scholarship Fund">Scholarship Fund</option>
+                  <option value="Child Welfare">Child Welfare</option>
+                  <option value="Women Empowerment">Women Empowerment</option>
+                  <option value="Rural Development">Rural Development</option>
+                  <option value="General Donation">General Donation</option>
+                </select>
+              </label>
+            </div>
+
+            <label className="block text-xs font-bold text-slate-700">
+              Donor Full Name *
+              <input
+                required
+                minLength={2}
+                maxLength={160}
+                value={donateForm.donorName}
+                onChange={(e) => {
+                  setDonateError(null);
+                  setDonateForm((f) => ({ ...f, donorName: e.target.value }));
+                }}
+                placeholder="Enter your full name"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+              />
+            </label>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-bold text-slate-700">
+                Mobile Number (Optional)
+                <input
+                  type="tel"
+                  value={donateForm.mobile}
+                  onChange={(e) => setDonateForm((f) => ({ ...f, mobile: e.target.value }))}
+                  placeholder="10-digit mobile number"
                   className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
                 />
               </label>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="text-xs font-bold text-slate-700">
-                  Mobile Number (Optional)
-                  <input
-                    type="tel"
-                    value={donateForm.mobile}
-                    onChange={(e) => setDonateForm((f) => ({ ...f, mobile: e.target.value }))}
-                    placeholder="10-digit mobile number"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                  />
-                </label>
-                <label className="text-xs font-bold text-slate-700">
-                  Email Address (Optional)
-                  <input
-                    type="email"
-                    value={donateForm.email}
-                    onChange={(e) => setDonateForm((f) => ({ ...f, email: e.target.value }))}
-                    placeholder="you@example.com"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                  />
-                </label>
-              </div>
-
-              <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
-                <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
-                <p>
-                  <strong>Direct Wallet Credit:</strong> Your verified donation amount is credited straight into{' '}
-                  <strong>{name}</strong>&apos;s ELTNOY wallet ledger.
-                </p>
-              </div>
-            </div>
-
-            {/* Right: Existing ELTNOY UPI QR Payment Gateway */}
-            <div className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs lg:col-span-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] px-4 py-1 text-xs font-extrabold text-white">
-                  <QrCode className="h-3.5 w-3.5" /> 2. Pay via ELTNOY UPI QR Gateway
-                </span>
-                <span className="font-mono text-base font-black text-[#14532D]">
-                  {donationAmountPaise > 0 ? formatInrFromPaise(donationAmountPaise) : '₹0'}
-                </span>
-              </div>
-
-              <div className="flex flex-col items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row">
-                {donateQrSvg ? (
-                  <div
-                    className="h-40 w-40 shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs"
-                    dangerouslySetInnerHTML={{ __html: donateQrSvg }}
-                  />
-                ) : (
-                  <div className="grid h-40 w-40 shrink-0 place-items-center rounded-xl border border-dashed border-slate-300 p-3 text-center text-xs text-slate-500">
-                    Enter ₹10 or more to generate UPI QR
-                  </div>
-                )}
-
-                <div className="flex-1 space-y-2 text-xs text-slate-700 w-full">
-                  <p className="text-sm font-black text-[#1E1B4B]">
-                    Scan &amp; Pay {donationAmountPaise > 0 ? formatInrFromPaise(donationAmountPaise) : ''}
-                  </p>
-                  <p className="text-slate-600">
-                    Scan using PhonePe, Google Pay, Paytm, BHIM, or any UPI app.
-                  </p>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-                    <p className="text-[10px] font-bold uppercase text-slate-500">Official UPI ID</p>
-                    <p className="font-mono text-xs font-extrabold text-[#2E1065]">{activeUpiId}</p>
-                    <p className="text-[11px] text-slate-500">Payee: {activeUpiPayee}</p>
-                  </div>
-                  {donateUpiUri && (
-                    <a
-                      href={donateUpiUri}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E1065] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#3B1E8C]"
-                    >
-                      <Smartphone className="h-3.5 w-3.5" /> Open in UPI App
-                    </a>
-                  )}
-                </div>
-              </div>
-
-              <label className="block text-xs font-bold text-slate-800">
-                UPI Transaction ID / 12-Digit UTR *
+              <label className="text-xs font-bold text-slate-700">
+                Email Address (Optional)
                 <input
-                  required
-                  type="text"
-                  minLength={6}
-                  maxLength={40}
-                  value={donateForm.utrNumber}
-                  onChange={(e) => setDonateForm((f) => ({ ...f, utrNumber: e.target.value.toUpperCase() }))}
-                  placeholder="Enter 12-digit UPI UTR after payment"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm uppercase focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                  type="email"
+                  value={donateForm.email}
+                  onChange={(e) => setDonateForm((f) => ({ ...f, email: e.target.value }))}
+                  placeholder="you@example.com"
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
                 />
               </label>
+            </div>
 
+            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
+              <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+              <p>
+                <strong>Direct Wallet Credit:</strong> Your verified donation amount is credited straight into{' '}
+                <strong>{name}</strong>&apos;s ELTNOY wallet ledger.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={donationAmountPaise < 1000 || donateForm.donorName.trim().length < 2}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#15803D] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-50"
+            >
+              <span>{payableLabel ? `Proceed to Pay ${payableLabel}` : 'Enter Amount & Name to Proceed'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={(e) => void handleDonateSubmit(e)} className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] px-4 py-1 text-xs font-extrabold text-white">
+                <QrCode className="h-3.5 w-3.5" /> Step 2 · Pay Exact Amount via ELTNOY UPI QR Gateway
+              </span>
               <button
-                type="submit"
-                disabled={donateBusy || donationAmountPaise < 1000}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#15803D] to-[#166534] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
+                type="button"
+                onClick={() => {
+                  setDonateError(null);
+                  setDonateStep(1);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
               >
-                <CheckCircle2 className="h-4 w-4" />
-                {donateBusy ? 'Recording Donation…' : 'Confirm Donation & Credit Wallet'}
+                <ArrowLeft className="h-3.5 w-3.5" /> Change Amount
               </button>
             </div>
+
+            {donateError && (
+              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
+                {donateError}
+              </div>
+            )}
+
+            {/* Locked Summary of Entered Donation */}
+            <div className="grid grid-cols-1 gap-2 rounded-xl border border-emerald-200 bg-white p-3.5 text-xs sm:grid-cols-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-500">Donor Name</p>
+                <p className="font-extrabold text-[#1E1B4B]">{donateForm.donorName}</p>
+              </div>
+              <div>
+                <p className="text-[10px] font-bold uppercase text-slate-500">Purpose</p>
+                <p className="font-bold text-slate-700">{donateForm.purpose}</p>
+              </div>
+              <div className="sm:text-right">
+                <p className="text-[10px] font-bold uppercase text-slate-500">Exact Payable Amount</p>
+                <p className="font-mono text-lg font-black text-[#15803D]">{payableLabel}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row">
+              <div
+                className="h-44 w-44 shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs"
+                dangerouslySetInnerHTML={{ __html: donateQrSvg }}
+              />
+
+              <div className="flex-1 space-y-2 text-xs text-slate-700 w-full">
+                <p className="text-base font-black text-[#1E1B4B]">
+                  Scan &amp; Pay {payableLabel}
+                </p>
+                <p className="text-slate-600">
+                  This QR code is locked for your exact donation of <strong>{payableLabel}</strong>. Scan with PhonePe, Google Pay, Paytm, or BHIM.
+                </p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Official UPI ID</p>
+                  <p className="font-mono text-xs font-extrabold text-[#2E1065]">{activeUpiId}</p>
+                  <p className="text-[11px] text-slate-500">Payee: {activeUpiPayee}</p>
+                </div>
+                {donateUpiUri && (
+                  <a
+                    href={donateUpiUri}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E1065] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#3B1E8C]"
+                  >
+                    <Smartphone className="h-3.5 w-3.5" /> Open UPI App &amp; Pay {payableLabel}
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <label className="block text-xs font-bold text-slate-800">
+              UPI Transaction ID / 12-Digit UTR *
+              <input
+                required
+                type="text"
+                minLength={6}
+                maxLength={40}
+                value={donateForm.utrNumber}
+                onChange={(e) => setDonateForm((f) => ({ ...f, utrNumber: e.target.value.toUpperCase() }))}
+                placeholder="Enter 12-digit UPI UTR after completing payment"
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm uppercase focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+              />
+            </label>
+
+            <button
+              type="submit"
+              disabled={donateBusy}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#15803D] to-[#166534] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              {donateBusy ? 'Recording Donation…' : `Confirm ${payableLabel} Payment & Credit Wallet`}
+            </button>
           </form>
         )}
       </div>
