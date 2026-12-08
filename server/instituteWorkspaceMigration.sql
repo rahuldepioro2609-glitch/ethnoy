@@ -864,7 +864,7 @@ ALTER TABLE institution_documents DROP CONSTRAINT IF EXISTS institution_document
 ALTER TABLE institution_documents ADD CONSTRAINT institution_documents_category_check CHECK (category IN (
   'Registration Certificate', 'PAN Card', 'Address Proof', 'Affiliation / Recognition Certificate',
   'Authorized Person’s ID Proof', 'Institution Recognition Certificate',
-  'Institute Logo', 'Seal / Stamp', 'Digital Signature'));
+  'Institute Logo', 'Seal / Stamp', 'Digital Signature', 'Other Supporting Document'));
 
 -- 2. Super Admin decisions on a document version, kept in the existing append-only review history:
 --    under review, verified (optionally valid until a date) or rejected (a reason of at least 10 characters).
