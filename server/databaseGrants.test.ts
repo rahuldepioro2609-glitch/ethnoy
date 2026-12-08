@@ -116,7 +116,7 @@ test('grant manifest covers exactly the tables created by the migrations', async
   for (const table of PRESERVED_UNGRANTED_LEGACY_TABLES) {
     assert.deepEqual(manifest.get(table), { privileges: [], updateColumns: [] }, `${table} stays inaccessible to the API`);
   }
-  assert.equal(tables.size, 120, '108 prior tables + 12 Subscription & Payments tables (subscriptionMigration.sql)');
+  assert.equal(tables.size, 121, '108 prior tables + 12 Subscription & Payments tables + 1 form_fee_coupons table');
 });
 
 // AUTH C1.8, MFA Phase 2 (adminMfaMigration.sql): exactly these six entries. No DELETE, no table-wide

@@ -14,9 +14,11 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Ticket,
   X,
   XCircle,
 } from 'lucide-react';
+import { FormFeeCouponsPanel } from './FormFeeCouponsPanel';
 import {
   formatInrFromPaise,
   type ServicePricingItem,
@@ -77,7 +79,7 @@ interface AuditLogRow {
   createdAt: string | null;
 }
 
-type AdminSubTab = 'queue' | 'settings' | 'services' | 'homepage' | 'audit';
+type AdminSubTab = 'queue' | 'coupons' | 'settings' | 'services' | 'homepage' | 'audit';
 
 const fmtDate = (value: string | null | undefined): string => {
   if (!value) return '—';
@@ -482,6 +484,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
       <div className="flex flex-wrap gap-2 border-b border-purple-100 pb-2">
         {([
           { id: 'queue', label: 'Payment Verification Queue', icon: ShieldCheck },
+          { id: 'coupons', label: 'Form Fee Coupons (Cash/Paytm)', icon: Ticket },
           { id: 'settings', label: 'Packages, GST & UPI', icon: Settings },
           { id: 'services', label: 'Service Charges', icon: CreditCard },
           { id: 'homepage', label: 'Homepage & Domains', icon: Globe },
@@ -665,6 +668,9 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
           )}
         </div>
       )}
+
+      {/* TAB 1B: Single-Use Form Fee Coupons (Separate from Subscriptions) */}
+      {subTab === 'coupons' && <FormFeeCouponsPanel />}
 
       {/* TAB 2: Packages, GST & UPI Settings */}
       {subTab === 'settings' && overview && (

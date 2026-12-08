@@ -1,4 +1,4 @@
-// My Website: shared rules for the Institute public website (username, links, sections). No React.
+// My Website: shared rules for the Institute public website (username, templates, domains, branding, links, sections). No React.
 import { z } from 'zod';
 
 /** 3–30 characters: lowercase letters, digits and single hyphens; starts and ends with a letter or digit. */
@@ -23,12 +23,46 @@ export function checkUsername(input: string): UsernameCheck {
   return { ok: true, username };
 }
 
-/** Path-based public address used until wildcard subdomains are configured (see documentation/INSTITUTE_WEBSITES.md). */
+/** Path-based public address used alongside subdomain addressing. */
 export const sitePath = (username: string) => `/i/${encodeURIComponent(username)}`;
 export function siteUrl(username: string, marketingHost = 'eltnoy.com'): string {
   const host = /^[a-z0-9.-]+(:\d+)?$/i.test(marketingHost) ? marketingHost : 'eltnoy.com';
   return `https://${host}${sitePath(username)}`;
 }
+/** Branded starter subdomain format: www.<username>.eltnoy.com */
+export function subdomainUrl(username: string, rootDomain = 'eltnoy.com'): string {
+  const cleanRoot = /^[a-z0-9.-]+$/i.test(rootDomain) ? rootDomain.replace(/^www\./i, '') : 'eltnoy.com';
+  return `https://www.${username}.${cleanRoot}`;
+}
+
+export const SITE_TEMPLATES = ['institute', 'school', 'ngo', 'hospital'] as const;
+export type SiteTemplate = typeof SITE_TEMPLATES[number];
+export const SITE_TEMPLATE_META: Readonly<Record<SiteTemplate, { label: string; badge: string; summary: string }>> = Object.freeze({
+  school: {
+    label: 'School Website',
+    badge: 'K-12 & Academy',
+    summary: 'Complete school portal with admissions, principal desk, academics, facilities, notice board & campus gallery.',
+  },
+  ngo: {
+    label: 'NGO / Trust Website',
+    badge: 'Social Impact',
+    summary: 'Mission-driven NGO portal with social programs, impact highlights, volunteer/recruitment drives & updates.',
+  },
+  hospital: {
+    label: 'Hospital / Healthcare Website',
+    badge: 'Medical & Clinical',
+    summary: 'Clean clinical portal with medical departments, patient services, health camps, staff recruitment & notices.',
+  },
+  institute: {
+    label: 'Institute / Coaching / College',
+    badge: 'Examination Portal',
+    summary: 'Full examination & academic portal with online exams, admit cards, results, scholarships & campus media.',
+  },
+});
+
+/** White-label branding removal charge (Rs. 20,000) & custom domain mapping charge (Rs. 1,500). */
+export const BRANDING_REMOVAL_FEE_PAISE = 2_000_000;
+export const CUSTOM_DOMAIN_FEE_PAISE = 150_000;
 
 export const WEBSITE_STATUSES = ['draft', 'pending_approval', 'active', 'rejected', 'suspended'] as const;
 export type WebsiteStatus = typeof WEBSITE_STATUSES[number];
@@ -41,7 +75,7 @@ export const SECTION_KEYS = ['examinations', 'admissions', 'recruitment', 'schol
 export type SectionKey = typeof SECTION_KEYS[number];
 export const SECTION_LABEL: Readonly<Record<SectionKey, string>> = Object.freeze({
   examinations: 'Examinations', admissions: 'Admissions', recruitment: 'Recruitment', scholarships: 'Scholarships',
-  notices: 'Latest notices', gallery: 'Gallery', videos: 'Campus videos', about: 'About the institute', contact: 'Contact information',
+  notices: 'Latest notices', gallery: 'Gallery', videos: 'Campus videos', about: 'About the organization', contact: 'Contact information',
 });
 
 const https = z.string().trim().max(300).refine((v) => v === '' || /^https:\/\/[^\s/]+\.[^\s]+$/.test(v), 'Links must start with https://');
@@ -49,12 +83,27 @@ export const websiteContentSchema = z.object({
   title: z.string().trim().max(120),
   tagline: z.string().trim().max(200),
   about: z.string().trim().max(5000),
+  siteTemplate: z.enum(SITE_TEMPLATES).optional(),
   socialLinks: z.object(Object.fromEntries(SOCIAL_KEYS.map((k) => [k, https.optional()])) as Record<(typeof SOCIAL_KEYS)[number], z.ZodOptional<typeof https>>).strict(),
   importantLinks: z.array(z.object({ label: z.string().trim().min(2).max(80), url: https.refine((v) => v !== '', 'Enter a link.') }).strict()).max(10),
   showSections: z.object(Object.fromEntries(SECTION_KEYS.map((k) => [k, z.boolean().optional()])) as Record<SectionKey, z.ZodOptional<z.ZodBoolean>>).strict(),
   version: z.number().int().positive(),
 }).strict();
 export type WebsiteContent = z.infer<typeof websiteContentSchema>;
+
+export const customDomainRequestSchema = z.object({
+  customDomain: z.string().trim().toLowerCase()
+    .min(4, 'Enter a valid domain name such as www.yourschool.org.')
+    .max(120)
+    .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/, 'Enter a valid domain name without https:// (e.g. www.cvgschool.org).'),
+  utrNumber: z.string().trim().min(6, 'Enter the UPI/bank payment UTR reference.').max(40),
+}).strict();
+
+export const brandingRemovalRequestSchema = z.object({
+  utrNumber: z.string().trim().min(6, 'Enter the UPI/bank payment UTR reference for Rs. 20,000.').max(40),
+  payerName: z.string().trim().min(2, 'Enter the payer name.').max(120),
+  paymentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose the payment date.'),
+}).strict();
 
 export const noticeSchema = z.object({
   title: z.string().trim().min(4).max(160),

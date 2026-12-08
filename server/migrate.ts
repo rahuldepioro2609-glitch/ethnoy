@@ -58,6 +58,8 @@ export const MIGRATION_FILES = [
   'instituteWorkspaceMigration.sql',
   // Subscription & Payments module (12 tables); before the grants migration, which must stay last.
   'subscriptionMigration.sql',
+  // Client Features (single-use form-fee coupons, watermarked PDF receipt metadata, org-type templates, custom domain, white-label branding removal).
+  'clientFeaturesMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

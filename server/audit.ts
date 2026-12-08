@@ -194,6 +194,11 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'subscription.service_pricing_updated': { category: 'admin', resourceType: 'service_pricing', retention: 'governance', metadata: { service_code: 'string', display_label: 'string' }, required: ['service_code'] },
   'subscription.homepage_listing_updated': { category: 'admin', resourceType: 'institute_homepage_listing', retention: 'governance', metadata: { is_approved: 'boolean', is_visible: 'boolean', display_order: 'integer' } },
   'subscription.domain_renewal_updated': { category: 'finance', resourceType: 'domain_renewal', retention: 'financial', metadata: { new_status: 'string', annual_fee_paise: 'integer' }, required: ['new_status'] },
+  // Single-use Form-Fee Coupons & Website Custom Domain / White-Label
+  'form_coupon.created': { category: 'finance', resourceType: 'form_fee_coupon', retention: 'financial', metadata: { quantity: 'integer', payment_channel: 'string', exam_code: 'string' }, required: ['quantity', 'payment_channel'] },
+  'form_coupon.revoked': { category: 'finance', resourceType: 'form_fee_coupon', retention: 'financial', metadata: { coupon_code: 'string' }, required: ['coupon_code'] },
+  'institute_website.domain_changed': { category: 'organization', resourceType: 'institute_website', retention: 'financial', metadata: { custom_domain: 'string', new_status: 'string' }, required: ['new_status'] },
+  'institute_website.branding_changed': { category: 'finance', resourceType: 'institute_website', retention: 'financial', metadata: { branding_removed: 'boolean', new_status: 'string', fee_paise: 'integer' }, required: ['new_status'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

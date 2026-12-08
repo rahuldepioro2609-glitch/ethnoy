@@ -118,7 +118,7 @@ BEGIN
   FOR r IN SELECT * FROM (VALUES
 ('admit_cards',                          'SELECT, INSERT',         ARRAY['roll_number', 'exam_date', 'reporting_time', 'gate_closing_time', 'exam_timing', 'center_code', 'center_name', 'center_address', 'published_at']::text[]),
     ('answer_key_questions',                 'SELECT, INSERT',         ARRAY['subject', 'question_text', 'options', 'official_key', 'explanation', 'is_published']),
-    ('applications',                         'SELECT, INSERT',         ARRAY['status', 'user_id', 'ownership_verified_at', 'ownership_verified_by', 'ownership_verification_method']),
+    ('applications',                         'SELECT, INSERT',         ARRAY['status', 'user_id', 'ownership_verified_at', 'ownership_verified_by', 'ownership_verification_method', 'receipt_emailed_at']),
     ('auth_sessions',                        'SELECT, INSERT',         ARRAY['revoked_at']),
     ('center_checkins',                      'SELECT, INSERT',         ARRAY['status', 'note', 'updated_by', 'updated_at']),
     ('exams',                                'SELECT, INSERT',         ARRAY['is_published', 'updated_at']),
@@ -238,7 +238,7 @@ BEGIN
     ('institute_profile_change_events',    'SELECT, INSERT',         NULL),  -- append-only request timeline
     ('institute_profile_change_documents', 'SELECT, INSERT',         NULL),
     ('portal_notifications',               'SELECT, INSERT',         ARRAY['read_at']),
-    ('institute_websites',                 'SELECT, INSERT',         ARRAY['slug', 'requested_slug', 'status', 'title', 'tagline', 'about', 'social_links', 'important_links', 'show_sections', 'status_reason', 'reviewed_by', 'reviewed_at', 'activated_at', 'version', 'updated_at']),
+    ('institute_websites',                 'SELECT, INSERT',         ARRAY['slug', 'requested_slug', 'status', 'title', 'tagline', 'about', 'site_template', 'custom_domain', 'custom_domain_status', 'custom_domain_utr', 'branding_removed', 'branding_removal_status', 'branding_removal_utr', 'branding_removal_payer_name', 'branding_removal_payment_date', 'branding_removal_note', 'social_links', 'important_links', 'show_sections', 'status_reason', 'reviewed_by', 'reviewed_at', 'activated_at', 'version', 'updated_at']),
     ('institute_website_media',            'SELECT, INSERT',         ARRAY['removed_at']),  -- soft removal only
     ('institute_website_notices',          'SELECT, INSERT',         ARRAY['title', 'body', 'link_url', 'is_published', 'published_at', 'removed_at', 'updated_at']),
     ('institute_website_events',           'SELECT, INSERT',         NULL),  -- append-only history
@@ -256,6 +256,8 @@ BEGIN
     ('subscription_renewals',              'SELECT, INSERT',         NULL),  -- append-only activation & renewal history
     ('domain_renewals',                    'SELECT, INSERT',         ARRAY['domain_label', 'next_renewal_due_at', 'annual_fee_paise', 'status', 'last_renewed_at', 'notes', 'updated_by', 'updated_at']),
     ('institute_homepage_listings',        'SELECT, INSERT',         ARRAY['is_eligible', 'is_approved', 'is_visible', 'display_order', 'tagline_override', 'approved_by', 'approved_at', 'updated_by', 'updated_at']),
+    -- Single-use Form-Fee Coupons (clientFeaturesMigration.sql, separate from Institute Subscriptions).
+    ('form_fee_coupons',                   'SELECT, INSERT',         ARRAY['status', 'redeemed_at', 'redeemed_by_user_id', 'redeemed_application_id', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

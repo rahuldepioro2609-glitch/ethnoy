@@ -1,0 +1,334 @@
+/**
+ * Watermarked Registration Confirmation PDF generator + Resend email delivery.
+ *
+ * Client rules enforced here:
+ * - Pure TypeScript PDF 1.4 output (zero native/external dependencies).
+ * - Full-page diagonal ELTNOY Pvt Ltd logo watermark across the entire page.
+ * - Header contains ONLY: ELTNOY logo emblem, company name ("ELTNOY Pvt Ltd"), and official email.
+ * - NO mobile number anywhere in the header or footer.
+ */
+import { readFileSync } from 'node:fs';
+import { parseEgressAddress, postThroughEgress } from './egressTransport.js';
+
+export interface RegistrationPdfPayload {
+  applicationNumber: string;
+  examCode: string;
+  examName: string;
+  candidateName: string;
+  fatherName: string;
+  dateOfBirth: string;
+  gender: string;
+  category: string;
+  candidateEmail: string;
+  firstCityPreference: string;
+  secondCityPreference: string;
+  languageMedium: string;
+  feeLabel: string;
+  feeStatus: 'standard' | 'waived_nil' | 'paid';
+  couponCode?: string | null;
+  paymentChannel?: string | null;
+  submittedAt: string;
+  companyName?: string;
+  companyEmail?: string;
+}
+
+const DEFAULT_COMPANY_NAME = 'ELTNOY Pvt Ltd';
+const DEFAULT_COMPANY_EMAIL = 'support@eltnoy.com';
+
+function pdfEscape(input: string): string {
+  // Keep ASCII printable range for standard Type1 Helvetica encoding and escape PDF literals.
+  const ascii = input
+    .replace(/₹/g, 'Rs. ')
+    .replace(/[–—]/g, '-')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return ascii.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+
+function wrapText(text: string, maxChars: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [''];
+  const lines: string[] = [];
+  let current = '';
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current += ` ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines;
+}
+
+/**
+ * Generates a real A4 PDF (595 x 842 pt) with:
+ * - Full-page tiled diagonal ELTNOY Pvt Ltd watermark
+ * - Vector ELTNOY brand logo + "ELTNOY Pvt Ltd" + official email ONLY in header (NO mobile number)
+ * - Structured registration confirmation & fee/coupon summary
+ */
+export function generateRegistrationConfirmationPdf(payload: RegistrationPdfPayload): Buffer {
+  const companyName = (payload.companyName || DEFAULT_COMPANY_NAME).trim();
+  const companyEmail = (payload.companyEmail || DEFAULT_COMPANY_EMAIL).trim();
+  const submittedLabel = payload.submittedAt.replace('T', ' ').slice(0, 19) + ' UTC';
+  const feeDisplay = payload.feeStatus === 'waived_nil'
+    ? `Rs. 0 (NIL - Waived via Single-Use Coupon ${payload.couponCode || ''})`.trim()
+    : payload.feeLabel || 'Standard Form Fee';
+  const paymentMode = payload.feeStatus === 'waived_nil'
+    ? `Offline Payment Coupon (${(payload.paymentChannel || 'cash/paytm').replace('_', ' ').toUpperCase()})`
+    : 'Portal Registration';
+
+  const cmds: string[] = [];
+
+  // 1. Subtle full-page background tint
+  cmds.push('q 0.985 0.985 0.996 rg 0 0 595 842 re f Q');
+
+  // 2. Full-page diagonal ELTNOY logo + text watermark grid (drawn first so text sits cleanly on top)
+  // Using light lavender-grey (0.91, 0.89, 0.96) rotated 35 deg across the entire page.
+  const cos35 = 0.8192;
+  const sin35 = 0.5736;
+  const watermarkRows = [120, 260, 400, 540, 680];
+  const watermarkCols = [40, 240, 430];
+  for (let r = 0; r < watermarkRows.length; r += 1) {
+    const y = watermarkRows[r];
+    for (let c = 0; c < watermarkCols.length; c += 1) {
+      const x = watermarkCols[c] + (r % 2 === 1 ? 55 : 0);
+      cmds.push('q');
+      cmds.push(`${cos35} ${sin35} ${-sin35} ${cos35} ${x} ${y} cm`);
+      // Geometric watermark emblem (diamond + inner ring)
+      cmds.push('0.90 0.87 0.96 RG 1.4 w');
+      cmds.push('0 10 m 12 22 l 24 10 l 12 -2 l h S');
+      cmds.push('6 10 m 12 16 l 18 10 l 12 4 l h S');
+      // Watermark brand text
+      cmds.push('BT /F2 17 Tf 0.90 0.87 0.96 rg 30 4 Td (ELTNOY PVT LTD) Tj ET');
+      cmds.push('Q');
+    }
+  }
+
+  // 3. Large centered diagonal centerpiece watermark
+  cmds.push('q');
+  cmds.push(`${cos35} ${sin35} ${-sin35} ${cos35} 125 275 cm`);
+  cmds.push('0.92 0.89 0.97 RG 2.2 w 0 18 m 22 40 l 44 18 l 22 -4 l h S');
+  cmds.push('BT /F2 42 Tf 0.92 0.89 0.97 rg 56 4 Td (ELTNOY PVT LTD) Tj ET');
+  cmds.push('Q');
+
+  // 4. Header banner: ELTNOY vector logo + Company Name + Official Email ONLY (NO mobile number!)
+  cmds.push('q 0.16 0.10 0.36 rg 36 734 523 76 re f Q');
+  cmds.push('q 0.48 0.24 0.85 rg 36 730 523 4 re f Q');
+
+  // Vector ELTNOY Logo inside header (left side)
+  cmds.push('q');
+  cmds.push('0.48 0.24 0.85 rg 52 748 44 44 re f');
+  cmds.push('1 1 1 RG 2.2 w 74 784 m 88 770 l 74 756 l 60 770 l h S');
+  cmds.push('0.82 0.72 0.99 rg 74 776 m 80 770 l 74 764 l 68 770 l h f');
+  cmds.push('Q');
+
+  // Header text: ONLY Company Name and Official Email (strictly no phone/mobile number)
+  cmds.push(`BT /F2 19 Tf 1 1 1 rg 108 774 Td (${pdfEscape(companyName)}) Tj ET`);
+  cmds.push(`BT /F1 10.5 Tf 0.86 0.82 0.98 rg 108 754 Td (${pdfEscape(companyEmail)}) Tj ET`);
+  cmds.push(`BT /F2 9.5 Tf 0.86 0.82 0.98 rg 370 774 Td (OFFICIAL REGISTRATION RECEIPT) Tj ET`);
+  cmds.push(`BT /F1 8.5 Tf 0.76 0.72 0.92 rg 370 758 Td (SYSTEM GENERATED & WATERMARKED) Tj ET`);
+
+  // 5. Confirmation title bar
+  cmds.push('q 1 1 1 rg 0.84 0.81 0.93 RG 1 w 36 658 523 58 re B Q');
+  cmds.push('q 0.95 0.93 0.99 rg 37 659 521 56 re f Q');
+  cmds.push(`BT /F2 14 Tf 0.16 0.10 0.36 rg 52 694 Td (Registration Confirmation) Tj ET`);
+  cmds.push(`BT /F1 10 Tf 0.30 0.32 0.42 rg 52 674 Td (Application No: ${pdfEscape(payload.applicationNumber)}   |   Submitted: ${pdfEscape(submittedLabel)}) Tj ET`);
+
+  // Status pill on right
+  const pillFill = payload.feeStatus === 'waived_nil' ? '0.88 0.97 0.92' : '0.93 0.90 0.99';
+  const pillText = payload.feeStatus === 'waived_nil' ? '0.06 0.46 0.25' : '0.35 0.16 0.65';
+  const pillLabel = payload.feeStatus === 'waived_nil' ? 'FEE WAIVED (NIL)' : 'SUBMITTED';
+  cmds.push(`q ${pillFill} rg 425 676 120 24 re f Q`);
+  cmds.push(`BT /F2 9 Tf ${pillText} rg 438 685 Td (${pdfEscape(pillLabel)}) Tj ET`);
+
+  // 6. Structured Candidate & Examination Details Table
+  const rows: Array<[string, string]> = [
+    ['Application Number', payload.applicationNumber],
+    ['Examination', `${payload.examName} (${payload.examCode})`],
+    ['Candidate Name', payload.candidateName.toUpperCase()],
+    ['Father / Guardian Name', payload.fatherName],
+    ['Date of Birth', payload.dateOfBirth],
+    ['Gender / Category', `${payload.gender}  |  ${payload.category}`],
+    ['Registered Email', payload.candidateEmail],
+    ['1st Choice Exam City', payload.firstCityPreference],
+    ['2nd Choice Exam City', payload.secondCityPreference],
+    ['Question Paper Medium', payload.languageMedium],
+    ['Form Fee Payable', feeDisplay],
+    ['Payment Mode', paymentMode],
+  ];
+  if (payload.couponCode) {
+    rows.push(['Single-Use Coupon Code', `${payload.couponCode} (Redeemed - One-Time Use Complete)`]);
+  }
+
+  let cursorY = 636;
+  const rowHeight = 30;
+  cmds.push('q 0.85 0.83 0.92 RG 0.8 w 36 ' + (cursorY - rows.length * rowHeight) + ' 523 ' + (rows.length * rowHeight) + ' re S Q');
+
+  rows.forEach(([label, value], index) => {
+    const rowBottom = cursorY - rowHeight;
+    if (index % 2 === 0) {
+      cmds.push(`q 0.97 0.96 1.00 rg 36.5 ${rowBottom + 0.5} 522 ${rowHeight - 1} re f Q`);
+    } else {
+      cmds.push(`q 1 1 1 rg 36.5 ${rowBottom + 0.5} 522 ${rowHeight - 1} re f Q`);
+    }
+    cmds.push(`q 0.89 0.87 0.95 RG 0.5 w 36 ${rowBottom} m 559 ${rowBottom} l S Q`);
+    cmds.push(`q 0.89 0.87 0.95 RG 0.5 w 205 ${rowBottom} m 205 ${cursorY} l S Q`);
+
+    cmds.push(`BT /F2 9.5 Tf 0.28 0.25 0.42 rg 48 ${rowBottom + 11} Td (${pdfEscape(label)}) Tj ET`);
+    const wrapped = wrapText(value, 54);
+    if (wrapped.length === 1) {
+      cmds.push(`BT /F1 9.5 Tf 0.12 0.14 0.22 rg 216 ${rowBottom + 11} Td (${pdfEscape(wrapped[0])}) Tj ET`);
+    } else {
+      cmds.push(`BT /F1 8.5 Tf 0.12 0.14 0.22 rg 216 ${rowBottom + 16} Td (${pdfEscape(wrapped[0])}) Tj ET`);
+      cmds.push(`BT /F1 8.5 Tf 0.12 0.14 0.22 rg 216 ${rowBottom + 5} Td (${pdfEscape(wrapped.slice(1).join(' ').slice(0, 58))}) Tj ET`);
+    }
+    cursorY = rowBottom;
+  });
+
+  // 7. Verification Notice Box
+  const noteTop = Math.max(cursorY - 22, 130);
+  cmds.push(`q 0.95 0.94 0.99 rg 0.82 0.78 0.94 RG 0.8 w 36 ${noteTop - 62} 523 62 re B Q`);
+  cmds.push(`BT /F2 9.5 Tf 0.24 0.14 0.48 rg 48 ${noteTop - 20} Td (Important Instructions & Authenticity) Tj ET`);
+  cmds.push(`BT /F1 8.5 Tf 0.28 0.30 0.40 rg 48 ${noteTop - 36} Td (1. This document is system-generated and watermarked with the official ELTNOY Pvt Ltd emblem.) Tj ET`);
+  cmds.push(`BT /F1 8.5 Tf 0.28 0.30 0.40 rg 48 ${noteTop - 50} Td (2. Keep Application No. ${pdfEscape(payload.applicationNumber)} for admit card, examination & result verification.) Tj ET`);
+
+  // 8. Footer (Company Name & Email only — NO mobile number)
+  cmds.push('q 0.85 0.83 0.92 RG 0.8 w 36 62 m 559 62 l S Q');
+  cmds.push(`BT /F2 8.5 Tf 0.28 0.25 0.42 rg 36 46 Td (${pdfEscape(companyName)}) Tj ET`);
+  cmds.push(`BT /F1 8.5 Tf 0.40 0.42 0.52 rg 130 46 Td (|   ${pdfEscape(companyEmail)}   |   Official Watermarked Registration Confirmation) Tj ET`);
+
+  const streamContent = cmds.join('\n') + '\n';
+  const streamBytes = Buffer.byteLength(streamContent, 'utf8');
+
+  const objects: string[] = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    `6 0 obj\n<< /Length ${streamBytes} >>\nstream\n${streamContent}endstream\nendobj\n`,
+  ];
+
+  let pdf = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += obj;
+  }
+  const xrefStart = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
+}
+
+export interface EmailPdfResult {
+  status: 'sent' | 'not_configured' | 'failed';
+  reason?: string;
+}
+
+const RESEND_URL = new URL('https://api.resend.com/emails');
+
+function readResendApiKey(env: NodeJS.ProcessEnv): string | null {
+  const filePath = env.RESEND_API_KEY_FILE?.trim();
+  if (!filePath || filePath === '/dev/null') return null;
+  try {
+    const key = readFileSync(filePath, 'utf8').trim();
+    return key.length >= 16 ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Emails the watermarked registration confirmation PDF via the configured Resend adapter/egress.
+ * Never throws: returns a clear delivery status so the registration transaction stays committed.
+ */
+export async function sendRegistrationPdfEmail(
+  payload: RegistrationPdfPayload,
+  pdfBuffer: Buffer,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<EmailPdfResult> {
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const companyName = (payload.companyName || DEFAULT_COMPANY_NAME).trim();
+  const companyEmail = (payload.companyEmail || from || DEFAULT_COMPANY_EMAIL).trim();
+  const safeAppNo = payload.applicationNumber.replace(/[^A-Za-z0-9._-]/g, '_');
+  const feeLine = payload.feeStatus === 'waived_nil'
+    ? `Fee Payable: Rs. 0 (NIL - Single-Use Coupon ${payload.couponCode || ''} applied)`
+    : `Fee: ${payload.feeLabel || 'Standard Form Fee'}`;
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    'Idempotency-Key': `reg-pdf-${safeAppNo}`,
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.candidateEmail],
+    subject: `${companyName} — Registration Confirmation (${payload.applicationNumber})`,
+    text: [
+      `${companyName} (${companyEmail})`,
+      '',
+      `Dear ${payload.candidateName},`,
+      `Your registration for ${payload.examName} (${payload.examCode}) has been submitted successfully.`,
+      `Application Number: ${payload.applicationNumber}`,
+      feeLine,
+      '',
+      'Your official watermarked PDF registration receipt is attached to this email.',
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#29195c;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${companyName}</div>
+        <div style="font-size:12px;color:#d8ccf8;margin-top:2px;">${companyEmail}</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${payload.candidateName.replace(/[<>&]/g, '')}</strong>,</p>
+        <p>Your registration for <strong>${payload.examName.replace(/[<>&]/g, '')} (${payload.examCode})</strong> has been submitted successfully.</p>
+        <p><strong>Application Number:</strong> ${payload.applicationNumber}<br/><strong>${feeLine}</strong></p>
+        <p style="font-size:13px;color:#475569;">Please find your official watermarked PDF registration confirmation attached to this email.</p>
+      </div>
+    </div>`,
+    attachments: [
+      {
+        filename: `ELTNOY-Registration-${safeAppNo}.pdf`,
+        content: pdfBuffer.toString('base64'),
+      },
+    ],
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) {
+        return { status: 'sent' };
+      }
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}

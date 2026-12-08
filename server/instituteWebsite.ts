@@ -16,7 +16,9 @@ import { pool } from './db.js';
 import { DocumentHttpError, cleanupUpload, finalizeStagedFile, getInstitutionDocumentPolicy, stageUpload, streamStoredObject } from './institutionDocuments.js';
 import { PROFILE_SQL, approvedValues, notify } from './instituteProfile.js';
 import {
-  CATEGORY_SECTION, SECTION_KEYS, WEBSITE_STATUSES, checkUsername, noticeSchema, websiteContentSchema, type WebsiteStatus,
+  BRANDING_REMOVAL_FEE_PAISE, CATEGORY_SECTION, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, WEBSITE_STATUSES,
+  brandingRemovalRequestSchema, checkUsername, customDomainRequestSchema, noticeSchema, websiteContentSchema,
+  type SiteTemplate, type WebsiteStatus,
 } from '../src/utils/instituteWebsite.js';
 
 type Row = Record<string, unknown>;
@@ -95,7 +97,11 @@ const audit = (client: QueryClient, input: Parameters<typeof recordAuditEvent>[1
 const iso = (value: unknown) => (value instanceof Date ? value.toISOString() : value === null || value === undefined ? null : String(value));
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : value ? String(value).slice(0, 10) : null);
 
-const WEBSITE_COLUMNS = `institute_id, slug, requested_slug, status, title, tagline, about, social_links, important_links, show_sections,
+const WEBSITE_COLUMNS = `institute_id, slug, requested_slug, status, title, tagline, about, site_template,
+  custom_domain, custom_domain_status, custom_domain_fee_paise, custom_domain_utr,
+  branding_removed, branding_removal_status, branding_removal_fee_paise, branding_removal_utr,
+  branding_removal_payer_name, branding_removal_payment_date, branding_removal_note,
+  social_links, important_links, show_sections,
   status_reason, reviewed_at, activated_at, version, created_at, updated_at`;
 export const WEBSITE_SQL = Object.freeze({
   ensure: 'INSERT INTO institute_websites (institute_id) VALUES ($1) ON CONFLICT (institute_id) DO NOTHING',
@@ -103,8 +109,22 @@ export const WEBSITE_SQL = Object.freeze({
   lockOwn: `SELECT ${WEBSITE_COLUMNS} FROM institute_websites WHERE institute_id = $1 FOR UPDATE`,
   usernameTaken: `SELECT 1 FROM institute_websites WHERE institute_id <> $1 AND (slug = $2 OR requested_slug = $2) LIMIT 1`,
   updateContent: `UPDATE institute_websites SET title = $3, tagline = $4, about = $5, social_links = $6, important_links = $7, show_sections = $8,
+         site_template = COALESCE($9, site_template),
          version = version + 1, updated_at = now()
        WHERE institute_id = $1 AND version = $2 RETURNING ${WEBSITE_COLUMNS}`,
+  requestCustomDomain: `UPDATE institute_websites SET custom_domain = $2, custom_domain_status = 'requested', custom_domain_utr = $3,
+         version = version + 1, updated_at = now()
+       WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
+  decideCustomDomain: `UPDATE institute_websites SET custom_domain_status = $2,
+         version = version + 1, updated_at = now()
+       WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
+  requestBrandingRemoval: `UPDATE institute_websites SET branding_removal_status = 'pending_verification', branding_removal_utr = $2,
+         branding_removal_payer_name = $3, branding_removal_payment_date = $4, branding_removal_note = '',
+         version = version + 1, updated_at = now()
+       WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
+  decideBrandingRemoval: `UPDATE institute_websites SET branding_removed = $2, branding_removal_status = $3, branding_removal_note = $4,
+         version = version + 1, updated_at = now()
+       WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
   requestUsername: `UPDATE institute_websites SET requested_slug = $2, version = version + 1, updated_at = now() WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
   setStatus: `UPDATE institute_websites SET status = $3, status_reason = $4, reviewed_by = COALESCE($5, reviewed_by),
          reviewed_at = CASE WHEN $5::text IS NULL THEN reviewed_at ELSE now() END, version = version + 1, updated_at = now()
@@ -134,15 +154,19 @@ export const WEBSITE_SQL = Object.freeze({
        WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL RETURNING id, title, body, link_url, is_published, published_at, created_at, updated_at`,
   removeNotice: 'UPDATE institute_website_notices SET removed_at = now(), is_published = false, published_at = NULL, updated_at = now() WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL RETURNING id',
   // Super Admin
-  queue: `SELECT w.institute_id, w.slug, w.requested_slug, w.status, w.title, w.updated_at, w.activated_at, u.display_name AS institute_name, u.login_id
+  queue: `SELECT w.institute_id, w.slug, w.requested_slug, w.status, w.title, w.site_template,
+                 w.custom_domain, w.custom_domain_status, w.custom_domain_utr,
+                 w.branding_removed, w.branding_removal_status, w.branding_removal_utr,
+                 w.updated_at, w.activated_at, u.display_name AS institute_name, u.login_id
        FROM institute_websites w JOIN users u ON u.id = w.institute_id
       WHERE ($1::text IS NULL OR w.status = $1 OR ($1 = 'username_change' AND w.status = 'active' AND w.requested_slug IS NOT NULL))
-        AND ($2::text IS NULL OR u.display_name ILIKE $2 OR u.login_id ILIKE $2 OR w.slug ILIKE $2 OR w.requested_slug ILIKE $2)
-      ORDER BY CASE WHEN w.status = 'pending_approval' OR w.requested_slug IS NOT NULL THEN 0 ELSE 1 END, w.updated_at DESC LIMIT 200`,
+        AND ($2::text IS NULL OR u.display_name ILIKE $2 OR u.login_id ILIKE $2 OR w.slug ILIKE $2 OR w.requested_slug ILIKE $2 OR w.custom_domain ILIKE $2)
+      ORDER BY CASE WHEN w.status = 'pending_approval' OR w.requested_slug IS NOT NULL OR w.custom_domain_status = 'requested' OR w.branding_removal_status = 'pending_verification' THEN 0 ELSE 1 END, w.updated_at DESC LIMIT 200`,
   counts: `SELECT status, count(*)::int AS n, count(*) FILTER (WHERE status = 'active' AND requested_slug IS NOT NULL)::int AS username_changes
        FROM institute_websites GROUP BY status`,
   // Public (resolved by username; every following query is scoped to the resolved Institute)
-  publicSite: `SELECT w.institute_id, w.slug, w.title, w.tagline, w.about, w.social_links, w.important_links, w.show_sections, w.updated_at
+  publicSite: `SELECT w.institute_id, w.slug, w.title, w.tagline, w.about, w.site_template, w.custom_domain, w.custom_domain_status,
+                      w.branding_removed, w.social_links, w.important_links, w.show_sections, w.updated_at
        FROM institute_websites w
        JOIN users u ON u.id = w.institute_id AND u.role = 'center' AND u.account_status = 'approved'
        LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
@@ -168,7 +192,19 @@ function websiteView(row: Row | undefined) {
   return {
     username: row.slug ? String(row.slug) : null, requestedUsername: row.requested_slug ? String(row.requested_slug) : null,
     status: String(row.status) as WebsiteStatus, statusReason: String(row.status_reason ?? ''), title: String(row.title ?? ''), tagline: String(row.tagline ?? ''),
-    about: String(row.about ?? ''), socialLinks: (row.social_links ?? {}) as Record<string, string>, importantLinks: (row.important_links ?? []) as Array<{ label: string; url: string }>,
+    about: String(row.about ?? ''), siteTemplate: String(row.site_template ?? 'institute') as SiteTemplate,
+    customDomain: row.custom_domain ? String(row.custom_domain) : null,
+    customDomainStatus: String(row.custom_domain_status ?? 'none'),
+    customDomainFeePaise: Number(row.custom_domain_fee_paise ?? CUSTOM_DOMAIN_FEE_PAISE),
+    customDomainUtr: row.custom_domain_utr ? String(row.custom_domain_utr) : null,
+    brandingRemoved: Boolean(row.branding_removed),
+    brandingRemovalStatus: String(row.branding_removal_status ?? 'none'),
+    brandingRemovalFeePaise: Number(row.branding_removal_fee_paise ?? BRANDING_REMOVAL_FEE_PAISE),
+    brandingRemovalUtr: row.branding_removal_utr ? String(row.branding_removal_utr) : null,
+    brandingRemovalPayerName: row.branding_removal_payer_name ? String(row.branding_removal_payer_name) : null,
+    brandingRemovalPaymentDate: day(row.branding_removal_payment_date),
+    brandingRemovalNote: String(row.branding_removal_note ?? ''),
+    socialLinks: (row.social_links ?? {}) as Record<string, string>, importantLinks: (row.important_links ?? []) as Array<{ label: string; url: string }>,
     showSections: (row.show_sections ?? {}) as Record<string, boolean>, version: Number(row.version ?? 1),
     reviewedAt: iso(row.reviewed_at), activatedAt: iso(row.activated_at), updatedAt: iso(row.updated_at),
   };
@@ -351,13 +387,46 @@ export function createInstituteWebsiteRouter(
     const site = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
       const social = Object.fromEntries(Object.entries(data.socialLinks).filter(([, v]) => v));
-      const { rows } = await client.query(WEBSITE_SQL.updateContent, [user.id, data.version, data.title, data.tagline, data.about, JSON.stringify(social), JSON.stringify(data.importantLinks), JSON.stringify(data.showSections)]);
+      const { rows } = await client.query(WEBSITE_SQL.updateContent, [
+        user.id, data.version, data.title, data.tagline, data.about, JSON.stringify(social),
+        JSON.stringify(data.importantLinks), JSON.stringify(data.showSections), data.siteTemplate ?? null,
+      ]);
       if (!rows[0]) throw new HttpError(409, 'The website was changed in another window. Reload and try again.', 'VERSION_CONFLICT');
-      const changed = (['title', 'tagline', 'about'] as const).filter((k) => String(current[k] ?? '') !== data[k]);
-      if (JSON.stringify(current.social_links ?? {}) !== JSON.stringify(social)) changed.push('social_links' as never);
-      if (JSON.stringify(current.important_links ?? []) !== JSON.stringify(data.importantLinks)) changed.push('important_links' as never);
-      if (JSON.stringify(current.show_sections ?? {}) !== JSON.stringify(data.showSections)) changed.push('show_sections' as never);
+      const changed: string[] = (['title', 'tagline', 'about'] as const).filter((k) => String(current[k] ?? '') !== data[k]);
+      if (data.siteTemplate && String(current.site_template ?? 'institute') !== data.siteTemplate) changed.push('site_template');
+      if (JSON.stringify(current.social_links ?? {}) !== JSON.stringify(social)) changed.push('social_links');
+      if (JSON.stringify(current.important_links ?? []) !== JSON.stringify(data.importantLinks)) changed.push('important_links');
+      if (JSON.stringify(current.show_sections ?? {}) !== JSON.stringify(data.showSections)) changed.push('show_sections');
       await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: changed.length ? changed : ['none'] } });
+      return rows[0];
+    });
+    response.json({ website: websiteView(site) });
+  }));
+
+  router.post('/center/website/custom-domain', ...CENTER, route(async (request, response) => {
+    const data = body(customDomainRequestSchema, request);
+    const user = userOf(request);
+    const site = await inTransaction(database, async (client) => {
+      await own(client, user.id, true);
+      const { rows } = await client.query(WEBSITE_SQL.requestCustomDomain, [user.id, data.customDomain, data.utrNumber]);
+      await event(client, user.id, 'custom_domain_requested', 'institute', user.id, data.customDomain, `UTR: ${data.utrNumber}`);
+      await audit(client, { action: 'institute_website.domain_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { custom_domain: data.customDomain, new_status: 'requested' } });
+      await notify.superAdmins(client, 'website.custom_domain_requested', `Custom domain request: ${data.customDomain}`, `An institute requested custom domain mapping (${data.customDomain}) with UTR ${data.utrNumber}.`, user.id, 'websites');
+      return rows[0];
+    });
+    response.json({ website: websiteView(site) });
+  }));
+
+  router.post('/center/website/branding-removal', ...CENTER, route(async (request, response) => {
+    const data = body(brandingRemovalRequestSchema, request);
+    const user = userOf(request);
+    const site = await inTransaction(database, async (client) => {
+      const current = await own(client, user.id, true);
+      if (current.branding_removed) throw new HttpError(409, 'ELTNOY Pvt Ltd branding is already removed on your website.', 'ALREADY_WHITE_LABEL');
+      const { rows } = await client.query(WEBSITE_SQL.requestBrandingRemoval, [user.id, data.utrNumber, data.payerName, data.paymentDate]);
+      await event(client, user.id, 'branding_removal_requested', 'institute', user.id, current.slug ? String(current.slug) : null, `Rs. 20,000 White-Label UTR: ${data.utrNumber}`);
+      await audit(client, { action: 'institute_website.branding_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { branding_removed: false, new_status: 'pending_verification', fee_paise: BRANDING_REMOVAL_FEE_PAISE } });
+      await notify.superAdmins(client, 'website.branding_removal_requested', 'White-Label Branding Removal Request (Rs. 20,000)', `UTR ${data.utrNumber} submitted by ${data.payerName} to remove ELTNOY Pvt Ltd header & footer branding.`, user.id, 'websites');
       return rows[0];
     });
     response.json({ website: websiteView(site) });
@@ -474,7 +543,10 @@ export function createInstituteWebsiteRouter(
       websites: list.rows.map((row) => ({
         instituteId: String(row.institute_id), instituteName: String(row.institute_name), instituteLoginId: String(row.login_id),
         username: row.slug ? String(row.slug) : null, requestedUsername: row.requested_slug ? String(row.requested_slug) : null,
-        status: String(row.status), title: String(row.title ?? ''), updatedAt: iso(row.updated_at), activatedAt: iso(row.activated_at),
+        status: String(row.status), title: String(row.title ?? ''), siteTemplate: String(row.site_template ?? 'institute'),
+        customDomain: row.custom_domain ? String(row.custom_domain) : null, customDomainStatus: String(row.custom_domain_status ?? 'none'), customDomainUtr: row.custom_domain_utr ? String(row.custom_domain_utr) : null,
+        brandingRemoved: Boolean(row.branding_removed), brandingRemovalStatus: String(row.branding_removal_status ?? 'none'), brandingRemovalUtr: row.branding_removal_utr ? String(row.branding_removal_utr) : null,
+        updatedAt: iso(row.updated_at), activatedAt: iso(row.activated_at),
       })),
     });
   }));
@@ -546,6 +618,41 @@ export function createInstituteWebsiteRouter(
   router.post('/admin/websites/:institutionId/suspend', ...SUPER_ADMIN, decide('suspend'));
   router.post('/admin/websites/:institutionId/restore', ...SUPER_ADMIN, decide('restore'));
 
+  const domainDecisionSchema = z.object({ decision: z.enum(['active', 'rejected']), note: z.string().trim().max(300).optional() }).strict();
+  router.post('/admin/websites/:institutionId/custom-domain', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.institutionId);
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const data = body(domainDecisionSchema, request);
+    const user = userOf(request);
+    const site = await inTransaction(database, async (client) => {
+      const { rows } = await client.query(WEBSITE_SQL.lockOwn, [id.data]);
+      if (!rows[0] || !rows[0].custom_domain) throw new HttpError(404, 'No custom domain request found.', 'NOT_FOUND');
+      const updated = (await client.query(WEBSITE_SQL.decideCustomDomain, [id.data, data.decision])).rows[0];
+      await event(client, id.data, data.decision === 'active' ? 'custom_domain_approved' : 'custom_domain_rejected', 'eltnoy', user.id, String(rows[0].custom_domain), data.note ?? '');
+      await audit(client, { action: 'institute_website.domain_changed', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { custom_domain: String(rows[0].custom_domain), new_status: data.decision } });
+      return updated;
+    });
+    response.json({ website: websiteView(site) });
+  }));
+
+  const brandingDecisionSchema = z.object({ decision: z.enum(['approved', 'rejected']), note: z.string().trim().max(300).optional() }).strict();
+  router.post('/admin/websites/:institutionId/branding-removal', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.institutionId);
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const data = body(brandingDecisionSchema, request);
+    const user = userOf(request);
+    const site = await inTransaction(database, async (client) => {
+      const { rows } = await client.query(WEBSITE_SQL.lockOwn, [id.data]);
+      if (!rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+      const removed = data.decision === 'approved';
+      const updated = (await client.query(WEBSITE_SQL.decideBrandingRemoval, [id.data, removed, data.decision, data.note ?? ''])).rows[0];
+      await event(client, id.data, removed ? 'branding_removed' : 'branding_removal_rejected', 'eltnoy', user.id, rows[0].slug ? String(rows[0].slug) : null, data.note ?? '');
+      await audit(client, { action: 'institute_website.branding_changed', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { branding_removed: removed, new_status: data.decision, fee_paise: BRANDING_REMOVAL_FEE_PAISE } });
+      return updated;
+    });
+    response.json({ website: websiteView(site) });
+  }));
+
   router.get('/admin/websites/:institutionId/media/:mediaId/content', ...SUPER_ADMIN, route(async (request, response) => {
     const id = INSTITUTE_ID.safeParse(request.params.institutionId);
     const mediaId = uuidParam(request, 'mediaId');
@@ -574,6 +681,10 @@ export function createInstituteWebsiteRouter(
     response.json({
       site: {
         username: check.username, title: String(site.title || ''), tagline: String(site.tagline ?? ''), about: String(site.about ?? ''),
+        siteTemplate: String(site.site_template ?? 'institute') as SiteTemplate,
+        customDomain: site.custom_domain_status === 'active' && site.custom_domain ? String(site.custom_domain) : null,
+        brandingRemoved: Boolean(site.branding_removed),
+        brandingCompany: { name: 'ELTNOY Pvt Ltd', email: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com' },
         socialLinks: site.social_links ?? {}, importantLinks: site.important_links ?? [], showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, show[k] !== false])),
         updatedAt: iso(site.updated_at),
       },

@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { X, CheckCircle2, ArrowRight, ArrowLeft, ShieldCheck, FileCheck } from 'lucide-react';
+import { X, CheckCircle2, ArrowRight, ArrowLeft, FileCheck, Ticket, Download, Mail, Loader2 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { apiRequest } from '../api';
 import { useLanguage } from '../utils/languageContext';
@@ -13,6 +13,23 @@ interface ExamApplyModalProps {
   exam: ExamItem | null;
   onClose: () => void;
   onApplicationComplete: (appNo: string) => void;
+}
+
+interface ValidatedCoupon {
+  code: string;
+  paymentChannel: string;
+  feeLabel: string;
+  message: string;
+}
+
+interface SubmittedApplication {
+  id: string;
+  applicationNumber: string;
+  feeStatus?: 'standard' | 'waived_nil' | 'paid';
+  couponCode?: string | null;
+  feeLabel?: string;
+  receiptPdfUrl?: string;
+  emailDelivery?: 'sent' | 'not_configured' | 'failed';
 }
 
 export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, onApplicationComplete }) => {
@@ -28,11 +45,41 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
   const [prefCity1, setPrefCity1] = useState('New Delhi');
   const [prefCity2, setPrefCity2] = useState('Noida / Greater Noida');
   const [languageMedium, setLanguageMedium] = useState('English');
-  const [generatedAppNo, setGeneratedAppNo] = useState<string | null>(null);
+
+  // Single-use form-fee coupon state (separate from institute subscriptions)
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<ValidatedCoupon | null>(null);
+  const [couponChecking, setCouponChecking] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
+  const [submittedApp, setSubmittedApp] = useState<SubmittedApplication | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   if (!exam) return null;
+
+  const handleApplyCoupon = async () => {
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError('Enter a single-use coupon code.');
+      return;
+    }
+    setCouponChecking(true);
+    setCouponError(null);
+    try {
+      const response = await apiRequest<{ valid: boolean; coupon: ValidatedCoupon }>('/api/coupons/validate', {
+        method: 'POST',
+        body: JSON.stringify({ code, examCode: exam.code }),
+      });
+      setAppliedCoupon(response.coupon);
+      setCouponInput(response.coupon.code);
+    } catch (error) {
+      setAppliedCoupon(null);
+      setCouponError(error instanceof Error ? error.message : 'Coupon could not be validated.');
+    } finally {
+      setCouponChecking(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,7 +90,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
       setSubmitError(null);
       try {
         const { application } = await apiRequest<{
-          application: { applicationNumber: string };
+          application: SubmittedApplication;
         }>('/api/applications', {
           method: 'POST',
           body: JSON.stringify({
@@ -58,9 +105,10 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
             firstCityPreference: prefCity1,
             secondCityPreference: prefCity2,
             languageMedium,
+            couponCode: appliedCoupon?.code ?? '',
           }),
         });
-        setGeneratedAppNo(application.applicationNumber);
+        setSubmittedApp(application);
         setStep(3);
         onApplicationComplete(application.applicationNumber);
       } catch (error) {
@@ -122,7 +170,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               2
             </span>
             <span className={step >= 2 ? 'font-bold text-slate-900' : 'text-slate-400'}>
-              {t('Center Preferences')}
+              {t('Preferences & Fee')}
             </span>
           </div>
           <span className="text-slate-300">———</span>
@@ -135,7 +183,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               3
             </span>
             <span className={step >= 3 ? 'font-bold text-slate-900' : 'text-slate-400'}>
-              {t('Confirmation')}
+              {t('PDF Confirmation')}
             </span>
           </div>
         </div>
@@ -234,7 +282,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="exam-apply-email" className="block font-bold text-slate-700 uppercase tracking-wider mb-1">
-                    {t('Email Address')}
+                    {t('Email Address (PDF Receipt Sent Here)')}
                   </label>
                   <input
                     id="exam-apply-email"
@@ -330,6 +378,72 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                 </select>
               </div>
 
+              {/* Single-Use Form-Fee Coupon (Cash / Offline Paytm -> Fee NIL) */}
+              <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-eltnoy-navy-900">
+                    <Ticket className="w-4 h-4 text-brand-700" aria-hidden="true" />
+                    Form Fee &amp; Single-Use Offline Coupon
+                  </span>
+                  <span className="font-mono font-extrabold text-sm">
+                    {appliedCoupon ? (
+                      <>
+                        <span className="line-through text-slate-400 mr-1.5">{exam.fee}</span>
+                        <span className="text-emerald-700">₹0 (NIL)</span>
+                      </>
+                    ) : (
+                      <span className="text-eltnoy-navy-900">{exam.fee}</span>
+                    )}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  Paid via Cash or Offline Paytm? Enter your single-use ELTNOY coupon code below to waive the form fee to <strong>NIL (₹0)</strong>. Each coupon works once only.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => {
+                      setCouponInput(e.target.value.toUpperCase());
+                      if (appliedCoupon) setAppliedCoupon(null);
+                      if (couponError) setCouponError(null);
+                    }}
+                    placeholder="e.g. CASH-7X9K-2M4P"
+                    maxLength={40}
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs uppercase focus:ring-2 focus:ring-brand-500 focus:outline-hidden"
+                  />
+                  {appliedCoupon ? (
+                    <button
+                      type="button"
+                      onClick={() => { setAppliedCoupon(null); setCouponInput(''); setCouponError(null); }}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Remove
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={couponChecking || !couponInput.trim()}
+                      onClick={() => void handleApplyCoupon()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-800 disabled:opacity-50"
+                    >
+                      {couponChecking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      Apply Coupon
+                    </button>
+                  )}
+                </div>
+                {appliedCoupon && (
+                  <p className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                    ✓ {appliedCoupon.message} ({appliedCoupon.code})
+                  </p>
+                )}
+                {couponError && (
+                  <p role="alert" className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] font-semibold text-rose-800">
+                    {couponError}
+                  </p>
+                )}
+              </div>
+
               <div className="pt-3 flex items-center justify-between">
                 <button
                   type="button"
@@ -344,14 +458,14 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   disabled={isSubmitting}
                   className="px-5 py-2.5 bg-brand-600 hover:bg-brand-700 disabled:opacity-60 text-white font-bold rounded-xl flex items-center gap-1.5 transition-colors shadow-sm"
                 >
-                  <span>{t(isSubmitting ? 'Submitting…' : 'Submit Application')}</span>
+                  <span>{t(isSubmitting ? 'Submitting…' : appliedCoupon ? 'Final Submit (Fee NIL)' : 'Final Submit Application')}</span>
                   <CheckCircle2 className="w-4 h-4" />
                 </button>
               </div>
             </form>
           )}
 
-          {step === 3 && generatedAppNo && (
+          {step === 3 && submittedApp && (
             <div className="text-center py-4 space-y-4">
               <div className="w-14 h-14 bg-emerald-100 text-emerald-700 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-8 h-8" />
@@ -360,13 +474,15 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                 {t('Application Successfully Submitted!')}
               </h3>
               <p className="text-xs text-slate-600 max-w-sm mx-auto">
-                {t('Your provisional registration for {examName} has been recorded in the central database.').replace('{examName}', exam.name)}
+                {submittedApp.emailDelivery === 'sent'
+                  ? `Your watermarked ELTNOY Pvt Ltd PDF confirmation has been emailed to ${email}.`
+                  : `Your provisional registration for ${exam.name} is recorded. Download your watermarked ELTNOY Pvt Ltd PDF confirmation below.`}
               </p>
 
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-left text-xs space-y-2 max-w-md mx-auto">
                 <div className="flex justify-between">
                   <span className="text-slate-500">{t('Application Number:')}</span>
-                  <strong className="font-mono text-brand-700 text-sm">{generatedAppNo}</strong>
+                  <strong className="font-mono text-brand-700 text-sm">{submittedApp.applicationNumber}</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">{t('Candidate:')}</span>
@@ -377,14 +493,38 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   <strong>{prefCity1}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">{t('Status:')}</span>
-                  <span className="text-emerald-700 font-bold bg-emerald-100 px-2 py-0.5 rounded">
-                    {t('Submitted (payment not configured)')}
+                  <span className="text-slate-500">{t('Form Fee:')}</span>
+                  <strong className={submittedApp.feeStatus === 'waived_nil' ? 'text-emerald-700' : 'text-slate-900'}>
+                    {submittedApp.feeStatus === 'waived_nil'
+                      ? `₹0 (NIL · Coupon ${submittedApp.couponCode})`
+                      : submittedApp.feeLabel || exam.fee}
+                  </strong>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">{t('Email PDF Receipt:')}</span>
+                  <span className={`inline-flex items-center gap-1 font-bold px-2 py-0.5 rounded ${
+                    submittedApp.emailDelivery === 'sent'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-brand-100 text-brand-800'
+                  }`}>
+                    <Mail className="w-3 h-3" aria-hidden="true" />
+                    {submittedApp.emailDelivery === 'sent' ? 'Emailed' : 'Ready to Download'}
                   </span>
                 </div>
               </div>
 
-              <div className="pt-2 flex justify-center gap-3">
+              <div className="pt-2 flex flex-wrap justify-center gap-3">
+                {submittedApp.receiptPdfUrl && (
+                  <a
+                    href={submittedApp.receiptPdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand-700 hover:bg-brand-800 text-white font-bold text-xs rounded-xl transition-colors shadow-sm"
+                  >
+                    <Download className="w-4 h-4" aria-hidden="true" />
+                    Download Watermarked PDF
+                  </a>
+                )}
                 <button
                   onClick={onClose}
                   className="px-6 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition-colors"

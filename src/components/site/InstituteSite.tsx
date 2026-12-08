@@ -1,13 +1,13 @@
-// ONE shared public website template for every Institute (eltnoy.com/i/<username>). Everything shown comes from the
-// data passed in: the Institute's approved profile facts, its own published notices, ELTNOY-published examinations and
-// approved listings. No institute-specific code, names or images live here.
+// Organization-type public website templates (School, NGO, Hospital, Institute) at eltnoy.com/i/<username>
+// and www.<username>.eltnoy.com. Displays "ELTNOY Pvt Ltd" + logo + email (NO mobile number) in header
+// and footer unless the organization has approved ₹20,000 white-label branding removal.
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowRight, Award, BadgeCheck, Briefcase, Building2, CalendarDays, ChevronLeft, ChevronRight,
-  ClipboardCheck, ExternalLink, Film, GraduationCap, IdCard, Image as ImageIcon, Link2,
-  Mail, MapPin, Megaphone, Phone, School, X,
+  ArrowRight, Award, BadgeCheck, BookOpen, Briefcase, Building2, CalendarDays, ChevronLeft, ChevronRight,
+  ClipboardCheck, ExternalLink, Film, GraduationCap, HeartHandshake, IdCard, Image as ImageIcon, Link2,
+  Mail, MapPin, Megaphone, Phone, School, ShieldCheck, Stethoscope, Users, X,
 } from 'lucide-react';
-import { SECTION_LABEL, type SectionKey } from '../../utils/instituteWebsite';
+import { SECTION_LABEL, type SectionKey, type SiteTemplate } from '../../utils/instituteWebsite';
 import { dateText } from '../../utils/settingsView';
 
 export interface SiteExam {
@@ -40,6 +40,10 @@ export interface SiteData {
     title: string;
     tagline: string;
     about: string;
+    siteTemplate?: SiteTemplate;
+    customDomain?: string | null;
+    brandingRemoved?: boolean;
+    brandingCompany?: { name: string; email: string };
     socialLinks: Record<string, string>;
     importantLinks: Array<{ label: string; url: string }>;
     showSections: Record<string, boolean>;
@@ -76,7 +80,7 @@ export interface SiteData {
 }
 
 const enabled = (data: SiteData, key: SectionKey) => data.site.showSections[key] !== false;
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'I';
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'O';
 const statusLabel: Record<string, string> = {
   published: 'Not open yet',
   registration_open: 'Applications open',
@@ -89,6 +93,104 @@ function candidateUrl(base: string, params: Record<string, string>): string {
   return query ? `${base}${sep}${query}` : base;
 }
 
+interface TemplateTheme {
+  topBarBg: string;
+  heroBg: string;
+  badgeText: string;
+  ctaBg: string;
+  accentText: string;
+  cardBorder: string;
+  quickLinks: [string, string, string, string];
+  highlightsTitle: string;
+  highlights: Array<{ title: string; desc: string; icon: 'book' | 'users' | 'shield' | 'award' | 'heart' | 'medical' }>;
+  footerBg: string;
+}
+
+const TEMPLATE_THEMES: Record<SiteTemplate, TemplateTheme> = {
+  school: {
+    topBarBg: 'bg-indigo-950 text-indigo-100',
+    heroBg: 'bg-gradient-to-br from-indigo-950 via-blue-900 to-indigo-700',
+    badgeText: 'Official School Academic & Admissions Portal',
+    ctaBg: 'bg-indigo-700 hover:bg-indigo-800',
+    accentText: 'text-indigo-700',
+    cardBorder: 'border-indigo-100 hover:border-indigo-300',
+    quickLinks: ['Online Admissions', 'Admit Card / Hall Ticket', 'Results & Merit', 'School Notice Board'],
+    highlightsTitle: 'Academics, Campus Life & Facilities',
+    highlights: [
+      { title: 'Structured Academics & Smart Classrooms', desc: 'Complete curriculum delivery, digital assessments, and transparent progress tracking.', icon: 'book' },
+      { title: 'Experienced & Verified Faculty', desc: 'Dedicated educators focused on conceptual clarity, discipline, and holistic student growth.', icon: 'users' },
+      { title: 'Online Admissions & Examination Desk', desc: 'End-to-end online form submission, admit cards, notices, and merit lists in one portal.', icon: 'shield' },
+      { title: 'Scholarships & Co-Curricular Excellence', desc: 'Merit scholarships, sports, cultural activities, and student achievements.', icon: 'award' },
+    ],
+    footerBg: 'bg-indigo-950 text-indigo-200',
+  },
+  ngo: {
+    topBarBg: 'bg-emerald-950 text-emerald-100',
+    heroBg: 'bg-gradient-to-br from-emerald-950 via-teal-900 to-emerald-700',
+    badgeText: 'Verified NGO & Social Impact Portal',
+    ctaBg: 'bg-emerald-700 hover:bg-emerald-800',
+    accentText: 'text-emerald-700',
+    cardBorder: 'border-emerald-100 hover:border-emerald-300',
+    quickLinks: ['Apply / Join Drive', 'Download Pass', 'Impact & Results', 'Latest Updates'],
+    highlightsTitle: 'Mission, Programs & Community Impact',
+    highlights: [
+      { title: 'Grassroots Welfare & Education Programs', desc: 'Active community initiatives supporting education, livelihood, and social upliftment.', icon: 'heart' },
+      { title: 'Volunteer & Fellowship Network', desc: 'Open volunteer drives, fellowship applications, and recruitment opportunities.', icon: 'users' },
+      { title: 'Transparent & Registered Governance', desc: 'Verified institutional registration with clear public circulars and announcements.', icon: 'shield' },
+      { title: 'Scholarships & Beneficiary Support', desc: 'Structured scholarship and grant programs with auditable selection records.', icon: 'award' },
+    ],
+    footerBg: 'bg-emerald-950 text-emerald-200',
+  },
+  hospital: {
+    topBarBg: 'bg-cyan-950 text-cyan-100',
+    heroBg: 'bg-gradient-to-br from-slate-950 via-cyan-900 to-teal-700',
+    badgeText: 'Official Hospital & Healthcare Portal',
+    ctaBg: 'bg-cyan-700 hover:bg-cyan-800',
+    accentText: 'text-cyan-700',
+    cardBorder: 'border-cyan-100 hover:border-cyan-300',
+    quickLinks: ['Register / Apply', 'Download Slip / Card', 'Reports & Lists', 'Hospital Notices'],
+    highlightsTitle: 'Clinical Departments & Healthcare Services',
+    highlights: [
+      { title: 'Multi-Specialty Patient Care', desc: 'Outpatient consultations, preventive health checkups, and dedicated clinical departments.', icon: 'medical' },
+      { title: 'Qualified Medical & Nursing Staff', desc: 'Experienced doctors, nurses, and allied healthcare specialists committed to patient safety.', icon: 'users' },
+      { title: 'Accredited Standards & Compliance', desc: 'Verified hospital registration, clinical protocols, and public health circulars.', icon: 'shield' },
+      { title: 'Health Camps & Medical Recruitment', desc: 'Community health drives, paramedical training, and staff recruitment notices.', icon: 'heart' },
+    ],
+    footerBg: 'bg-cyan-950 text-cyan-200',
+  },
+  institute: {
+    topBarBg: 'bg-eltnoy-navy-950 text-brand-100',
+    heroBg: 'bg-gradient-to-br from-eltnoy-navy-950 via-eltnoy-navy-800 to-brand-700',
+    badgeText: 'Official Institute Examination Portal',
+    ctaBg: 'bg-brand-700 hover:bg-brand-800',
+    accentText: 'text-brand-700',
+    cardBorder: 'border-brand-100 hover:border-brand-300',
+    quickLinks: ['Apply Online', 'Admit Card', 'Check Result', 'Latest Notices'],
+    highlightsTitle: '',
+    highlights: [],
+    footerBg: 'bg-eltnoy-navy-950 text-brand-200',
+  },
+};
+
+const EltLogoMark: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
+  <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+    <rect width="32" height="32" rx="8" fill="#6d28d9" />
+    <path d="M16 6L26 16L16 26L6 16Z" fill="none" stroke="#ffffff" strokeWidth="2.4" />
+    <path d="M16 11L21 16L16 21L11 16Z" fill="#ddd6fe" />
+  </svg>
+);
+
+const HighlightIcon: React.FC<{ kind: TemplateTheme['highlights'][number]['icon']; className?: string }> = ({ kind, className }) => {
+  switch (kind) {
+    case 'book': return <BookOpen className={className} aria-hidden="true" />;
+    case 'users': return <Users className={className} aria-hidden="true" />;
+    case 'shield': return <ShieldCheck className={className} aria-hidden="true" />;
+    case 'award': return <Award className={className} aria-hidden="true" />;
+    case 'heart': return <HeartHandshake className={className} aria-hidden="true" />;
+    case 'medical': return <Stethoscope className={className} aria-hidden="true" />;
+  }
+};
+
 /** `mediaUrl` turns a media id into a URL (public route, or the Institute's own route in the dashboard preview). */
 export const InstituteSite: React.FC<{
   data: SiteData;
@@ -97,7 +199,15 @@ export const InstituteSite: React.FC<{
   preview?: boolean;
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const name = data.institute?.name || data.site.title || 'Institute';
+  const template: SiteTemplate = data.site.siteTemplate && data.site.siteTemplate in TEMPLATE_THEMES
+    ? data.site.siteTemplate
+    : 'institute';
+  const theme = TEMPLATE_THEMES[template];
+  const brandingRemoved = Boolean(data.site.brandingRemoved);
+  const companyName = data.site.brandingCompany?.name || 'ELTNOY Pvt Ltd';
+  const companyEmail = data.site.brandingCompany?.email || 'support@eltnoy.com';
+
+  const name = data.institute?.name || data.site.title || 'Organization';
   const title = data.site.title || name;
   const address = [data.institute?.address, data.institute?.district, data.institute?.state, data.institute?.pinCode]
     .filter(Boolean)
@@ -134,10 +244,11 @@ export const InstituteSite: React.FC<{
 
   const nav: Array<[string, string]> = [
     ['Home', 'site-top'],
+    ...(theme.highlights.length > 0 ? [[template === 'school' ? 'Academics' : template === 'ngo' ? 'Programs' : 'Services', 'site-highlights'] as [string, string]] : []),
     ...(showNotices ? [['Notices', 'site-notices'] as [string, string]] : []),
     ...(showExams ? [['Examinations', 'site-examinations'] as [string, string]] : []),
     ...(showAdmissions ? [['Admissions', 'site-admissions'] as [string, string]] : []),
-    ...(showRecruitment ? [['Recruitment', 'site-recruitment'] as [string, string]] : []),
+    ...(showRecruitment ? [[template === 'ngo' ? 'Volunteer' : 'Recruitment', 'site-recruitment'] as [string, string]] : []),
     ...(showScholarships ? [['Scholarships', 'site-scholarships'] as [string, string]] : []),
     ...(showGallery ? [['Gallery', 'site-gallery'] as [string, string]] : []),
     ...(showVideos ? [['Videos', 'site-videos'] as [string, string]] : []),
@@ -162,30 +273,30 @@ export const InstituteSite: React.FC<{
         const isOpen = exam.status === 'registration_open';
         const isClosed = exam.status === 'closed';
         return (
-          <li key={exam.id} className="flex flex-col justify-between rounded-2xl border border-brand-100 bg-white p-5 shadow-sm transition hover:border-brand-300 hover:shadow-md">
+          <li key={exam.id} className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-sm transition hover:shadow-md ${theme.cardBorder}`}>
             <div>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-xs font-bold uppercase tracking-wide text-brand-700">{exam.code} · {exam.category} · {exam.mode}</p>
-                  <h3 className="mt-1 text-lg font-extrabold text-eltnoy-navy-800">{exam.title}</h3>
+                  <p className={`text-xs font-bold uppercase tracking-wide ${theme.accentText}`}>{exam.code} · {exam.category} · {exam.mode}</p>
+                  <h3 className="mt-1 text-lg font-extrabold text-slate-900">{exam.title}</h3>
                 </div>
                 <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${isOpen ? 'bg-emerald-50 text-emerald-700' : isClosed ? 'bg-slate-100 text-slate-600' : 'bg-brand-50 text-brand-800'}`}>
                   {statusLabel[exam.status] ?? exam.status}
                 </span>
               </div>
-              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-eltnoy-surface-muted p-3 text-xs text-slate-700">
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
                 <div><dt className="font-semibold text-slate-500">Application window</dt><dd className="font-semibold">{dateText(exam.applicationOpens)} – {dateText(exam.applicationCloses)}</dd></div>
                 <div><dt className="font-semibold text-slate-500">Exam date</dt><dd className="font-semibold">{dateText(exam.examDate)}</dd></div>
                 <div><dt className="font-semibold text-slate-500">Application fee</dt><dd className="font-semibold">{exam.feeRupees ? `₹${exam.feeRupees.toLocaleString('en-IN')}` : 'No fee'}</dd></div>
                 <div><dt className="font-semibold text-slate-500">Mode</dt><dd className="font-semibold capitalize">{exam.mode}</dd></div>
               </dl>
             </div>
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-brand-50 pt-3">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               {isOpen ? (
                 <a
                   href={candidateUrl(candidatePortal, { exam: exam.code })}
                   {...applyTargetProps}
-                  className="inline-flex items-center gap-2 rounded-xl bg-brand-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-brand-800"
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold text-white shadow-sm transition ${theme.ctaBg}`}
                 >
                   Apply Now <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </a>
@@ -195,7 +306,7 @@ export const InstituteSite: React.FC<{
                 </span>
               )}
               {data.institute?.email && (
-                <a href={`mailto:${data.institute.email}`} className="text-xs font-semibold text-brand-700 hover:underline">
+                <a href={`mailto:${data.institute.email}`} className={`text-xs font-semibold hover:underline ${theme.accentText}`}>
                   Helpdesk
                 </a>
               )}
@@ -204,26 +315,26 @@ export const InstituteSite: React.FC<{
         );
       })}
     </ul>
-  ) : <p className="rounded-2xl border border-dashed border-brand-200 bg-white p-5 text-sm text-slate-500">{empty}</p>;
+  ) : <p className="rounded-2xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">{empty}</p>;
 
   const ListingCards: React.FC<{ items: SiteListing[] }> = ({ items }) => items.length ? (
     <ul className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
       {items.map((listing) => (
-        <li key={listing.id} className="flex flex-col justify-between rounded-2xl border border-brand-100 bg-white p-5 shadow-sm">
+        <li key={listing.id} className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-sm ${theme.cardBorder}`}>
           <div>
-            <h3 className="text-base font-extrabold text-eltnoy-navy-800">{listing.title}</h3>
+            <h3 className="text-base font-extrabold text-slate-900">{listing.title}</h3>
             {listing.description && <p className="mt-1.5 text-sm text-slate-600">{listing.description}</p>}
             {listing.eligibility && <p className="mt-2 text-xs text-slate-600"><span className="font-semibold text-slate-800">Eligibility:</span> {listing.eligibility}</p>}
             {listing.deadline && <p className="mt-1 text-xs text-slate-600"><span className="font-semibold text-slate-800">Last date:</span> {dateText(listing.deadline)}</p>}
           </div>
           <div className="mt-4">
             {listing.applyUrl ? (
-              <a href={listing.applyUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-4 py-2 text-xs font-bold text-white hover:bg-brand-800">
+              <a href={listing.applyUrl} target="_blank" rel="noopener noreferrer" className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white ${theme.ctaBg}`}>
                 Apply online <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             ) : data.institute?.email ? (
-              <a href={`mailto:${data.institute.email}`} className="inline-flex rounded-xl border border-brand-300 px-3.5 py-2 text-xs font-bold text-brand-800 hover:bg-brand-50">
-                Contact the institute
+              <a href={`mailto:${data.institute.email}`} className="inline-flex rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50">
+                Contact organization
               </a>
             ) : null}
           </div>
@@ -233,53 +344,47 @@ export const InstituteSite: React.FC<{
   ) : null;
 
   return (
-    <div id="site-top" className="min-h-screen bg-eltnoy-surface-muted text-slate-900">
+    <div id="site-top" className="min-h-screen bg-slate-50 text-slate-900">
       {preview && (
         <p className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-900">
-          Preview — this is how your public website looks with its current content.
+          Preview ({template.toUpperCase()} Template) — {brandingRemoved ? 'White-Label active (ELTNOY branding removed).' : 'Default ELTNOY Pvt Ltd header & footer branding shown.'}
         </p>
       )}
-      <div className="bg-eltnoy-navy-950 px-4 py-2 text-xs text-brand-100">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
-          <span className="flex flex-wrap gap-x-4 gap-y-1">
-            {data.institute?.phone && (
-              <a href={`tel:${data.institute.phone.replace(/[\s-]/g, '')}`} className="inline-flex items-center gap-1.5 hover:text-white">
-                <Phone className="h-3.5 w-3.5 text-brand-400" aria-hidden="true" />
-                {data.institute.phone}
-              </a>
-            )}
-            {data.institute?.email && (
-              <a href={`mailto:${data.institute.email}`} className="inline-flex items-center gap-1.5 hover:text-white">
-                <Mail className="h-3.5 w-3.5 text-brand-400" aria-hidden="true" />
-                {data.institute.email}
-              </a>
-            )}
-          </span>
-          <span className="inline-flex items-center gap-1 text-brand-200">
-            <BadgeCheck className="h-3.5 w-3.5 text-brand-400" aria-hidden="true" />
-            Verified on ELTNOY Examination Portal
-          </span>
-        </div>
-      </div>
 
-      <header className="sticky top-0 z-30 border-b border-brand-100 bg-white/95 backdrop-blur">
+      {/* Top Branding Bar: ELTNOY Pvt Ltd + logo + email ONLY (NO mobile number). Hidden if white-label approved. */}
+      {!brandingRemoved && (
+        <div className={`${theme.topBarBg} px-4 py-2 text-xs`}>
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-2 font-bold">
+              <EltLogoMark className="h-5 w-5 shrink-0" />
+              <span>{companyName}</span>
+            </span>
+            <a href={`mailto:${companyEmail}`} className="inline-flex items-center gap-1.5 hover:text-white">
+              <Mail className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+              {companyEmail}
+            </a>
+          </div>
+        </div>
+      )}
+
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <a href="#site-top" onClick={go('site-top')} className="flex min-w-0 items-center gap-3">
             {data.media.logo ? (
-              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-12 w-12 shrink-0 rounded-xl border border-brand-100 bg-white object-contain p-0.5" />
+              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5" />
             ) : (
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-700 to-eltnoy-navy-900 text-lg font-black text-white shadow-sm" aria-hidden="true">
+              <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl text-lg font-black text-white shadow-sm ${theme.heroBg}`} aria-hidden="true">
                 {initials(name)}
               </span>
             )}
             <span className="min-w-0">
-              <span className="block truncate text-lg font-black text-eltnoy-navy-900">{title}</span>
+              <span className="block truncate text-lg font-black text-slate-900">{title}</span>
               {data.institute?.type && <span className="block truncate text-xs font-medium text-slate-500">{data.institute.type}</span>}
             </span>
           </a>
           <nav aria-label="Website sections" className="flex flex-wrap items-center gap-1">
             {nav.map(([label, id]) => (
-              <a key={id} href={`#${id}`} onClick={go(id)} className="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-brand-50 hover:text-brand-800">
+              <a key={id} href={`#${id}`} onClick={go(id)} className="rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 hover:text-slate-950">
                 {label}
               </a>
             ))}
@@ -287,21 +392,21 @@ export const InstituteSite: React.FC<{
         </div>
       </header>
 
-      <section className="relative overflow-hidden bg-gradient-to-br from-eltnoy-navy-950 via-eltnoy-navy-800 to-brand-700 text-white">
+      <section className={`relative overflow-hidden ${theme.heroBg} text-white`}>
         {data.media.banner && (
           <img src={mediaUrl(data.media.banner)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-30" />
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-eltnoy-navy-950/85 via-eltnoy-navy-900/60 to-transparent" aria-hidden="true" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/30 to-transparent" aria-hidden="true" />
         <div className="relative mx-auto max-w-6xl px-4 py-14 sm:py-20">
-          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold text-brand-100 backdrop-blur">
-            <BadgeCheck className="h-3.5 w-3.5 text-brand-300" aria-hidden="true" />
-            Official ELTNOY Institute Portal
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-xs font-bold text-white/95 backdrop-blur">
+            <BadgeCheck className="h-3.5 w-3.5 text-white" aria-hidden="true" />
+            {theme.badgeText}
           </div>
           <h1 className="mt-4 max-w-3xl text-3xl font-black leading-tight sm:text-5xl">{name}</h1>
-          {data.site.tagline && <p className="mt-3 max-w-2xl text-base text-brand-100 sm:text-lg">{data.site.tagline}</p>}
+          {data.site.tagline && <p className="mt-3 max-w-2xl text-base text-white/90 sm:text-lg">{data.site.tagline}</p>}
           {address && (
-            <p className="mt-3 flex items-center gap-1.5 text-sm text-brand-100">
-              <MapPin className="h-4 w-4 shrink-0 text-brand-300" aria-hidden="true" />
+            <p className="mt-3 flex items-center gap-1.5 text-sm text-white/85">
+              <MapPin className="h-4 w-4 shrink-0 text-white/80" aria-hidden="true" />
               {address}
             </p>
           )}
@@ -310,10 +415,10 @@ export const InstituteSite: React.FC<{
               href={applyHref}
               onClick={applyHref.startsWith('#') ? go(applyHref.slice(1)) : undefined}
               {...(!applyHref.startsWith('#') ? applyTargetProps : {})}
-              className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-black text-eltnoy-navy-900 shadow-lg transition hover:bg-brand-50"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-black text-slate-900 shadow-lg transition hover:bg-slate-100"
             >
-              {singleOpenExam ? `Apply Now · ${singleOpenExam.code}` : 'Apply Now'}
-              <ArrowRight className="h-4 w-4 text-brand-700" aria-hidden="true" />
+              {singleOpenExam ? `Apply Now · ${singleOpenExam.code}` : theme.quickLinks[0]}
+              <ArrowRight className={`h-4 w-4 ${theme.accentText}`} aria-hidden="true" />
             </a>
             {showNotices && (
               <a
@@ -321,7 +426,7 @@ export const InstituteSite: React.FC<{
                 onClick={go('site-notices')}
                 className="inline-flex items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 py-3 text-sm font-bold text-white backdrop-blur transition hover:bg-white/20"
               >
-                Latest Notices
+                {theme.quickLinks[3]}
               </a>
             )}
           </div>
@@ -329,65 +434,83 @@ export const InstituteSite: React.FC<{
       </section>
 
       <div className="mx-auto max-w-6xl space-y-10 px-4 pb-14">
-        <section aria-label="Candidate services" className="relative -mt-8 grid grid-cols-2 gap-3 rounded-3xl border border-brand-100 bg-white p-4 shadow-xl sm:grid-cols-4">
+        <section aria-label="Quick services" className="relative -mt-8 grid grid-cols-2 gap-3 rounded-3xl border border-slate-200 bg-white p-4 shadow-xl sm:grid-cols-4">
           <a
             href={applyHref}
             onClick={applyHref.startsWith('#') ? go(applyHref.slice(1)) : undefined}
             {...(!applyHref.startsWith('#') ? applyTargetProps : {})}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-brand-100 px-2 py-4 text-center text-sm font-bold text-eltnoy-navy-800 transition hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-md"
+            className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-4 text-center text-sm font-bold text-slate-900 transition hover:bg-slate-50 hover:shadow-md ${theme.cardBorder}`}
           >
-            <span className="text-brand-700" aria-hidden="true"><ClipboardCheck className="h-6 w-6" /></span>
-            Apply Online
+            <span className={theme.accentText} aria-hidden="true"><ClipboardCheck className="h-6 w-6" /></span>
+            {theme.quickLinks[0]}
           </a>
           <a
             href={candidateUrl(candidatePortal, { service: 'admit-card' })}
             {...applyTargetProps}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-brand-100 px-2 py-4 text-center text-sm font-bold text-eltnoy-navy-800 transition hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-md"
+            className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-4 text-center text-sm font-bold text-slate-900 transition hover:bg-slate-50 hover:shadow-md ${theme.cardBorder}`}
           >
-            <span className="text-brand-700" aria-hidden="true"><IdCard className="h-6 w-6" /></span>
-            Admit Card
+            <span className={theme.accentText} aria-hidden="true"><IdCard className="h-6 w-6" /></span>
+            {theme.quickLinks[1]}
           </a>
           <a
             href={candidateUrl(candidatePortal, { service: 'results' })}
             {...applyTargetProps}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-brand-100 px-2 py-4 text-center text-sm font-bold text-eltnoy-navy-800 transition hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-md"
+            className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-4 text-center text-sm font-bold text-slate-900 transition hover:bg-slate-50 hover:shadow-md ${theme.cardBorder}`}
           >
-            <span className="text-brand-700" aria-hidden="true"><Award className="h-6 w-6" /></span>
-            Check Result
+            <span className={theme.accentText} aria-hidden="true"><Award className="h-6 w-6" /></span>
+            {theme.quickLinks[2]}
           </a>
           <a
             href="#site-notices"
             onClick={go('site-notices')}
-            className="flex flex-col items-center gap-2 rounded-2xl border border-brand-100 px-2 py-4 text-center text-sm font-bold text-eltnoy-navy-800 transition hover:border-brand-300 hover:bg-brand-50/40 hover:shadow-md"
+            className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-4 text-center text-sm font-bold text-slate-900 transition hover:bg-slate-50 hover:shadow-md ${theme.cardBorder}`}
           >
-            <span className="text-brand-700" aria-hidden="true"><Megaphone className="h-6 w-6" /></span>
-            Latest Notices
+            <span className={theme.accentText} aria-hidden="true"><Megaphone className="h-6 w-6" /></span>
+            {theme.quickLinks[3]}
           </a>
-          <div className="col-span-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-t border-brand-50 pt-3 text-xs text-slate-600 sm:col-span-4">
-            <span><strong className="text-eltnoy-navy-800">{openExams.length}</strong> open application{openExams.length === 1 ? '' : 's'}</span>
-            <span><strong className="text-eltnoy-navy-800">{data.notices.length}</strong> active notice{data.notices.length === 1 ? '' : 's'}</span>
-            <span><strong className="text-eltnoy-navy-800">{data.listings.length}</strong> listing{data.listings.length === 1 ? '' : 's'}</span>
-            <span><strong className="text-eltnoy-navy-800">{data.media.gallery.length + videos.length}</strong> media item{data.media.gallery.length + videos.length === 1 ? '' : 's'}</span>
+          <div className="col-span-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:col-span-4">
+            <span><strong className="text-slate-900">{openExams.length}</strong> open application{openExams.length === 1 ? '' : 's'}</span>
+            <span><strong className="text-slate-900">{data.notices.length}</strong> active notice{data.notices.length === 1 ? '' : 's'}</span>
+            <span><strong className="text-slate-900">{data.listings.length}</strong> listing{data.listings.length === 1 ? '' : 's'}</span>
+            <span><strong className="text-slate-900">{data.media.gallery.length + videos.length}</strong> media item{data.media.gallery.length + videos.length === 1 ? '' : 's'}</span>
           </div>
         </section>
 
+        {/* Organization-type specific showcase section (School / NGO / Hospital) */}
+        {theme.highlights.length > 0 && (
+          <section id="site-highlights" className="scroll-mt-24">
+            <h2 className="text-2xl font-black text-slate-900">{theme.highlightsTitle}</h2>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {theme.highlights.map((item) => (
+                <div key={item.title} className={`rounded-2xl border bg-white p-5 shadow-sm ${theme.cardBorder}`}>
+                  <div className={`inline-flex rounded-xl bg-slate-100 p-2.5 ${theme.accentText}`}>
+                    <HighlightIcon kind={item.icon} className="h-5 w-5" />
+                  </div>
+                  <h3 className="mt-3 text-sm font-extrabold text-slate-900">{item.title}</h3>
+                  <p className="mt-1.5 text-xs leading-5 text-slate-600">{item.desc}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {showNotices && (
           <section id="site-notices" className="scroll-mt-24" aria-labelledby="site-notices-h">
-            <h2 id="site-notices-h" className="flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <Megaphone className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 id="site-notices-h" className="flex items-center gap-2 text-2xl font-black text-slate-900">
+              <Megaphone className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               {SECTION_LABEL.notices}
             </h2>
             {data.notices.length ? (
-              <ul className="mt-3 divide-y divide-brand-50 rounded-2xl border border-brand-100 bg-white shadow-sm">
+              <ul className="mt-3 divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-sm">
                 {data.notices.map((n) => (
                   <li key={n.id} className="px-5 py-4">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="font-bold text-eltnoy-navy-800">{n.title}</h3>
+                      <h3 className="font-bold text-slate-900">{n.title}</h3>
                       <span className="text-xs font-medium text-slate-500">{dateText(n.publishedAt)}</span>
                     </div>
                     {n.body && <p className="mt-1 whitespace-pre-wrap text-sm text-slate-600">{n.body}</p>}
                     {n.linkUrl && (
-                      <a href={n.linkUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-brand-700 hover:underline">
+                      <a href={n.linkUrl} target="_blank" rel="noopener noreferrer" className={`mt-2 inline-flex items-center gap-1 text-sm font-bold hover:underline ${theme.accentText}`}>
                         Open link <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                       </a>
                     )}
@@ -395,15 +518,15 @@ export const InstituteSite: React.FC<{
                 ))}
               </ul>
             ) : (
-              <p className="mt-3 rounded-2xl border border-dashed border-brand-200 bg-white p-5 text-sm text-slate-500">No notices published yet.</p>
+              <p className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">No notices published yet.</p>
             )}
           </section>
         )}
 
         {showExams && (
           <section id="site-examinations" className="scroll-mt-24" aria-labelledby="site-exams-h">
-            <h2 id="site-exams-h" className="mb-3 flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <CalendarDays className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 id="site-exams-h" className="mb-3 flex items-center gap-2 text-2xl font-black text-slate-900">
+              <CalendarDays className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               {SECTION_LABEL.examinations}
             </h2>
             <ExamCards items={examsFor('examinations')} empty="No examinations are published at the moment." />
@@ -413,8 +536,8 @@ export const InstituteSite: React.FC<{
 
         {showAdmissions && (
           <section id="site-admissions" className="scroll-mt-24">
-            <h2 className="mb-3 flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <GraduationCap className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 className="mb-3 flex items-center gap-2 text-2xl font-black text-slate-900">
+              <GraduationCap className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               {SECTION_LABEL.admissions}
             </h2>
             <ExamCards items={examsFor('admissions')} empty="No admissions are open at the moment." />
@@ -423,9 +546,9 @@ export const InstituteSite: React.FC<{
 
         {showRecruitment && (
           <section id="site-recruitment" className="scroll-mt-24">
-            <h2 className="mb-3 flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <Briefcase className="h-6 w-6 text-brand-700" aria-hidden="true" />
-              {SECTION_LABEL.recruitment}
+            <h2 className="mb-3 flex items-center gap-2 text-2xl font-black text-slate-900">
+              <Briefcase className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
+              {template === 'ngo' ? 'Volunteer & Recruitment' : SECTION_LABEL.recruitment}
             </h2>
             <ExamCards items={examsFor('recruitment')} empty="No recruitment is open at the moment." />
             <ListingCards items={recruitmentListings} />
@@ -434,8 +557,8 @@ export const InstituteSite: React.FC<{
 
         {showScholarships && (
           <section id="site-scholarships" className="scroll-mt-24">
-            <h2 className="mb-3 flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <Award className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 className="mb-3 flex items-center gap-2 text-2xl font-black text-slate-900">
+              <Award className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               {SECTION_LABEL.scholarships}
             </h2>
             <ExamCards items={examsFor('scholarships')} empty="No scholarships are open at the moment." />
@@ -444,16 +567,16 @@ export const InstituteSite: React.FC<{
 
         {data.site.importantLinks.length > 0 && (
           <section aria-labelledby="site-links-h">
-            <h2 id="site-links-h" className="flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <Link2 className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 id="site-links-h" className="flex items-center gap-2 text-2xl font-black text-slate-900">
+              <Link2 className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               Important links
             </h2>
             <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {data.site.importantLinks.map((l) => (
                 <li key={l.url}>
-                  <a href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between rounded-xl border border-brand-100 bg-white px-4 py-3 text-sm font-semibold text-eltnoy-navy-800 shadow-sm transition hover:border-brand-300">
+                  <a href={l.url} target="_blank" rel="noopener noreferrer" className={`flex items-center justify-between rounded-xl border bg-white px-4 py-3 text-sm font-semibold text-slate-900 shadow-sm transition ${theme.cardBorder}`}>
                     {l.label}
-                    <ArrowRight className="h-4 w-4 text-brand-600" aria-hidden="true" />
+                    <ArrowRight className={`h-4 w-4 ${theme.accentText}`} aria-hidden="true" />
                   </a>
                 </li>
               ))}
@@ -463,8 +586,8 @@ export const InstituteSite: React.FC<{
 
         {showGallery && (
           <section id="site-gallery" className="scroll-mt-24" aria-labelledby="site-gallery-h">
-            <h2 id="site-gallery-h" className="flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <ImageIcon className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 id="site-gallery-h" className="flex items-center gap-2 text-2xl font-black text-slate-900">
+              <ImageIcon className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               {SECTION_LABEL.gallery}
             </h2>
             {data.media.gallery.length ? (
@@ -474,7 +597,7 @@ export const InstituteSite: React.FC<{
                     <button
                       type="button"
                       onClick={() => setLightboxIndex(index)}
-                      className="group block w-full overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm"
+                      className="group block w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
                     >
                       <img
                         src={mediaUrl(id)}
@@ -487,21 +610,21 @@ export const InstituteSite: React.FC<{
                 ))}
               </ul>
             ) : (
-              <p className="mt-3 rounded-2xl border border-dashed border-brand-200 bg-white p-5 text-sm text-slate-500">No gallery images uploaded yet.</p>
+              <p className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">No gallery images uploaded yet.</p>
             )}
           </section>
         )}
 
         {showVideos && (
           <section id="site-videos" className="scroll-mt-24" aria-labelledby="site-videos-h">
-            <h2 id="site-videos-h" className="flex items-center gap-2 text-2xl font-black text-eltnoy-navy-900">
-              <Film className="h-6 w-6 text-brand-700" aria-hidden="true" />
+            <h2 id="site-videos-h" className="flex items-center gap-2 text-2xl font-black text-slate-900">
+              <Film className={`h-6 w-6 ${theme.accentText}`} aria-hidden="true" />
               {SECTION_LABEL.videos}
             </h2>
             {videos.length ? (
               <ul className="mt-3 grid grid-cols-1 gap-4 md:grid-cols-2">
                 {videos.map((id) => (
-                  <li key={id} className="overflow-hidden rounded-2xl border border-brand-100 bg-black shadow-sm">
+                  <li key={id} className="overflow-hidden rounded-2xl border border-slate-200 bg-black shadow-sm">
                     <video
                       controls
                       playsInline
@@ -514,7 +637,7 @@ export const InstituteSite: React.FC<{
                 ))}
               </ul>
             ) : (
-              <p className="mt-3 rounded-2xl border border-dashed border-brand-200 bg-white p-5 text-sm text-slate-500">No campus videos uploaded yet.</p>
+              <p className="mt-3 rounded-2xl border border-dashed border-slate-200 bg-white p-5 text-sm text-slate-500">No campus videos uploaded yet.</p>
             )}
           </section>
         )}
@@ -522,40 +645,40 @@ export const InstituteSite: React.FC<{
         {(showAbout || showContact) && (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {showAbout && (
-              <section id="site-about" className="scroll-mt-24 rounded-2xl border border-brand-100 bg-white p-6 shadow-sm">
-                <h2 className="flex items-center gap-2 text-xl font-black text-eltnoy-navy-900">
-                  <Building2 className="h-5 w-5 text-brand-700" aria-hidden="true" />
-                  {SECTION_LABEL.about}
+              <section id="site-about" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 className="flex items-center gap-2 text-xl font-black text-slate-900">
+                  <Building2 className={`h-5 w-5 ${theme.accentText}`} aria-hidden="true" />
+                  {template === 'school' ? 'About the School & Principal Desk' : template === 'hospital' ? 'About the Hospital' : template === 'ngo' ? 'About the Organization' : SECTION_LABEL.about}
                 </h2>
                 {data.site.about ? (
                   <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">{data.site.about}</p>
                 ) : (
-                  <p className="mt-3 text-sm text-slate-500">The institute has not added a description yet.</p>
+                  <p className="mt-3 text-sm text-slate-500">Description has not been added yet.</p>
                 )}
-                <dl className="mt-4 space-y-1.5 border-t border-brand-50 pt-3 text-sm text-slate-700">
+                <dl className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-sm text-slate-700">
                   {data.institute?.registrationNumber && <div><dt className="inline font-semibold">Registration no.: </dt><dd className="inline">{data.institute.registrationNumber}</dd></div>}
                   {data.institute?.affiliation && <div><dt className="inline font-semibold">Affiliation: </dt><dd className="inline">{data.institute.affiliation}</dd></div>}
-                  {data.institute?.head && <div><dt className="inline font-semibold">{data.institute.head.designation || 'Head of institute'}: </dt><dd className="inline">{data.institute.head.name}</dd></div>}
+                  {data.institute?.head && <div><dt className="inline font-semibold">{data.institute.head.designation || 'Head of organization'}: </dt><dd className="inline">{data.institute.head.name}</dd></div>}
                 </dl>
               </section>
             )}
             {showContact && (
-              <section id="site-contact" className="scroll-mt-24 rounded-2xl border border-brand-100 bg-white p-6 shadow-sm">
-                <h2 className="flex items-center gap-2 text-xl font-black text-eltnoy-navy-900">
-                  <School className="h-5 w-5 text-brand-700" aria-hidden="true" />
+              <section id="site-contact" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                <h2 className="flex items-center gap-2 text-xl font-black text-slate-900">
+                  <School className={`h-5 w-5 ${theme.accentText}`} aria-hidden="true" />
                   {SECTION_LABEL.contact}
                 </h2>
                 <ul className="mt-3 space-y-2.5 text-sm text-slate-700">
-                  {address && <li className="flex gap-2"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" />{address}</li>}
-                  {data.institute?.phone && <li className="flex gap-2"><Phone className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" /><a href={`tel:${data.institute.phone.replace(/[\s-]/g, '')}`} className="hover:text-brand-700">{data.institute.phone}</a></li>}
-                  {data.institute?.email && <li className="flex gap-2"><Mail className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" /><a href={`mailto:${data.institute.email}`} className="hover:text-brand-700">{data.institute.email}</a></li>}
-                  {data.institute?.website && <li className="flex gap-2"><ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden="true" /><a href={data.institute.website} target="_blank" rel="noopener noreferrer" className="hover:text-brand-700">{data.institute.website}</a></li>}
+                  {address && <li className="flex gap-2"><MapPin className={`mt-0.5 h-4 w-4 shrink-0 ${theme.accentText}`} aria-hidden="true" />{address}</li>}
+                  {data.institute?.phone && <li className="flex gap-2"><Phone className={`mt-0.5 h-4 w-4 shrink-0 ${theme.accentText}`} aria-hidden="true" /><a href={`tel:${data.institute.phone.replace(/[\s-]/g, '')}`} className="hover:underline">{data.institute.phone}</a></li>}
+                  {data.institute?.email && <li className="flex gap-2"><Mail className={`mt-0.5 h-4 w-4 shrink-0 ${theme.accentText}`} aria-hidden="true" /><a href={`mailto:${data.institute.email}`} className="hover:underline">{data.institute.email}</a></li>}
+                  {data.institute?.website && <li className="flex gap-2"><ExternalLink className={`mt-0.5 h-4 w-4 shrink-0 ${theme.accentText}`} aria-hidden="true" /><a href={data.institute.website} target="_blank" rel="noopener noreferrer" className="hover:underline">{data.institute.website}</a></li>}
                 </ul>
                 {Object.keys(data.site.socialLinks).length > 0 && (
                   <ul className="mt-4 flex flex-wrap gap-2">
                     {Object.entries(data.site.socialLinks).map(([key, url]) => (
                       <li key={key}>
-                        <a href={url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-brand-200 px-3 py-1.5 text-xs font-bold capitalize text-brand-800 hover:bg-brand-50">
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold capitalize text-slate-800 hover:bg-slate-50">
                           {key === 'x' ? 'X' : key}
                         </a>
                       </li>
@@ -573,7 +696,7 @@ export const InstituteSite: React.FC<{
           role="dialog"
           aria-modal="true"
           aria-label="Gallery image viewer"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-eltnoy-navy-950/90 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4 backdrop-blur-sm"
           onClick={() => setLightboxIndex(null)}
         >
           <button
@@ -613,8 +736,19 @@ export const InstituteSite: React.FC<{
         </div>
       )}
 
-      <footer className="bg-eltnoy-navy-950 px-4 py-6 text-center text-xs text-brand-200">
-        © {new Date().getFullYear()} {name}. Website hosted on the ELTNOY Examination Portal. Details shown are as approved by ELTNOY.
+      {/* Footer: ELTNOY Pvt Ltd + logo + email (NO mobile number), hidden ONLY when white-label ₹20,000 is approved */}
+      <footer className={`${theme.footerBg} px-4 py-6 text-xs`}>
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
+          <p>© {new Date().getFullYear()} {name}. All rights reserved.</p>
+          {!brandingRemoved && (
+            <div className="inline-flex items-center gap-2 font-semibold">
+              <EltLogoMark className="h-4 w-4 shrink-0" />
+              <span>Powered by <strong>{companyName}</strong></span>
+              <span className="opacity-60">·</span>
+              <a href={`mailto:${companyEmail}`} className="hover:underline">{companyEmail}</a>
+            </div>
+          )}
+        </div>
       </footer>
     </div>
   );

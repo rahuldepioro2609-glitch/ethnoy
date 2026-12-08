@@ -567,6 +567,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Candidate (Exam surface).
   exam('GET', '/api/candidate/portal'),
   exam('POST', '/api/applications'),
+  exam('GET', '/api/applications/:id/receipt-pdf'),
+  exam('POST', '/api/coupons/validate'),
   exam('POST', '/api/candidate/admit-cards/lookup'),
   exam('POST', '/api/admit-cards/lookup'),
   exam('POST', '/api/candidate/results/lookup'),
@@ -602,6 +604,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/website/notices'),
   institution('PUT', '/api/center/website/notices/:noticeId'),
   institution('POST', '/api/center/website/notices/:noticeId/remove'),
+  institution('POST', '/api/center/website/custom-domain'),
+  institution('POST', '/api/center/website/branding-removal'),
   // Subscription & Payments (server/instituteSubscription.ts): own Institute only.
   institution('GET', '/api/center/subscription/overview'),
   institution('POST', '/api/center/subscription/payments'),
@@ -787,7 +791,13 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/websites/:institutionId/reject'),
   superAdmin('POST', '/api/admin/websites/:institutionId/suspend'),
   superAdmin('POST', '/api/admin/websites/:institutionId/restore'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/custom-domain'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/branding-removal'),
   superAdmin('GET', '/api/admin/websites/:institutionId/media/:mediaId/content'),
+  // Single-use Form-Fee Coupons (separate from Institute Subscriptions): Super Admin only.
+  superAdmin('GET', '/api/admin/coupons'),
+  superAdmin('POST', '/api/admin/coupons'),
+  superAdmin('POST', '/api/admin/coupons/:id/revoke'),
   // Subscription & Payments verification and configuration: Super Admin only.
   superAdmin('GET', '/api/admin/subscriptions/overview'),
   superAdmin('GET', '/api/admin/subscriptions/payments'),

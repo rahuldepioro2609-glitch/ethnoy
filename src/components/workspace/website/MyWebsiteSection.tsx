@@ -1,10 +1,10 @@
 // Institute Workspace → My Website. Manages the Institute's public website (eltnoy.com/i/<username>), rendered by the
 // shared template. Every action calls the real API; the website goes live only after ELTNOY approval.
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Plus, RefreshCw, Settings as SettingsIcon, Trash2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Plus, RefreshCw, Settings as SettingsIcon, ShieldCheck, Sparkles, Trash2, Upload, XCircle } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
-  SECTION_KEYS, SECTION_LABEL, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, type WebsiteStatus,
+  BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../../utils/settingsView';
@@ -13,7 +13,16 @@ import { useWorkspaceResource } from '../useWorkspaceResource';
 import { uploadFile } from '../settings/settingsApi';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../../site/InstituteSite';
 
-interface Website { username: string | null; requestedUsername: string | null; status: WebsiteStatus; statusReason: string; title: string; tagline: string; about: string; socialLinks: Record<string, string>; importantLinks: Array<{ label: string; url: string }>; showSections: Record<string, boolean>; version: number; activatedAt: string | null; updatedAt: string | null }
+interface Website {
+  username: string | null; requestedUsername: string | null; status: WebsiteStatus; statusReason: string;
+  title: string; tagline: string; about: string; siteTemplate?: SiteTemplate;
+  customDomain?: string | null; customDomainStatus?: string; customDomainFeePaise?: number; customDomainUtr?: string | null;
+  brandingRemoved?: boolean; brandingRemovalStatus?: string; brandingRemovalFeePaise?: number;
+  brandingRemovalUtr?: string | null; brandingRemovalPayerName?: string | null; brandingRemovalPaymentDate?: string | null; brandingRemovalNote?: string;
+  socialLinks: Record<string, string>; importantLinks: Array<{ label: string; url: string }>; showSections: Record<string, boolean>;
+  version: number; activatedAt: string | null; updatedAt: string | null;
+}
+const formatRupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
 interface Payload {
   website: Website; media: Array<{ id: string; kind: string; mediaType?: string; sizeBytes: number; uploadedAt: string | null }>;
   notices: Array<{ id: string; title: string; body: string; linkUrl: string; published: boolean; publishedAt: string | null; updatedAt: string | null }>;
@@ -76,6 +85,11 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
   const [value, setValue] = useState(site.requestedUsername ?? site.username ?? '');
   const [check, setCheck] = useState<{ state: 'idle' | 'checking' | 'ok' | 'bad'; text: string }>({ state: 'idle', text: '' });
   const [busy, setBusy] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<SiteTemplate>(site.siteTemplate ?? 'institute');
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [customDomain, setCustomDomain] = useState(site.customDomain ?? '');
+  const [customDomainUtr, setCustomDomainUtr] = useState('');
+  const [submittingDomain, setSubmittingDomain] = useState(false);
   useEffect(() => {
     const local = checkUsername(value);
     if (!value.trim()) { setCheck({ state: 'idle', text: '' }); return; }
@@ -94,43 +108,95 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
   const act = async (work: () => Promise<unknown>, text: string) => { setBusy(true); try { await work(); done(text); } catch (e) { fail(e); } finally { setBusy(false); } };
   const canSave = check.state === 'ok' && normalised.ok && normalised.username !== site.username && normalised.username !== site.requestedUsername && site.status !== 'pending_approval' && site.status !== 'suspended';
 
+  const saveTemplate = async (tpl: SiteTemplate) => {
+    setSelectedTemplate(tpl);
+    setSavingTemplate(true);
+    try {
+      await apiRequest('/api/center/website/content', {
+        method: 'PUT',
+        body: JSON.stringify({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: site.showSections, siteTemplate: tpl, version: site.version }),
+      });
+      done(`Website design template switched to ${SITE_TEMPLATE_META[tpl].label}.`);
+    } catch (e) { fail(e); } finally { setSavingTemplate(false); }
+  };
+
+  const requestCustomDomain = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingDomain(true);
+    try {
+      await apiRequest('/api/center/website/custom-domain', {
+        method: 'POST',
+        body: JSON.stringify({ customDomain: customDomain.trim().toLowerCase(), utrNumber: customDomainUtr.trim() }),
+      });
+      setCustomDomainUtr('');
+      done('Custom domain mapping request submitted to ELTNOY.');
+    } catch (err) { fail(err); } finally { setSubmittingDomain(false); }
+  };
+
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <Panel title="Website URL Setup" description="Choose a unique username for your institute website.">
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">Status:</span><Badge tone={STATUS_TONE[site.status]}>{WEBSITE_STATUS_LABEL[site.status]}</Badge>{site.activatedAt && <span className="text-xs text-slate-500">Live since {dateText(site.activatedAt)}</span>}</div>
-        {site.statusReason && (site.status === 'rejected' || site.status === 'suspended') && <p className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-900"><span className="font-bold">ELTNOY: </span>{site.statusReason}</p>}
-        <label className="block text-xs font-bold text-slate-700">Website username *
-          <input className={input} value={value} maxLength={40} autoComplete="off" spellCheck={false} onChange={(event) => setValue(event.target.value)} aria-describedby="username-check" />
-        </label>
-        <p id="username-check" aria-live="polite" className={`mt-1 flex items-center gap-1 text-xs font-semibold ${check.state === 'ok' ? 'text-emerald-700' : check.state === 'bad' ? 'text-rose-700' : 'text-slate-500'}`}>{check.state === 'ok' && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}{check.state === 'bad' && <XCircle className="h-3.5 w-3.5" aria-hidden="true" />}{check.text}</p>
-        {shown && (
-          <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-brand-100 bg-brand-50/50 p-3">
-            <div className="min-w-0"><p className="text-xs font-semibold text-slate-600">Your institute website URL</p><p className="break-all text-sm font-bold text-brand-800">{siteUrl(shown, host)}</p></div>
-            <button type="button" aria-label="Copy website address" onClick={() => void navigator.clipboard?.writeText(siteUrl(shown, host)).then(() => done('Address copied.')).catch(() => undefined)} className="rounded-lg border border-brand-200 p-2 text-brand-700"><Copy className="h-4 w-4" aria-hidden="true" /></button>
-          </div>
-        )}
-        <ul className="mt-3 space-y-1 text-xs text-slate-600">
-          {['Lowercase letters, numbers and hyphens', 'Between 3 and 30 characters', 'Unique across ELTNOY', 'Reserved names (admin, eltnoy, login and others) cannot be used'].map((rule) => <li key={rule} className="flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-brand-600" aria-hidden="true" />{rule}</li>)}
-        </ul>
-        <p className="mt-3 text-xs text-slate-500">Subdomain addresses (such as {shown ?? 'yourname'}.eltnoy.com) need ELTNOY DNS and certificate set-up; until then your site is served at {host}{sitePath(shown ?? 'yourname')}.</p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" disabled={!canSave || busy} onClick={() => void act(() => apiRequest('/api/center/website/username', { method: 'POST', body: JSON.stringify({ username: value }) }), site.status === 'active' ? 'Username change sent to ELTNOY. Your current address stays live until it is approved.' : 'Username saved.')} className="rounded-lg border border-brand-700 px-4 py-2 text-sm font-bold text-brand-800 disabled:opacity-50">{site.status === 'active' ? 'Request username change' : 'Save username'}</button>
-          {(site.status === 'draft' || site.status === 'rejected') && <button type="button" disabled={busy || !(site.requestedUsername || site.username)} onClick={() => void act(() => apiRequest('/api/center/website/activate', { method: 'POST', body: '{}' }), 'Website sent to ELTNOY for approval. You will be notified of the decision.')} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Save &amp; Activate Website</button>}
+    <div className="space-y-4">
+      <Panel title="Organization Website Design Template" description="Dedicated website designs for School, NGO, Hospital, and Institute so you do not need any separate website.">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {SITE_TEMPLATES.map((tpl) => {
+            const meta = SITE_TEMPLATE_META[tpl];
+            const active = selectedTemplate === tpl;
+            return (
+              <button key={tpl} type="button" disabled={savingTemplate} onClick={() => void saveTemplate(tpl)} className={`rounded-xl border-2 p-3 text-left transition ${active ? 'border-brand-600 bg-brand-50/70' : 'border-slate-200 bg-white hover:border-brand-300'}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-extrabold text-eltnoy-navy-800">{meta.label}</span>
+                  {active && <CheckCircle2 className="h-4 w-4 text-brand-700 shrink-0" />}
+                </div>
+                <p className="mt-1 text-xs text-slate-600">{meta.tagline}</p>
+              </button>
+            );
+          })}
         </div>
-        {site.status === 'pending_approval' && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Waiting for ELTNOY approval of <span className="font-bold">{site.requestedUsername ?? site.username}</span>.</p>}
-        {site.status === 'active' && site.requestedUsername && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Username change to <span className="font-bold">{site.requestedUsername}</span> is waiting for ELTNOY approval.</p>}
       </Panel>
-      <div className="space-y-4">
-        <Panel title="Website content" description="Filled automatically from your approved profile and published records.">
-          <ul className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-            {([['Institute details', Boolean(data.facts?.name)], ['About', Boolean(site.about)], ['Notices', data.notices.some((n) => n.published)], ['Examinations', data.examinations.length > 0], ['Listings', data.listings.length > 0], ['Logo & banner', data.media.some((m) => m.kind !== 'gallery')]] as const).map(([label, ok]) => (
-              <li key={label} className="flex items-center gap-1.5 rounded-xl border border-brand-100 bg-white px-3 py-2"><span className={ok ? 'text-emerald-600' : 'text-slate-300'} aria-hidden="true"><CheckCircle2 className="h-4 w-4" /></span>{label}<span className="sr-only">{ok ? ' (filled)' : ' (empty)'}</span></li>
-            ))}
-          </ul>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+        <Panel title="Starter Subdomain & URL Setup" description="Start on www.<name>.eltnoy.com and upgrade to your own domain anytime.">
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="font-semibold text-slate-700">Status:</span><Badge tone={STATUS_TONE[site.status]}>{WEBSITE_STATUS_LABEL[site.status]}</Badge>{site.activatedAt && <span className="text-xs text-slate-500">Live since {dateText(site.activatedAt)}</span>}</div>
+          {site.statusReason && (site.status === 'rejected' || site.status === 'suspended') && <p className="mb-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-900"><span className="font-bold">ELTNOY: </span>{site.statusReason}</p>}
+          <label className="block text-xs font-bold text-slate-700">Website username *
+            <input className={input} value={value} maxLength={40} autoComplete="off" spellCheck={false} onChange={(event) => setValue(event.target.value)} aria-describedby="username-check" />
+          </label>
+          <p id="username-check" aria-live="polite" className={`mt-1 flex items-center gap-1 text-xs font-semibold ${check.state === 'ok' ? 'text-emerald-700' : check.state === 'bad' ? 'text-rose-700' : 'text-slate-500'}`}>{check.state === 'ok' && <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}{check.state === 'bad' && <XCircle className="h-3.5 w-3.5" aria-hidden="true" />}{check.text}</p>
+          {shown && (
+            <div className="mt-3 space-y-2">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50/70 p-3">
+                <div className="min-w-0"><p className="text-[11px] font-bold uppercase text-brand-700">Starter Subdomain</p><p className="break-all text-sm font-extrabold text-brand-900">{subdomainUrl(shown)}</p></div>
+                <button type="button" aria-label="Copy subdomain" onClick={() => void navigator.clipboard?.writeText(`https://${subdomainUrl(shown)}`).then(() => done('Subdomain copied.')).catch(() => undefined)} className="rounded-lg border border-brand-200 bg-white p-2 text-brand-700"><Copy className="h-4 w-4" aria-hidden="true" /></button>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <div className="min-w-0"><p className="text-[11px] font-semibold text-slate-500">Direct Portal URL</p><p className="break-all text-xs font-bold text-slate-800">{siteUrl(shown, host)}</p></div>
+                <button type="button" aria-label="Copy website address" onClick={() => void navigator.clipboard?.writeText(siteUrl(shown, host)).then(() => done('Address copied.')).catch(() => undefined)} className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-700"><Copy className="h-3.5 w-3.5" aria-hidden="true" /></button>
+              </div>
+            </div>
+          )}
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button type="button" disabled={!canSave || busy} onClick={() => void act(() => apiRequest('/api/center/website/username', { method: 'POST', body: JSON.stringify({ username: value }) }), site.status === 'active' ? 'Username change sent to ELTNOY. Your current address stays live until it is approved.' : 'Username saved.')} className="rounded-lg border border-brand-700 px-4 py-2 text-sm font-bold text-brand-800 disabled:opacity-50">{site.status === 'active' ? 'Request username change' : 'Save username'}</button>
+            {(site.status === 'draft' || site.status === 'rejected') && <button type="button" disabled={busy || !(site.requestedUsername || site.username)} onClick={() => void act(() => apiRequest('/api/center/website/activate', { method: 'POST', body: '{}' }), 'Website sent to ELTNOY for approval. You will be notified of the decision.')} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Save &amp; Activate Website</button>}
+          </div>
+          {site.status === 'pending_approval' && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Waiting for ELTNOY approval of <span className="font-bold">{site.requestedUsername ?? site.username}</span>.</p>}
+          {site.status === 'active' && site.requestedUsername && <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Username change to <span className="font-bold">{site.requestedUsername}</span> is waiting for ELTNOY approval.</p>}
         </Panel>
-        <Panel title="History">
-          {data.events.length ? <ol className="space-y-2 text-sm">{data.events.map((e) => <li key={e.id}><span className="font-semibold text-slate-800">{EVENT_LABEL[e.action] ?? e.action}</span>{e.username && <span className="text-slate-500"> · {e.username}</span>}<span className="block text-xs text-slate-500">{dateTimeText(e.at)}{e.message ? ` — ${e.message}` : ''}</span></li>)}</ol> : <p className="text-sm text-slate-500">No website activity yet.</p>}
-        </Panel>
+        <div className="space-y-4">
+          <Panel title="Attach Own Custom Domain (Extra Charge)" description={`Connect your own domain for ${formatRupees(site.customDomainFeePaise || CUSTOM_DOMAIN_FEE_PAISE)}.`}>
+            {site.customDomain && (
+              <div className="mb-3 rounded-xl border border-brand-100 bg-brand-50/50 p-2.5 text-xs">
+                <div className="font-bold text-brand-900 font-mono">{site.customDomain}</div>
+                <div className="text-slate-600 capitalize">Status: <strong>{(site.customDomainStatus ?? 'none').replace(/_/g, ' ')}</strong>{site.customDomainUtr ? ` · UTR ${site.customDomainUtr}` : ''}</div>
+              </div>
+            )}
+            <form onSubmit={requestCustomDomain} className="space-y-2 text-xs">
+              <label className="block font-bold text-slate-700">Custom Domain *<input className={input} required value={customDomain} onChange={(e) => setCustomDomain(e.target.value)} placeholder="www.yourschool.com" /></label>
+              <label className="block font-bold text-slate-700">Payment UTR ({formatRupees(site.customDomainFeePaise || CUSTOM_DOMAIN_FEE_PAISE)}) *<input className={input} required minLength={6} value={customDomainUtr} onChange={(e) => setCustomDomainUtr(e.target.value)} placeholder="Enter UPI / Bank UTR" /></label>
+              <button type="submit" disabled={submittingDomain} className="rounded-lg bg-brand-700 px-3 py-2 font-bold text-white disabled:opacity-50">{submittingDomain ? 'Submitting…' : 'Request Custom Domain'}</button>
+            </form>
+          </Panel>
+          <Panel title="History">
+            {data.events.length ? <ol className="space-y-2 text-sm">{data.events.map((e) => <li key={e.id}><span className="font-semibold text-slate-800">{EVENT_LABEL[e.action] ?? e.action}</span>{e.username && <span className="text-slate-500"> · {e.username}</span>}<span className="block text-xs text-slate-500">{dateTimeText(e.at)}{e.message ? ` — ${e.message}` : ''}</span></li>)}</ol> : <p className="text-sm text-slate-500">No website activity yet.</p>}
+          </Panel>
+        </div>
       </div>
     </div>
   );
@@ -281,7 +347,14 @@ function previewData(data: Payload): SiteData {
   const site = data.website;
   const media = (kind: string) => data.media.filter((m) => m.kind === kind);
   return {
-    site: { username: site.username ?? site.requestedUsername ?? 'preview', title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])) },
+    site: {
+      username: site.username ?? site.requestedUsername ?? 'preview', title: site.title, tagline: site.tagline, about: site.about,
+      siteTemplate: site.siteTemplate ?? 'institute',
+      customDomain: site.customDomainStatus === 'active' ? site.customDomain : null,
+      brandingRemoved: Boolean(site.brandingRemoved),
+      brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },
+      socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])),
+    },
     institute: data.facts, media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id), videos: media('video').map((m) => m.id) },
     notices: data.notices.filter((n) => n.published).map((n) => ({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publishedAt: n.publishedAt })),
     examinations: data.examinations, listings: data.listings,
@@ -294,7 +367,7 @@ const PreviewTab: React.FC<{ data: Payload; host: string; candidatePortal: strin
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-100 bg-white p-3 text-sm">
-        <span className="flex items-center gap-2"><Link2 className="h-4 w-4 text-brand-600" aria-hidden="true" />{live ? siteUrl(site.username!, host) : 'Not live yet — preview only'}</span>
+        <span className="flex items-center gap-2"><Link2 className="h-4 w-4 text-brand-600" aria-hidden="true" />{live ? `${subdomainUrl(site.username!)} (${siteUrl(site.username!, host)})` : 'Not live yet — preview only'}</span>
         {live && <a href={sitePath(site.username!)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open live website</a>}
       </div>
       <div className="overflow-hidden rounded-2xl border border-brand-200 shadow-sm">
@@ -307,18 +380,49 @@ const PreviewTab: React.FC<{ data: Payload; host: string; candidatePortal: strin
 const SettingsTab: React.FC<TabProps> = ({ data, done, fail }) => {
   const site = data.website;
   const [show, setShow] = useState<Record<string, boolean>>(Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])));
-  const save = () => void apiRequest('/api/center/website/content', { method: 'PUT', body: JSON.stringify({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: show, version: site.version }) }).then(() => done('Section visibility saved.')).catch(fail);
+  const [utrNumber, setUtrNumber] = useState('');
+  const [payerName, setPayerName] = useState('');
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [submittingBranding, setSubmittingBranding] = useState(false);
+  const save = () => void apiRequest('/api/center/website/content', { method: 'PUT', body: JSON.stringify({ title: site.title, tagline: site.tagline, about: site.about, socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: show, siteTemplate: site.siteTemplate ?? 'institute', version: site.version }) }).then(() => done('Section visibility saved.')).catch(fail);
+  const submitBrandingRemoval = async (e: React.FormEvent) => {
+    e.preventDefault(); setSubmittingBranding(true);
+    try {
+      await apiRequest('/api/center/website/branding-removal', { method: 'POST', body: JSON.stringify({ utrNumber: utrNumber.trim(), payerName: payerName.trim(), paymentDate }) });
+      setUtrNumber(''); setPayerName('');
+      done('₹20,000 white-label branding removal request submitted.');
+    } catch (err) { fail(err); } finally { setSubmittingBranding(false); }
+  };
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <Panel title="Website sections" description="Choose which sections appear on your website.">
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">{SECTION_KEYS.map((key) => <li key={key}><label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={show[key]} onChange={(e) => setShow({ ...show, [key]: e.target.checked })} />{SECTION_LABEL[key]}</label></li>)}</ul>
-        <button type="button" onClick={save} className="mt-3 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Save visibility</button>
+    <div className="space-y-4">
+      <Panel title="ELTNOY Pvt Ltd Header & Footer Branding (₹20,000 White-Label)" description={`ELTNOY Pvt Ltd logo & email appear in header and footer by default. Pay ${formatRupees(site.brandingRemovalFeePaise || BRANDING_REMOVAL_FEE_PAISE)} to remove ELTNOY branding.`}>
+        {site.brandingRemoved ? (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-900"><ShieldCheck className="h-5 w-5 text-emerald-600" />White-Label Active — ELTNOY Pvt Ltd header &amp; footer branding removed.</div>
+        ) : site.brandingRemovalStatus === 'pending_verification' ? (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>₹20,000 White-Label Pending Verification</strong> · UTR {site.brandingRemovalUtr} ({site.brandingRemovalPayerName})</div>
+        ) : (
+          <form onSubmit={submitBrandingRemoval} className="space-y-3 rounded-xl border border-brand-100 bg-brand-50/40 p-3.5 text-xs">
+            <div className="flex items-center gap-1.5 font-extrabold text-brand-900"><Sparkles className="h-4 w-4 text-brand-700" />Remove ELTNOY Pvt Ltd Branding — {formatRupees(site.brandingRemovalFeePaise || BRANDING_REMOVAL_FEE_PAISE)}</div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <label className="block font-bold text-slate-700">UTR / Transaction ID *<input className={input} required minLength={6} value={utrNumber} onChange={(e) => setUtrNumber(e.target.value)} placeholder="₹20,000 payment UTR" /></label>
+              <label className="block font-bold text-slate-700">Payer Name *<input className={input} required minLength={2} value={payerName} onChange={(e) => setPayerName(e.target.value)} placeholder="Payer name" /></label>
+              <label className="block font-bold text-slate-700">Payment Date *<input className={input} type="date" required value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} /></label>
+            </div>
+            <button type="submit" disabled={submittingBranding} className="rounded-lg bg-brand-700 px-4 py-2 font-bold text-white disabled:opacity-50">{submittingBranding ? 'Submitting…' : 'Submit ₹20,000 White-Label Request'}</button>
+          </form>
+        )}
       </Panel>
-      <Panel title="Website visibility" description="Take the website offline at any time. Publishing again needs ELTNOY approval.">
-        <p className="mb-3 text-sm"><Badge tone={STATUS_TONE[site.status]}>{WEBSITE_STATUS_LABEL[site.status]}</Badge></p>
-        {(site.status === 'active' || site.status === 'pending_approval') ? <button type="button" onClick={() => { if (window.confirm('Take your website offline? Publishing it again needs ELTNOY approval.')) void apiRequest('/api/center/website/unpublish', { method: 'POST', body: '{}' }).then(() => done('Website taken offline.')).catch(fail); }} className="rounded-lg border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700">Take website offline</button>
-          : <p className="text-sm text-slate-500">{site.status === 'suspended' ? 'Your website is suspended by ELTNOY. Contact support.' : 'Your website is not published. Use Website Setup to send it for activation.'}</p>}
-      </Panel>
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <Panel title="Website sections" description="Choose which sections appear on your website.">
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">{SECTION_KEYS.map((key) => <li key={key}><label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={show[key]} onChange={(e) => setShow({ ...show, [key]: e.target.checked })} />{SECTION_LABEL[key]}</label></li>)}</ul>
+          <button type="button" onClick={save} className="mt-3 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Save visibility</button>
+        </Panel>
+        <Panel title="Website visibility" description="Take the website offline at any time. Publishing again needs ELTNOY approval.">
+          <p className="mb-3 text-sm"><Badge tone={STATUS_TONE[site.status]}>{WEBSITE_STATUS_LABEL[site.status]}</Badge></p>
+          {(site.status === 'active' || site.status === 'pending_approval') ? <button type="button" onClick={() => { if (window.confirm('Take your website offline? Publishing it again needs ELTNOY approval.')) void apiRequest('/api/center/website/unpublish', { method: 'POST', body: '{}' }).then(() => done('Website taken offline.')).catch(fail); }} className="rounded-lg border border-rose-300 px-4 py-2 text-sm font-bold text-rose-700">Take website offline</button>
+            : <p className="text-sm text-slate-500">{site.status === 'suspended' ? 'Your website is suspended by ELTNOY. Contact support.' : 'Your website is not published. Use Website Setup to send it for activation.'}</p>}
+        </Panel>
+      </div>
     </div>
   );
 };

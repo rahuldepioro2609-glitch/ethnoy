@@ -89,6 +89,8 @@ import { createInstituteSettingsRouter } from './instituteSettings.js';
 import { createInstituteProfileRouter } from './instituteProfile.js';
 import { createInstituteWebsiteRouter } from './instituteWebsite.js';
 import { createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
+import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
+import { generateRegistrationConfirmationPdf, sendRegistrationPdfEmail } from './registrationPdf.js';
 import {
   createInstitutionSubmissionRouter,
   createSubmissionCycle,
@@ -2543,6 +2545,7 @@ const applicationSchema = z.object({
   firstCityPreference: z.string().trim().min(2).max(100),
   secondCityPreference: z.string().trim().min(2).max(100),
   languageMedium: z.string().trim().min(2).max(60),
+  couponCode: z.string().trim().max(40).optional().or(z.literal('')),
 });
 
 app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWriteLimiter, asyncRoute(async (request, response) => {
@@ -2555,8 +2558,12 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
   const input = parsed.data;
   const user = getUser(request);
   const examCode = input.examCode.toUpperCase();
+  const rawCoupon = (input.couponCode ?? '').trim();
   const client = await pool.connect();
   let transactionOpen = false;
+  let committedRow: Record<string, unknown> | undefined;
+  let examMeta: { code: string; name: string; fee: string } | undefined;
+  let redeemedCoupon: { id: string; code: string; paymentChannel: string } | null = null;
   try {
     await client.query('BEGIN');
     transactionOpen = true;
@@ -2573,7 +2580,7 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
     }
 
     const exam = await client.query(
-      'SELECT code FROM exams WHERE code = $1 FOR SHARE',
+      'SELECT code, name, fee FROM exams WHERE code = $1 FOR SHARE',
       [examCode],
     );
     if (!exam.rows[0]) {
@@ -2582,8 +2589,14 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
       response.status(400).json({ error: 'Applications are not open for this exam.' });
       return;
     }
+    examMeta = {
+      code: String(exam.rows[0].code),
+      name: String(exam.rows[0].name ?? examCode),
+      fee: String(exam.rows[0].fee ?? ''),
+    };
 
     const applicationId = randomUUID();
+    const feeStatus = rawCoupon ? 'waived_nil' : 'standard';
     let rows: Record<string, unknown>[] = [];
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const result = await client.query(
@@ -2592,10 +2605,10 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
          )
          INSERT INTO applications
          (id, user_id, application_number, exam_code, candidate_name, father_name, date_of_birth, gender, category, email, phone,
-          first_city_preference, second_city_preference, language_medium)
+          first_city_preference, second_city_preference, language_medium, coupon_code, fee_status, fee_payable_paise)
          SELECT $1, $2,
                 'APP-' || extract(year FROM acceptance_clock.accepted_at AT TIME ZONE e.time_zone)::int::text || '-' || $3::text,
-                e.code, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+                e.code, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15, ''), $16, 0
          FROM exams e CROSS JOIN acceptance_clock
          WHERE e.code = $4 AND e.is_published = true
            AND (acceptance_clock.accepted_at AT TIME ZONE e.time_zone)::date
@@ -2603,7 +2616,8 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
          ON CONFLICT DO NOTHING RETURNING *`,
         [applicationId, user?.id, randomInt(100000, 1_000_000), examCode, input.candidateName,
           input.fatherName, input.dateOfBirth, input.gender, input.category, input.email.toLowerCase(),
-          input.phone, input.firstCityPreference, input.secondCityPreference, input.languageMedium],
+          input.phone, input.firstCityPreference, input.secondCityPreference, input.languageMedium,
+          rawCoupon ? rawCoupon.toUpperCase() : '', feeStatus],
       );
       rows = result.rows;
       if (rows[0]) break;
@@ -2639,23 +2653,124 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
       return;
     }
 
+    // Single-use form-fee coupon redemption (locks row FOR UPDATE; prevents reuse).
+    if (rawCoupon) {
+      redeemedCoupon = await redeemFormFeeCoupon(client, {
+        code: rawCoupon,
+        examCode,
+        userId: user!.id,
+        applicationId: String(rows[0].id),
+      });
+    }
+
+    committedRow = rows[0];
     await client.query('COMMIT');
     transactionOpen = false;
-    response.status(201).json({
-      application: {
-        id: rows[0].id,
-        applicationNumber: rows[0].application_number,
-        examCode: rows[0].exam_code,
-        status: rows[0].status,
-        createdAt: rows[0].created_at,
-      },
-    });
   } catch (error) {
     if (transactionOpen) await client.query('ROLLBACK');
+    if (error instanceof CouponError) {
+      response.status(error.status).json({ error: error.message, code: error.code });
+      return;
+    }
     throw error;
   } finally {
     client.release();
   }
+
+  // Generate watermarked registration confirmation PDF (header: ELTNOY Pvt Ltd + email + logo only, no mobile)
+  // and email it as an attachment to the candidate.
+  const createdAtIso = committedRow.created_at instanceof Date
+    ? committedRow.created_at.toISOString()
+    : String(committedRow.created_at ?? new Date().toISOString());
+  const pdfPayload = {
+    applicationNumber: String(committedRow.application_number),
+    examCode: examMeta!.code,
+    examName: examMeta!.name,
+    candidateName: String(committedRow.candidate_name),
+    fatherName: String(committedRow.father_name),
+    dateOfBirth: String(committedRow.date_of_birth).slice(0, 10),
+    gender: String(committedRow.gender),
+    category: String(committedRow.category),
+    candidateEmail: String(committedRow.email),
+    firstCityPreference: String(committedRow.first_city_preference),
+    secondCityPreference: String(committedRow.second_city_preference),
+    languageMedium: String(committedRow.language_medium),
+    feeLabel: redeemedCoupon ? 'Rs. 0 (NIL)' : examMeta!.fee,
+    feeStatus: (redeemedCoupon ? 'waived_nil' : 'standard') as 'waived_nil' | 'standard',
+    couponCode: redeemedCoupon?.code ?? null,
+    paymentChannel: redeemedCoupon?.paymentChannel ?? null,
+    submittedAt: createdAtIso,
+    companyName: 'ELTNOY Pvt Ltd',
+    companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
+  };
+  const pdfBuffer = generateRegistrationConfirmationPdf(pdfPayload);
+  const emailResult = await sendRegistrationPdfEmail(pdfPayload, pdfBuffer);
+  if (emailResult.status === 'sent') {
+    await pool.query('UPDATE applications SET receipt_emailed_at = now() WHERE id = $1', [committedRow.id]).catch(() => undefined);
+  }
+
+  response.status(201).json({
+    application: {
+      id: committedRow.id,
+      applicationNumber: committedRow.application_number,
+      examCode: committedRow.exam_code,
+      status: committedRow.status,
+      feeStatus: redeemedCoupon ? 'waived_nil' : 'standard',
+      couponCode: redeemedCoupon?.code ?? null,
+      feeLabel: redeemedCoupon ? '₹0 (NIL)' : examMeta!.fee,
+      receiptPdfUrl: `/api/applications/${encodeURIComponent(String(committedRow.id))}/receipt-pdf`,
+      emailDelivery: emailResult.status,
+      createdAt: committedRow.created_at,
+    },
+  });
+}));
+
+app.get('/api/applications/:id/receipt-pdf', requireAuth, requireRoles('candidate'), asyncRoute(async (request, response) => {
+  const user = getUser(request);
+  const { rows } = await pool.query(
+    `SELECT a.id, a.application_number, a.exam_code, a.candidate_name, a.father_name,
+            a.date_of_birth, a.gender, a.category, a.email, a.first_city_preference,
+            a.second_city_preference, a.language_medium, a.coupon_code, a.fee_status, a.created_at,
+            e.name AS exam_name, e.fee AS exam_fee,
+            c.payment_channel AS coupon_payment_channel
+       FROM applications a
+       LEFT JOIN exams e ON e.code = a.exam_code
+       LEFT JOIN form_fee_coupons c ON c.redeemed_application_id = a.id
+      WHERE a.id = $1 AND a.user_id = $2`,
+    [request.params.id, user?.id],
+  );
+  const row = rows[0];
+  if (!row) {
+    response.status(404).json({ error: 'Application receipt not found.' });
+    return;
+  }
+  const feeStatus = (row.fee_status === 'waived_nil' ? 'waived_nil' : 'standard') as 'waived_nil' | 'standard';
+  const pdf = generateRegistrationConfirmationPdf({
+    applicationNumber: String(row.application_number),
+    examCode: String(row.exam_code),
+    examName: String(row.exam_name ?? row.exam_code),
+    candidateName: String(row.candidate_name),
+    fatherName: String(row.father_name),
+    dateOfBirth: String(row.date_of_birth).slice(0, 10),
+    gender: String(row.gender),
+    category: String(row.category),
+    candidateEmail: String(row.email),
+    firstCityPreference: String(row.first_city_preference),
+    secondCityPreference: String(row.second_city_preference),
+    languageMedium: String(row.language_medium),
+    feeLabel: feeStatus === 'waived_nil' ? 'Rs. 0 (NIL)' : String(row.exam_fee ?? ''),
+    feeStatus,
+    couponCode: row.coupon_code ? String(row.coupon_code) : null,
+    paymentChannel: row.coupon_payment_channel ? String(row.coupon_payment_channel) : null,
+    submittedAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ''),
+    companyName: 'ELTNOY Pvt Ltd',
+    companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
+  });
+  const safeAppNo = String(row.application_number).replace(/[^A-Za-z0-9._-]/g, '_');
+  response.setHeader('Content-Type', 'application/pdf');
+  response.setHeader('Content-Disposition', `attachment; filename="ELTNOY-Registration-${safeAppNo}.pdf"`);
+  response.setHeader('Cache-Control', 'no-store');
+  response.send(pdf);
 }));
 
 app.get('/api/admin/applications', requireAuth, requireRoles('official'), asyncRoute(async (_request, response) => {
@@ -3157,6 +3272,8 @@ app.use('/api', createInstituteProfileRouter());
 app.use('/api', createInstituteWebsiteRouter());
 // Subscription & Payments: package pricing, UPI proof submission, Super Admin manual verification.
 app.use('/api', createInstituteSubscriptionRouter());
+// Single-use Form-Fee Coupons (separate from Institute Subscriptions): cash / offline Paytm -> fee NIL.
+app.use('/api', createFormFeeCouponsRouter());
 if (existsSync(builtClient)) {
   app.use(express.static(builtClient));
   app.get('*', (request, response, next) => {
