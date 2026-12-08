@@ -7,7 +7,6 @@ import {
   BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
 import {
-  ORGANIZATION_TYPES, WEBSITE_TEMPLATES, defaultBuilderContent,
   type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
 } from '../../../utils/websiteBuilder';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
@@ -16,6 +15,7 @@ import { Badge, ErrorBox, Panel, Skeleton } from '../finance/parts';
 import { useWorkspaceResource } from '../useWorkspaceResource';
 import { uploadFile } from '../settings/settingsApi';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../../site/InstituteSite';
+import { VisualBuilderEditor } from './VisualBuilderEditor';
 
 interface Website {
   username: string | null; requestedUsername: string | null; status: WebsiteStatus; statusReason: string;
@@ -72,7 +72,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
   const fail = (error: unknown) => setNotice({ ok: false, text: errorText(error) });
   const tabs: Array<[Tab, string, React.ReactNode]> = [
     ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
-    ['builder', 'Design & CMS Builder', <Sparkles key="b" className="h-4 w-4" />],
+    ['builder', 'Visual Website Editor', <Sparkles key="b" className="h-4 w-4" />],
     ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
     ['appearance', 'Photos', <ImageIcon key="a" className="h-4 w-4" />],
     ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
@@ -106,7 +106,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
       {resource.state.status === 'loading' && <Skeleton rows={6} label="Loading website" />}
       {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={reloadAll} />}
       {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
-      {data && tab === 'builder' && <BuilderCmsTab builder={builder} fallbackName={data.facts?.name ?? data.website.title} done={done} fail={fail} onOpenPublishRequest={onOpenPublishRequest} />}
+      {data && tab === 'builder' && <VisualBuilderEditor builder={builder} media={data.media} fallbackName={data.facts?.name ?? data.website.title} done={done} fail={fail} onOpenPublishRequest={onOpenPublishRequest} />}
       {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
       {data && tab === 'appearance' && <AppearanceTab data={data} done={done} fail={fail} />}
       {data && tab === 'preview' && <PreviewTab data={data} builder={builder} host={host} candidatePortal={candidatePortal} />}
@@ -369,163 +369,7 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
   );
 };
 
-const BuilderCmsTab: React.FC<{ builder: BuilderState | null; fallbackName: string; done: (text: string) => void; fail: (error: unknown) => void; onOpenPublishRequest?: () => void }> = ({ builder, fallbackName, done, fail, onOpenPublishRequest }) => {
-  const initialDraft = builder?.draft ?? defaultBuilderContent('ET-001', fallbackName);
-  const [orgCode, setOrgCode] = useState<OrgTypeCode>(builder?.organizationTypeCode ?? 'ET-001');
-  const [templateFamily, setTemplateFamily] = useState<TemplateFamily>(builder?.templateFamily ?? 'premium_modern');
-  const [form, setForm] = useState<BuilderContentPayload>(initialDraft);
-  const [facilitiesText, setFacilitiesText] = useState((initialDraft.facilities ?? []).join(', '));
-  const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!builder) return;
-    setOrgCode(builder.organizationTypeCode);
-    setTemplateFamily(builder.templateFamily);
-    setForm(builder.draft);
-    setFacilitiesText((builder.draft.facilities ?? []).join(', '));
-  }, [builder]);
-
-  const saveDraft = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
-    try {
-      const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
-      const doctors = (form.doctors ?? []).filter((d) => d.name.trim()).slice(0, 30);
-      await apiRequest('/api/center/website-builder/draft', {
-        method: 'PUT',
-        body: JSON.stringify({
-          organizationTypeCode: orgCode,
-          templateFamily,
-          ...form,
-          doctors,
-          emergencyPhone: form.emergencyPhone ?? '',
-          appointmentHours: form.appointmentHours ?? '',
-          facilities,
-        }),
-      });
-      done('Website draft saved! Your currently live site stays untouched until Super Admin publishes your update.');
-    } catch (e) { fail(e); } finally { setSaving(false); }
-  };
-
-  return (
-    <form onSubmit={(e) => void saveDraft(e)} className="space-y-4">
-      <Panel title="1. Organization Type & 5 Website Design Templates" description="Switch between any of the 5 visual templates tailored to your organization type.">
-        <div className="mb-4 grid gap-3 sm:grid-cols-2">
-          <label className="block text-xs font-bold text-slate-700">Organization Type
-            <select className={input} value={orgCode} onChange={(e) => setOrgCode(e.target.value as OrgTypeCode)}>
-              {ORGANIZATION_TYPES.map((org) => <option key={org.code} value={org.code}>{org.name} ({org.code}) — {org.idExample}</option>)}
-            </select>
-          </label>
-          <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-xs">
-            <p className="font-bold text-brand-900">Draft Completion: {builder?.completion.percent ?? 0}%</p>
-            <p className="mt-0.5 text-slate-600">Editing draft never breaks your live published website. Submit in <strong>Website Publish Request</strong> when ready.</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {WEBSITE_TEMPLATES.map((tpl) => {
-            const active = templateFamily === tpl.key;
-            return (
-              <button key={tpl.key} type="button" onClick={() => setTemplateFamily(tpl.key)} className={`overflow-hidden rounded-xl border-2 text-left transition ${active ? 'border-brand-600 ring-2 ring-brand-600/20 shadow-sm' : 'border-slate-200 hover:border-brand-300'}`}>
-                <div className={`bg-gradient-to-r ${tpl.heroGradient} px-3 py-3 text-white`}>
-                  <div className="flex items-center justify-between text-[10px] font-black uppercase">
-                    <span>{tpl.shortTag}</span>
-                    {active && <CheckCircle2 className="h-3.5 w-3.5" />}
-                  </div>
-                  <p className="mt-1 text-xs font-extrabold">{tpl.name}</p>
-                </div>
-                <p className="p-2.5 text-[11px] leading-4 text-slate-600">{tpl.description}</p>
-              </button>
-            );
-          })}
-        </div>
-      </Panel>
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Panel title="2. Core Identity, Mission & Vision">
-          <div className="space-y-3">
-            <label className="block text-xs font-bold text-slate-700">Organization Display Name<input className={input} maxLength={160} value={form.instituteName} onChange={(e) => setForm({ ...form, instituteName: e.target.value })} /></label>
-            <label className="block text-xs font-bold text-slate-700">Hero Tagline<input className={input} maxLength={220} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} placeholder="e.g. Learn · Grow · Excel" /></label>
-            <label className="block text-xs font-bold text-slate-700">About Organization<textarea className={input} rows={4} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} /></label>
-            <label className="block text-xs font-bold text-slate-700">Mission<textarea className={input} rows={2} maxLength={2000} value={form.mission} onChange={(e) => setForm({ ...form, mission: e.target.value })} /></label>
-            <label className="block text-xs font-bold text-slate-700">Vision<textarea className={input} rows={2} maxLength={2000} value={form.vision} onChange={(e) => setForm({ ...form, vision: e.target.value })} /></label>
-          </div>
-        </Panel>
-
-        <Panel title="3. Facilities, Services, Courses & Footer">
-          <div className="space-y-3">
-            <label className="block text-xs font-bold text-slate-700">Facilities (comma-separated)<input className={input} value={facilitiesText} onChange={(e) => setFacilitiesText(e.target.value)} placeholder="Smart Classrooms, Science Lab, Library, Sports Complex" /></label>
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-bold text-slate-700">Services / Departments / Programs</legend>
-              {form.services.map((svc, idx) => (
-                <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
-                  <input className={input} placeholder="Service / Dept title" value={svc.title} onChange={(e) => setForm({ ...form, services: form.services.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s)) })} />
-                  <input className={input} placeholder="Short description" value={svc.description} onChange={(e) => setForm({ ...form, services: form.services.map((s, i) => (i === idx ? { ...s, description: e.target.value } : s)) })} />
-                  <button type="button" onClick={() => setForm({ ...form, services: form.services.filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
-                </div>
-              ))}
-              {form.services.length < 20 && <button type="button" onClick={() => setForm({ ...form, services: [...form.services, { title: '', description: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"><Plus className="h-3.5 w-3.5" /> Add Service / Program</button>}
-            </fieldset>
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-bold text-slate-700">Courses / Schemes / Projects</legend>
-              {form.courses.map((course, idx) => (
-                <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
-                  <input className={input} placeholder="Course / Scheme title" value={course.title} onChange={(e) => setForm({ ...form, courses: form.courses.map((c, i) => (i === idx ? { ...c, title: e.target.value } : c)) })} />
-                  <input className={input} placeholder="Eligibility / details" value={course.detail} onChange={(e) => setForm({ ...form, courses: form.courses.map((c, i) => (i === idx ? { ...c, detail: e.target.value } : c)) })} />
-                  <button type="button" onClick={() => setForm({ ...form, courses: form.courses.filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
-                </div>
-              ))}
-              {form.courses.length < 30 && <button type="button" onClick={() => setForm({ ...form, courses: [...form.courses, { title: '', detail: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"><Plus className="h-3.5 w-3.5" /> Add Course / Scheme</button>}
-            </fieldset>
-            {orgCode === 'ET-003' && (
-              <div className="space-y-3 rounded-xl border border-purple-200 bg-purple-50/40 p-3">
-                <p className="text-xs font-extrabold text-purple-900">Hospital Template Details (Doctors, OPD &amp; Emergency)</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <label className="block text-xs font-bold text-slate-700">24/7 Emergency Phone
-                    <input className={input} maxLength={40} value={form.emergencyPhone ?? ''} onChange={(e) => setForm({ ...form, emergencyPhone: e.target.value })} placeholder="e.g. +91 98765 43210" />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-700">OPD / Appointment Hours
-                    <input className={input} maxLength={160} value={form.appointmentHours ?? ''} onChange={(e) => setForm({ ...form, appointmentHours: e.target.value })} placeholder="e.g. Mon – Sat · 9 AM – 6 PM" />
-                  </label>
-                </div>
-                <fieldset className="space-y-2">
-                  <legend className="text-xs font-bold text-slate-700">Doctors &amp; Specialists</legend>
-                  {(form.doctors ?? []).map((doc, idx) => (
-                    <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-                      <input className={input} placeholder="Doctor name" value={doc.name} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, name: e.target.value } : d)) })} />
-                      <input className={input} placeholder="Specialty (e.g. Cardiology)" value={doc.specialty} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, specialty: e.target.value } : d)) })} />
-                      <input className={input} placeholder="Qualification (MBBS, MD)" value={doc.qualification} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, qualification: e.target.value } : d)) })} />
-                      <button type="button" onClick={() => setForm({ ...form, doctors: (form.doctors ?? []).filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-slate-600"><Trash2 className="h-4 w-4" /></button>
-                    </div>
-                  ))}
-                  {(form.doctors ?? []).length < 30 && (
-                    <button type="button" onClick={() => setForm({ ...form, doctors: [...(form.doctors ?? []), { name: '', specialty: '', qualification: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
-                      <Plus className="h-3.5 w-3.5" /> Add Doctor / Specialist
-                    </button>
-                  )}
-                </fieldset>
-              </div>
-            )}
-            <label className="block text-xs font-bold text-slate-700">Custom Footer Note<input className={input} maxLength={400} value={form.footerText} onChange={(e) => setForm({ ...form, footerText: e.target.value })} placeholder="e.g. Affiliated to CBSE · Office Hours 9 AM – 5 PM" /></label>
-          </div>
-        </Panel>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-        <p className="text-xs text-slate-600">Draft changes are auto-versioned and only go live after Super Admin approval.</p>
-        <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={saving} className="rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-50">
-            {saving ? 'Saving Draft…' : 'Save Draft'}
-          </button>
-          {onOpenPublishRequest && (
-            <button type="button" onClick={onOpenPublishRequest} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-bold text-brand-800 hover:bg-brand-100">
-              <Send className="h-4 w-4" /> Go to Publish Request
-            </button>
-          )}
-        </div>
-      </div>
-    </form>
-  );
-};
 
 function previewData(data: Payload, builder: BuilderState | null): SiteData {
   const site = data.website;

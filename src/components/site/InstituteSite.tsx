@@ -13,6 +13,7 @@ import {
   ORG_TYPE_BY_CODE, type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
 } from '../../utils/websiteBuilder';
 import { dateText } from '../../utils/settingsView';
+import { NgoSiteTemplate } from './NgoSiteTemplate';
 
 export interface SiteExam {
   id: string;
@@ -125,6 +126,17 @@ function noticeDateBadge(iso: string | null): { day: string; month: string } {
 
 /** `mediaUrl` turns a media id into a URL (public route, or the Institute's own route in dashboard preview). */
 export const InstituteSite: React.FC<{
+  data: SiteData;
+  mediaUrl: (id: string) => string;
+  candidatePortal: string;
+  preview?: boolean;
+}> = (props) => {
+  const isNgo = props.data.site.organizationTypeCode === 'ET-002' || props.data.site.siteTemplate === 'ngo';
+  if (isNgo) return <NgoSiteTemplate {...props} />;
+  return <InstitutionalSiteView {...props} />;
+};
+
+const InstitutionalSiteView: React.FC<{
   data: SiteData;
   mediaUrl: (id: string) => string;
   candidatePortal: string;

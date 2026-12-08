@@ -114,6 +114,12 @@ export const WEBSITE_SQL = Object.freeze({
   usernameTaken: `SELECT 1 FROM institute_websites WHERE institute_id <> $1 AND (slug = $2 OR requested_slug = $2) LIMIT 1`,
   updateContent: `UPDATE institute_websites SET title = $3, tagline = $4, about = $5, social_links = $6, important_links = $7, show_sections = $8,
          site_template = COALESCE($9, site_template),
+         organization_type_code = CASE
+           WHEN $9 = 'ngo' THEN 'ET-002'
+           WHEN $9 = 'hospital' THEN 'ET-003'
+           WHEN $9 = 'school' THEN 'ET-001'
+           ELSE organization_type_code
+         END,
          version = version + 1, updated_at = now()
        WHERE institute_id = $1 AND version = $2 RETURNING ${WEBSITE_COLUMNS}`,
   requestCustomDomain: `UPDATE institute_websites SET custom_domain = $2, custom_domain_status = 'requested', custom_domain_utr = $3,

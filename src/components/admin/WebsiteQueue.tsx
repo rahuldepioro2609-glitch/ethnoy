@@ -289,7 +289,11 @@ export const WebsiteQueue: React.FC = () => {
                         {orgMeta.name} · {orgMeta.code}
                       </span>
                       <p className="mt-1 font-semibold text-slate-800">
-                        {w.organizationTypeCode === 'ET-003' || w.siteTemplate === 'hospital' ? 'Hospital Template' : 'Education Template'} · {tplMeta.name}
+                        {w.organizationTypeCode === 'ET-002' || w.siteTemplate === 'ngo'
+                          ? 'NGO Template'
+                          : w.organizationTypeCode === 'ET-003' || w.siteTemplate === 'hospital'
+                            ? 'Hospital Template'
+                            : 'Education Template'} · {tplMeta.name}
                       </p>
                       <p className="text-[11px] text-slate-500">{w.liveVersion > 0 ? `Live v${w.liveVersion}` : 'Unpublished'}</p>
                     </td>

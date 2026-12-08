@@ -1,0 +1,667 @@
+// Self-service Visual Website Editor for ELTNOY Website Management.
+// Allows NGOs, Schools, Colleges, Institutes, and Hospitals to edit every section independently
+// (Hero, Mission & Impact, Two Form-Link Tables, Donation & Volunteer, Projects, Testimonials,
+// Events, News/Blog, Hospital Doctors, Contact & Newsletter) with Media Library image selection.
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2, Image as ImageIcon, Plus, Send, Table2, Trash2,
+} from 'lucide-react';
+import { apiRequest } from '../../../api';
+import {
+  ORGANIZATION_TYPES, WEBSITE_TEMPLATES, defaultBuilderContent,
+  type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
+} from '../../../utils/websiteBuilder';
+import { Panel } from '../finance/parts';
+
+export interface BuilderEditorState {
+  instituteCode: string | null;
+  organizationTypeCode: OrgTypeCode;
+  templateFamily: TemplateFamily;
+  publishStatus: string;
+  completion: { percent: number; missingItems: string[]; readyForSubmission: boolean };
+  draft: BuilderContentPayload;
+}
+
+export interface MediaAssetItem {
+  id: string;
+  kind: string;
+  mediaType?: string;
+  sizeBytes: number;
+  uploadedAt: string | null;
+}
+
+type SectionTab =
+  | 'template'
+  | 'hero'
+  | 'mission'
+  | 'forms'
+  | 'donation'
+  | 'projects'
+  | 'testimonials'
+  | 'events'
+  | 'industry'
+  | 'contact';
+
+const inputCls = 'mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-100';
+const uid = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+
+const MediaPicker: React.FC<{
+  label: string;
+  value: string;
+  media: MediaAssetItem[];
+  onChange: (id: string) => void;
+}> = ({ label, value, media, onChange }) => {
+  const images = media.filter((m) => m.kind !== 'video');
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <ImageIcon className="h-3.5 w-3.5 text-brand-700" /> {label}
+        </span>
+        {value && (
+          <button type="button" onClick={() => onChange('')} className="text-[11px] font-bold text-rose-700 hover:underline">
+            Clear image
+          </button>
+        )}
+      </div>
+      {images.length === 0 ? (
+        <p className="mt-1.5 text-[11px] text-slate-500">Upload photos in the <strong>Photos</strong> tab first, then pick any image here.</p>
+      ) : (
+        <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+          {images.map((m) => {
+            const active = value === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => onChange(active ? '' : m.id)}
+                className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${active ? 'border-brand-600 ring-2 ring-brand-500/30' : 'border-slate-200 hover:border-brand-300'}`}
+              >
+                <img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={m.kind} className="h-full w-full object-cover" />
+                {active && (
+                  <span className="absolute right-0.5 top-0.5 rounded-full bg-brand-700 p-0.5 text-white">
+                    <CheckCircle2 className="h-3 w-3" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const VisualBuilderEditor: React.FC<{
+  builder: BuilderEditorState | null;
+  media: MediaAssetItem[];
+  fallbackName: string;
+  done: (text: string) => void;
+  fail: (error: unknown) => void;
+  onOpenPublishRequest?: () => void;
+}> = ({ builder, media, fallbackName, done, fail, onOpenPublishRequest }) => {
+  const initialDraft = builder?.draft ?? defaultBuilderContent('ET-001', fallbackName);
+  const [section, setSection] = useState<SectionTab>('template');
+  const [orgCode, setOrgCode] = useState<OrgTypeCode>(builder?.organizationTypeCode ?? 'ET-001');
+  const [templateFamily, setTemplateFamily] = useState<TemplateFamily>(builder?.templateFamily ?? 'premium_modern');
+  const [form, setForm] = useState<BuilderContentPayload>(initialDraft);
+  const [facilitiesText, setFacilitiesText] = useState((initialDraft.facilities ?? []).join(', '));
+  const [bulletsText, setBulletsText] = useState((initialDraft.missionBullets ?? []).join('\n'));
+  const [amountsText, setAmountsText] = useState((initialDraft.donation?.amounts ?? ['₹500', '₹1,000', '₹2,500', '₹5,000']).join(', '));
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!builder) return;
+    setOrgCode(builder.organizationTypeCode);
+    setTemplateFamily(builder.templateFamily);
+    setForm(builder.draft);
+    setFacilitiesText((builder.draft.facilities ?? []).join(', '));
+    setBulletsText((builder.draft.missionBullets ?? []).join('\n'));
+    setAmountsText((builder.draft.donation?.amounts ?? ['₹500', '₹1,000', '₹2,500', '₹5,000']).join(', '));
+  }, [builder]);
+
+  const hero = form.hero ?? {
+    eyebrow: '', heading: '', highlightWord: '', description: '',
+    primaryCtaLabel: '', primaryCtaHref: '', secondaryCtaLabel: '', secondaryCtaHref: '', imageId: '',
+  };
+  const donation = form.donation ?? {
+    enabled: false, heading: 'Your Donation Can Change Lives', description: '', amounts: [], buttonLabel: 'Donate Now', paymentUrl: '',
+  };
+  const volunteer = form.volunteer ?? {
+    enabled: true, heading: 'Become A Volunteer', description: '', buttonLabel: 'Join As Volunteer', contactLink: '',
+  };
+  const newsletter = form.newsletter ?? {
+    enabled: false, heading: 'Subscribe To Our Newsletter', description: '',
+  };
+  const formTables = form.formTables ?? {
+    table1Title: 'Active Application & Scholarship Forms',
+    table1Rows: [],
+    table2Title: 'Important Portal & Download Links',
+    table2Rows: [],
+  };
+
+  const saveDraft = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
+      const missionBullets = bulletsText.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 8);
+      const amounts = amountsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      const doctors = (form.doctors ?? []).filter((d) => d.name.trim()).slice(0, 30);
+      const impactMetrics = (form.impactMetrics ?? []).filter((m) => m.value.trim() && m.label.trim()).slice(0, 8);
+      const projects = (form.projects ?? []).filter((p) => p.title.trim()).slice(0, 20);
+      const testimonials = (form.testimonials ?? []).filter((t) => t.name.trim() && t.quote.trim()).slice(0, 12);
+      const events = (form.events ?? []).filter((e) => e.title.trim()).slice(0, 20);
+      const articles = (form.articles ?? []).filter((a) => a.title.trim()).slice(0, 20);
+      const cleanTable1Rows = formTables.table1Rows.filter((r) => r.name.trim()).slice(0, 30);
+      const cleanTable2Rows = formTables.table2Rows.filter((r) => r.name.trim()).slice(0, 30);
+
+      await apiRequest('/api/center/website-builder/draft', {
+        method: 'PUT',
+        body: JSON.stringify({
+          organizationTypeCode: orgCode,
+          templateFamily,
+          ...form,
+          hero,
+          missionBullets,
+          impactMetrics,
+          donation: { ...donation, amounts },
+          volunteer,
+          projects,
+          testimonials,
+          events,
+          articles,
+          newsletter,
+          formTables: {
+            table1Title: formTables.table1Title || 'Active Application & Scholarship Forms',
+            table1Rows: cleanTable1Rows,
+            table2Title: formTables.table2Title || 'Important Portal & Download Links',
+            table2Rows: cleanTable2Rows,
+          },
+          doctors,
+          emergencyPhone: form.emergencyPhone ?? '',
+          appointmentHours: form.appointmentHours ?? '',
+          facilities,
+        }),
+      });
+      done('Website draft saved! Preview your changes in Live Preview and submit for Super Admin publishing when ready.');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sections: Array<[SectionTab, string]> = [
+    ['template', '1. Org Type & Template'],
+    ['hero', '2. Hero Banner'],
+    ['mission', '3. About, Mission & Impact'],
+    ['forms', '4. Two Form-Link Tables'],
+    ['donation', '5. Donation & Volunteer'],
+    ['projects', '6. Projects & Causes'],
+    ['testimonials', '7. Testimonials'],
+    ['events', '8. Events & News / Blog'],
+    ['industry', orgCode === 'ET-003' ? '9. Hospital Doctors & OPD' : '9. Courses & Facilities'],
+    ['contact', '10. Contact & Newsletter'],
+  ];
+
+  return (
+    <form onSubmit={(e) => void saveDraft(e)} className="space-y-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+        {/* Left Visual Section Picker */}
+        <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+          <p className="px-2 pb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Website Sections</p>
+          <ul className="space-y-1">
+            {sections.map(([key, label]) => (
+              <li key={key}>
+                <button
+                  type="button"
+                  onClick={() => setSection(key)}
+                  className={`w-full rounded-xl px-3 py-2 text-left text-xs font-bold transition ${section === key ? 'bg-brand-700 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'}`}
+                >
+                  {label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+
+        {/* Right Section Editor */}
+        <div className="space-y-4">
+          {section === 'template' && (
+            <Panel title="Organization Type & Website Template" description="Select NGO (ET-002) for the dedicated Navy & Green NGO Website, Hospital (ET-003) for Healthcare, or School/College/Academy for Education.">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">Organization Type
+                  <select className={inputCls} value={orgCode} onChange={(e) => setOrgCode(e.target.value as OrgTypeCode)}>
+                    {ORGANIZATION_TYPES.map((org) => (
+                      <option key={org.code} value={org.code}>{org.name} ({org.code}) — {org.idExample}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-xs">
+                  <p className="font-bold text-brand-900">
+                    Active Template: {orgCode === 'ET-002' ? 'NGO / Foundation (Navy & Green)' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : 'Education / Institution'}
+                  </p>
+                  <p className="mt-1 text-slate-600">Completion: <strong>{builder?.completion.percent ?? 0}%</strong>. Draft changes stay private until published.</p>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                {WEBSITE_TEMPLATES.map((tpl) => {
+                  const active = templateFamily === tpl.key;
+                  return (
+                    <button key={tpl.key} type="button" onClick={() => setTemplateFamily(tpl.key)} className={`overflow-hidden rounded-xl border-2 text-left transition ${active ? 'border-brand-600 ring-2 ring-brand-600/20' : 'border-slate-200 hover:border-brand-300'}`}>
+                      <div className={`bg-gradient-to-r ${tpl.heroGradient} px-3 py-2.5 text-white`}>
+                        <div className="flex items-center justify-between text-[10px] font-black uppercase">
+                          <span>{tpl.shortTag}</span>
+                          {active && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        </div>
+                        <p className="mt-0.5 text-xs font-extrabold">{tpl.name}</p>
+                      </div>
+                      <p className="p-2 text-[11px] leading-4 text-slate-600">{tpl.description}</p>
+                    </button>
+                  );
+                })}
+              </div>
+            </Panel>
+          )}
+
+          {section === 'hero' && (
+            <Panel title="Hero Section" description="Customize your hero heading, highlight text, buttons, and background photograph.">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">Top Label / Eyebrow
+                  <input className={inputCls} maxLength={100} value={hero.eyebrow} onChange={(e) => setForm({ ...form, hero: { ...hero, eyebrow: e.target.value } })} placeholder="TOGETHER WE CAN" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Main Heading
+                  <input className={inputCls} maxLength={160} value={hero.heading} onChange={(e) => setForm({ ...form, hero: { ...hero, heading: e.target.value } })} placeholder="Build A Better" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Highlighted Accent Word
+                  <input className={inputCls} maxLength={80} value={hero.highlightWord} onChange={(e) => setForm({ ...form, hero: { ...hero, highlightWord: e.target.value } })} placeholder="Tomorrow" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Hero Tagline
+                  <input className={inputCls} maxLength={220} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} placeholder="Together We Can Make a Difference" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700 sm:col-span-2">Hero Description
+                  <textarea className={inputCls} rows={3} maxLength={600} value={hero.description} onChange={(e) => setForm({ ...form, hero: { ...hero, description: e.target.value } })} placeholder="Short description of your organization and mission..." />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Primary Button Label
+                  <input className={inputCls} maxLength={60} value={hero.primaryCtaLabel} onChange={(e) => setForm({ ...form, hero: { ...hero, primaryCtaLabel: e.target.value } })} placeholder="Donate Now / Apply Online" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Primary Button Link (optional)
+                  <input className={inputCls} maxLength={500} value={hero.primaryCtaHref} onChange={(e) => setForm({ ...form, hero: { ...hero, primaryCtaHref: e.target.value } })} placeholder="#ngo-forms or https://..." />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Secondary Button Label
+                  <input className={inputCls} maxLength={60} value={hero.secondaryCtaLabel} onChange={(e) => setForm({ ...form, hero: { ...hero, secondaryCtaLabel: e.target.value } })} placeholder="Learn More" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">Secondary Button Link (optional)
+                  <input className={inputCls} maxLength={500} value={hero.secondaryCtaHref} onChange={(e) => setForm({ ...form, hero: { ...hero, secondaryCtaHref: e.target.value } })} placeholder="#ngo-mission" />
+                </label>
+                <div className="sm:col-span-2">
+                  <MediaPicker label="Hero Background Photograph (from Media Library)" value={hero.imageId} media={media} onChange={(imageId) => setForm({ ...form, hero: { ...hero, imageId } })} />
+                </div>
+              </div>
+            </Panel>
+          )}
+
+          {section === 'mission' && (
+            <Panel title="About, Mission & Impact Metrics" description="Edit your organization overview, mission bullets, and verified impact statistics.">
+              <div className="space-y-3">
+                <label className="block text-xs font-bold text-slate-700">Organization Display Name
+                  <input className={inputCls} maxLength={160} value={form.instituteName} onChange={(e) => setForm({ ...form, instituteName: e.target.value })} />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">About Organization
+                  <textarea className={inputCls} rows={4} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} />
+                </label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700">Mission Statement
+                    <textarea className={inputCls} rows={3} maxLength={2000} value={form.mission} onChange={(e) => setForm({ ...form, mission: e.target.value })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Vision Statement
+                    <textarea className={inputCls} rows={3} maxLength={2000} value={form.vision} onChange={(e) => setForm({ ...form, vision: e.target.value })} />
+                  </label>
+                </div>
+                <label className="block text-xs font-bold text-slate-700">Mission Bullet Points (one per line)
+                  <textarea className={inputCls} rows={3} value={bulletsText} onChange={(e) => setBulletsText(e.target.value)} placeholder={'Quality Education for Every Child\nHealthcare & Nutrition Support\nCommunity Development Programs'} />
+                </label>
+                <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <legend className="text-xs font-extrabold text-slate-700">Impact Statistics (up to 4 shown in 2×2 grid)</legend>
+                  {(form.impactMetrics ?? []).map((m, idx) => (
+                    <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[140px_1fr_auto]">
+                      <input className={inputCls} placeholder="e.g. 25,000+" value={m.value} onChange={(e) => setForm({ ...form, impactMetrics: (form.impactMetrics ?? []).map((item, i) => (i === idx ? { ...item, value: e.target.value } : item)) })} />
+                      <input className={inputCls} placeholder="e.g. Children Educated" value={m.label} onChange={(e) => setForm({ ...form, impactMetrics: (form.impactMetrics ?? []).map((item, i) => (i === idx ? { ...item, label: e.target.value } : item)) })} />
+                      <button type="button" onClick={() => setForm({ ...form, impactMetrics: (form.impactMetrics ?? []).filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 bg-white px-2 text-rose-700"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  {(form.impactMetrics ?? []).length < 8 && (
+                    <button type="button" onClick={() => setForm({ ...form, impactMetrics: [...(form.impactMetrics ?? []), { value: '', label: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add Impact Metric
+                    </button>
+                  )}
+                </fieldset>
+              </div>
+            </Panel>
+          )}
+
+          {section === 'forms' && (
+            <Panel title="Two Form-Link Tables (Preserved & Editable)" description="Live examinations, Admit Card, Check Result, and Important Links appear automatically. Add or edit custom form rows below.">
+              <div className="space-y-5">
+                {(['table1', 'table2'] as const).map((tKey) => {
+                  const isFirst = tKey === 'table1';
+                  const titleVal = isFirst ? formTables.table1Title : formTables.table2Title;
+                  const rows = isFirst ? formTables.table1Rows : formTables.table2Rows;
+                  const setRows = (nextRows: typeof rows) => setForm({
+                    ...form,
+                    formTables: isFirst
+                      ? { ...formTables, table1Rows: nextRows }
+                      : { ...formTables, table2Rows: nextRows },
+                  });
+                  return (
+                    <div key={tKey} className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-brand-900">
+                        <Table2 className="h-4 w-4 text-brand-700" />
+                        {isFirst ? 'Table 1: Application & Scholarship Form Links' : 'Table 2: Important Portal & Download Form Links'}
+                      </div>
+                      <label className="block text-xs font-bold text-slate-700">Table Heading
+                        <input
+                          className={inputCls}
+                          maxLength={120}
+                          value={titleVal}
+                          onChange={(e) => setForm({
+                            ...form,
+                            formTables: isFirst
+                              ? { ...formTables, table1Title: e.target.value }
+                              : { ...formTables, table2Title: e.target.value },
+                          })}
+                        />
+                      </label>
+                      {rows.map((row, idx) => (
+                        <div key={row.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:grid-cols-[1.2fr_0.8fr_0.7fr_1.3fr_auto]">
+                          <input className={inputCls} placeholder="Form Name *" value={row.name} onChange={(e) => setRows(rows.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)))} />
+                          <input className={inputCls} placeholder="Category" value={row.category} onChange={(e) => setRows(rows.map((r, i) => (i === idx ? { ...r, category: e.target.value } : r)))} />
+                          <input className={inputCls} placeholder="Deadline / Status" value={row.deadline} onChange={(e) => setRows(rows.map((r, i) => (i === idx ? { ...r, deadline: e.target.value } : r)))} />
+                          <input className={inputCls} placeholder="https://... or /login/candidate" value={row.url} onChange={(e) => setRows(rows.map((r, i) => (i === idx ? { ...r, url: e.target.value } : r)))} />
+                          <button
+                            type="button"
+                            onClick={() => { if (window.confirm(`Delete form row "${row.name || 'this row'}"?`)) setRows(rows.filter((_, i) => i !== idx)); }}
+                            className="mt-1 rounded-lg border border-rose-200 px-2 text-rose-700 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                      {rows.length < 30 && (
+                        <button
+                          type="button"
+                          onClick={() => setRows([...rows, { id: uid('row'), name: '', category: '', deadline: '', url: '' }])}
+                          className="inline-flex items-center gap-1 text-xs font-bold text-brand-700"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> Add Form Link Row
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Panel>
+          )}
+
+          {section === 'donation' && (
+            <Panel title="Donation & Volunteer Section" description="Enable or customize the split Donation (Blue) and Volunteer (Green) section on your NGO website.">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2.5 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+                  <label className="flex items-center gap-2 text-xs font-extrabold text-blue-950">
+                    <input type="checkbox" checked={donation.enabled} onChange={(e) => setForm({ ...form, donation: { ...donation, enabled: e.target.checked } })} />
+                    Enable Donation Section &amp; Donate Button
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Heading
+                    <input className={inputCls} maxLength={140} value={donation.heading} onChange={(e) => setForm({ ...form, donation: { ...donation, heading: e.target.value } })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Description
+                    <textarea className={inputCls} rows={2} maxLength={500} value={donation.description} onChange={(e) => setForm({ ...form, donation: { ...donation, description: e.target.value } })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Preset Amounts (comma-separated)
+                    <input className={inputCls} value={amountsText} onChange={(e) => setAmountsText(e.target.value)} placeholder="₹500, ₹1,000, ₹2,500, ₹5,000" />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Donation Payment / UPI Link (optional https://)
+                    <input className={inputCls} maxLength={500} value={donation.paymentUrl} onChange={(e) => setForm({ ...form, donation: { ...donation, paymentUrl: e.target.value } })} placeholder="https://..." />
+                  </label>
+                </div>
+
+                <div className="space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+                  <label className="flex items-center gap-2 text-xs font-extrabold text-emerald-950">
+                    <input type="checkbox" checked={volunteer.enabled} onChange={(e) => setForm({ ...form, volunteer: { ...volunteer, enabled: e.target.checked } })} />
+                    Enable Volunteer Section
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Heading
+                    <input className={inputCls} maxLength={140} value={volunteer.heading} onChange={(e) => setForm({ ...form, volunteer: { ...volunteer, heading: e.target.value } })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Description
+                    <textarea className={inputCls} rows={2} maxLength={500} value={volunteer.description} onChange={(e) => setForm({ ...form, volunteer: { ...volunteer, description: e.target.value } })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Button Label
+                    <input className={inputCls} maxLength={50} value={volunteer.buttonLabel} onChange={(e) => setForm({ ...form, volunteer: { ...volunteer, buttonLabel: e.target.value } })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">External Volunteer Form URL (optional)
+                    <input className={inputCls} maxLength={500} value={volunteer.contactLink} onChange={(e) => setForm({ ...form, volunteer: { ...volunteer, contactLink: e.target.value } })} placeholder="https://..." />
+                  </label>
+                </div>
+              </div>
+            </Panel>
+          )}
+
+          {section === 'projects' && (
+            <Panel title="Our Projects & Causes" description="Add projects with title, description, image from your Media Library, and optional link.">
+              <div className="space-y-3">
+                {(form.projects ?? []).map((proj, idx) => (
+                  <div key={proj.id} className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-700">Project #{idx + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => { if (window.confirm(`Delete project "${proj.title || 'this project'}"?`)) setForm({ ...form, projects: (form.projects ?? []).filter((_, i) => i !== idx) }); }}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 hover:underline"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input className={inputCls} placeholder="Project Title *" value={proj.title} onChange={(e) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, title: e.target.value } : p)) })} />
+                      <input className={inputCls} placeholder="Learn More URL (optional)" value={proj.linkUrl} onChange={(e) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, linkUrl: e.target.value } : p)) })} />
+                    </div>
+                    <textarea className={inputCls} rows={2} placeholder="Short project description..." value={proj.description} onChange={(e) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, description: e.target.value } : p)) })} />
+                    <MediaPicker label="Project Photograph" value={proj.imageId} media={media} onChange={(imageId) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, imageId } : p)) })} />
+                  </div>
+                ))}
+                {(form.projects ?? []).length < 20 && (
+                  <button type="button" onClick={() => setForm({ ...form, projects: [...(form.projects ?? []), { id: uid('proj'), title: '', description: '', imageId: '', linkUrl: '' }] })} className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800">
+                    <Plus className="h-3.5 w-3.5" /> Add Project
+                  </button>
+                )}
+              </div>
+            </Panel>
+          )}
+
+          {section === 'testimonials' && (
+            <Panel title="Testimonials (Stories of Hope and Change)" description="Add real beneficiary, student, parent, or volunteer testimonials with optional photo.">
+              <div className="space-y-3">
+                {(form.testimonials ?? []).map((item, idx) => (
+                  <div key={item.id} className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-slate-700">Testimonial #{idx + 1}</span>
+                      <button type="button" onClick={() => setForm({ ...form, testimonials: (form.testimonials ?? []).filter((_, i) => i !== idx) })} className="text-xs font-bold text-rose-700">Delete</button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input className={inputCls} placeholder="Person's Name *" value={item.name} onChange={(e) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, name: e.target.value } : t)) })} />
+                      <input className={inputCls} placeholder="Designation (e.g. Student, Volunteer)" value={item.designation} onChange={(e) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, designation: e.target.value } : t)) })} />
+                    </div>
+                    <textarea className={inputCls} rows={2} placeholder="Testimonial quote..." value={item.quote} onChange={(e) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, quote: e.target.value } : t)) })} />
+                    <MediaPicker label="Person Photograph (optional)" value={item.imageId} media={media} onChange={(imageId) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, imageId } : t)) })} />
+                  </div>
+                ))}
+                {(form.testimonials ?? []).length < 12 && (
+                  <button type="button" onClick={() => setForm({ ...form, testimonials: [...(form.testimonials ?? []), { id: uid('test'), name: '', designation: '', quote: '', imageId: '' }] })} className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800">
+                    <Plus className="h-3.5 w-3.5" /> Add Testimonial
+                  </button>
+                )}
+              </div>
+            </Panel>
+          )}
+
+          {section === 'events' && (
+            <div className="space-y-4">
+              <Panel title="Upcoming Events" description="Add upcoming drives, workshops, health camps, or awareness events.">
+                <div className="space-y-3">
+                  {(form.events ?? []).map((ev, idx) => (
+                    <div key={ev.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-extrabold text-slate-700">Event #{idx + 1}</span>
+                        <button type="button" onClick={() => setForm({ ...form, events: (form.events ?? []).filter((_, i) => i !== idx) })} className="text-xs font-bold text-rose-700">Delete</button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input className={inputCls} placeholder="Event Title *" value={ev.title} onChange={(e) => setForm({ ...form, events: (form.events ?? []).map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)) })} />
+                        <input className={inputCls} type="date" value={ev.date} onChange={(e) => setForm({ ...form, events: (form.events ?? []).map((x, i) => (i === idx ? { ...x, date: e.target.value } : x)) })} />
+                        <input className={inputCls} placeholder="Time (e.g. 10:00 AM – 2:00 PM)" value={ev.time} onChange={(e) => setForm({ ...form, events: (form.events ?? []).map((x, i) => (i === idx ? { ...x, time: e.target.value } : x)) })} />
+                        <input className={inputCls} placeholder="Location / Venue" value={ev.location} onChange={(e) => setForm({ ...form, events: (form.events ?? []).map((x, i) => (i === idx ? { ...x, location: e.target.value } : x)) })} />
+                      </div>
+                    </div>
+                  ))}
+                  {(form.events ?? []).length < 20 && (
+                    <button type="button" onClick={() => setForm({ ...form, events: [...(form.events ?? []), { id: uid('evt'), title: '', date: '', time: '', location: '', description: '', imageId: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add Event
+                    </button>
+                  )}
+                </div>
+              </Panel>
+
+              <Panel title="Latest News / Blog Articles" description="Publish articles or save drafts with featured photos from your Media Library.">
+                <div className="space-y-3">
+                  {(form.articles ?? []).map((art, idx) => (
+                    <div key={art.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                          <input type="checkbox" checked={art.published} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, published: e.target.checked } : a)) })} />
+                          Published
+                        </label>
+                        <button type="button" onClick={() => setForm({ ...form, articles: (form.articles ?? []).filter((_, i) => i !== idx) })} className="text-xs font-bold text-rose-700">Delete</button>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <input className={inputCls} placeholder="Article Title *" value={art.title} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, title: e.target.value } : a)) })} />
+                        <input className={inputCls} type="date" value={art.date} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, date: e.target.value } : a)) })} />
+                      </div>
+                      <input className={inputCls} placeholder="Short summary..." value={art.excerpt} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, excerpt: e.target.value } : a)) })} />
+                      <textarea className={inputCls} rows={3} placeholder="Full article content..." value={art.content} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, content: e.target.value } : a)) })} />
+                      <MediaPicker label="Featured Article Photograph" value={art.imageId} media={media} onChange={(imageId) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, imageId } : a)) })} />
+                    </div>
+                  ))}
+                  {(form.articles ?? []).length < 20 && (
+                    <button type="button" onClick={() => setForm({ ...form, articles: [...(form.articles ?? []), { id: uid('art'), title: '', date: '', excerpt: '', content: '', imageId: '', published: true }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add News / Blog Article
+                    </button>
+                  )}
+                </div>
+              </Panel>
+            </div>
+          )}
+
+          {section === 'industry' && (
+            <Panel title={orgCode === 'ET-003' ? 'Hospital Doctors, OPD & Emergency' : 'Courses, Services & Facilities'}>
+              <div className="space-y-4">
+                {orgCode === 'ET-003' && (
+                  <div className="space-y-3 rounded-xl border border-purple-200 bg-purple-50/40 p-3">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <label className="block text-xs font-bold text-slate-700">24/7 Emergency Phone
+                        <input className={inputCls} maxLength={40} value={form.emergencyPhone ?? ''} onChange={(e) => setForm({ ...form, emergencyPhone: e.target.value })} />
+                      </label>
+                      <label className="block text-xs font-bold text-slate-700">OPD / Appointment Hours
+                        <input className={inputCls} maxLength={160} value={form.appointmentHours ?? ''} onChange={(e) => setForm({ ...form, appointmentHours: e.target.value })} />
+                      </label>
+                    </div>
+                    <fieldset className="space-y-2">
+                      <legend className="text-xs font-bold text-slate-700">Doctors &amp; Specialists</legend>
+                      {(form.doctors ?? []).map((doc, idx) => (
+                        <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                          <input className={inputCls} placeholder="Doctor name" value={doc.name} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, name: e.target.value } : d)) })} />
+                          <input className={inputCls} placeholder="Specialty" value={doc.specialty} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, specialty: e.target.value } : d)) })} />
+                          <input className={inputCls} placeholder="Qualification" value={doc.qualification} onChange={(e) => setForm({ ...form, doctors: (form.doctors ?? []).map((d, i) => (i === idx ? { ...d, qualification: e.target.value } : d)) })} />
+                          <button type="button" onClick={() => setForm({ ...form, doctors: (form.doctors ?? []).filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-rose-700"><Trash2 className="h-4 w-4" /></button>
+                        </div>
+                      ))}
+                      {(form.doctors ?? []).length < 30 && (
+                        <button type="button" onClick={() => setForm({ ...form, doctors: [...(form.doctors ?? []), { name: '', specialty: '', qualification: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                          <Plus className="h-3.5 w-3.5" /> Add Doctor
+                        </button>
+                      )}
+                    </fieldset>
+                  </div>
+                )}
+                <label className="block text-xs font-bold text-slate-700">Facilities (comma-separated)
+                  <input className={inputCls} value={facilitiesText} onChange={(e) => setFacilitiesText(e.target.value)} placeholder="Smart Classrooms, Library, Computer Lab, Sports Complex" />
+                </label>
+                <fieldset className="space-y-2">
+                  <legend className="text-xs font-bold text-slate-700">Courses / Programs</legend>
+                  {form.courses.map((course, idx) => (
+                    <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                      <input className={inputCls} placeholder="Course / Program title" value={course.title} onChange={(e) => setForm({ ...form, courses: form.courses.map((c, i) => (i === idx ? { ...c, title: e.target.value } : c)) })} />
+                      <input className={inputCls} placeholder="Details / eligibility" value={course.detail} onChange={(e) => setForm({ ...form, courses: form.courses.map((c, i) => (i === idx ? { ...c, detail: e.target.value } : c)) })} />
+                      <button type="button" onClick={() => setForm({ ...form, courses: form.courses.filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-slate-300 px-2 text-rose-700"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  {form.courses.length < 30 && (
+                    <button type="button" onClick={() => setForm({ ...form, courses: [...form.courses, { title: '', detail: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add Course / Program
+                    </button>
+                  )}
+                </fieldset>
+              </div>
+            </Panel>
+          )}
+
+          {section === 'contact' && (
+            <Panel title="Contact Details, Newsletter & Footer">
+              <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700">Contact Email
+                    <input className={inputCls} type="email" maxLength={254} value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">Contact Phone
+                    <input className={inputCls} maxLength={40} value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} />
+                  </label>
+                </div>
+                <label className="block text-xs font-bold text-slate-700">Address
+                  <textarea className={inputCls} rows={2} maxLength={500} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+                </label>
+                <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <label className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+                    <input type="checkbox" checked={newsletter.enabled} onChange={(e) => setForm({ ...form, newsletter: { ...newsletter, enabled: e.target.checked } })} />
+                    Show Newsletter Subscription Bar
+                  </label>
+                  <input className={inputCls} placeholder="Newsletter Heading" value={newsletter.heading} onChange={(e) => setForm({ ...form, newsletter: { ...newsletter, heading: e.target.value } })} />
+                  <input className={inputCls} placeholder="Newsletter Description" value={newsletter.description} onChange={(e) => setForm({ ...form, newsletter: { ...newsletter, description: e.target.value } })} />
+                </div>
+                <label className="block text-xs font-bold text-slate-700">Footer Note
+                  <input className={inputCls} maxLength={400} value={form.footerText} onChange={(e) => setForm({ ...form, footerText: e.target.value })} placeholder="e.g. Registered Non-Profit · Office Hours 10 AM – 6 PM" />
+                </label>
+              </div>
+            </Panel>
+          )}
+        </div>
+      </div>
+
+      {/* Save Draft Footer Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <p className="text-xs text-slate-600">
+          Draft changes are saved privately in your organization workspace and go live only after Super Admin approval.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" disabled={saving} className="rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-50">
+            {saving ? 'Saving Draft…' : 'Save Website Draft'}
+          </button>
+          {onOpenPublishRequest && (
+            <button type="button" onClick={onOpenPublishRequest} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-bold text-brand-800 hover:bg-brand-100">
+              <Send className="h-4 w-4" /> Submit for Publishing
+            </button>
+          )}
+        </div>
+      </div>
+    </form>
+  );
+};

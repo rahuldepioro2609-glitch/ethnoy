@@ -292,12 +292,114 @@ export interface BuilderDoctorItem {
   qualification: string;
 }
 
+export interface BuilderHeroConfig {
+  eyebrow: string;
+  heading: string;
+  highlightWord: string;
+  description: string;
+  primaryCtaLabel: string;
+  primaryCtaHref: string;
+  secondaryCtaLabel: string;
+  secondaryCtaHref: string;
+  imageId: string;
+}
+
+export interface BuilderImpactMetric {
+  value: string;
+  label: string;
+}
+
+export interface BuilderDonationConfig {
+  enabled: boolean;
+  heading: string;
+  description: string;
+  amounts: string[];
+  buttonLabel: string;
+  paymentUrl: string;
+}
+
+export interface BuilderVolunteerConfig {
+  enabled: boolean;
+  heading: string;
+  description: string;
+  buttonLabel: string;
+  contactLink: string;
+}
+
+export interface BuilderProjectItem {
+  id: string;
+  title: string;
+  description: string;
+  imageId: string;
+  linkUrl: string;
+}
+
+export interface BuilderTestimonialItem {
+  id: string;
+  name: string;
+  designation: string;
+  quote: string;
+  imageId: string;
+}
+
+export interface BuilderEventItem {
+  id: string;
+  title: string;
+  date: string;
+  time: string;
+  location: string;
+  description: string;
+  imageId: string;
+}
+
+export interface BuilderArticleItem {
+  id: string;
+  title: string;
+  date: string;
+  excerpt: string;
+  content: string;
+  imageId: string;
+  published: boolean;
+}
+
+export interface BuilderNewsletterConfig {
+  enabled: boolean;
+  heading: string;
+  description: string;
+}
+
+export interface BuilderFormLinkRow {
+  id: string;
+  name: string;
+  category: string;
+  deadline: string;
+  url: string;
+}
+
+export interface BuilderFormTablesConfig {
+  table1Title: string;
+  table1Rows: BuilderFormLinkRow[];
+  table2Title: string;
+  table2Rows: BuilderFormLinkRow[];
+}
+
 export interface BuilderContentPayload {
   instituteName: string;
   tagline: string;
   about: string;
   mission: string;
   vision: string;
+  missionBullets?: string[];
+  hero?: BuilderHeroConfig;
+  impactMetrics?: BuilderImpactMetric[];
+  donation?: BuilderDonationConfig;
+  volunteer?: BuilderVolunteerConfig;
+  projects?: BuilderProjectItem[];
+  testimonials?: BuilderTestimonialItem[];
+  events?: BuilderEventItem[];
+  articles?: BuilderArticleItem[];
+  newsletter?: BuilderNewsletterConfig;
+  formTables?: BuilderFormTablesConfig;
   facilities: string[];
   services: Array<{ title: string; description: string }>;
   courses: Array<{ title: string; detail: string }>;
@@ -322,6 +424,49 @@ export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', insti
     about: '',
     mission: '',
     vision: '',
+    missionBullets: [],
+    hero: {
+      eyebrow: orgTypeCode === 'ET-002' ? 'TOGETHER WE CAN' : '',
+      heading: '',
+      highlightWord: '',
+      description: '',
+      primaryCtaLabel: '',
+      primaryCtaHref: '',
+      secondaryCtaLabel: '',
+      secondaryCtaHref: '',
+      imageId: '',
+    },
+    impactMetrics: [],
+    donation: {
+      enabled: false,
+      heading: 'Your Donation Can Change Lives',
+      description: 'Every contribution helps bring hope and create lasting change in communities.',
+      amounts: ['₹500', '₹1,000', '₹2,500', '₹5,000'],
+      buttonLabel: 'Donate Now',
+      paymentUrl: '',
+    },
+    volunteer: {
+      enabled: true,
+      heading: 'Become A Volunteer',
+      description: 'Join our team of dedicated volunteers and help us make a bigger impact.',
+      buttonLabel: 'Join As Volunteer',
+      contactLink: '',
+    },
+    projects: [],
+    testimonials: [],
+    events: [],
+    articles: [],
+    newsletter: {
+      enabled: false,
+      heading: 'Subscribe To Our Newsletter',
+      description: 'Stay updated with our latest activities, events and success stories.',
+    },
+    formTables: {
+      table1Title: 'Active Application & Scholarship Forms',
+      table1Rows: [],
+      table2Title: 'Important Portal & Download Links',
+      table2Rows: [],
+    },
     facilities: [],
     services: [],
     courses: [],
@@ -380,6 +525,19 @@ export function evaluateWebsiteCompletion(input: {
   };
 }
 
+const safeLinkSchema = z.string().trim().max(500).refine(
+  (v) => v === '' || /^(https?:\/\/|\/|#|mailto:|tel:)/i.test(v),
+  'Link must start with https://, /, #, mailto:, or tel:',
+);
+
+const formLinkRowSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(160),
+  category: z.string().trim().max(80).default(''),
+  deadline: z.string().trim().max(40).default(''),
+  url: safeLinkSchema.default(''),
+}).strict();
+
 export const builderDraftSchema = z.object({
   organizationTypeCode: z.enum(ORG_TYPE_CODES).optional(),
   templateFamily: z.enum(TEMPLATE_FAMILIES),
@@ -388,6 +546,80 @@ export const builderDraftSchema = z.object({
   about: z.string().trim().max(5000).default(''),
   mission: z.string().trim().max(2000).default(''),
   vision: z.string().trim().max(2000).default(''),
+  missionBullets: z.array(z.string().trim().min(1).max(180)).max(8).default([]),
+  hero: z.object({
+    eyebrow: z.string().trim().max(100).default(''),
+    heading: z.string().trim().max(160).default(''),
+    highlightWord: z.string().trim().max(80).default(''),
+    description: z.string().trim().max(600).default(''),
+    primaryCtaLabel: z.string().trim().max(60).default(''),
+    primaryCtaHref: safeLinkSchema.default(''),
+    secondaryCtaLabel: z.string().trim().max(60).default(''),
+    secondaryCtaHref: safeLinkSchema.default(''),
+    imageId: z.string().trim().max(80).default(''),
+  }).strict().optional(),
+  impactMetrics: z.array(z.object({
+    value: z.string().trim().min(1).max(40),
+    label: z.string().trim().min(1).max(80),
+  }).strict()).max(8).default([]),
+  donation: z.object({
+    enabled: z.boolean().default(false),
+    heading: z.string().trim().max(140).default(''),
+    description: z.string().trim().max(500).default(''),
+    amounts: z.array(z.string().trim().min(1).max(24)).max(6).default([]),
+    buttonLabel: z.string().trim().max(50).default('Donate Now'),
+    paymentUrl: safeLinkSchema.default(''),
+  }).strict().optional(),
+  volunteer: z.object({
+    enabled: z.boolean().default(true),
+    heading: z.string().trim().max(140).default(''),
+    description: z.string().trim().max(500).default(''),
+    buttonLabel: z.string().trim().max(50).default('Join As Volunteer'),
+    contactLink: safeLinkSchema.default(''),
+  }).strict().optional(),
+  projects: z.array(z.object({
+    id: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(140),
+    description: z.string().trim().max(600).default(''),
+    imageId: z.string().trim().max(80).default(''),
+    linkUrl: safeLinkSchema.default(''),
+  }).strict()).max(20).default([]),
+  testimonials: z.array(z.object({
+    id: z.string().trim().min(1).max(80),
+    name: z.string().trim().min(1).max(100),
+    designation: z.string().trim().max(100).default(''),
+    quote: z.string().trim().min(1).max(600),
+    imageId: z.string().trim().max(80).default(''),
+  }).strict()).max(12).default([]),
+  events: z.array(z.object({
+    id: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(140),
+    date: z.string().trim().max(40).default(''),
+    time: z.string().trim().max(60).default(''),
+    location: z.string().trim().max(140).default(''),
+    description: z.string().trim().max(500).default(''),
+    imageId: z.string().trim().max(80).default(''),
+  }).strict()).max(20).default([]),
+  articles: z.array(z.object({
+    id: z.string().trim().min(1).max(80),
+    title: z.string().trim().min(1).max(160),
+    date: z.string().trim().max(40).default(''),
+    excerpt: z.string().trim().max(400).default(''),
+    content: z.string().trim().max(4000).default(''),
+    imageId: z.string().trim().max(80).default(''),
+    published: z.boolean().default(true),
+  }).strict()).max(20).default([]),
+  newsletter: z.object({
+    enabled: z.boolean().default(false),
+    heading: z.string().trim().max(140).default(''),
+    description: z.string().trim().max(300).default(''),
+  }).strict().optional(),
+  formTables: z.object({
+    table1Title: z.string().trim().max(120).default('Active Application & Scholarship Forms'),
+    table1Rows: z.array(formLinkRowSchema).max(30).default([]),
+    table2Title: z.string().trim().max(120).default('Important Portal & Download Links'),
+    table2Rows: z.array(formLinkRowSchema).max(30).default([]),
+  }).strict().optional(),
   facilities: z.array(z.string().trim().min(1).max(160)).max(24).default([]),
   services: z.array(z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().max(500).default('') }).strict()).max(20).default([]),
   courses: z.array(z.object({ title: z.string().trim().min(1).max(140), detail: z.string().trim().max(500).default('') }).strict()).max(30).default([]),
