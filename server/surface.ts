@@ -1032,7 +1032,10 @@ export function decideRequest(surface: unknown, method: unknown, target: unknown
     return { outcome: 'allow', status: 200, category: 'static_asset', auth: 'anonymous' };
   }
   const shellPath = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
-  if (SPA_SHELL_PATHS[surface].some((allowed) => allowed.toLowerCase() === shellPath.toLowerCase())) {
+  if (
+    SPA_SHELL_PATHS[surface].some((allowed) => allowed.toLowerCase() === shellPath.toLowerCase())
+    || (surface === 'marketing' && /^\/i\/[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/i.test(shellPath))
+  ) {
     return { outcome: 'allow', status: 200, category: 'spa_shell', auth: 'anonymous' };
   }
   return { outcome: 'deny', status: 404, category: 'unknown_path', reason: 'unclassified path' };
