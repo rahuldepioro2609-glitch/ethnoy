@@ -1,14 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
+import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
+import { auditActor, recordAuditEvent } from './audit.js';
 import { pool } from './db.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
 }
+interface PoolLike extends QueryClient {
+  connect(): Promise<QueryClient & { release(): void }>;
+}
 
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 const INSTITUTE_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next: NextFunction) => {
@@ -25,13 +32,18 @@ const day = (value: unknown): string | null =>
 const safeQuery = (db: QueryClient, sql: string, params: unknown[] = []) =>
   db.query(sql, params).catch(() => ({ rows: [] as Row[] }));
 
-export function createSuperAdminInstituteHubRouter(database: QueryClient = pool as unknown as QueryClient): Router {
+const donationDecisionSchema = z.object({
+  decision: z.enum(['verify', 'reject']),
+  reviewNotes: z.string().trim().max(500).optional().default(''),
+}).strict();
+
+export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as unknown as PoolLike): Router {
   const router = express.Router();
 
   /**
    * GET /api/admin/institutes-hub
    * Master directory of all institutes (schools, NGOs, coaching, hospitals, etc.)
-   * with live wallet, donation, website, and pending approval counts.
+   * with live wallet, donation (verified + pending), website, and pending approval counts.
    */
   router.get('/admin/institutes-hub', ...SUPER_ADMIN, asyncRoute(async (_request, response) => {
     const [
@@ -44,6 +56,7 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
       formsAggRes,
       examsAggRes,
       noticesAggRes,
+      pendingDonationsAggRes,
     ] = await Promise.all([
       database.query(
         `SELECT id, login_id, display_name, contact_email, registration_number, registered_address, website, account_status, created_at
@@ -100,6 +113,14 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
           WHERE removed_at IS NULL
           GROUP BY institute_id`,
       ),
+      safeQuery(
+        database,
+        `SELECT institute_id,
+                COUNT(*) FILTER (WHERE status = 'pending_verification')::int AS pending_donations_count,
+                COALESCE(SUM(CASE WHEN status = 'pending_verification' THEN amount_paise ELSE 0 END), 0)::bigint AS pending_donations_paise
+           FROM ngo_donations
+          GROUP BY institute_id`,
+      ),
     ]);
 
     const websiteById = new Map(websitesRes.rows.map((r) => [String(r.institute_id), r]));
@@ -110,6 +131,7 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
     const formsById = new Map(formsAggRes.rows.map((r) => [String(r.institute_id), r]));
     const examsById = new Map(examsAggRes.rows.map((r) => [String(r.institute_id), r]));
     const noticesById = new Map(noticesAggRes.rows.map((r) => [String(r.institute_id), r]));
+    const pendingDonById = new Map(pendingDonationsAggRes.rows.map((r) => [String(r.institute_id), r]));
 
     const institutes = usersRes.rows.map((u) => {
       const id = String(u.id);
@@ -121,6 +143,7 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
       const fm = formsById.get(id);
       const ex = examsById.get(id);
       const nt = noticesById.get(id);
+      const pd = pendingDonById.get(id);
 
       const creditsPaise = Number(wal?.credits_paise ?? 0);
       const debitsPaise = Number(wal?.debits_paise ?? 0);
@@ -133,6 +156,7 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
       const pendingForms = Number(fm?.pending_forms_count ?? 0);
       const pendingExams = Number(ex?.pending_exams_count ?? 0);
       const pendingWithdrawals = Number(wd?.pending_withdrawals_count ?? 0);
+      const pendingDonations = Number(pd?.pending_donations_count ?? 0);
       const websitePending = w?.status === 'pending_approval' || (w?.status === 'active' && Boolean(w?.requested_slug));
       const accountPending = String(u.account_status) === 'pending';
 
@@ -159,6 +183,8 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
         availablePaise: Math.max(0, balancePaise - reservedPaise),
         donationTotalPaise: Number(wal?.donation_total_paise ?? 0),
         donationCount: Number(wal?.donation_count ?? 0),
+        pendingDonationsCount: pendingDonations,
+        pendingDonationsPaise: Number(pd?.pending_donations_paise ?? 0),
         totalForms: Number(fm?.total_forms ?? 0),
         pendingFormsCount: pendingForms,
         totalExams: Number(ex?.total_exams ?? 0),
@@ -166,7 +192,12 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
         pendingWithdrawalsCount: pendingWithdrawals,
         noticesCount: Number(nt?.notices_count ?? 0),
         totalPendingActions:
-          pendingForms + pendingExams + pendingWithdrawals + (websitePending ? 1 : 0) + (accountPending ? 1 : 0),
+          pendingForms +
+          pendingExams +
+          pendingWithdrawals +
+          pendingDonations +
+          (websitePending ? 1 : 0) +
+          (accountPending ? 1 : 0),
       };
     });
 
@@ -175,8 +206,7 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
 
   /**
    * GET /api/admin/institutes/:id/hub
-   * Complete 360-degree view of a single institute: profile, website, exams, forms, papers,
-   * wallet ledger & withdrawals, NGO donations/students/volunteers/applications/enquiries, and notices.
+   * Complete 360-degree view of a single institute.
    */
   router.get('/admin/institutes/:id/hub', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.id ?? '');
@@ -216,6 +246,7 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
       membershipsRes,
       ngoAppsRes,
       ngoEnquiriesRes,
+      ngoDonationsRes,
     ] = await Promise.all([
       safeQuery(
         database,
@@ -364,6 +395,16 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
           LIMIT 100`,
         [instituteId],
       ),
+      safeQuery(
+        database,
+        `SELECT id, donation_code, donor_name, donor_mobile, donor_email, purpose, amount_paise,
+                utr_number, status, wallet_entry_id, verified_at, review_notes, created_at
+           FROM ngo_donations
+          WHERE institute_id = $1
+          ORDER BY CASE WHEN status = 'pending_verification' THEN 0 ELSE 1 END, created_at DESC
+          LIMIT 200`,
+        [instituteId],
+      ),
     ]);
 
     const w = websiteRes.rows[0];
@@ -411,8 +452,29 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
       .filter((wd) => wd.status === 'pending' || wd.status === 'approved')
       .reduce((sum, wd) => sum + wd.amountPaise, 0);
 
-    const donations = entries.filter((e) => e.isDonation);
-    const donationsTotalPaise = donations.reduce((sum, d) => sum + d.amountPaise, 0);
+    const verifiedDonations = entries.filter((e) => e.isDonation);
+    const donationsTotalPaise = verifiedDonations.reduce((sum, d) => sum + d.amountPaise, 0);
+
+    const donationSubmissions = ngoDonationsRes.rows.map((row) => ({
+      id: String(row.id),
+      donationCode: String(row.donation_code),
+      donorName: String(row.donor_name),
+      donorMobile: String(row.donor_mobile ?? ''),
+      donorEmail: String(row.donor_email ?? ''),
+      purpose: String(row.purpose ?? ''),
+      amountPaise: Number(row.amount_paise ?? 0),
+      utrNumber: String(row.utr_number),
+      status: String(row.status),
+      walletEntryId: row.wallet_entry_id ? String(row.wallet_entry_id) : null,
+      verifiedAt: iso(row.verified_at),
+      reviewNotes: String(row.review_notes ?? ''),
+      createdAt: iso(row.created_at),
+    }));
+
+    const pendingDonationsCount = donationSubmissions.filter((d) => d.status === 'pending_verification').length;
+    const pendingDonationsPaise = donationSubmissions
+      .filter((d) => d.status === 'pending_verification')
+      .reduce((sum, d) => sum + d.amountPaise, 0);
 
     const questionCounts = {
       draft: 0,
@@ -541,8 +603,11 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
       ngo: {
         isNgo,
         donationsTotalPaise,
-        donationsCount: donations.length,
-        donations,
+        donationsCount: verifiedDonations.length,
+        pendingDonationsCount,
+        pendingDonationsPaise,
+        donationSubmissions,
+        donations: verifiedDonations,
         students: studentsRes.rows.map((row) => ({
           userId: String(row.user_id),
           studentCode: String(row.student_code),
@@ -614,6 +679,120 @@ export function createSuperAdminInstituteHubRouter(database: QueryClient = pool 
         updatedAt: iso(row.updated_at),
       })),
     });
+  }));
+
+  /**
+   * POST /api/admin/ngo-donations/:id/decision
+   * Super Admin verifies or rejects a pending NGO donation.
+   * Only when verified does the donation amount get credited to `institute_wallet_entries`.
+   */
+  router.post('/admin/ngo-donations/:id/decision', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const donationId = String(request.params.id ?? '');
+    if (!UUID_RE.test(donationId)) {
+      response.status(404).json({ error: 'Donation record not found.' });
+      return;
+    }
+    const parsed = donationDecisionSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid decision payload.' });
+      return;
+    }
+    const superAdminId = (request as AuthenticatedRequest).user!.id;
+    const { decision, reviewNotes } = parsed.data;
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const locked = await client.query(
+        `SELECT id, donation_code, institute_id, donor_name, donor_mobile, purpose, amount_paise, utr_number, status
+           FROM ngo_donations
+          WHERE id = $1
+          FOR UPDATE`,
+        [donationId],
+      );
+      const donation = locked.rows[0];
+      if (!donation) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Donation record not found.' });
+        return;
+      }
+      if (String(donation.status) !== 'pending_verification') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: `This donation is already ${String(donation.status).replace(/_/g, ' ')}.` });
+        return;
+      }
+
+      if (decision === 'verify') {
+        const walletEntryId = randomUUID();
+        const utr = String(donation.utr_number);
+        const paymentReference = `NGO-DON-${utr}`;
+        const mobileSuffix = donation.donor_mobile ? ` (${String(donation.donor_mobile)})` : '';
+        const description = `Verified NGO Donation (${String(donation.purpose)}) by ${String(donation.donor_name)}${mobileSuffix} — UTR ${utr}`.slice(0, 295);
+        const insertedWallet = await client.query(
+          `INSERT INTO institute_wallet_entries
+           (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
+           VALUES ($1, $2, 'credit', $3, $4, $5, $6)
+           ON CONFLICT (payment_reference) DO NOTHING
+           RETURNING id`,
+          [walletEntryId, donation.institute_id, donation.amount_paise, description, paymentReference, superAdminId],
+        );
+        if (!insertedWallet.rows[0]) {
+          await client.query('ROLLBACK');
+          response.status(409).json({ error: 'This UTR payment reference has already been credited to a wallet.' });
+          return;
+        }
+        const { rows: updatedRows } = await client.query(
+          `UPDATE ngo_donations
+              SET status = 'verified',
+                  wallet_entry_id = $2,
+                  verified_by = $3,
+                  verified_at = now(),
+                  review_notes = $4,
+                  updated_at = now()
+            WHERE id = $1
+            RETURNING id, donation_code, status, amount_paise, utr_number, wallet_entry_id, verified_at, review_notes`,
+          [donationId, walletEntryId, superAdminId, reviewNotes],
+        );
+        await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+          action: 'wallet.credited',
+          actor: auditActor(request),
+          organizationId: String(donation.institute_id),
+          resourceId: walletEntryId,
+          metadata: {
+            amount_paise: Number(donation.amount_paise),
+            payment_reference: paymentReference,
+            donation_code: String(donation.donation_code),
+          },
+        });
+        await client.query('COMMIT');
+        response.json({
+          donation: updatedRows[0],
+          message: 'Donation verified and credited to the organization wallet.',
+        });
+        return;
+      }
+
+      const { rows: rejectedRows } = await client.query(
+        `UPDATE ngo_donations
+            SET status = 'rejected',
+                verified_by = $2,
+                verified_at = now(),
+                review_notes = $3,
+                updated_at = now()
+          WHERE id = $1
+          RETURNING id, donation_code, status, amount_paise, utr_number, verified_at, review_notes`,
+        [donationId, superAdminId, reviewNotes],
+      );
+      await client.query('COMMIT');
+      response.json({
+        donation: rejectedRows[0],
+        message: 'Donation rejected. Wallet was not credited.',
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }));
 
   return router;

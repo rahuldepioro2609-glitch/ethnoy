@@ -412,7 +412,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid donation details.' });
       return;
     }
-    const { donorName, mobile, amountInr, purpose, utrNumber } = parsed.data;
+    const { donorName, mobile, email, amountInr, purpose, utrNumber } = parsed.data;
     if (!isValidUtr(utrNumber)) {
       response.status(400).json({ error: 'Enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
       return;
@@ -424,16 +424,23 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const id = randomUUID();
-    const paymentReference = `NGO-DON-${normalizedUtr}`;
-    const contactSuffix = mobile ? ` (${mobile})` : '';
-    const description = `NGO Donation (${purpose}) by ${donorName}${contactSuffix} — UTR ${normalizedUtr}`.slice(0, 295);
+    const donationCode = generateUniqueCode('DON');
+    const legacyPaymentRef = `NGO-DON-${normalizedUtr}`;
+    const existingWallet = await database.query(
+      'SELECT 1 FROM institute_wallet_entries WHERE payment_reference = $1 LIMIT 1',
+      [legacyPaymentRef],
+    );
+    if (existingWallet.rows[0]) {
+      response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been submitted.' });
+      return;
+    }
     const { rows } = await database.query(
-      `INSERT INTO institute_wallet_entries
-       (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
-       VALUES ($1, $2, 'credit', $3, $4, $5, NULL)
-       ON CONFLICT (payment_reference) DO NOTHING
-       RETURNING id, amount_paise, payment_reference, created_at`,
-      [id, institute.instituteId, amountPaise, description, paymentReference],
+      `INSERT INTO ngo_donations
+       (id, donation_code, institute_id, donor_name, donor_mobile, donor_email, purpose, amount_paise, utr_number, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification')
+       ON CONFLICT (utr_number) DO NOTHING
+       RETURNING id, donation_code, amount_paise, utr_number, status, created_at`,
+      [id, donationCode, institute.instituteId, donorName, mobile, email.toLowerCase(), purpose, amountPaise, normalizedUtr],
     );
     if (!rows[0]) {
       response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been submitted.' });
@@ -442,16 +449,17 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     response.status(201).json({
       donation: {
         id: String(rows[0].id),
-        referenceNumber: String(rows[0].payment_reference),
+        referenceNumber: String(rows[0].donation_code),
         utrNumber: normalizedUtr,
         donorName,
         purpose,
         amountPaise: Number(rows[0].amount_paise),
         instituteName: institute.instituteName,
-        creditedToWallet: true,
+        status: String(rows[0].status),
+        creditedToWallet: false,
         createdAt: rows[0].created_at,
       },
-      message: 'Thank you! Your donation has been recorded and credited directly to the organization wallet.',
+      message: 'Thank you! Your donation has been submitted for verification and will be credited to the organization wallet once verified by ELTNOY Super Admin.',
     });
   }));
 

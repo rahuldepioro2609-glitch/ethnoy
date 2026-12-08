@@ -202,3 +202,25 @@ CREATE TABLE IF NOT EXISTS ngo_notifications (
 );
 CREATE INDEX IF NOT EXISTS ngo_notifications_user_idx
   ON ngo_notifications(user_id, is_read, created_at DESC);
+
+-- 11. J. ngo_donations (Verification-gated donations: wallet is credited ONLY after Super Admin verification)
+CREATE TABLE IF NOT EXISTS ngo_donations (
+  id text PRIMARY KEY,
+  donation_code text NOT NULL UNIQUE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  donor_name text NOT NULL CHECK (char_length(btrim(donor_name)) BETWEEN 2 AND 160),
+  donor_mobile text NOT NULL DEFAULT '',
+  donor_email text NOT NULL DEFAULT '',
+  purpose text NOT NULL DEFAULT 'General Donation',
+  amount_paise bigint NOT NULL CHECK (amount_paise > 0),
+  utr_number text NOT NULL UNIQUE,
+  status text NOT NULL DEFAULT 'pending_verification' CHECK (status IN ('pending_verification', 'verified', 'rejected')),
+  wallet_entry_id text UNIQUE REFERENCES institute_wallet_entries(id) ON DELETE SET NULL,
+  verified_by text REFERENCES users(id) ON DELETE SET NULL,
+  verified_at timestamptz,
+  review_notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_donations_institute_idx
+  ON ngo_donations(institute_id, status, created_at DESC);

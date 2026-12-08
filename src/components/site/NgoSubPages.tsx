@@ -886,8 +886,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           icon={<Heart className="h-7 w-7" />}
           title="Support Our Mission —"
           highlight="Donate Now"
-          subtitle={`Contribute to ${name} via ELTNOY UPI QR Payment Gateway. Verified donations are credited directly to the organization wallet.`}
-          badgeText="Direct Wallet Credit · UPI QR"
+          subtitle={`Contribute to ${name} via ELTNOY UPI QR Payment Gateway. Your donation is credited to the organization wallet after Super Admin UPI verification.`}
+          badgeText="Verified Wallet Credit · UPI QR"
         />
 
         {/* Connected 3-Step Progress Bar */}
@@ -914,9 +914,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <CheckCircle2 className="h-8 w-8" />
             </div>
             <div>
-              <h2 className="text-xl font-black text-[#14532D]">Thank You for Your Donation!</h2>
+              <h2 className="text-xl font-black text-[#14532D]">Donation Submitted for Verification!</h2>
               <p className="mt-1 text-xs text-slate-600">
-                Your donation has been recorded and credited directly to <strong>{donateReceipt.instituteName || name}</strong>&apos;s wallet.
+                Your UPI UTR has been recorded. Once verified by ELTNOY Super Admin, the exact amount will be credited to <strong>{donateReceipt.instituteName || name}</strong>&apos;s wallet.
               </p>
             </div>
             <dl className="mx-auto max-w-md divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-xs">
@@ -937,7 +937,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 <dd className="font-mono font-bold text-slate-800">{donateReceipt.utrNumber}</dd>
               </div>
               <div className="flex justify-between py-2">
-                <dt className="text-slate-500">Amount Credited to Wallet</dt>
+                <dt className="text-slate-500">Amount (Pending Verification)</dt>
                 <dd className="font-mono text-sm font-black text-[#15803D]">{formatInrFromPaise(donateReceipt.amountPaise)}</dd>
               </div>
             </dl>
@@ -1075,7 +1075,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
               <Wallet className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
               <p>
-                <strong>Direct Wallet Credit:</strong> Your verified donation amount is credited straight into{' '}
+                <strong>Verified Wallet Credit:</strong> After UPI payment verification by ELTNOY Super Admin, your donation amount is credited directly into{' '}
                 <strong>{name}</strong>&apos;s ELTNOY wallet ledger.
               </p>
             </div>
@@ -1178,7 +1178,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#15803D] to-[#166534] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
             >
               <CheckCircle2 className="h-4 w-4" />
-              {donateBusy ? 'Recording Donation…' : `Confirm ${payableLabel} Payment & Credit Wallet`}
+              {donateBusy ? 'Submitting Donation…' : `Submit ${payableLabel} Payment for Verification`}
             </button>
           </form>
         )}

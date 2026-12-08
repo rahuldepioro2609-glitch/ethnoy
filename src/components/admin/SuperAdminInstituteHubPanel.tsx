@@ -45,6 +45,8 @@ interface HubInstituteListItem {
   availablePaise: number;
   donationTotalPaise: number;
   donationCount: number;
+  pendingDonationsCount?: number;
+  pendingDonationsPaise?: number;
   totalForms: number;
   pendingFormsCount: number;
   totalExams: number;
@@ -183,6 +185,23 @@ interface HubDetailResponse {
     isNgo: boolean;
     donationsTotalPaise: number;
     donationsCount: number;
+    pendingDonationsCount: number;
+    pendingDonationsPaise: number;
+    donationSubmissions: Array<{
+      id: string;
+      donationCode: string;
+      donorName: string;
+      donorMobile: string;
+      donorEmail: string;
+      purpose: string;
+      amountPaise: number;
+      utrNumber: string;
+      status: 'pending_verification' | 'verified' | 'rejected' | string;
+      walletEntryId: string | null;
+      verifiedAt: string | null;
+      reviewNotes: string;
+      createdAt: string | null;
+    }>;
     donations: Array<{
       id: string;
       amountPaise: number;
@@ -300,7 +319,7 @@ function statusPillClass(status: string): string {
   if (['rejected', 'suspended', 'cancelled'].includes(s)) {
     return 'bg-rose-100 text-rose-800 border-rose-200';
   }
-  if (['pending', 'pending_approval', 'under_review', 'in_review', 'submitted', 'new', 'in_progress'].includes(s)) {
+  if (['pending', 'pending_approval', 'pending_verification', 'under_review', 'in_review', 'submitted', 'new', 'in_progress'].includes(s)) {
     return 'bg-amber-100 text-amber-900 border-amber-200';
   }
   return 'bg-slate-100 text-slate-700 border-slate-200';
@@ -325,6 +344,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
   const [creditRef, setCreditRef] = useState('');
   const [creditDesc, setCreditDesc] = useState('');
   const [transferRefs, setTransferRefs] = useState<Record<string, string>>({});
+  const [donationNotes, setDonationNotes] = useState<Record<string, string>>({});
 
   const loadDirectory = useCallback(async () => {
     setLoadingList(true);
@@ -497,7 +517,24 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
     });
   };
 
+  const decideDonation = (donationId: string, decision: 'verify' | 'reject') => {
+    const reviewNotes = (donationNotes[donationId] ?? '').trim();
+    void runAction(`donation-${donationId}-${decision}`, async () => {
+      const res = await apiRequest<{ message?: string }>(`/api/admin/ngo-donations/${encodeURIComponent(donationId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, ...(reviewNotes ? { reviewNotes } : {}) }),
+      });
+      setDonationNotes((prev) => {
+        const next = { ...prev };
+        delete next[donationId];
+        return next;
+      });
+      return res.message || (decision === 'verify' ? 'Donation verified and credited to institute wallet.' : 'Donation rejected.');
+    });
+  };
+
   const totalPendingGlobal = institutes.reduce((sum, item) => sum + item.totalPendingActions, 0);
+  const totalPendingDonationsGlobal = institutes.reduce((sum, item) => sum + (item.pendingDonationsCount ?? 0), 0);
   const totalNgos = institutes.filter((i) => i.isNgo).length;
   const totalDonationsGlobal = institutes.reduce((sum, item) => sum + item.donationTotalPaise, 0);
 
@@ -518,7 +555,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
             <ShieldCheck className="h-5 w-5 text-amber-700" />
           </div>
           <p className="mt-2 text-2xl font-black text-amber-900">{totalPendingGlobal}</p>
-          <p className="mt-0.5 text-xs text-amber-800/80">Accounts, Websites, Exams, Forms &amp; Withdrawals</p>
+          <p className="mt-0.5 text-xs text-amber-800/80">Accounts, Websites, Exams, Forms, Donations &amp; Withdrawals</p>
         </div>
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
           <div className="flex items-center justify-between">
@@ -537,7 +574,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
           </div>
           <p className="mt-2 text-2xl font-black text-rose-900">{formatInr(totalDonationsGlobal)}</p>
           <p className="mt-0.5 text-xs text-rose-800/80">
-            {institutes.reduce((sum, i) => sum + i.donationCount, 0)} verified UPI donations
+            {institutes.reduce((sum, i) => sum + i.donationCount, 0)} verified{totalPendingDonationsGlobal > 0 ? ` · ${totalPendingDonationsGlobal} pending verification` : ' UPI donations'}
           </p>
         </div>
       </div>
@@ -649,6 +686,11 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                           Donations {formatInr(item.donationTotalPaise)}
                         </span>
                       )}
+                      {(item.pendingDonationsCount ?? 0) > 0 && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900">
+                          {item.pendingDonationsCount} donation pending
+                        </span>
+                      )}
                       {item.totalPendingActions > 0 && (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black text-amber-900">
                           {item.totalPendingActions} pending
@@ -750,7 +792,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                   { id: 'overview', label: 'Overview & Approvals', icon: ShieldCheck, badge: (detail.institute.accountStatus === 'pending' ? 1 : 0) + (detail.website?.status === 'pending_approval' ? 1 : 0) },
                   { id: 'exams-forms-papers', label: 'Exams, Forms & Papers', icon: BookOpen, badge: detail.exams.filter((e) => e.lifecycleStatus === 'pending_approval').length + detail.forms.filter((f) => f.status === 'pending').length },
                   { id: 'wallet', label: 'Wallet, Credit & Withdrawals', icon: Wallet, badge: detail.wallet.withdrawals.filter((w) => w.status === 'pending' || w.status === 'approved').length },
-                  { id: 'ngo', label: detail.ngo.isNgo ? 'NGO & Donations' : 'NGO / Donations', icon: HeartHandshake, badge: detail.ngo.donationsCount },
+                  { id: 'ngo', label: detail.ngo.isNgo ? 'NGO & Donations' : 'NGO / Donations', icon: HeartHandshake, badge: detail.ngo.pendingDonationsCount > 0 ? detail.ngo.pendingDonationsCount : detail.ngo.donationsCount },
                   { id: 'notices', label: 'Public Notices', icon: Bell, badge: detail.notices.length },
                 ] as const).map((t) => {
                   const Icon = t.icon;
@@ -1312,11 +1354,16 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
 
               {activeSubTab === 'ngo' && (
                 <div className="space-y-5">
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                      <p className="text-xs font-bold text-amber-900">Pending Verification</p>
+                      <p className="mt-1 text-xl font-black text-amber-950">{formatInr(detail.ngo.pendingDonationsPaise)}</p>
+                      <p className="text-[11px] text-amber-800">{detail.ngo.pendingDonationsCount} awaiting check</p>
+                    </div>
                     <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
-                      <p className="text-xs font-bold text-rose-800">Total Donations</p>
+                      <p className="text-xs font-bold text-rose-800">Verified Donations</p>
                       <p className="mt-1 text-xl font-black text-rose-950">{formatInr(detail.ngo.donationsTotalPaise)}</p>
-                      <p className="text-[11px] text-rose-700">{detail.ngo.donationsCount} donations</p>
+                      <p className="text-[11px] text-rose-700">{detail.ngo.donationsCount} credited to wallet</p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-4">
                       <p className="text-xs font-bold text-slate-500">NGO Students</p>
@@ -1336,12 +1383,119 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                     </div>
                   </div>
 
+                  {detail.ngo.donationSubmissions.some((d) => d.status === 'pending_verification') && (
+                    <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-5 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 text-base font-extrabold text-amber-950">
+                          <ShieldCheck className="h-5 w-5 text-amber-700" />
+                          Pending Donation Verifications ({detail.ngo.pendingDonationsCount})
+                        </h3>
+                        <span className="rounded-full bg-amber-200 px-3 py-1 text-xs font-black text-amber-950">
+                          Wallet credit happens only after verification
+                        </span>
+                      </div>
+                      <div className="mt-4 space-y-3">
+                        {detail.ngo.donationSubmissions
+                          .filter((d) => d.status === 'pending_verification')
+                          .map((d) => (
+                            <article key={d.id} className="rounded-xl border border-amber-200 bg-white p-4 shadow-sm">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="rounded bg-amber-100 px-2 py-0.5 font-mono text-xs font-bold text-amber-900">{d.donationCode}</span>
+                                    <h4 className="font-extrabold text-slate-900">{d.donorName}</h4>
+                                    <span className="text-xs text-slate-500">· {d.purpose}</span>
+                                  </div>
+                                  <p className="mt-1 text-xs text-slate-600">
+                                    UPI UTR: <span className="font-mono font-bold text-slate-900">{d.utrNumber}</span>
+                                    {d.donorMobile ? ` · Mobile: ${d.donorMobile}` : ''}
+                                    {d.donorEmail ? ` · Email: ${d.donorEmail}` : ''}
+                                    {' · '}Submitted {formatDate(d.createdAt)}
+                                  </p>
+                                </div>
+                                <p className="text-lg font-black text-emerald-800">{formatInr(d.amountPaise)}</p>
+                              </div>
+                              <div className="mt-3 flex flex-wrap items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={donationNotes[d.id] ?? ''}
+                                  onChange={(e) => setDonationNotes((prev) => ({ ...prev, [d.id]: e.target.value }))}
+                                  placeholder="Optional verification / rejection note (e.g. Verified in UPI statement)"
+                                  className="min-w-[240px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() => decideDonation(d.id, 'verify')}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="h-4 w-4" /> Verify &amp; Credit Wallet
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() => decideDonation(d.id, 'reject')}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  <XCircle className="h-4 w-4" /> Reject
+                                </button>
+                              </div>
+                            </article>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {detail.ngo.donationSubmissions.length > 0 && (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                      <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
+                        <ClipboardList className="h-5 w-5 text-brand-700" /> All Donation Submissions ({detail.ngo.donationSubmissions.length})
+                      </h3>
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="w-full min-w-[680px] text-left text-xs">
+                          <thead className="bg-slate-50 uppercase text-slate-600">
+                            <tr>
+                              <th className="p-3">Date / Code</th>
+                              <th className="p-3">Donor &amp; Purpose</th>
+                              <th className="p-3">UPI UTR</th>
+                              <th className="p-3">Status</th>
+                              <th className="p-3">Review Note</th>
+                              <th className="p-3 text-right">Amount</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {detail.ngo.donationSubmissions.map((d) => (
+                              <tr key={d.id}>
+                                <td className="whitespace-nowrap p-3 text-slate-500">
+                                  <div>{formatDate(d.createdAt)}</div>
+                                  <div className="font-mono text-[10px] text-slate-400">{d.donationCode}</div>
+                                </td>
+                                <td className="p-3">
+                                  <div className="font-bold text-slate-900">{d.donorName}</div>
+                                  <div className="text-[11px] text-slate-500">{d.purpose}{d.donorMobile ? ` · ${d.donorMobile}` : ''}</div>
+                                </td>
+                                <td className="p-3 font-mono text-slate-700">{d.utrNumber}</td>
+                                <td className="p-3">
+                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(d.status)}`}>
+                                    {d.status.replace(/_/g, ' ')}
+                                  </span>
+                                </td>
+                                <td className="p-3 text-slate-600">{d.reviewNotes || '—'}</td>
+                                <td className="whitespace-nowrap p-3 text-right font-black text-slate-900">{formatInr(d.amountPaise)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
                       <Heart className="h-5 w-5 text-rose-600" /> Verified Donations Credited to Wallet ({detail.ngo.donationsCount})
                     </h3>
                     {detail.ngo.donations.length === 0 ? (
-                      <p className="mt-3 text-sm text-slate-500">No donations recorded for this organization yet.</p>
+                      <p className="mt-3 text-sm text-slate-500">No verified donations credited to wallet yet.</p>
                     ) : (
                       <div className="mt-3 overflow-x-auto">
                         <table className="w-full min-w-[600px] text-left text-xs">

@@ -390,6 +390,7 @@ const MATRIX: MatrixEntry[] = [
   { method: 'patch', path: '/api/admin/online-exams/:examCode', policy: 'super_admin', ref: 'A-05', params: { examCode: 'EXAM1' } },
   { method: 'get', path: '/api/admin/institutes-hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub directory' },
   { method: 'get', path: '/api/admin/institutes/:id/hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub detail', params: { id: 'center-1' } },
+  { method: 'post', path: '/api/admin/ngo-donations/:id/decision', policy: 'super_admin', ref: 'Super Admin verify or reject NGO donation before wallet credit', params: { id: OPAQUE_ID } },
   { method: 'post', path: '/api/admin/institutes/:id/credits', policy: 'super_admin', ref: 'A-02', params: { id: 'center-1' } },
   { method: 'patch', path: '/api/admin/institute-withdrawals/:id', policy: 'super_admin', ref: 'A-03', params: { id: 'withdrawal-1' } },
   { method: 'get', path: '/api/admin/feedback', policy: 'super_admin', ref: 'A-14' },
