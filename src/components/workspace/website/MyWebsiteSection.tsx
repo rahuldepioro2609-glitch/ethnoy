@@ -74,7 +74,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
     ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
     ['builder', 'Design & CMS Builder', <Sparkles key="b" className="h-4 w-4" />],
     ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
-    ['appearance', 'Photos & Videos', <ImageIcon key="a" className="h-4 w-4" />],
+    ['appearance', 'Photos', <ImageIcon key="a" className="h-4 w-4" />],
     ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
     ['settings', 'Settings & White-Label', <SettingsIcon key="t" className="h-4 w-4" />],
   ];
@@ -352,7 +352,7 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
   );
   return (
     <div className="space-y-4">
-      {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image and video uploads are switched off on this server until ELTNOY enables private file storage. Your website uses a monogram and ELTNOY gradient in place of uploaded branding.</p>}
+      {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image uploads are switched off on this server until ELTNOY enables private file storage. Your website uses a monogram and ELTNOY gradient in place of uploaded branding.</p>}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {(['logo', 'banner', 'gallery'] as const).map((kind) => (
           <Panel key={kind} title={kind === 'logo' ? 'Institute logo' : kind === 'banner' ? 'Hero banner / photo' : 'Gallery (up to 12)'} description="PNG or JPG, up to 5 MB.">
@@ -365,17 +365,6 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
           </Panel>
         ))}
       </div>
-      <Panel title="Campus & Intro Videos" description={`Upload up to ${data.uploads.maxVideos} MP4 or WebM videos, maximum 50 MB each.`}>
-        {current('video').length > 0 && <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">{current('video').map((media) => (
-          <li key={media.id} className="relative rounded-xl border border-slate-200 bg-black p-2">
-            <video controls playsInline preload="metadata" src={`/api/center/website/media/${encodeURIComponent(media.id)}/content`} className="aspect-video w-full rounded-lg" aria-label="Institute campus video" />
-            <p className="mt-1 truncate text-xs text-white">{media.mediaType ?? 'Video'} · {(media.sizeBytes / (1024 * 1024)).toFixed(1)} MB</p>
-            <button type="button" aria-label="Remove institute video" onClick={() => remove(media.id)} className="absolute right-3 top-3 rounded-md bg-white/90 p-1.5 text-rose-700 shadow"><Trash2 className="h-4 w-4" aria-hidden="true" /></button>
-          </li>
-        ))}</ul>}
-        {!current('video').length && <p className="text-sm text-slate-500">No campus or introduction videos yet.</p>}
-        {data.uploads.enabled && current('video').length < data.uploads.maxVideos && picker('video', true)}
-      </Panel>
     </div>
   );
 };
@@ -587,7 +576,7 @@ const SettingsTab: React.FC<TabProps> = ({ data, done, fail }) => {
       </Panel>
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <Panel title="Website sections" description="Choose which sections appear on your website.">
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">{SECTION_KEYS.map((key) => <li key={key}><label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={show[key]} onChange={(e) => setShow({ ...show, [key]: e.target.checked })} />{SECTION_LABEL[key]}</label></li>)}</ul>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">{SECTION_KEYS.filter((key) => key !== 'videos').map((key) => <li key={key}><label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" checked={show[key]} onChange={(e) => setShow({ ...show, [key]: e.target.checked })} />{SECTION_LABEL[key]}</label></li>)}</ul>
           <button type="button" onClick={save} className="mt-3 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Save visibility</button>
         </Panel>
         <Panel title="Website visibility" description="Take the website offline at any time. Publishing again needs ELTNOY approval.">

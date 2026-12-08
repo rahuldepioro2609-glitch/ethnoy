@@ -139,3 +139,15 @@ CREATE TABLE IF NOT EXISTS website_versions (
 
 CREATE INDEX IF NOT EXISTS idx_website_versions_institute
   ON website_versions (institute_id, version_number DESC);
+
+-- 9. Expand institute_website_events action check so Super Admin builder decisions
+-- (published, under_review, changes_requested, reactivated), rollbacks, custom domain,
+-- and white-label branding events succeed cleanly.
+ALTER TABLE institute_website_events DROP CONSTRAINT IF EXISTS institute_website_events_action_check;
+ALTER TABLE institute_website_events ADD CONSTRAINT institute_website_events_action_check
+  CHECK (action IN (
+    'username_requested', 'activation_requested', 'approved', 'rejected', 'suspended', 'restored', 'unpublished',
+    'published', 'under_review', 'changes_requested', 'reactivated', 'version_rolled_back',
+    'custom_domain_requested', 'custom_domain_approved', 'custom_domain_rejected',
+    'branding_removal_requested', 'branding_removed', 'branding_removal_rejected'
+  ));

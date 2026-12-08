@@ -1252,7 +1252,12 @@ CREATE INDEX IF NOT EXISTS institute_website_notices_idx ON institute_website_no
 CREATE TABLE IF NOT EXISTS institute_website_events (
   id text PRIMARY KEY,
   institute_id text NOT NULL REFERENCES institute_websites(institute_id) ON DELETE RESTRICT,
-  action text NOT NULL CHECK (action IN ('username_requested', 'activation_requested', 'approved', 'rejected', 'suspended', 'restored', 'unpublished')),
+  action text NOT NULL CHECK (action IN (
+    'username_requested', 'activation_requested', 'approved', 'rejected', 'suspended', 'restored', 'unpublished',
+    'published', 'under_review', 'changes_requested', 'reactivated', 'version_rolled_back',
+    'custom_domain_requested', 'custom_domain_approved', 'custom_domain_rejected',
+    'branding_removal_requested', 'branding_removed', 'branding_removal_rejected'
+  )),
   actor_side text NOT NULL CHECK (actor_side IN ('institute', 'eltnoy')),
   actor_id text REFERENCES users(id) ON DELETE SET NULL,
   slug text,
