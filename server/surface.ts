@@ -990,6 +990,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // NGO Portal Phase 1 (server/ngoPortal.ts).
   // Public NGO endpoints (marketing + exam); contact POST requires exact same-surface Origin, Zod validation, and IP rate limiting.
   entry('POST', '/api/ngo/:username/contact', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/ngo/:username/donate', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/ngo/:username/content', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/ngo/:username/notices', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/ngo/:username/statistics', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),

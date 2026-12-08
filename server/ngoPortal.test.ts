@@ -298,4 +298,29 @@ test('POST /api/ngo/:username/contact permits marketing and exam surfaces with e
   assert.equal(decideRequest('marketing', 'GET', '/ngo/volunteer').outcome, 'deny');
   assert.equal(decideRequest('institution', 'GET', '/ngo/volunteer').outcome, 'deny');
   assert.equal(decideRequest('admin', 'GET', '/ngo/volunteer').outcome, 'deny');
+
+  // Public NGO donation route allows marketing & exam with exact Origin, denies institution/admin/cross-origin
+  assert.equal(decideRequest('marketing', 'POST', '/api/ngo/growindia/donate').outcome, 'allow');
+  assert.equal(decideRequest('exam', 'POST', '/api/ngo/growindia/donate').outcome, 'allow');
+  assert.equal(decideRequest('institution', 'POST', '/api/ngo/growindia/donate').outcome, 'deny');
+  assert.equal(decideRequest('admin', 'POST', '/api/ngo/growindia/donate').outcome, 'deny');
+
+  const okDonateMarketing = await runGate({
+    listener: 'public',
+    host: 'staging.example.test',
+    method: 'POST',
+    url: '/api/ngo/growindia/donate',
+    origin: 'https://staging.example.test',
+  });
+  assert.equal(okDonateMarketing.allowed, true);
+
+  const badDonateOrigin = await runGate({
+    listener: 'public',
+    host: 'staging.example.test',
+    method: 'POST',
+    url: '/api/ngo/growindia/donate',
+    origin: 'https://evil.example',
+  });
+  assert.equal(badDonateOrigin.allowed, false);
+  assert.equal(badDonateOrigin.status, 403);
 });

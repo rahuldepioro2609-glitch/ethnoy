@@ -28,6 +28,7 @@ import {
   stageUpload,
   streamStoredObject,
 } from './institutionDocuments.js';
+import { isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
 
 export interface NgoDbClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
@@ -113,6 +114,15 @@ const contactEnquirySchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(254),
   subject: z.string().trim().min(2, 'Subject is required.').max(160),
   message: z.string().trim().min(5, 'Message must be at least 5 characters.').max(2000),
+}).strict();
+
+const donationSubmitSchema = z.object({
+  donorName: z.string().trim().min(2, 'Donor full name is required.').max(160),
+  mobile: z.string().trim().regex(/^$|^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.').optional().default(''),
+  email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address.').max(254)]).optional().default(''),
+  amountInr: z.coerce.number().finite().min(10, 'Minimum donation amount is ₹10.').max(500000, 'Maximum single donation is ₹5,00,000.'),
+  purpose: z.string().trim().min(2).max(120).optional().default('General Donation'),
+  utrNumber: z.string().trim().min(6, 'Enter a valid UPI UTR / Transaction ID.').max(40),
 }).strict();
 
 const studentProfileUpdateSchema = z.object({
@@ -334,6 +344,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     legacyHeaders: false,
     message: { error: 'Too many enquiries submitted. Please try again later.' },
   });
+  const donateLimiter = options.disableRateLimit ? passThrough : rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 15,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many donation submissions. Please try again later.' },
+  });
   const volunteerAuthLimiter = options.disableRateLimit ? passThrough : rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 15,
@@ -379,6 +396,60 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       enquiryId: id,
       status: 'new',
       message: 'Your enquiry has been received.',
+    });
+  }));
+
+  router.post('/ngo/:username/donate', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = donationSubmitSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid donation details.' });
+      return;
+    }
+    const { donorName, mobile, amountInr, purpose, utrNumber } = parsed.data;
+    if (!isValidUtr(utrNumber)) {
+      response.status(400).json({ error: 'Enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
+      return;
+    }
+    const normalizedUtr = normalizeUtr(utrNumber);
+    const amountPaise = Math.round(amountInr * 100);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
+      response.status(400).json({ error: 'Invalid donation amount.' });
+      return;
+    }
+    const id = randomUUID();
+    const paymentReference = `NGO-DON-${normalizedUtr}`;
+    const contactSuffix = mobile ? ` (${mobile})` : '';
+    const description = `NGO Donation (${purpose}) by ${donorName}${contactSuffix} — UTR ${normalizedUtr}`.slice(0, 295);
+    const { rows } = await database.query(
+      `INSERT INTO institute_wallet_entries
+       (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
+       VALUES ($1, $2, 'credit', $3, $4, $5, NULL)
+       ON CONFLICT (payment_reference) DO NOTHING
+       RETURNING id, amount_paise, payment_reference, created_at`,
+      [id, institute.instituteId, amountPaise, description, paymentReference],
+    );
+    if (!rows[0]) {
+      response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been submitted.' });
+      return;
+    }
+    response.status(201).json({
+      donation: {
+        id: String(rows[0].id),
+        referenceNumber: String(rows[0].payment_reference),
+        utrNumber: normalizedUtr,
+        donorName,
+        purpose,
+        amountPaise: Number(rows[0].amount_paise),
+        instituteName: institute.instituteName,
+        creditedToWallet: true,
+        createdAt: rows[0].created_at,
+      },
+      message: 'Thank you! Your donation has been recorded and credited directly to the organization wallet.',
     });
   }));
 
@@ -431,7 +502,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(404).json({ error: 'Organization website not found.' });
       return;
     }
-    const [appsRes, memRes, volRes, noticesRes, contentRes] = await Promise.all([
+    const [appsRes, memRes, volRes, noticesRes, contentRes, paymentRes] = await Promise.all([
       database.query(
         `SELECT program_type, COUNT(*)::int AS total
          FROM ngo_program_applications
@@ -455,8 +526,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT published_json->'impactMetrics' AS impact_metrics FROM website_content WHERE institute_id = $1`,
         [institute.instituteId],
       ),
+      database.query(
+        `SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`,
+      ),
     ]);
     const byType = Object.fromEntries(appsRes.rows.map((r) => [String(r.program_type), Number(r.total)]));
+    const upiRow = paymentRes.rows[0];
     response.set('Cache-Control', 'public, max-age=60').json({
       verifiedCounts: {
         approvedScholarships: byType.scholarship ?? 0,
@@ -467,6 +542,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         publishedNotices: Number(noticesRes.rows[0]?.total ?? 0),
       },
       approvedImpactMetrics: Array.isArray(contentRes.rows[0]?.impact_metrics) ? contentRes.rows[0].impact_metrics : [],
+      paymentGateway: {
+        upiId: String(upiRow?.upi_id || '8816876007@jio'),
+        upiPayeeName: String(upiRow?.upi_payee_name || 'ELTNOY'),
+      },
     });
   }));
 

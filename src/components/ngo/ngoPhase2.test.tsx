@@ -69,6 +69,9 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, Student Login CTAs, 
   );
   assert.match(html, /GROWINDIA/);
   assert.match(html, /ELTNOY Technology Pvt Ltd/);
+  assert.doesNotMatch(html, /bg-\[#1D4ED8\]/);
+  assert.match(html, /Donate Now/);
+  assert.match(html, /Login/);
   assert.match(html, /Our Mission/);
   assert.match(html, /Our Major Projects/);
   assert.match(html, /Website Counter/);
@@ -76,7 +79,7 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, Student Login CTAs, 
   assert.match(html, /\/login\/candidate/);
 });
 
-test('NgoSubPages renders all 13 inner NGO pages cleanly without runtime errors', () => {
+test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway cleanly', () => {
   const innerPages: Array<Exclude<NgoPageId, 'home'>> = [
     'about',
     'projects',
@@ -86,6 +89,7 @@ test('NgoSubPages renders all 13 inner NGO pages cleanly without runtime errors'
     'become-member',
     'volunteer',
     'apply-job',
+    'donate',
     'gallery',
     'notices',
     'contact',
@@ -125,11 +129,17 @@ test('NgoSubPages renders all 13 inner NGO pages cleanly without runtime errors'
           verifiedVolunteers: 9,
           publishedNotices: 3,
         },
+        paymentGateway: { upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' },
         onNavigatePage: () => undefined,
         onOpenLightbox: () => undefined,
       }),
     );
     assert.ok(html.length > 100, `Expected non-empty HTML for page ${page}`);
+    if (page === 'donate') {
+      assert.match(html, /ELTNOY UPI QR Gateway/);
+      assert.match(html, /8816876007@jio/);
+      assert.match(html, /Confirm Donation &amp; Credit Wallet/);
+    }
   }
 });
 

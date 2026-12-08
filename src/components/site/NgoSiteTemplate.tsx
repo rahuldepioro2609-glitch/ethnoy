@@ -4,14 +4,14 @@
 // Apply for Job, Gallery, Notices, Contact, Privacy Policy, and Terms & Refund Policy.
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowRight, Award, BarChart3, BookOpen, Briefcase, CheckCircle2, ChevronLeft, ChevronRight,
+  ArrowRight, Award, BarChart3, BookOpen, Briefcase, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   ExternalLink, Eye, FileText, Globe, GraduationCap, Heart, HeartHandshake, Home, Image as ImageIcon,
-  Leaf, Mail, MapPin, Megaphone, Menu, MessageCircle, Phone, ShieldCheck, Sparkles, Sprout,
+  Leaf, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, Phone, ShieldCheck, Sparkles, Sprout,
   Target, UserPlus, Users, Wrench, X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
-import { NgoSubPages, type NgoPageId, type NgoVerifiedStats } from './NgoSubPages';
+import { NgoSubPages, type NgoPageId, type NgoPaymentGatewayConfig, type NgoVerifiedStats } from './NgoSubPages';
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'N';
@@ -60,6 +60,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('about')) return 'about';
   if (key.includes('project')) return 'projects';
   if (key.includes('impact')) return 'impact';
+  if (key.includes('donat')) return 'donate';
   if (key.includes('gallery')) return 'gallery';
   if (key.includes('notice')) return 'notices';
   if (key.includes('contact')) return 'contact';
@@ -77,8 +78,10 @@ export const NgoSiteTemplate: React.FC<{
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
   const [activePage, setActivePage] = useState<NgoPageId>('home');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [loginMenuOpen, setLoginMenuOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
+  const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' });
 
   const cms = data.site.builderContent ?? null;
   const brandingRemoved = Boolean(data.site.brandingRemoved);
@@ -86,14 +89,16 @@ export const NgoSiteTemplate: React.FC<{
   const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
   const applyTargetProps: Record<string, string> = preview ? { target: '_blank', rel: 'noopener noreferrer' } : {};
 
-  // Fetch live verified NGO statistics from Phase 1 public endpoint
+  // Fetch live verified NGO statistics & active ELTNOY UPI payment gateway config
   useEffect(() => {
     if (!siteSlug) return;
     let active = true;
     fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/statistics`, { credentials: 'omit' })
       .then((res) => (res.ok ? res.json() : null))
-      .then((payload: { verifiedCounts?: NgoVerifiedStats } | null) => {
-        if (active && payload?.verifiedCounts) setVerifiedStats(payload.verifiedCounts);
+      .then((payload: { verifiedCounts?: NgoVerifiedStats; paymentGateway?: NgoPaymentGatewayConfig } | null) => {
+        if (!active || !payload) return;
+        if (payload.verifiedCounts) setVerifiedStats(payload.verifiedCounts);
+        if (payload.paymentGateway?.upiId) setPaymentGateway(payload.paymentGateway);
       })
       .catch(() => undefined);
     return () => { active = false; };
@@ -128,6 +133,7 @@ export const NgoSiteTemplate: React.FC<{
     site: siteSlug,
   });
   const becomeMemberHref = candidateUrl(candidatePortal, { service: 'member', site: siteSlug });
+  const studentLoginHref = candidateUrl(candidatePortal, { site: siteSlug });
   const admitCardHref = candidateUrl(candidatePortal, { service: 'admit-card', site: siteSlug });
   const checkResultHref = candidateUrl(candidatePortal, { service: 'results', site: siteSlug });
   const volunteerPortalHref = siteSlug ? `/ngo/volunteer?site=${encodeURIComponent(siteSlug)}` : '/ngo/volunteer';
@@ -150,6 +156,7 @@ export const NgoSiteTemplate: React.FC<{
   const navigatePage = (nextPage: NgoPageId) => {
     setActivePage(nextPage);
     setMobileNavOpen(false);
+    setLoginMenuOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -191,7 +198,6 @@ export const NgoSiteTemplate: React.FC<{
       linkUrl: '',
     }));
   const staffMembers = Array.isArray(cms?.staffMembers) ? cms.staffMembers.filter((m) => m.name?.trim()) : [];
-  const donationEnabled = Boolean(cms?.donation?.enabled);
   const socialEntries = Object.entries(data.site.socialLinks || {}).filter(([, url]) => Boolean(url));
 
   // Two Strict Form-Link Tables — ALL form links route through Student Login
@@ -363,14 +369,7 @@ export const NgoSiteTemplate: React.FC<{
         </div>
       </div>
 
-      {/* Royal Blue Sub-Strip */}
-      {!brandingRemoved && (
-        <div className="bg-[#1D4ED8] px-4 py-1 text-center text-xs font-extrabold tracking-wide text-white">
-          {companyName}
-        </div>
-      )}
-
-      {/* 3. Deep Purple Navigation Bar (Editable Tabs + 3 Direct Action Buttons) */}
+      {/* 3. Deep Purple Navigation Bar (Editable Tabs + Donate + Login) */}
       <header className="sticky top-0 z-30 bg-[#2E1065] text-white shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
           <nav aria-label="Primary navigation" className="hidden flex-wrap items-center gap-1 lg:flex">
@@ -395,22 +394,60 @@ export const NgoSiteTemplate: React.FC<{
             })}
           </nav>
 
-          {/* 3 Direct Action Buttons */}
-          <div className="hidden items-center gap-1.5 xl:flex">
-            <button type="button" onClick={() => navigatePage('scholarship')} className="inline-flex items-center gap-1 rounded-md bg-[#EA580C] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#C2410C]">
-              <GraduationCap className="h-3.5 w-3.5" /> Apply Scholarship
+          {/* Action Controls: Donate Now + Login Dropdown */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => navigatePage('donate')}
+              className={activePage === 'donate'
+                ? 'inline-flex items-center gap-1 rounded-md bg-rose-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs ring-2 ring-white/50'
+                : 'inline-flex items-center gap-1 rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700'}
+            >
+              <Heart className="h-3.5 w-3.5" /> Donate Now
             </button>
-            <button type="button" onClick={() => navigatePage('apply-job')} className="inline-flex items-center gap-1 rounded-md bg-[#0284C7] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#0369A1]">
-              <Briefcase className="h-3.5 w-3.5" /> Apply Job
-            </button>
-            <button type="button" onClick={() => navigatePage('become-member')} className="inline-flex items-center gap-1 rounded-md bg-[#7E22CE] px-2.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#6B21A8]">
-              <UserPlus className="h-3.5 w-3.5" /> Become Member
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setLoginMenuOpen((v) => !v)}
+                aria-expanded={loginMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-1 rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+              >
+                <LogIn className="h-3.5 w-3.5" /> Login <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              {loginMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl"
+                >
+                  <a
+                    role="menuitem"
+                    href={studentLoginHref}
+                    {...applyTargetProps}
+                    onClick={() => setLoginMenuOpen(false)}
+                    className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-purple-50 hover:text-[#2E1065]"
+                  >
+                    <GraduationCap className="h-4 w-4 text-[#5B21B6]" />
+                    <span>Student / Member Login</span>
+                  </a>
+                  <a
+                    role="menuitem"
+                    href={volunteerPortalHref}
+                    onClick={() => setLoginMenuOpen(false)}
+                    className="flex items-center gap-2.5 border-t border-slate-100 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-emerald-50 hover:text-[#14532D]"
+                  >
+                    <HeartHandshake className="h-4 w-4 text-[#15803D]" />
+                    <span>Volunteer Login</span>
+                  </a>
+                </div>
+              )}
+            </div>
+
+            <button type="button" onClick={() => setMobileNavOpen((v) => !v)} aria-label="Toggle menu" className="inline-flex rounded-lg border border-white/20 p-1.5 text-white lg:hidden">
+              {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
-
-          <button type="button" onClick={() => setMobileNavOpen((v) => !v)} aria-label="Toggle menu" className="inline-flex rounded-lg border border-white/20 p-1.5 text-white lg:hidden">
-            {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
         </div>
 
         {mobileNavOpen && (
@@ -421,10 +458,12 @@ export const NgoSiteTemplate: React.FC<{
                   {tab.label}
                 </a>
               ))}
+              <button type="button" onClick={() => navigatePage('donate')} className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white">Donate Now</button>
               <button type="button" onClick={() => navigatePage('scholarship')} className="rounded-md bg-[#EA580C] px-3 py-1.5 text-xs font-extrabold text-white">Apply Scholarship</button>
               <button type="button" onClick={() => navigatePage('apply-job')} className="rounded-md bg-[#0284C7] px-3 py-1.5 text-xs font-extrabold text-white">Apply Job</button>
               <button type="button" onClick={() => navigatePage('become-member')} className="rounded-md bg-[#7E22CE] px-3 py-1.5 text-xs font-extrabold text-white">Become Member</button>
-              <a href={volunteerPortalHref} className="rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white">Volunteer Portal</a>
+              <a href={studentLoginHref} {...applyTargetProps} className="rounded-md bg-[#5B21B6] px-3 py-1.5 text-xs font-extrabold text-white">Student Login</a>
+              <a href={volunteerPortalHref} className="rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white">Volunteer Login</a>
             </div>
           </div>
         )}
@@ -457,6 +496,7 @@ export const NgoSiteTemplate: React.FC<{
             staffMembers={staffMembers}
             impactMetrics={impactMetrics}
             verifiedStats={verifiedStats}
+            paymentGateway={paymentGateway}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}
           />
@@ -480,21 +520,13 @@ export const NgoSiteTemplate: React.FC<{
                       <button type="button" onClick={() => navigatePage('projects')} className="inline-flex items-center gap-2 rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#166534]">
                         {hero?.primaryCtaLabel?.trim() || 'Our Projects'} <ArrowRight className="h-3.5 w-3.5" />
                       </button>
-                      {donationEnabled ? (
-                        <a
-                          href={cms?.donation?.paymentUrl || '#ngo-contact'}
-                          onClick={!cms?.donation?.paymentUrl ? (e) => { e.preventDefault(); navigatePage('contact'); } : undefined}
-                          target={cms?.donation?.paymentUrl ? '_blank' : undefined}
-                          rel={cms?.donation?.paymentUrl ? 'noopener noreferrer' : undefined}
-                          className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#1E1B4B] bg-white px-5 py-2 text-xs font-extrabold text-[#1E1B4B] transition hover:bg-slate-50"
-                        >
-                          Donate Now <Heart className="h-3.5 w-3.5 text-rose-600" />
-                        </a>
-                      ) : (
-                        <button type="button" onClick={() => navigatePage('free-education')} className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#1E1B4B] bg-white px-5 py-2 text-xs font-extrabold text-[#1E1B4B] transition hover:bg-slate-50">
-                          Free Education <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigatePage('donate')}
+                        className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#1E1B4B] bg-white px-5 py-2 text-xs font-extrabold text-[#1E1B4B] transition hover:border-rose-600 hover:bg-rose-50"
+                      >
+                        Donate Now <Heart className="h-3.5 w-3.5 text-rose-600" />
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -863,7 +895,9 @@ export const NgoSiteTemplate: React.FC<{
               <li><button type="button" onClick={() => navigatePage('free-education')} className="hover:text-white">› Free Education</button></li>
               <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-white">› Scholarship</button></li>
               <li><button type="button" onClick={() => navigatePage('become-member')} className="hover:text-white">› Become a Member</button></li>
-              <li><a href={volunteerPortalHref} className="hover:text-white">› Volunteer Portal</a></li>
+              <li><button type="button" onClick={() => navigatePage('donate')} className="hover:text-white">› Donate Now</button></li>
+              <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-white">› Student Login</a></li>
+              <li><a href={volunteerPortalHref} className="hover:text-white">› Volunteer Login</a></li>
             </ul>
           </div>
 
