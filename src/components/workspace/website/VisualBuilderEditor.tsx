@@ -32,11 +32,13 @@ export interface MediaAssetItem {
 
 type SectionTab =
   | 'template'
+  | 'navigation'
   | 'hero'
   | 'mission'
   | 'forms'
   | 'donation'
   | 'projects'
+  | 'staff'
   | 'testimonials'
   | 'events'
   | 'industry'
@@ -108,6 +110,7 @@ export const VisualBuilderEditor: React.FC<{
   const [facilitiesText, setFacilitiesText] = useState((initialDraft.facilities ?? []).join(', '));
   const [bulletsText, setBulletsText] = useState((initialDraft.missionBullets ?? []).join('\n'));
   const [amountsText, setAmountsText] = useState((initialDraft.donation?.amounts ?? ['₹500', '₹1,000', '₹2,500', '₹5,000']).join(', '));
+  const [focusAreasText, setFocusAreasText] = useState((initialDraft.focusAreas ?? []).join(', '));
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -118,6 +121,7 @@ export const VisualBuilderEditor: React.FC<{
     setFacilitiesText((builder.draft.facilities ?? []).join(', '));
     setBulletsText((builder.draft.missionBullets ?? []).join('\n'));
     setAmountsText((builder.draft.donation?.amounts ?? ['₹500', '₹1,000', '₹2,500', '₹5,000']).join(', '));
+    setFocusAreasText((builder.draft.focusAreas ?? []).join(', '));
   }, [builder]);
 
   const hero = form.hero ?? {
@@ -147,6 +151,10 @@ export const VisualBuilderEditor: React.FC<{
       const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
       const missionBullets = bulletsText.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 8);
       const amounts = amountsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+      const focusAreas = focusAreasText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
+      const navTabs = (form.navTabs ?? []).filter((t) => t.label.trim()).slice(0, 16);
+      const trustBadges = (form.trustBadges ?? []).filter((b) => b.title.trim()).slice(0, 6);
+      const staffMembers = (form.staffMembers ?? []).filter((m) => m.name.trim()).slice(0, 30);
       const doctors = (form.doctors ?? []).filter((d) => d.name.trim()).slice(0, 30);
       const impactMetrics = (form.impactMetrics ?? []).filter((m) => m.value.trim() && m.label.trim()).slice(0, 8);
       const projects = (form.projects ?? []).filter((p) => p.title.trim()).slice(0, 20);
@@ -172,6 +180,11 @@ export const VisualBuilderEditor: React.FC<{
           events,
           articles,
           newsletter,
+          navTabs,
+          trustBadges,
+          focusAreas,
+          staffMembers,
+          whatsappNumber: form.whatsappNumber ?? '',
           formTables: {
             table1Title: formTables.table1Title || 'Active Application & Scholarship Forms',
             table1Rows: cleanTable1Rows,
@@ -194,15 +207,17 @@ export const VisualBuilderEditor: React.FC<{
 
   const sections: Array<[SectionTab, string]> = [
     ['template', '1. Org Type & Template'],
-    ['hero', '2. Hero Banner'],
-    ['mission', '3. About, Mission & Impact'],
-    ['forms', '4. Two Form-Link Tables'],
-    ['donation', '5. Donation & Volunteer'],
-    ['projects', '6. Projects & Causes'],
-    ['testimonials', '7. Testimonials'],
-    ['events', '8. Events & News / Blog'],
-    ['industry', orgCode === 'ET-003' ? '9. Hospital Doctors & OPD' : '9. Courses & Facilities'],
-    ['contact', '10. Contact & Newsletter'],
+    ['navigation', '2. Header Tabs & Badges'],
+    ['hero', '3. Hero Banner'],
+    ['mission', '4. About, Mission & Impact'],
+    ['forms', '5. Two Form-Link Tables'],
+    ['donation', '6. Donation & Volunteer'],
+    ['projects', '7. Projects & Causes'],
+    ['staff', '8. Staff & Members'],
+    ['testimonials', '9. Testimonials'],
+    ['events', '10. Events & News / Blog'],
+    ['industry', orgCode === 'ET-003' ? '11. Hospital Doctors & OPD' : '11. Courses & Facilities'],
+    ['contact', '12. Contact & WhatsApp'],
   ];
 
   return (
@@ -261,6 +276,53 @@ export const VisualBuilderEditor: React.FC<{
                     </button>
                   );
                 })}
+              </div>
+            </Panel>
+          )}
+
+          {section === 'navigation' && (
+            <Panel title="Header Navigation Tabs, Trust Badges & Focus Areas" description="Customize every tab shown in your website navigation bar, government/trust registration badges, and the 8-item focus strip.">
+              <div className="space-y-5">
+                <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <legend className="text-xs font-extrabold text-brand-900">Navigation Bar Tabs (Editable by Client)</legend>
+                  <p className="text-[11px] text-slate-500">Leave empty to use default tabs (Home, About Us, Our Projects, Our Impact, Scholarship, Free Education, Volunteer, Gallery, Contact Us). Add custom tabs or rename/hide any tab below.</p>
+                  {(form.navTabs ?? []).map((tab, idx) => (
+                    <div key={tab.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:grid-cols-[1fr_1.2fr_auto_auto]">
+                      <input className={inputCls} placeholder="Tab Label (e.g. Scholarship)" value={tab.label} onChange={(e) => setForm({ ...form, navTabs: (form.navTabs ?? []).map((t, i) => (i === idx ? { ...t, label: e.target.value } : t)) })} />
+                      <input className={inputCls} placeholder="#ngo-forms, #ngo-projects, or https://..." value={tab.href} onChange={(e) => setForm({ ...form, navTabs: (form.navTabs ?? []).map((t, i) => (i === idx ? { ...t, href: e.target.value } : t)) })} />
+                      <label className="mt-1 flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 text-xs font-bold text-slate-700">
+                        <input type="checkbox" checked={tab.visible} onChange={(e) => setForm({ ...form, navTabs: (form.navTabs ?? []).map((t, i) => (i === idx ? { ...t, visible: e.target.checked } : t)) })} />
+                        Show
+                      </label>
+                      <button type="button" onClick={() => setForm({ ...form, navTabs: (form.navTabs ?? []).filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-rose-200 px-2 text-rose-700 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  {(form.navTabs ?? []).length < 16 && (
+                    <button type="button" onClick={() => setForm({ ...form, navTabs: [...(form.navTabs ?? []), { id: uid('tab'), label: '', href: '#ngo-top', visible: true }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add Navigation Tab
+                    </button>
+                  )}
+                </fieldset>
+
+                <fieldset className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                  <legend className="text-xs font-extrabold text-brand-900">Top Header Trust &amp; Registration Badges (up to 4)</legend>
+                  {(form.trustBadges ?? []).map((badge, idx) => (
+                    <div key={badge.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-2.5 sm:grid-cols-[1fr_1.3fr_auto]">
+                      <input className={inputCls} placeholder="Badge Title (e.g. MSME Recognized)" value={badge.title} onChange={(e) => setForm({ ...form, trustBadges: (form.trustBadges ?? []).map((b, i) => (i === idx ? { ...b, title: e.target.value } : b)) })} />
+                      <input className={inputCls} placeholder="Subtitle / Reg. Code" value={badge.subtitle} onChange={(e) => setForm({ ...form, trustBadges: (form.trustBadges ?? []).map((b, i) => (i === idx ? { ...b, subtitle: e.target.value } : b)) })} />
+                      <button type="button" onClick={() => setForm({ ...form, trustBadges: (form.trustBadges ?? []).filter((_, i) => i !== idx) })} className="mt-1 rounded-lg border border-rose-200 px-2 text-rose-700 hover:bg-rose-50"><Trash2 className="h-4 w-4" /></button>
+                    </div>
+                  ))}
+                  {(form.trustBadges ?? []).length < 6 && (
+                    <button type="button" onClick={() => setForm({ ...form, trustBadges: [...(form.trustBadges ?? []), { id: uid('badge'), title: '', subtitle: '' }] })} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700">
+                      <Plus className="h-3.5 w-3.5" /> Add Trust Badge
+                    </button>
+                  )}
+                </fieldset>
+
+                <label className="block text-xs font-bold text-slate-700">Focus Areas Strip (comma-separated, up to 8 shown below hero)
+                  <input className={inputCls} value={focusAreasText} onChange={(e) => setFocusAreasText(e.target.value)} placeholder="Education for All, Scholarship Programme, Women Empowerment, Child Welfare, Rural Development, Health & Awareness, Environment & Sustainability, Skill Development" />
+                </label>
               </div>
             </Panel>
           )}
@@ -480,6 +542,31 @@ export const VisualBuilderEditor: React.FC<{
             </Panel>
           )}
 
+          {section === 'staff' && (
+            <Panel title="Our Staff & Members" description="Add founders, directors, coordinators, and team members with circular portraits from your Media Library.">
+              <div className="space-y-3">
+                {(form.staffMembers ?? []).map((member, idx) => (
+                  <div key={member.id} className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-slate-700">Member #{idx + 1}</span>
+                      <button type="button" onClick={() => setForm({ ...form, staffMembers: (form.staffMembers ?? []).filter((_, i) => i !== idx) })} className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 hover:underline"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input className={inputCls} placeholder="Full Name *" value={member.name} onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)) })} />
+                      <input className={inputCls} placeholder="Designation / Role (e.g. Founder & Director)" value={member.role} onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, role: e.target.value } : m)) })} />
+                    </div>
+                    <MediaPicker label="Member Portrait Photo" value={member.imageId} media={media} onChange={(imageId) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, imageId } : m)) })} />
+                  </div>
+                ))}
+                {(form.staffMembers ?? []).length < 30 && (
+                  <button type="button" onClick={() => setForm({ ...form, staffMembers: [...(form.staffMembers ?? []), { id: uid('staff'), name: '', role: '', imageId: '' }] })} className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800">
+                    <Plus className="h-3.5 w-3.5" /> Add Staff / Member
+                  </button>
+                )}
+              </div>
+            </Panel>
+          )}
+
           {section === 'testimonials' && (
             <Panel title="Testimonials (Stories of Hope and Change)" description="Add real beneficiary, student, parent, or volunteer testimonials with optional photo.">
               <div className="space-y-3">
@@ -616,14 +703,17 @@ export const VisualBuilderEditor: React.FC<{
           )}
 
           {section === 'contact' && (
-            <Panel title="Contact Details, Newsletter & Footer">
+            <Panel title="Contact Details, WhatsApp, Newsletter & Footer">
               <div className="space-y-3">
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-3">
                   <label className="block text-xs font-bold text-slate-700">Contact Email
                     <input className={inputCls} type="email" maxLength={254} value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} />
                   </label>
                   <label className="block text-xs font-bold text-slate-700">Contact Phone
                     <input className={inputCls} maxLength={40} value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">WhatsApp Number (with country code)
+                    <input className={inputCls} maxLength={30} value={form.whatsappNumber ?? ''} onChange={(e) => setForm({ ...form, whatsappNumber: e.target.value })} placeholder="+91 9876543210" />
                   </label>
                 </div>
                 <label className="block text-xs font-bold text-slate-700">Address

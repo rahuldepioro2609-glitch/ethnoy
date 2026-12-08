@@ -383,6 +383,26 @@ export interface BuilderFormTablesConfig {
   table2Rows: BuilderFormLinkRow[];
 }
 
+export interface BuilderNavTab {
+  id: string;
+  label: string;
+  href: string;
+  visible: boolean;
+}
+
+export interface BuilderTrustBadge {
+  id: string;
+  title: string;
+  subtitle: string;
+}
+
+export interface BuilderStaffMember {
+  id: string;
+  name: string;
+  role: string;
+  imageId: string;
+}
+
 export interface BuilderContentPayload {
   instituteName: string;
   tagline: string;
@@ -400,6 +420,11 @@ export interface BuilderContentPayload {
   articles?: BuilderArticleItem[];
   newsletter?: BuilderNewsletterConfig;
   formTables?: BuilderFormTablesConfig;
+  navTabs?: BuilderNavTab[];
+  trustBadges?: BuilderTrustBadge[];
+  focusAreas?: string[];
+  staffMembers?: BuilderStaffMember[];
+  whatsappNumber?: string;
   facilities: string[];
   services: Array<{ title: string; description: string }>;
   courses: Array<{ title: string; detail: string }>;
@@ -467,6 +492,11 @@ export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', insti
       table2Title: 'Important Portal & Download Links',
       table2Rows: [],
     },
+    navTabs: [],
+    trustBadges: [],
+    focusAreas: [],
+    staffMembers: [],
+    whatsappNumber: '',
     facilities: [],
     services: [],
     courses: [],
@@ -620,6 +650,25 @@ export const builderDraftSchema = z.object({
     table2Title: z.string().trim().max(120).default('Important Portal & Download Links'),
     table2Rows: z.array(formLinkRowSchema).max(30).default([]),
   }).strict().optional(),
+  navTabs: z.array(z.object({
+    id: z.string().trim().min(1).max(60),
+    label: z.string().trim().min(1).max(60),
+    href: safeLinkSchema.default('#ngo-top'),
+    visible: z.boolean().default(true),
+  }).strict()).max(16).default([]),
+  trustBadges: z.array(z.object({
+    id: z.string().trim().min(1).max(60),
+    title: z.string().trim().min(1).max(80),
+    subtitle: z.string().trim().max(100).default(''),
+  }).strict()).max(6).default([]),
+  focusAreas: z.array(z.string().trim().min(1).max(60)).max(12).default([]),
+  staffMembers: z.array(z.object({
+    id: z.string().trim().min(1).max(60),
+    name: z.string().trim().min(1).max(100),
+    role: z.string().trim().max(100).default(''),
+    imageId: z.string().trim().max(80).default(''),
+  }).strict()).max(30).default([]),
+  whatsappNumber: z.string().trim().max(30).default(''),
   facilities: z.array(z.string().trim().min(1).max(160)).max(24).default([]),
   services: z.array(z.object({ title: z.string().trim().min(1).max(120), description: z.string().trim().max(500).default('') }).strict()).max(20).default([]),
   courses: z.array(z.object({ title: z.string().trim().min(1).max(140), detail: z.string().trim().max(500).default('') }).strict()).max(30).default([]),

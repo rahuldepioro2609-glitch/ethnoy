@@ -18,6 +18,11 @@ export interface ExamItem {
   examDate: string;
   timeZone?: string;
   fee: string;
+  feePaise?: number;
+  platformFeePaise?: number;
+  totalPayablePaise?: number;
+  upiId?: string;
+  upiPayeeName?: string;
   status: 'Apply Now' | 'Apply Soon';
   isButtonActive: boolean;
   duration: string;

@@ -183,6 +183,36 @@ export function calculateSubscriptionTotals(baseFeePaise: number, gstRateBps: nu
   };
 }
 
+export const FORM_PLATFORM_FEE_BPS = 500; // 5.00% ELTNOY platform fee on top of form fee
+
+export interface FormFeeBreakdown {
+  baseFeePaise: number;
+  platformFeeBps: number;
+  platformFeePercent: number;
+  platformFeePaise: number;
+  totalPayablePaise: number;
+}
+
+/**
+ * Authoritative integer-paise calculation for Exam/Form Fee + 5% ELTNOY Platform Fee.
+ * Institute wallet receives `baseFeePaise`; candidate pays `totalPayablePaise` via UPI QR.
+ */
+export function calculateFormFeeWithPlatformFee(
+  baseFeePaise: number,
+  platformFeeBps: number = FORM_PLATFORM_FEE_BPS,
+): FormFeeBreakdown {
+  const safeBase = Math.max(0, Math.round(baseFeePaise));
+  const safeBps = Math.max(0, Math.min(5000, Math.round(platformFeeBps)));
+  const platformFeePaise = safeBase > 0 ? Math.round((safeBase * safeBps) / 10000) : 0;
+  return {
+    baseFeePaise: safeBase,
+    platformFeeBps: safeBps,
+    platformFeePercent: Number((safeBps / 100).toFixed(2)),
+    platformFeePaise,
+    totalPayablePaise: safeBase + platformFeePaise,
+  };
+}
+
 /**
  * Formats paise as Indian Rupees (e.g. `₹11,800` or `₹11,800.50`).
  */

@@ -93,6 +93,7 @@ import { createRegistrationReviewRouter } from './registrationReview.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
+import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
 import { generateRegistrationConfirmationPdf, sendRegistrationPdfEmail } from './registrationPdf.js';
 import {
   createInstitutionSubmissionRouter,
@@ -1298,7 +1299,7 @@ app.get('/api/surface-hostnames', (request, response) => {
 });
 
 app.get('/api/exams', asyncRoute(async (_request, response) => {
-  const [portalExams, instituteExams] = await Promise.all([
+  const [portalExams, instituteExams, upiRes] = await Promise.all([
     pool.query(
       `SELECT id, code, name, category, target_audience, registration_start, registration_end,
               exam_date, time_zone, fee, duration, mode, shifts, is_published
@@ -1306,7 +1307,7 @@ app.get('/api/exams', asyncRoute(async (_request, response) => {
        ORDER BY exam_date ASC LIMIT 100`,
     ),
     pool.query(
-      `SELECT e.id, e.exam_code AS code, e.title AS name,
+      `SELECT e.id, e.exam_code AS code, e.title AS name, e.fee_paise,
               CASE e.category
                 WHEN 'Scholarship' THEN 'Scholarship'
                 WHEN 'Admission' THEN 'Undergraduate'
@@ -1328,11 +1329,31 @@ app.get('/api/exams', asyncRoute(async (_request, response) => {
         WHERE e.lifecycle_status IN ('published', 'registration_open')
         ORDER BY e.exam_date ASC LIMIT 100`,
     ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    pool.query("SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1").catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
+  const upiId = upiRes.rows[0]?.upi_id ? String(upiRes.rows[0].upi_id) : '';
+  const upiPayeeName = upiRes.rows[0]?.upi_payee_name ? String(upiRes.rows[0].upi_payee_name) : 'ELTNOY';
+  const instituteFeeByCode = new Map<string, number>();
+  for (const r of instituteExams.rows) {
+    instituteFeeByCode.set(String(r.code).toUpperCase(), Math.max(0, Number(r.fee_paise ?? 0)));
+  }
+  const enrichFee = (item: ReturnType<typeof toExam>) => {
+    const codeKey = String(item.code).toUpperCase();
+    const baseFeePaise = instituteFeeByCode.get(codeKey) ?? 0;
+    const breakdown = calculateFormFeeWithPlatformFee(baseFeePaise);
+    return {
+      ...item,
+      feePaise: breakdown.baseFeePaise,
+      platformFeePaise: breakdown.platformFeePaise,
+      totalPayablePaise: breakdown.totalPayablePaise,
+      upiId,
+      upiPayeeName,
+    };
+  };
   const seenCodes = new Set(portalExams.rows.map((r) => String(r.code).toUpperCase()));
   const merged = [
-    ...portalExams.rows.map(toExam),
-    ...instituteExams.rows.filter((r) => !seenCodes.has(String(r.code).toUpperCase())).map(toExam),
+    ...portalExams.rows.map(toExam).map(enrichFee),
+    ...instituteExams.rows.filter((r) => !seenCodes.has(String(r.code).toUpperCase())).map(toExam).map(enrichFee),
   ];
   response.json({ exams: merged });
 }));
@@ -2720,6 +2741,7 @@ const applicationSchema = z.object({
   secondCityPreference: z.string().trim().min(2).max(100),
   languageMedium: z.string().trim().min(2).max(60),
   couponCode: z.string().trim().max(40).optional().or(z.literal('')),
+  utrNumber: z.string().trim().max(40).optional().or(z.literal('')),
 });
 
 app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWriteLimiter, asyncRoute(async (request, response) => {
@@ -2769,8 +2791,28 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
       fee: String(exam.rows[0].fee ?? ''),
     };
 
+    const instExamRes = await client.query(
+      'SELECT institute_id, fee_paise FROM institute_exams WHERE exam_code = $1 LIMIT 1',
+      [examCode],
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+    const owningInstituteId = instExamRes.rows[0]?.institute_id ? String(instExamRes.rows[0].institute_id) : null;
+    const baseFeePaise = Math.max(0, Number(instExamRes.rows[0]?.fee_paise ?? 0));
+    const feeBreakdown = calculateFormFeeWithPlatformFee(baseFeePaise);
+    const rawUtr = (input.utrNumber ?? '').trim();
+    const requiresUpiPayment = !rawCoupon && feeBreakdown.totalPayablePaise > 0;
+    if (requiresUpiPayment && !isValidUtr(rawUtr)) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      response.status(400).json({ error: 'Scan the UPI QR code and enter a valid UPI Transaction ID / UTR to submit this form.' });
+      return;
+    }
+    const feePayablePaise = rawCoupon ? 0 : feeBreakdown.totalPayablePaise;
+    const feeStatus = rawCoupon ? 'waived_nil' : requiresUpiPayment ? 'paid' : 'standard';
+    if (requiresUpiPayment) {
+      examMeta.fee = `${formatInrFromPaise(feeBreakdown.totalPayablePaise)} (incl. 5% ELTNOY platform fee · UTR ${normalizeUtr(rawUtr)})`;
+    }
+
     const applicationId = randomUUID();
-    const feeStatus = rawCoupon ? 'waived_nil' : 'standard';
     let rows: Record<string, unknown>[] = [];
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const result = await client.query(
@@ -2782,7 +2824,7 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
           first_city_preference, second_city_preference, language_medium, coupon_code, fee_status, fee_payable_paise)
          SELECT $1, $2,
                 'APP-' || extract(year FROM acceptance_clock.accepted_at AT TIME ZONE e.time_zone)::int::text || '-' || $3::text,
-                e.code, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15, ''), $16, 0
+                e.code, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NULLIF($15, ''), $16, $17
          FROM exams e CROSS JOIN acceptance_clock
          WHERE e.code = $4 AND e.is_published = true
            AND (acceptance_clock.accepted_at AT TIME ZONE e.time_zone)::date
@@ -2791,7 +2833,7 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
         [applicationId, user?.id, randomInt(100000, 1_000_000), examCode, input.candidateName,
           input.fatherName, input.dateOfBirth, input.gender, input.category, input.email.toLowerCase(),
           input.phone, input.firstCityPreference, input.secondCityPreference, input.languageMedium,
-          rawCoupon ? rawCoupon.toUpperCase() : '', feeStatus],
+          rawCoupon ? rawCoupon.toUpperCase() : '', feeStatus, feePayablePaise],
       );
       rows = result.rows;
       if (rows[0]) break;
@@ -2835,6 +2877,31 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
         userId: user!.id,
         applicationId: String(rows[0].id),
       });
+    } else if (requiresUpiPayment && owningInstituteId && feeBreakdown.baseFeePaise > 0) {
+      // Credit the institute's wallet with 100% of its base form fee (ELTNOY retains the 5% platform fee on top).
+      // UNIQUE payment_reference prevents any UTR reuse or double credit.
+      const paymentRef = `APP-UPI-${normalizeUtr(rawUtr)}`;
+      const walletRes = await client.query(
+        `INSERT INTO institute_wallet_entries
+         (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
+         VALUES ($1, $2, 'credit', $3, $4, $5, $6)
+         ON CONFLICT (payment_reference) DO NOTHING
+         RETURNING id`,
+        [
+          randomUUID(),
+          owningInstituteId,
+          feeBreakdown.baseFeePaise,
+          `Form fee credit (${examCode} · ${String(rows[0].application_number)} · 5% ELTNOY platform fee ${formatInrFromPaise(feeBreakdown.platformFeePaise)})`,
+          paymentRef,
+          user!.id,
+        ],
+      );
+      if (!walletRes.rows[0]) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
+        response.status(409).json({ error: 'This UPI Transaction ID / UTR has already been used for another form payment.' });
+        return;
+      }
     }
 
     committedRow = rows[0];

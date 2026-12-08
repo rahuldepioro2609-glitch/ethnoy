@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { X, CheckCircle2, ArrowRight, ArrowLeft, FileCheck, Ticket, Download, Mail, Loader2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { X, CheckCircle2, ArrowRight, ArrowLeft, FileCheck, Ticket, Download, Mail, Loader2, QrCode } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { apiRequest } from '../api';
 import { useLanguage } from '../utils/languageContext';
+import { buildUpiUri, calculateFormFeeWithPlatformFee, formatInrFromPaise } from '../utils/subscription';
+import { generateQrSvgMarkup } from '../utils/qrCode';
 
 interface ExamApplyModalProps {
   exam: ExamItem | null;
@@ -51,6 +53,20 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
   const [appliedCoupon, setAppliedCoupon] = useState<ValidatedCoupon | null>(null);
   const [couponChecking, setCouponChecking] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [utrNumber, setUtrNumber] = useState('');
+
+  const feeBreakdown = useMemo(() => calculateFormFeeWithPlatformFee(exam?.feePaise ?? 0), [exam?.feePaise]);
+  const requiresUpi = !appliedCoupon && feeBreakdown.totalPayablePaise > 0;
+  const upiUri = useMemo(() => {
+    if (!exam?.upiId || !requiresUpi) return '';
+    return buildUpiUri({
+      upiId: exam.upiId,
+      payeeName: exam.upiPayeeName || 'ELTNOY',
+      amountPaise: feeBreakdown.totalPayablePaise,
+      note: `Form ${exam.code}`,
+    });
+  }, [exam?.upiId, exam?.upiPayeeName, exam?.code, feeBreakdown.totalPayablePaise, requiresUpi]);
+  const qrSvg = useMemo(() => (upiUri ? generateQrSvgMarkup(upiUri) : ''), [upiUri]);
 
   const [submittedApp, setSubmittedApp] = useState<SubmittedApplication | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -106,6 +122,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
             secondCityPreference: prefCity2,
             languageMedium,
             couponCode: appliedCoupon?.code ?? '',
+            utrNumber: requiresUpi ? utrNumber.trim() : '',
           }),
         });
         setSubmittedApp(application);
@@ -377,6 +394,50 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, onClose, o
                   <option value="Regional Bilingual">Regional Bilingual (English + State Language)</option>
                 </select>
               </div>
+
+              {requiresUpi && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-emerald-950">
+                      <QrCode className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                      UPI QR Payment (Form Fee + 5% ELTNOY Fee)
+                    </span>
+                    <span className="font-mono text-sm font-black text-emerald-800">
+                      {formatInrFromPaise(feeBreakdown.totalPayablePaise)}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-3 gap-2 rounded-lg border border-emerald-200/80 bg-white p-2.5 text-[11px]">
+                    <div><dt className="text-slate-500">Institute Fee</dt><dd className="font-bold text-slate-900">{formatInrFromPaise(feeBreakdown.baseFeePaise)}</dd></div>
+                    <div><dt className="text-slate-500">Platform Fee (5%)</dt><dd className="font-bold text-slate-900">{formatInrFromPaise(feeBreakdown.platformFeePaise)}</dd></div>
+                    <div><dt className="text-slate-500">Total Payable</dt><dd className="font-black text-emerald-700">{formatInrFromPaise(feeBreakdown.totalPayablePaise)}</dd></div>
+                  </dl>
+                  <div className="flex flex-col sm:flex-row items-center gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                    {qrSvg ? (
+                      <div className="h-32 w-32 shrink-0 rounded-lg border border-slate-200 p-1.5 bg-white" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                    ) : (
+                      <div className="grid h-28 w-28 shrink-0 place-items-center rounded-lg border border-dashed border-slate-300 text-[10px] text-slate-500 text-center p-2">UPI ID not configured</div>
+                    )}
+                    <div className="flex-1 space-y-1.5 text-[11px] text-slate-700 w-full">
+                      <p className="font-bold text-slate-900">Scan &amp; Pay {formatInrFromPaise(feeBreakdown.totalPayablePaise)} via any UPI App</p>
+                      {exam.upiId && <p className="font-mono text-xs font-bold text-brand-800">UPI ID: {exam.upiId}</p>}
+                      <p className="text-slate-500">Institute share ({formatInrFromPaise(feeBreakdown.baseFeePaise)}) is automatically credited to the institute wallet on submission.</p>
+                      <label className="block pt-1 font-bold text-slate-800">
+                        UPI Transaction ID / UTR *
+                        <input
+                          type="text"
+                          required={requiresUpi}
+                          minLength={6}
+                          maxLength={40}
+                          value={utrNumber}
+                          onChange={(e) => setUtrNumber(e.target.value.toUpperCase())}
+                          placeholder="Enter 12-digit UPI UTR"
+                          className="mt-1 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 font-mono text-xs uppercase focus:ring-2 focus:ring-emerald-500 focus:outline-hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Single-Use Form-Fee Coupon (Cash / Offline Paytm -> Fee NIL) */}
               <div className="rounded-xl border border-brand-200 bg-brand-50/40 p-3.5 space-y-2.5">
