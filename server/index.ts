@@ -92,6 +92,7 @@ import { activateSubscriptionWithCoupon, createInstituteSubscriptionRouter, reco
 import { createRegistrationReviewRouter } from './registrationReview.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
 import { createNgoPortalRouter } from './ngoPortal.js';
+import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -3520,6 +3521,8 @@ app.use('/api', createRegistrationReviewRouter());
 app.use('/api', createFormFeeCouponsRouter());
 // NGO Portal Phase 1: public NGO pages/enquiries, student & volunteer portals, and tenant-isolated admin operations.
 app.use('/api', createNgoPortalRouter());
+// Super Admin Institute 360 Hub: unified view of every institute's profile, exams, forms, papers, wallet, NGO donations & notices.
+app.use('/api', createSuperAdminInstituteHubRouter());
 if (existsSync(builtClient)) {
   app.use(express.static(builtClient));
   app.get('*', (request, response, next) => {

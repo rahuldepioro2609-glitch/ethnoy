@@ -83,7 +83,7 @@ test('wiring: every route, router, static and SPA fallback layer comes after rou
   // Workspace router and its D-02 Super Admin review router, the Staff & Roles owner router and the
   // Settings & Support router (2026-11-29), and the My Institute and My Website routers (2026-11-30).
   assert.ok(handlers.filter(({ layer }) => layer.route && layer.route.path !== '*').length >= 63, 'top-level routes found');
-  assert.equal(handlers.filter(({ layer }) => layer.name === 'router').length, 21, 'all mounted routers found');
+  assert.equal(handlers.filter(({ layer }) => layer.name === 'router').length, 22, 'all mounted routers found');
   for (const { layer, position } of handlers) {
     assert.ok(position > policy, `${layer.route?.path ?? layer.name} registered before the gate`);
   }

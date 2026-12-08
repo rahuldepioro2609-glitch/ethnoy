@@ -388,6 +388,8 @@ const MATRIX: MatrixEntry[] = [
   { method: 'put', path: '/api/admin/applications/:id/admit-card', policy: 'super_admin', ref: 'A-06 / P3-D1 (interim)', params: { id: 'app-1' } },
   { method: 'patch', path: '/api/admin/answer-keys/:examCode', policy: 'super_admin', ref: 'A-05', params: { examCode: 'EXAM1' } },
   { method: 'patch', path: '/api/admin/online-exams/:examCode', policy: 'super_admin', ref: 'A-05', params: { examCode: 'EXAM1' } },
+  { method: 'get', path: '/api/admin/institutes-hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub directory' },
+  { method: 'get', path: '/api/admin/institutes/:id/hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub detail', params: { id: 'center-1' } },
   { method: 'post', path: '/api/admin/institutes/:id/credits', policy: 'super_admin', ref: 'A-02', params: { id: 'center-1' } },
   { method: 'patch', path: '/api/admin/institute-withdrawals/:id', policy: 'super_admin', ref: 'A-03', params: { id: 'withdrawal-1' } },
   { method: 'get', path: '/api/admin/feedback', policy: 'super_admin', ref: 'A-14' },
