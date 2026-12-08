@@ -80,7 +80,7 @@ export const SUPER_ADMIN_ONLY_TEXT = {
 } as const;
 
 export const ADMIN_DASHBOARD_TABS = [
-  'overview', 'institutes', 'subscription-payments', 'website-management', 'profile-requests', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
+  'overview', 'institutes', 'institute-wallet', 'subscription-payments', 'website-management', 'profile-requests', 'institution-documents', 'exams', 'notices', 'admit-cards', 'online-exams',
   'answer-keys', 'applications', 'feedback', 'attempts', 'results', 'data-export', 'platform-staff',
   'institute-verification', 'audit-log', 'merit-lists', 'institute-reviews', 'question-review', 'record-review',
 ] as const;

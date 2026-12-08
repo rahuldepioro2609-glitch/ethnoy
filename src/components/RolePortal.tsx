@@ -668,7 +668,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'exams' | 'institutes' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -1339,7 +1339,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const navTabs: { id: DashboardTab; label: string; icon: LucideIcon }[] = user.role === 'official'
     ? [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'institutes', label: 'Institute approvals & wallet', icon: Building2 },
+      { id: 'institutes', label: 'Institute approvals', icon: Building2 },
+      { id: 'institute-wallet', label: 'Institute wallet', icon: Wallet },
       { id: 'subscription-payments', label: 'Subscription & Payments', icon: CreditCard },
       { id: 'website-management', label: 'Website Management', icon: Globe },
       { id: 'profile-requests', label: 'Profile Requests', icon: UserRound },
@@ -1425,8 +1426,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     : user.name;
   const openWallet = () => {
     if (user.role === 'official') {
-      openAdminTab('institutes');
-      window.setTimeout(() => document.getElementById('admin-institute-wallet')?.scrollIntoView({ behavior: 'smooth' }), 100);
+      openAdminTab('institute-wallet');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     setActiveInstituteSection('institute-wallet');
@@ -2673,6 +2674,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 {filteredList('instituteForms').length ? <div className="mt-3 space-y-3">{filteredList('instituteForms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">{String(form.title)}</h3><p className="text-xs text-slate-500">{String(form.institute_name)} · {String(form.login_id)} · {form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</p></div><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-2 text-sm text-slate-700">{String(form.description)}</p><p className="mt-1 text-xs text-slate-500">Eligibility: {String(form.eligibility)}{form.application_deadline ? ` · Deadline: ${String(form.application_deadline).slice(0, 10)}` : ''}</p>{typeof form.external_url === 'string' && <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-brand-800 underline">Application link</a>}{form.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'approved', 'Institute form approved and published.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">Approve and publish</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'rejected', 'Institute form rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted.</p>}
               </section>
 
+              </div>
+            )}
+
+            {user.role === 'official' && tab === 'institute-wallet' && (
+              <div className="space-y-6">
               <section id="admin-institute-wallet" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Wallet className="h-5 w-5" /> Institute wallet management</h2>
                 <p className="mt-1 text-sm text-slate-500">Before recording a credit, independently verify the application-fee payment. This does not connect to a payment gateway.</p>
@@ -2874,7 +2880,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                         { label: 'Website Management', tab: 'website-management', icon: Globe },
                         { label: 'Profile Requests', tab: 'profile-requests', icon: UserRound },
                         { label: 'View All Applications', tab: 'applications', icon: FileText },
-                        { label: 'Check Wallet', tab: 'institutes', icon: Wallet },
+                        { label: 'Check Wallet', tab: 'institute-wallet', icon: Wallet },
                         { label: 'Publish Content', tab: 'notices', icon: Eye },
                       ].filter((item) => visibleNavTabs.some((navItem) => navItem.id === item.tab)).map((item, index) => {
                         const ActionIcon = item.icon;
