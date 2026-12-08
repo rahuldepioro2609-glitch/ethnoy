@@ -39,6 +39,7 @@ export const EXAM_DECISIONS = Object.freeze({
   approve: ['pending_approval', 'approved'],
   request_changes: ['pending_approval', 'needs_changes'],
   publish: ['approved', 'published'],
+  unpublish: ['published', 'approved'],
 } as const);
 
 /** Result decisions for one exam: decision → [current status, new status]. */
@@ -84,8 +85,8 @@ export const WORKSPACE_ADMIN_SQL = Object.freeze({
   queueExams: `SELECT e.id, e.institute_id, u.display_name AS institute_name, e.exam_code, e.title, e.category, e.mode,
             e.lifecycle_status, e.exam_date, e.app_open_date, e.app_close_date, e.fee_paise, e.status_reason, e.updated_at
        FROM institute_exams e JOIN users u ON u.id = e.institute_id
-      WHERE e.lifecycle_status IN ('pending_approval', 'approved')
-      ORDER BY e.updated_at ASC LIMIT 200`,
+      WHERE e.lifecycle_status IN ('pending_approval', 'approved', 'published')
+      ORDER BY CASE e.lifecycle_status WHEN 'pending_approval' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, e.updated_at DESC LIMIT 200`,
   queueResults: `SELECT r.exam_id, e.exam_code, e.title, e.institute_id, u.display_name AS institute_name,
             count(*) FILTER (WHERE r.evaluation_status = 'moderated')::int AS ready_for_review,
             count(*) FILTER (WHERE r.evaluation_status = 'approved')::int AS approved,
@@ -140,7 +141,7 @@ export const WORKSPACE_ADMIN_SQL = Object.freeze({
            approved_by = CASE WHEN $3 = 'approved' THEN $5 ELSE approved_by END,
            updated_at = now()
      WHERE id = $1 AND lifecycle_status = $2
-     RETURNING id, institute_id, exam_code, lifecycle_status, status_reason`,
+     RETURNING id, institute_id, exam_code, title, category, mode, eligibility, app_open_date, app_close_date, exam_date, exam_time, duration_minutes, timezone, fee_paise, sessions_info, lifecycle_status, status_reason`,
   // Approve: only the result versions the Super Admin reviewed ($5: 'id:version' strings), and only while the
   // exam is in an official state. A result the Institute rewrote since then has a new version and is skipped,
   // so the route rolls back and reports it.
@@ -203,7 +204,7 @@ async function findExam(request: Request, response: Response) {
 
 /** Audit events for each Super Admin decision (A-11), written in the decision's transaction. */
 const EXAM_DECISION_EVENT: Readonly<Record<keyof typeof EXAM_DECISIONS, AuditAction>> = Object.freeze({
-  approve: 'workspace_exam.approved', request_changes: 'workspace_exam.changes_requested', publish: 'workspace_exam.published',
+  approve: 'workspace_exam.approved', request_changes: 'workspace_exam.changes_requested', publish: 'workspace_exam.published', unpublish: 'workspace_exam.status_changed',
 });
 const RESULT_DECISION_EVENT: Readonly<Record<keyof typeof RESULT_DECISIONS, AuditAction>> = Object.freeze({
   approve: 'workspace_results.approved', publish: 'workspace_results.published', return: 'workspace_results.returned',
@@ -261,11 +262,11 @@ export function createInstituteWorkspaceAdminRouter(): Router {
 
   router.post('/admin/institute-workspace/exams/:id/decision', ...GUARDS, route(async (request, response) => {
     const parsed = z.object({
-      decision: z.enum(['approve', 'request_changes', 'publish']),
+      decision: z.enum(['approve', 'request_changes', 'publish', 'unpublish']),
       reason: z.string().trim().max(500).default(''),
     }).strict().safeParse(request.body ?? {});
     if (!parsed.success) {
-      response.status(400).json({ error: 'Choose approve, request_changes or publish.' });
+      response.status(400).json({ error: 'Choose approve, request_changes, publish or unpublish.' });
       return;
     }
     if (parsed.data.decision === 'request_changes' && parsed.data.reason.length < 5) {
@@ -276,16 +277,64 @@ export function createInstituteWorkspaceAdminRouter(): Router {
     if (!exam) return;
     const [from, to] = EXAM_DECISIONS[parsed.data.decision];
     if (exam.lifecycle_status !== from || !isValidExamTransition(from, to)) {
-      response.status(409).json({ error: `This examination is ${exam.lifecycle_status.replace(/_/g, ' ')}; it cannot be ${parsed.data.decision.replace(/_/g, ' ')}d now.`, code: 'INVALID_TRANSITION' });
+      response.status(409).json({ error: `This examination is ${exam.lifecycle_status.replace(/_/g, ' ')}; it cannot be ${parsed.data.decision.replace(/_/g, ' ')}ed now.`, code: 'INVALID_TRANSITION' });
       return;
     }
-    // A-11: the decision and its audit event commit together.
+    // A-11: the decision, public exams sync, and audit event commit together.
     const rows = await withTransaction(async (client) => {
       const result = await client.query(WORKSPACE_ADMIN_SQL.decideExam, [exam.id, from, to, parsed.data.reason, superAdminId(request)]);
-      if (result.rows[0]) {
+      const updated = result.rows[0];
+      if (updated) {
+        if (parsed.data.decision === 'publish') {
+          const cat = String(updated.category ?? 'Other');
+          const publicCat = cat === 'Scholarship' ? 'Scholarship' : cat === 'Admission' ? 'Undergraduate' : cat === 'Recruitment' ? 'Teacher' : 'Professional';
+          const feeRupees = Math.round(Number(updated.fee_paise ?? 0)) / 100;
+          const feeLabel = feeRupees > 0 ? `₹${feeRupees.toLocaleString('en-IN')}` : 'Free / ₹0';
+          await client.query(
+            `INSERT INTO exams
+             (id, code, name, category, target_audience, registration_start, registration_end, exam_date, time_zone, fee, duration, mode, shifts, is_published, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, true, now())
+             ON CONFLICT (code) DO UPDATE SET
+               name = EXCLUDED.name,
+               category = EXCLUDED.category,
+               target_audience = EXCLUDED.target_audience,
+               registration_start = EXCLUDED.registration_start,
+               registration_end = EXCLUDED.registration_end,
+               exam_date = EXCLUDED.exam_date,
+               time_zone = EXCLUDED.time_zone,
+               fee = EXCLUDED.fee,
+               duration = EXCLUDED.duration,
+               mode = EXCLUDED.mode,
+               shifts = EXCLUDED.shifts,
+               is_published = true,
+               updated_at = now()`,
+            [
+              String(updated.id),
+              String(updated.exam_code).toUpperCase(),
+              String(updated.title),
+              publicCat,
+              String(updated.eligibility || 'As per notice').slice(0, 200),
+              updated.app_open_date,
+              updated.app_close_date,
+              updated.exam_date,
+              String(updated.timezone || 'Asia/Kolkata'),
+              feeLabel,
+              `${Number(updated.duration_minutes ?? 120)} minutes`,
+              String(updated.mode || 'Online CBT'),
+              String(updated.sessions_info || updated.exam_time || '10:00 IST').slice(0, 200),
+            ],
+          );
+        } else if (parsed.data.decision === 'unpublish') {
+          await client.query('UPDATE exams SET is_published = false, updated_at = now() WHERE code = $1', [String(updated.exam_code).toUpperCase()]);
+        }
         await recordAuditEvent(client, {
           action: EXAM_DECISION_EVENT[parsed.data.decision], actor: auditActor(request), organizationId: exam.institute_id, resourceId: exam.id,
-          metadata: { exam_code: exam.exam_code, previous_status: from, new_status: to, ...(parsed.data.decision === 'request_changes' ? { reason_text: parsed.data.reason } : {}) },
+          metadata: {
+            exam_code: exam.exam_code,
+            previous_status: from,
+            new_status: to,
+            ...(parsed.data.decision === 'request_changes' || (parsed.data.decision === 'unpublish' && parsed.data.reason) ? { reason_text: parsed.data.reason } : {}),
+          },
         });
       }
       return result.rows;

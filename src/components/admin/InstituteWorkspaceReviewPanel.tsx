@@ -18,11 +18,11 @@ interface Queue { exams: QueueExam[]; results: QueueResultGroup[]; admitCards: Q
 interface ResultRow { id: string; roll_number: string; candidate_name: string; raw_score: string | number; max_score: string | number; percentage: string | number; qualifying_status: string; evaluation_status: string; version: number }
 
 type PendingAction =
-  | { kind: 'exam'; exam: QueueExam; decision: 'approve' | 'request_changes' | 'publish'; reason: string }
+  | { kind: 'exam'; exam: QueueExam; decision: 'approve' | 'request_changes' | 'publish' | 'unpublish'; reason: string }
   | { kind: 'results'; group: QueueResultGroup; decision: 'approve' | 'publish' | 'return'; reviewed?: Array<{ id: string; version: number }> }
   | { kind: 'admit'; group: QueueAdmitGroup; decision: 'release' | 'revoke' };
 
-const EXAM_DECISION_LABEL = { approve: 'Approve', request_changes: 'Request changes', publish: 'Publish' } as const;
+const EXAM_DECISION_LABEL = { approve: 'Approve', request_changes: 'Request changes', publish: 'Publish', unpublish: 'Unpublish' } as const;
 const RESULT_DECISION_LABEL = { approve: 'Approve results', publish: 'Publish results', return: 'Return to institute' } as const;
 const ADMIT_DECISION_LABEL = { release: 'Release admit cards', revoke: 'Revoke released cards' } as const;
 
@@ -32,9 +32,9 @@ const dateOnly = (value: unknown) => (typeof value === 'string' ? value.slice(0,
 /** The confirmation text for each action (publication and release are official and visible). */
 export function describeAction(action: PendingAction): string {
   if (action.kind === 'exam') {
-    return action.decision === 'publish'
-      ? `Publish ${action.exam.exam_code} officially on behalf of ${action.exam.institute_name}?`
-      : `${EXAM_DECISION_LABEL[action.decision]} ${action.exam.exam_code} (${action.exam.institute_name})?`;
+    if (action.decision === 'publish') return `Publish ${action.exam.exam_code} officially on behalf of ${action.exam.institute_name}?`;
+    if (action.decision === 'unpublish') return `Unpublish ${action.exam.exam_code} (${action.exam.institute_name}) and take it offline from public listings?`;
+    return `${EXAM_DECISION_LABEL[action.decision]} ${action.exam.exam_code} (${action.exam.institute_name})?`;
   }
   if (action.kind === 'results') {
     const count = action.decision === 'approve' ? (action.reviewed?.length ?? 0) : action.decision === 'publish' ? action.group.approved : action.group.ready_for_review;
@@ -179,7 +179,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
         { label: 'Admit cards in draft', value: admitCardsAwaitingReview },
         { label: 'Approved results', value: approvedResults },
       ]} />
-      <Card title="Examinations" headingLevel={3} description="Awaiting review, or approved and waiting for publication." padded={false}>
+      <Card title="Examinations" headingLevel={3} description="Awaiting review, approved and waiting for publication, or currently published live." padded={false}>
         {queue.exams.length === 0 ? <EmptyState title="No examinations waiting" /> : (
           <DataTable
             caption="Institute examinations waiting for a decision"
@@ -190,7 +190,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
               { key: 'exam', header: 'Examination', isRowHeader: true, render: (row) => <div><div className="font-semibold">{row.title}</div><div className="text-xs text-slate-500">{row.exam_code} · {row.category} · {row.mode}</div></div> },
               { key: 'institute', header: 'Institute', render: (row) => row.institute_name },
               { key: 'date', header: 'Exam date', render: (row) => dateOnly(row.exam_date) },
-              { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.lifecycle_status === 'approved' ? 'approved' : 'pending'} label={row.lifecycle_status === 'approved' ? 'Approved, not published' : 'Awaiting review'} /> },
+              { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.lifecycle_status === 'published' || row.lifecycle_status === 'approved' ? 'approved' : 'pending'} label={row.lifecycle_status === 'published' ? 'Published (Live)' : row.lifecycle_status === 'approved' ? 'Approved, not published' : 'Awaiting review'} /> },
               { key: 'actions', header: 'Decision', render: (row) => (
                 <div className="flex flex-wrap gap-1">
                   <Button type="button" size="sm" variant="ghost" onClick={() => void viewExam(row)}>View</Button>
@@ -199,6 +199,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
                     <Button type="button" size="sm" variant="secondary" onClick={() => setPending({ kind: 'exam', exam: row, decision: 'request_changes', reason: '' })}>Request changes</Button>
                   </>}
                   {row.lifecycle_status === 'approved' && <Button type="button" size="sm" onClick={() => setPending({ kind: 'exam', exam: row, decision: 'publish', reason: '' })}>Publish</Button>}
+                  {row.lifecycle_status === 'published' && <Button type="button" size="sm" variant="danger" onClick={() => setPending({ kind: 'exam', exam: row, decision: 'unpublish', reason: '' })}>Unpublish</Button>}
                 </div>
               ) },
             ]}

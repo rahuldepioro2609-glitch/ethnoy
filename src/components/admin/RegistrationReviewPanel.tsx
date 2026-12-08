@@ -483,6 +483,24 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
     }
   };
 
+  const handleExamPublishDecision = async (examId: string, examCode: string, decision: 'publish' | 'unpublish') => {
+    if (!selectedId) return;
+    setBusy(true);
+    setBanner(null);
+    try {
+      await apiRequest(`/api/admin/institute-workspace/exams/${encodeURIComponent(examId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ decision }),
+      });
+      setBanner({ kind: 'ok', text: decision === 'publish' ? `${examCode} published live on ELTNOY.` : `${examCode} unpublished and taken offline.` });
+      await loadDetail(selectedId);
+    } catch (err) {
+      setBanner({ kind: 'err', text: err instanceof ApiError ? err.message : 'Failed to update exam publish status.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // =========================================================================
   // LIST VIEW
   // =========================================================================
@@ -1337,6 +1355,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                               <th className="px-3 py-2.5">ELTNOY Status</th>
                               <th className="px-3 py-2.5">Personal Website</th>
                               <th className="px-3 py-2.5">Created</th>
+                              <th className="px-3 py-2.5 text-right">Action</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -1363,6 +1382,29 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                                   </span>
                                 </td>
                                 <td className="px-3 py-2.5 text-[11px] text-slate-500">{fmtDate(ex.createdAt)}</td>
+                                <td className="px-3 py-2.5 text-right">
+                                  {ex.lifecycleStatus === 'published' ? (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleExamPublishDecision(ex.id, ex.examCode, 'unpublish')}
+                                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                                    >
+                                      Unpublish
+                                    </button>
+                                  ) : ex.lifecycleStatus === 'approved' ? (
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => void handleExamPublishDecision(ex.id, ex.examCode, 'publish')}
+                                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                                    >
+                                      Publish Live
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400">—</span>
+                                  )}
+                                </td>
                               </tr>
                             ))}
                           </tbody>

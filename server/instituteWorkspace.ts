@@ -59,7 +59,7 @@ export const EXAM_LIFECYCLE_TRANSITIONS: Readonly<Record<string, readonly string
   pending_approval: ['approved', 'needs_changes', 'cancelled'],
   needs_changes: ['draft', 'pending_approval', 'cancelled'],
   approved: ['published', 'cancelled', 'archived'],
-  published: ['registration_open', 'closed', 'cancelled', 'archived'],
+  published: ['approved', 'registration_open', 'closed', 'cancelled', 'archived'],
   registration_open: ['closed', 'cancelled'],
   closed: ['archived', 'registration_open'],
   cancelled: ['archived'],

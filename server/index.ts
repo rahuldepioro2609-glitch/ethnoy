@@ -1298,13 +1298,43 @@ app.get('/api/surface-hostnames', (request, response) => {
 });
 
 app.get('/api/exams', asyncRoute(async (_request, response) => {
-  const { rows } = await pool.query(
-    `SELECT id, code, name, category, target_audience, registration_start, registration_end,
-            exam_date, time_zone, fee, duration, mode, shifts, is_published
-     FROM exams WHERE is_published = true
-     ORDER BY exam_date ASC LIMIT 100`,
-  );
-  response.json({ exams: rows.map(toExam) });
+  const [portalExams, instituteExams] = await Promise.all([
+    pool.query(
+      `SELECT id, code, name, category, target_audience, registration_start, registration_end,
+              exam_date, time_zone, fee, duration, mode, shifts, is_published
+       FROM exams WHERE is_published = true
+       ORDER BY exam_date ASC LIMIT 100`,
+    ),
+    pool.query(
+      `SELECT e.id, e.exam_code AS code, e.title AS name,
+              CASE e.category
+                WHEN 'Scholarship' THEN 'Scholarship'
+                WHEN 'Admission' THEN 'Undergraduate'
+                WHEN 'Recruitment' THEN 'Teacher'
+                ELSE 'Professional'
+              END AS category,
+              COALESCE(NULLIF(e.eligibility, ''), 'As per notice') AS target_audience,
+              e.app_open_date AS registration_start,
+              e.app_close_date AS registration_end,
+              e.exam_date,
+              COALESCE(NULLIF(e.timezone, ''), 'Asia/Kolkata') AS time_zone,
+              CASE WHEN COALESCE(e.fee_paise, 0) > 0 THEN '₹' || round(e.fee_paise / 100.0)::text ELSE 'Free / ₹0' END AS fee,
+              COALESCE(e.duration_minutes, 120)::text || ' minutes' AS duration,
+              e.mode,
+              COALESCE(NULLIF(e.sessions_info, ''), NULLIF(e.exam_time, ''), '10:00 IST') AS shifts,
+              true AS is_published
+         FROM institute_exams e
+         JOIN users u ON u.id = e.institute_id AND u.account_status = 'approved'
+        WHERE e.lifecycle_status IN ('published', 'registration_open')
+        ORDER BY e.exam_date ASC LIMIT 100`,
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+  ]);
+  const seenCodes = new Set(portalExams.rows.map((r) => String(r.code).toUpperCase()));
+  const merged = [
+    ...portalExams.rows.map(toExam),
+    ...instituteExams.rows.filter((r) => !seenCodes.has(String(r.code).toUpperCase())).map(toExam),
+  ];
+  response.json({ exams: merged });
 }));
 
 app.get('/api/admin/exams', requireAuth, requireRoles('official'), asyncRoute(async (_request, response) => {
