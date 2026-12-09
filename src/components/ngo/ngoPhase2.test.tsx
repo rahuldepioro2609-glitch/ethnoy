@@ -103,9 +103,16 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'free-education',
     'scholarship',
     'become-member',
+    'become-partner',
+    'apply-partnership',
+    'institutional-collaboration',
     'volunteer',
+    'apply-volunteer',
+    'internship',
     'apply-job',
     'donate',
+    'downloads',
+    'policies',
     'gallery',
     'notices',
     'contact',
@@ -152,9 +159,9 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     );
     assert.ok(html.length > 100, `Expected non-empty HTML for page ${page}`);
     if (page === 'donate') {
-      assert.match(html, /Step 1 · Choose Donation Amount &amp; Details/);
-      assert.match(html, /Enter Donation Amount \(₹\)/);
-      assert.match(html, /Enter Amount &amp; Name to Proceed/);
+      assert.match(html, /Donation Form/);
+      assert.match(html, /80G Receipt Available/);
+      assert.match(html, /Proceed to Donate/);
     }
   }
 });

@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Award,
   BarChart3,
+  Bell,
   BookOpen,
   Brain,
   Briefcase,
@@ -61,6 +62,11 @@ import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscri
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { NgoPartnershipForm } from './NgoPartnershipForm';
 import { NgoVolunteerPortal } from '../ngo/NgoVolunteerPortal';
+import { NgoInstitutionalCollaborationForm } from './NgoInstitutionalCollaborationForm';
+import { NgoDonationForm } from './NgoDonationForm';
+import { NgoInternshipPage } from './NgoInternshipPage';
+import { NgoDownloadCenter } from './NgoDownloadCenter';
+import { NgoPoliciesPage } from './NgoPoliciesPage';
 
 export type NgoPageId =
   | 'home'
@@ -88,10 +94,14 @@ export type NgoPageId =
   | 'become-member'
   | 'become-partner'
   | 'apply-partnership'
+  | 'institutional-collaboration'
   | 'volunteer'
   | 'apply-volunteer'
+  | 'internship'
   | 'apply-job'
   | 'donate'
+  | 'downloads'
+  | 'policies'
   | 'gallery'
   | 'notices'
   | 'contact'
@@ -5190,19 +5200,19 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </aside>
           </div>
 
-          {/* 3 Bottom Action Buttons: All active & open Apply for Partnership form */}
+          {/* 3 Bottom Action Buttons */}
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
             {[
-              { label: 'Apply for Partnership', icon: HeartHandshake, cls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
-              { label: 'CSR Partnership Request', icon: Users, cls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
-              { label: 'Institutional Collaboration', icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
+              { label: 'Apply for Partnership', target: 'apply-partnership' as NgoPageId, icon: HeartHandshake, cls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
+              { label: 'CSR Partnership Request', target: 'apply-partnership' as NgoPageId, icon: Users, cls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
+              { label: 'Institutional Collaboration', target: 'institutional-collaboration' as NgoPageId, icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
             ].map((btn) => {
               const BIcon = btn.icon;
               return (
                 <button
                   key={btn.label}
                   type="button"
-                  onClick={() => onNavigatePage('apply-partnership')}
+                  onClick={() => onNavigatePage(btn.target)}
                   className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-3 text-sm font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105 ${btn.cls}`}
                 >
                   <BIcon className="h-4 w-4 shrink-0" />
@@ -5249,6 +5259,49 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
         onBack={() => onNavigatePage('volunteer')}
+      />
+    );
+  }
+
+  if (page === 'institutional-collaboration') {
+    return (
+      <NgoInstitutionalCollaborationForm
+        siteSlug={siteSlug || 'growindia'}
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        upiId={activeUpiId}
+        upiPayeeName={activeUpiPayee}
+        onBack={() => onNavigatePage('become-partner')}
+      />
+    );
+  }
+
+  if (page === 'internship') {
+    return (
+      <NgoInternshipPage
+        siteSlug={siteSlug || 'growindia'}
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+      />
+    );
+  }
+
+  if (page === 'downloads') {
+    return (
+      <NgoDownloadCenter
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        onNavigatePage={onNavigatePage}
+      />
+    );
+  }
+
+  if (page === 'policies') {
+    return (
+      <NgoPoliciesPage
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        onBack={() => onNavigatePage('downloads')}
       />
     );
   }
@@ -5548,485 +5601,258 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   }
 
   // =========================================================================
-  // APPLY FOR JOB
+  // APPLY FOR JOB / RECRUITMENT (Auto-Connects to Current Job Form if Available)
   // =========================================================================
   if (page === 'apply-job') {
-    const recruitmentExams = data.examinations.filter((e) => e.section === 'recruitment');
-    const recruitmentListings = data.listings.filter((l) => l.type === 'teacher_recruitment');
+    const nowMs = Date.now();
+    const activeRecruitmentExams = data.examinations.filter((e) => {
+      if (e.section !== 'recruitment') return false;
+      if (!e.applicationCloses) return true;
+      const closesMs = new Date(e.applicationCloses).getTime();
+      return Number.isNaN(closesMs) || closesMs >= nowMs;
+    });
+    const activeRecruitmentListings = data.listings.filter((l) => l.type === 'teacher_recruitment');
+    const hasActiveJobForm = activeRecruitmentExams.length > 0 || activeRecruitmentListings.length > 0;
+    const primaryExam = activeRecruitmentExams[0];
+    const primaryListing = activeRecruitmentListings[0];
+    const logoSrc = data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg';
+
+    const handlePrimaryJobApply = () => {
+      if (!hasActiveJobForm) return;
+      if (primaryExam) {
+        if (onOpenDirectApply) {
+          onOpenDirectApply({
+            kind: 'exam',
+            examCode: primaryExam.code,
+            title: primaryExam.title,
+            category: primaryExam.category,
+            mode: primaryExam.mode,
+            feeRupees: primaryExam.feeRupees,
+          });
+          return;
+        }
+        window.open(applyJobHref, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      if (primaryListing) {
+        if (!primaryListing.applyUrl && onOpenDirectApply) {
+          onOpenDirectApply({
+            kind: 'program',
+            programType: 'job',
+            title: primaryListing.title,
+            formId: primaryListing.id,
+          });
+          return;
+        }
+        window.open(primaryListing.applyUrl || applyJobHref, '_blank', 'noopener,noreferrer');
+      }
+    };
+
+    const recruitmentBenefits = [
+      { title: 'Meaningful Social Impact', desc: 'Work directly on education, health, and rural upliftment programs.', cls: 'border-sky-200 bg-sky-50/70', iconCls: 'bg-[#1D4ED8] text-white' },
+      { title: 'Career Growth & Training', desc: 'Regular skill workshops, leadership mentoring, and field exposure.', cls: 'border-emerald-200 bg-emerald-50/70', iconCls: 'bg-[#087A35] text-white' },
+      { title: 'Transparent Selection', desc: 'Fair, merit-based recruitment with clear eligibility and timelines.', cls: 'border-amber-200 bg-amber-50/70', iconCls: 'bg-[#EA580C] text-white' },
+      { title: 'National Network', desc: 'Collaborate with educators, doctors, coordinators, and CSR teams.', cls: 'border-purple-200 bg-purple-50/70', iconCls: 'bg-[#7C3AED] text-white' },
+    ];
+
+    const jobRoles = [
+      'Field Coordinator & Block Officer',
+      'Teaching & Education Facilitator',
+      'Skill Development Trainer',
+      'Health & Medical Camp Coordinator',
+      'Data Entry & Digital Operations',
+      'Project & CSR Management',
+    ];
+
     return (
-      <div className="space-y-5">
-        <PageHeroBanner
-          icon={<Briefcase className="h-7 w-7" />}
-          title="Apply for"
-          highlight="Job & Recruitment"
-          subtitle="Explore educator, coordinator, and skill-based career openings published by our organization."
-          badgeText="Direct Student Portal Application"
-        />
-        <div className="grid gap-4 md:grid-cols-2">
-          {recruitmentExams.map((e) => (
-            <article key={e.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <p className="text-xs font-bold text-[#0284C7]">{e.code} · {e.mode}</p>
-              <h2 className="mt-1 text-base font-black text-[#1E1B4B]">{e.title}</h2>
-              <p className="mt-1 text-xs text-slate-500">Closes: {dateText(e.applicationCloses)}</p>
-              {onOpenDirectApply ? (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-200 bg-gradient-to-br from-[#F0FDF4] via-white to-[#EFF6FF] p-5 shadow-md sm:p-8">
+          <div className="flex flex-col items-center text-center">
+            <div className="flex items-center gap-3">
+              <img src={logoSrc} alt={name} className="h-12 w-12 rounded-xl border border-emerald-100 bg-white object-contain p-1 shadow-xs" />
+              <div className="text-left">
+                <p className="text-lg font-black leading-tight text-[#0B2545]">Grow India</p>
+                <p className="text-[11px] font-bold text-[#087A35]">Education and Social Welfare Foundation</p>
+              </div>
+            </div>
+            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-6 py-2 text-lg font-black text-white shadow-md sm:text-2xl">
+              <Briefcase className="h-5 w-5 text-[#FACC15]" />
+              <span>Job &amp; Recruitment Portal</span>
+            </div>
+            <p className="mt-2 max-w-2xl text-xs font-semibold text-slate-600 sm:text-sm">
+              Join our mission-driven team across education, community welfare, healthcare, and skill development initiatives.
+            </p>
+
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+              {hasActiveJobForm ? (
                 <button
                   type="button"
-                  onClick={() => onOpenDirectApply({ kind: 'exam', examCode: e.code, title: e.title, category: e.category, mode: e.mode, feeRupees: e.feeRupees })}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]"
+                  onClick={handlePrimaryJobApply}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
                 >
-                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                  <Briefcase className="h-4 w-4" />
+                  <span>Apply Now ({activeRecruitmentExams.length + activeRecruitmentListings.length} Active)</span>
+                  <ArrowRight className="h-4 w-4" />
                 </button>
               ) : (
-                <a href={applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
-                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </article>
-          ))}
-          {recruitmentListings.map((l) => (
-            <article key={l.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <h2 className="text-base font-black text-[#1E1B4B]">{l.title}</h2>
-              <p className="mt-1 text-xs text-slate-600">{l.description}</p>
-              {l.eligibility && <p className="mt-1 text-xs text-slate-500"><strong>Eligibility:</strong> {l.eligibility}</p>}
-              {!l.applyUrl && onOpenDirectApply ? (
                 <button
                   type="button"
-                  onClick={() => onOpenDirectApply({ kind: 'program', programType: 'job', title: l.title, formId: l.id })}
-                  className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]"
+                  disabled
+                  aria-disabled="true"
+                  className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-slate-300 bg-slate-100 px-7 py-3 text-sm font-black text-slate-500"
                 >
-                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                  <Briefcase className="h-4 w-4" />
+                  <span>Apply Now — Currently Closed</span>
                 </button>
-              ) : (
-                <a href={l.applyUrl || applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[#0284C7] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0369A1]">
-                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
-                </a>
               )}
-            </article>
-          ))}
-        </div>
-        <FourStepStrip
-          title="Submit a General Job Application"
-          steps={[
-            { num: '01', label: 'Fill Email & Mobile', icon: <UserPlus className="h-5 w-5" /> },
-            { num: '02', label: 'Add Qualification', icon: <Upload className="h-5 w-5" /> },
-            { num: '03', label: 'Submit Job Form', icon: <Briefcase className="h-5 w-5" /> },
-            { num: '04', label: 'Get Confirmation ID', icon: <CheckCircle2 className="h-5 w-5" /> },
-          ]}
-          ctaLabel="Apply for Job Now"
-          ctaHref={applyJobHref}
-          ctaTargetProps={applyTargetProps}
-          onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'job', title: 'Job & Recruitment Application' }) : undefined}
-        />
+              <button
+                type="button"
+                onClick={() => onNavigatePage('notices')}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#1D4ED8]/30 bg-white px-5 py-3 text-xs font-extrabold text-[#1D4ED8] shadow-xs transition hover:bg-blue-50"
+              >
+                <Bell className="h-4 w-4" />
+                <span>Check Recruitment Notices</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Highlights Grid */}
+          <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {recruitmentBenefits.map((b) => (
+              <div key={b.title} className={`rounded-2xl border p-4 shadow-xs ${b.cls}`}>
+                <div className={`inline-flex h-9 w-9 items-center justify-center rounded-xl shadow-xs ${b.iconCls}`}>
+                  <CheckCircle2 className="h-4 w-4" />
+                </div>
+                <h3 className="mt-2.5 text-sm font-black text-[#0B2545]">{b.title}</h3>
+                <p className="mt-1 text-xs font-medium text-slate-600">{b.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Current Active Job Openings */}
+        <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-black text-[#0B2545] sm:text-lg">Current Job Openings</h2>
+              <p className="text-xs font-medium text-slate-500">
+                {hasActiveJobForm
+                  ? 'Active recruitment forms are live. Click Apply Now on any open position below.'
+                  : 'No active job form is currently open. Apply Now automatically reconnects as soon as a new vacancy is published.'}
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold ${
+                hasActiveJobForm ? 'bg-emerald-100 text-[#087A35]' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${hasActiveJobForm ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+              {hasActiveJobForm ? `${activeRecruitmentExams.length + activeRecruitmentListings.length} Live Vacancy` : 'Form Auto-Disconnected'}
+            </span>
+          </div>
+
+          {hasActiveJobForm ? (
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {activeRecruitmentExams.map((e) => (
+                <article key={e.id} className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/50 to-white p-5 shadow-xs">
+                  <p className="text-xs font-extrabold text-[#0284C7]">{e.code} · {e.mode}</p>
+                  <h3 className="mt-1 text-base font-black text-[#0B2545]">{e.title}</h3>
+                  <p className="mt-1 text-xs text-slate-500">Closes: {dateText(e.applicationCloses)}</p>
+                  {onOpenDirectApply ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDirectApply({ kind: 'exam', examCode: e.code, title: e.title, category: e.category, mode: e.mode, feeRupees: e.feeRupees })}
+                      className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105"
+                    >
+                      Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <a href={applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105">
+                      Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </article>
+              ))}
+              {activeRecruitmentListings.map((l) => (
+                <article key={l.id} className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50/50 to-white p-5 shadow-xs">
+                  <h3 className="mt-1 text-base font-black text-[#0B2545]">{l.title}</h3>
+                  <p className="mt-1 text-xs text-slate-600">{l.description}</p>
+                  {l.eligibility && <p className="mt-1 text-xs text-slate-500"><strong>Eligibility:</strong> {l.eligibility}</p>}
+                  {!l.applyUrl && onOpenDirectApply ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDirectApply({ kind: 'program', programType: 'job', title: l.title, formId: l.id })}
+                      className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105"
+                    >
+                      Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <a href={l.applyUrl || applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105">
+                      Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
+              <Briefcase className="mx-auto h-8 w-8 text-slate-400" />
+              <p className="mt-2 text-sm font-black text-slate-700">No Active Recruitment Openings Right Now</p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+                The Apply Now button is automatically disconnected while no job form is active. Check our Notice Board regularly for upcoming vacancies.
+              </p>
+            </div>
+          )}
+        </section>
+
+        {/* Typical Roles & Selection Process */}
+        <section className="grid gap-4 md:grid-cols-2">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h3 className="text-sm font-black text-[#0B2545]">Key Recruitment Departments</h3>
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {jobRoles.map((role) => (
+                <li key={role} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#087A35]" />
+                  <span>{role}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h3 className="text-sm font-black text-[#0B2545]">Selection Process</h3>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              {[
+                { num: '01', label: 'Online Application' },
+                { num: '02', label: 'Document Screening' },
+                { num: '03', label: 'Written / Interview' },
+                { num: '04', label: 'Final Joining Letter' },
+              ].map((s) => (
+                <div key={s.num} className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
+                  <span className="text-[11px] font-black text-[#087A35]">STEP {s.num}</span>
+                  <p className="mt-0.5 text-xs font-extrabold text-[#0B2545]">{s.label}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
       </div>
     );
   }
 
   // =========================================================================
-  // DONATE NOW (UDGI-Inspired 2-Column Institutional Donate Page -> ELTNOY UPI QR -> Wallet Credit)
+  // DONATE NOW (Grow India Institutional Donation Form -> ELTNOY UPI QR -> Wallet Credit)
   // =========================================================================
   if (page === 'donate') {
-    const presetAmounts = [100, 250, 500, 1000, 2500, 5000];
-    const currentStep = donateReceipt ? 3 : donateStep;
-    const payableLabel = donationAmountPaise > 0 ? formatInrFromPaise(donationAmountPaise) : '';
     return (
-      <div className="space-y-6">
-        <PageHeroBanner
-          icon={<Heart className="h-7 w-7" />}
-          title="Support Our Mission —"
-          highlight="Donate Now"
-          subtitle={`Contribute to ${name} via ELTNOY UPI QR Payment Gateway. Your donation is credited to the organization wallet after Super Admin UPI verification.`}
-          badgeText="Verified Wallet Credit · UPI QR"
-        />
-
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Column (8 cols): 3-Step Donation Flow */}
-          <div className="space-y-5 lg:col-span-8">
-            {/* Connected 3-Step Progress Bar */}
-            <div className="flex items-center justify-between rounded-2xl border border-[#E4E1EF] bg-white px-5 py-3 text-xs shadow-2xs">
-              <div className="flex items-center gap-2">
-                <span
-                  className="grid h-6 w-6 place-items-center rounded-full text-[11px] font-black text-white"
-                  style={{ backgroundColor: currentStep >= 1 ? 'var(--ngo-primary, #351078)' : '#CBD5E1' }}
-                >1</span>
-                <span className={currentStep >= 1 ? 'font-extrabold text-[#201A3B]' : 'font-semibold text-slate-400'}>Amount &amp; Details</span>
-              </div>
-              <span className="mx-3 h-px flex-1 bg-[#E4E1EF]" aria-hidden="true" />
-              <div className="flex items-center gap-2">
-                <span
-                  className="grid h-6 w-6 place-items-center rounded-full text-[11px] font-black text-white"
-                  style={{ backgroundColor: currentStep >= 2 ? 'var(--ngo-accent, #15945B)' : '#CBD5E1' }}
-                >2</span>
-                <span className={currentStep >= 2 ? 'font-extrabold text-[#201A3B]' : 'font-semibold text-slate-400'}>UPI QR Payment</span>
-              </div>
-              <span className="mx-3 h-px flex-1 bg-[#E4E1EF]" aria-hidden="true" />
-              <div className="flex items-center gap-2">
-                <span
-                  className="grid h-6 w-6 place-items-center rounded-full text-[11px] font-black text-white"
-                  style={{ backgroundColor: currentStep >= 3 ? 'var(--ngo-accent, #15945B)' : '#CBD5E1' }}
-                >3</span>
-                <span className={currentStep >= 3 ? 'font-extrabold text-[#201A3B]' : 'font-semibold text-slate-400'}>Receipt</span>
-              </div>
-            </div>
-
-            {donateReceipt ? (
-              <div className="space-y-4 rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm">
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                  <CheckCircle2 className="h-8 w-8" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-black text-[#14532D]">
-                    {donateReceipt.verified ? 'Donation Payment Verified!' : 'Donation Submitted for Verification!'}
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-600">
-                    {donateReceipt.verified
-                      ? <>Thank you! Your Razorpay donation payment has been cryptographically verified for <strong>{donateReceipt.instituteName || name}</strong>.</>
-                      : <>Your UPI UTR has been recorded. Once verified by ELTNOY Super Admin, the exact amount will be credited to <strong>{donateReceipt.instituteName || name}</strong>&apos;s wallet.</>}
-                  </p>
-                </div>
-                <dl className="mx-auto max-w-md divide-y divide-slate-100 rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] p-4 text-left text-xs">
-                  <div className="flex justify-between py-2">
-                    <dt className="text-slate-500">Donation Reference</dt>
-                    <dd className="font-mono font-extrabold" style={{ color: 'var(--ngo-primary, #351078)' }}>{donateReceipt.referenceNumber}</dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-slate-500">Donor Name</dt>
-                    <dd className="font-bold text-slate-900">{donateReceipt.donorName}</dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-slate-500">Cause / Purpose</dt>
-                    <dd className="font-bold text-slate-900">{donateReceipt.purpose}</dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-slate-500">UPI UTR / Transaction ID</dt>
-                    <dd className="font-mono font-bold text-slate-800">{donateReceipt.utrNumber}</dd>
-                  </div>
-                  <div className="flex justify-between py-2">
-                    <dt className="text-slate-500">Amount (Pending Verification)</dt>
-                    <dd className="font-mono text-sm font-black" style={{ color: 'var(--ngo-accent, #15945B)' }}>{formatInrFromPaise(donateReceipt.amountPaise)}</dd>
-                  </div>
-                </dl>
-                <div className="flex flex-wrap justify-center gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDonateReceipt(null);
-                      setDonateStep(1);
-                      setDonateForm((prev) => ({ ...prev, amountInr: '', utrNumber: '' }));
-                    }}
-                    style={{ backgroundColor: 'var(--ngo-accent, #15945B)' }}
-                    className="rounded-full px-5 py-2.5 text-xs font-extrabold text-white hover:brightness-110"
-                  >
-                    Make Another Donation
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigatePage('home')}
-                    className="rounded-full border border-[#E4E1EF] bg-white px-5 py-2.5 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
-                  >
-                    Back to Home
-                  </button>
-                </div>
-              </div>
-            ) : donateStep === 1 ? (
-              <form onSubmit={handleDonateProceed} className="space-y-4 rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-xs">
-                <span
-                  className="inline-flex items-center gap-1.5 rounded-full px-4 py-1 text-xs font-extrabold text-white"
-                  style={{ backgroundColor: 'var(--ngo-primary, #351078)' }}
-                >
-                  <Heart className="h-3.5 w-3.5 text-emerald-300" /> Step 1 · Choose Donation Amount &amp; Details
-                </span>
-
-                {donateError && (
-                  <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
-                    {donateError}
-                  </div>
-                )}
-
-                <div>
-                  <p className="text-xs font-bold text-slate-700">Quick Select Amount (₹)</p>
-                  <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-6">
-                    {presetAmounts.map((amt) => {
-                      const active = donateForm.amountInr.trim() !== '' && Number(donateForm.amountInr) === amt;
-                      return (
-                        <button
-                          key={amt}
-                          type="button"
-                          onClick={() => {
-                            setDonateError(null);
-                            setDonateForm((f) => ({ ...f, amountInr: String(amt) }));
-                          }}
-                          style={active ? { borderColor: 'var(--ngo-accent, #15945B)', backgroundColor: 'rgba(21, 148, 91, 0.08)', color: 'var(--ngo-accent, #15945B)' } : undefined}
-                          className={active
-                            ? 'rounded-xl border-2 py-2 text-sm font-black'
-                            : 'rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] py-2 text-sm font-bold text-slate-700 hover:border-slate-300'}
-                        >
-                          ₹{amt.toLocaleString('en-IN')}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-bold text-slate-700">
-                    Enter Donation Amount (₹) *
-                    <input
-                      required
-                      type="number"
-                      min={10}
-                      max={500000}
-                      step={1}
-                      value={donateForm.amountInr}
-                      onChange={(e) => {
-                        setDonateError(null);
-                        setDonateForm((f) => ({ ...f, amountInr: e.target.value }));
-                      }}
-                      placeholder="Enter any amount (min ₹10)"
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm font-bold"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-700">
-                    Donation Cause / Purpose
-                    <select
-                      value={donateForm.purpose}
-                      onChange={(e) => setDonateForm((f) => ({ ...f, purpose: e.target.value }))}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
-                    >
-                      <option value="Education for All">Education for All</option>
-                      <option value="Scholarship Fund">Scholarship Fund</option>
-                      <option value="Child Welfare">Child Welfare</option>
-                      <option value="Women Empowerment">Women Empowerment</option>
-                      <option value="Rural Development">Rural Development</option>
-                      <option value="General Donation">General Donation</option>
-                    </select>
-                  </label>
-                </div>
-
-                <label className="block text-xs font-bold text-slate-700">
-                  Donor Full Name *
-                  <input
-                    required
-                    minLength={2}
-                    maxLength={160}
-                    value={donateForm.donorName}
-                    onChange={(e) => {
-                      setDonateError(null);
-                      setDonateForm((f) => ({ ...f, donorName: e.target.value }));
-                    }}
-                    placeholder="Enter your full name"
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                  />
-                </label>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs font-bold text-slate-700">
-                    Mobile Number (Optional)
-                    <input
-                      type="tel"
-                      value={donateForm.mobile}
-                      onChange={(e) => setDonateForm((f) => ({ ...f, mobile: e.target.value }))}
-                      placeholder="10-digit mobile number"
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                    />
-                  </label>
-                  <label className="text-xs font-bold text-slate-700">
-                    Email Address (Optional)
-                    <input
-                      type="email"
-                      value={donateForm.email}
-                      onChange={(e) => setDonateForm((f) => ({ ...f, email: e.target.value }))}
-                      placeholder="you@example.com"
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
-                  <Wallet className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-accent, #15945B)' }} />
-                  <p>
-                    <strong>Verified Wallet Credit:</strong> After UPI payment verification by ELTNOY Super Admin, your donation amount is credited directly into{' '}
-                    <strong>{name}</strong>&apos;s ELTNOY wallet ledger.
-                  </p>
-                </div>
-
-                <div className="space-y-2.5">
-                  <button
-                    type="submit"
-                    disabled={donationAmountPaise < 1000 || donateForm.donorName.trim().length < 2}
-                    style={{ background: 'linear-gradient(90deg, var(--ngo-primary, #351078), var(--ngo-secondary, #5126A5), var(--ngo-accent, #15945B))' }}
-                    className="flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-50"
-                  >
-                    <span>{payableLabel ? `Proceed to Pay ${payableLabel}` : 'Enter Amount & Name to Proceed'}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-
-                  {razorpayConfig?.enabled && (
-                    <button
-                      type="button"
-                      disabled={razorpayBusy || donationAmountPaise < 1000 || donateForm.donorName.trim().length < 2}
-                      onClick={() => void handleRazorpayDonate()}
-                      className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FF8A00] px-6 py-3 text-sm font-black text-white shadow-md transition hover:bg-[#EA7600] disabled:opacity-50"
-                    >
-                      <CreditCard className="h-4 w-4" />
-                      <span>{razorpayBusy ? 'Opening Razorpay Checkout…' : payableLabel ? `Pay ${payableLabel} Instantly via Razorpay` : 'Pay Online via Razorpay (UPI / Cards / NetBanking)'}</span>
-                    </button>
-                  )}
-                </div>
-              </form>
-            ) : (
-              <form onSubmit={(e) => void handleDonateSubmit(e)} className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 shadow-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-1 text-xs font-extrabold text-white"
-                    style={{ backgroundColor: 'var(--ngo-accent, #15945B)' }}
-                  >
-                    <QrCode className="h-3.5 w-3.5" /> Step 2 · Pay Exact Amount via ELTNOY UPI QR Gateway
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDonateError(null);
-                      setDonateStep(1);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" /> Change Amount
-                  </button>
-                </div>
-
-                {donateError && (
-                  <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-800">
-                    {donateError}
-                  </div>
-                )}
-
-                {/* Locked Summary of Entered Donation */}
-                <div className="grid grid-cols-1 gap-2 rounded-xl border border-emerald-200 bg-white p-3.5 text-xs sm:grid-cols-3">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase text-slate-500">Donor Name</p>
-                    <p className="font-extrabold text-[#201A3B]">{donateForm.donorName}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase text-slate-500">Purpose</p>
-                    <p className="font-bold text-slate-700">{donateForm.purpose}</p>
-                  </div>
-                  <div className="sm:text-right">
-                    <p className="text-[10px] font-bold uppercase text-slate-500">Exact Payable Amount</p>
-                    <p className="font-mono text-lg font-black" style={{ color: 'var(--ngo-accent, #15945B)' }}>{payableLabel}</p>
-                  </div>
-                </div>
-
-                <div className="flex flex-col items-center gap-4 rounded-xl border border-[#E4E1EF] bg-white p-4 sm:flex-row">
-                  <div
-                    className="h-44 w-44 shrink-0 rounded-xl border border-[#E4E1EF] bg-white p-2 shadow-2xs"
-                    dangerouslySetInnerHTML={{ __html: donateQrSvg }}
-                  />
-
-                  <div className="w-full flex-1 space-y-2 text-xs text-slate-700">
-                    <p className="text-base font-black text-[#201A3B]">
-                      Scan &amp; Pay {payableLabel}
-                    </p>
-                    <p className="text-slate-600">
-                      This QR code is locked for your exact donation of <strong>{payableLabel}</strong>. Scan with PhonePe, Google Pay, Paytm, or BHIM.
-                    </p>
-                    <div className="rounded-lg border border-[#E4E1EF] bg-[#F7F8FC] px-3 py-2">
-                      <p className="text-[10px] font-bold uppercase text-slate-500">Official UPI ID</p>
-                      <p className="font-mono text-xs font-extrabold" style={{ color: 'var(--ngo-primary, #351078)' }}>{activeUpiId}</p>
-                      <p className="text-[11px] text-slate-500">Payee: {activeUpiPayee}</p>
-                    </div>
-                    {donateUpiUri && (
-                      <a
-                        href={donateUpiUri}
-                        style={{ backgroundColor: 'var(--ngo-primary, #351078)' }}
-                        className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-extrabold text-white hover:brightness-110"
-                      >
-                        <Smartphone className="h-3.5 w-3.5" /> Open UPI App &amp; Pay {payableLabel}
-                      </a>
-                    )}
-                  </div>
-                </div>
-
-                <label className="block text-xs font-bold text-slate-800">
-                  UPI Transaction ID / 12-Digit UTR *
-                  <input
-                    required
-                    type="text"
-                    minLength={6}
-                    maxLength={40}
-                    value={donateForm.utrNumber}
-                    onChange={(e) => setDonateForm((f) => ({ ...f, utrNumber: e.target.value.toUpperCase() }))}
-                    placeholder="Enter 12-digit UPI UTR after completing payment"
-                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm uppercase focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
-                  />
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={donateBusy}
-                  style={{ backgroundColor: 'var(--ngo-accent, #15945B)' }}
-                  className="flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {donateBusy ? 'Submitting Donation…' : `Submit ${payableLabel} Payment for Verification`}
-                </button>
-              </form>
-            )}
-          </div>
-
-          {/* Right Column (4 cols): UDGI-Style Transparency & Impact Sidebar */}
-          <aside className="space-y-4 lg:col-span-4">
-            <div className="rounded-2xl border border-[#E4E1EF] bg-white p-5 shadow-xs">
-              <h2 className="flex items-center gap-2 text-sm font-black text-[#201A3B]">
-                <ShieldCheck className="h-4 w-4" style={{ color: 'var(--ngo-accent, #15945B)' }} /> Why Donate Through {name}?
-              </h2>
-              <ul className="mt-3 space-y-2.5 text-xs text-slate-600">
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-accent, #15945B)' }} />
-                  <span><strong>100% Trackable UPI Ledger:</strong> Every UTR is verified and credited directly to the organization&apos;s wallet.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-accent, #15945B)' }} />
-                  <span><strong>Direct Student &amp; Grassroots Impact:</strong> Funds go toward scholarships, free education, and community drives.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-accent, #15945B)' }} />
-                  <span><strong>Official Reference Receipt:</strong> Instant donation reference generated on submission.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="rounded-2xl border border-[#E4E1EF] bg-white p-5 shadow-xs">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider" style={{ color: 'var(--ngo-primary, #351078)' }}>
-                How Your Contribution Helps
-              </h3>
-              <div className="mt-3 space-y-2 text-xs">
-                {[
-                  ['₹500', 'Notebooks & study kit for 1 student'],
-                  ['₹1,000', '1 month of free tuition & digital classes'],
-                  ['₹2,500', 'Sponsors a deserving scholarship candidate'],
-                  ['₹5,000', 'Supports community skill & health camp'],
-                ].map(([amt, desc]) => (
-                  <div key={amt} className="flex items-center justify-between gap-2 rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] px-3 py-2">
-                    <span className="font-mono font-black" style={{ color: 'var(--ngo-primary, #351078)' }}>{amt}</span>
-                    <span className="text-right text-slate-600">{desc}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {(contactPhone || contactEmail) && (
-              <div className="rounded-2xl border border-[#E4E1EF] bg-white p-5 text-xs shadow-xs">
-                <h3 className="font-extrabold text-[#201A3B]">Donor Support Helpdesk</h3>
-                <p className="mt-1 text-slate-500">Need help with your donation receipt or UTR verification?</p>
-                <div className="mt-3 space-y-1.5 font-semibold text-slate-700">
-                  {contactPhone && <p className="flex items-center gap-2"><Phone className="h-3.5 w-3.5" style={{ color: 'var(--ngo-primary, #351078)' }} /> {contactPhone}</p>}
-                  {contactEmail && <p className="flex items-center gap-2"><Mail className="h-3.5 w-3.5" style={{ color: 'var(--ngo-primary, #351078)' }} /> {contactEmail}</p>}
-                </div>
-              </div>
-            )}
-          </aside>
-        </div>
-      </div>
+      <NgoDonationForm
+        siteSlug={siteSlug || 'growindia'}
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        upiId={activeUpiId}
+        upiPayeeName={activeUpiPayee}
+        initialDonateAmount={initialDonateAmount}
+        onContactClick={() => onNavigatePage('contact')}
+      />
     );
   }
 

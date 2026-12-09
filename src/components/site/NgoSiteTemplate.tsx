@@ -455,17 +455,16 @@ export const NgoSiteTemplate: React.FC<{
         { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'volunteer' },
         { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'become-partner' },
         { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
-        { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'volunteer' },
+        { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'internship' },
         { label: 'Recruitment', icon: Search, iconColor: 'text-[#D97706]', page: 'apply-job' },
-        { label: 'Support a Child', icon: UserPlus, iconColor: 'text-[#EA580C]', page: 'donate', presetDonate: '2500' },
       ],
     },
     {
       id: 'resources',
       label: language === 'hi' ? 'संसाधन' : 'Resources',
-      page: 'notices',
+      page: 'downloads',
       subTabs: [
-        { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'notices' },
+        { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'downloads' },
         { label: 'Certificate', icon: Award, iconColor: 'text-[#1E3A8A]', page: 'terms' },
         { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
         { label: 'Appointment Letter', icon: FileText, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
@@ -1062,7 +1061,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'volunteer' || activePage === 'apply-volunteer'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (
