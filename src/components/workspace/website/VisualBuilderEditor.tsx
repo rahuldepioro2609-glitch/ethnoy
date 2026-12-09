@@ -4,7 +4,7 @@
 // Events, News/Blog, Hospital Doctors, Contact & Newsletter) with Media Library image selection.
 import React, { useEffect, useState } from 'react';
 import {
-  CheckCircle2, Image as ImageIcon, Palette, Plus, Send, Table2, Trash2,
+  ArrowDown, ArrowUp, CheckCircle2, Globe, Image as ImageIcon, Palette, Plus, Send, Table2, Trash2, Upload,
 } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
@@ -51,8 +51,9 @@ const MediaPicker: React.FC<{
   label: string;
   value: string;
   media: MediaAssetItem[];
+  mediaUrl: (id: string) => string;
   onChange: (id: string) => void;
-}> = ({ label, value, media, onChange }) => {
+}> = ({ label, value, media, mediaUrl, onChange }) => {
   const images = media.filter((m) => m.kind !== 'video');
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
@@ -67,7 +68,7 @@ const MediaPicker: React.FC<{
         )}
       </div>
       {images.length === 0 ? (
-        <p className="mt-1.5 text-[11px] text-slate-500">Upload photos in the <strong>Photos</strong> tab first, then pick any image here.</p>
+        <p className="mt-1.5 text-[11px] text-slate-500">Upload photos in the <strong>Photos</strong> tab or via <strong>Upload Photo</strong>, then pick any image here.</p>
       ) : (
         <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
           {images.map((m) => {
@@ -79,7 +80,7 @@ const MediaPicker: React.FC<{
                 onClick={() => onChange(active ? '' : m.id)}
                 className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${active ? 'border-brand-600 ring-2 ring-brand-500/30' : 'border-slate-200 hover:border-brand-300'}`}
               >
-                <img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={m.kind} className="h-full w-full object-cover" />
+                <img src={mediaUrl(m.id)} alt={m.kind} className="h-full w-full object-cover" />
                 {active && (
                   <span className="absolute right-0.5 top-0.5 rounded-full bg-brand-700 p-0.5 text-white">
                     <CheckCircle2 className="h-3 w-3" />
@@ -95,23 +96,53 @@ const MediaPicker: React.FC<{
 };
 
 export const VisualBuilderEditor: React.FC<{
+  mode?: 'institute' | 'super_admin';
+  instituteId?: string;
   builder: BuilderEditorState | null;
   media: MediaAssetItem[];
   fallbackName: string;
   done: (text: string) => void;
   fail: (error: unknown) => void;
+  mediaUrl?: (id: string) => string;
+  uploadMediaEndpoint?: string;
+  uploadsEnabled?: boolean;
+  onMediaUploaded?: (media: MediaAssetItem) => void;
+  onSaved?: () => void;
   onOpenPublishRequest?: () => void;
-}> = ({ builder, media, fallbackName, done, fail, onOpenPublishRequest }) => {
+}> = ({
+  mode = 'institute',
+  instituteId,
+  builder,
+  media,
+  fallbackName,
+  done,
+  fail,
+  mediaUrl,
+  uploadMediaEndpoint,
+  uploadsEnabled = true,
+  onMediaUploaded,
+  onSaved,
+  onOpenPublishRequest,
+}) => {
+  const isSuperAdmin = mode === 'super_admin' && Boolean(instituteId);
+  const resolveMediaUrl = mediaUrl ?? ((id: string) => `/api/center/website/media/${encodeURIComponent(id)}/content`);
+  const resolveUploadEndpoint = uploadMediaEndpoint ?? '/api/center/website/media';
   const initialDraft = builder?.draft ?? defaultBuilderContent('ET-001', fallbackName);
   const [section, setSection] = useState<SectionTab>('template');
   const [orgCode, setOrgCode] = useState<OrgTypeCode>(builder?.organizationTypeCode ?? 'ET-001');
   const [templateFamily, setTemplateFamily] = useState<TemplateFamily>(builder?.templateFamily ?? 'premium_modern');
   const [form, setForm] = useState<BuilderContentPayload>(initialDraft);
+  const [localMedia, setLocalMedia] = useState<MediaAssetItem[]>(media);
   const [facilitiesText, setFacilitiesText] = useState((initialDraft.facilities ?? []).join(', '));
   const [bulletsText, setBulletsText] = useState((initialDraft.missionBullets ?? []).join('\n'));
   const [amountsText, setAmountsText] = useState((initialDraft.donation?.amounts ?? ['₹500', '₹1,000', '₹2,500', '₹5,000']).join(', '));
   const [focusAreasText, setFocusAreasText] = useState((initialDraft.focusAreas ?? []).join(', '));
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<'draft' | 'publish' | 'submit' | null>(null);
+  const [uploadingMemberId, setUploadingMemberId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocalMedia(media);
+  }, [media]);
 
   useEffect(() => {
     if (!builder) return;
@@ -144,65 +175,130 @@ export const VisualBuilderEditor: React.FC<{
     table2Rows: [],
   };
 
-  const saveDraft = async (event: React.FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
+  const handleUploadMemberPhoto = async (memberIdx: number, memberId: string, file: File) => {
+    setUploadingMemberId(memberId);
     try {
-      const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
-      const missionBullets = bulletsText.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 8);
-      const amounts = amountsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6);
-      const focusAreas = focusAreasText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
-      const navTabs = (form.navTabs ?? []).filter((t) => t.label.trim()).slice(0, 16);
-      const trustBadges = (form.trustBadges ?? []).filter((b) => b.title.trim()).slice(0, 6);
-      const staffMembers = (form.staffMembers ?? []).filter((m) => m.name.trim()).slice(0, 30);
-      const doctors = (form.doctors ?? []).filter((d) => d.name.trim()).slice(0, 30);
-      const impactMetrics = (form.impactMetrics ?? []).filter((m) => m.value.trim() && m.label.trim()).slice(0, 8);
-      const projects = (form.projects ?? []).filter((p) => p.title.trim()).slice(0, 20);
-      const testimonials = (form.testimonials ?? []).filter((t) => t.name.trim() && t.quote.trim()).slice(0, 12);
-      const events = (form.events ?? []).filter((e) => e.title.trim()).slice(0, 20);
-      const articles = (form.articles ?? []).filter((a) => a.title.trim()).slice(0, 20);
-      const cleanTable1Rows = formTables.table1Rows.filter((r) => r.name.trim()).slice(0, 30);
-      const cleanTable2Rows = formTables.table2Rows.filter((r) => r.name.trim()).slice(0, 30);
-
-      await apiRequest('/api/center/website-builder/draft', {
-        method: 'PUT',
-        body: JSON.stringify({
-          organizationTypeCode: orgCode,
-          templateFamily,
-          ...form,
-          theme: resolveWebsiteTheme(form.theme),
-          hero,
-          missionBullets,
-          impactMetrics,
-          donation: { ...donation, amounts },
-          volunteer,
-          projects,
-          testimonials,
-          events,
-          articles,
-          newsletter,
-          navTabs,
-          trustBadges,
-          focusAreas,
-          staffMembers,
-          whatsappNumber: form.whatsappNumber ?? '',
-          formTables: {
-            table1Title: formTables.table1Title || 'Active Application & Scholarship Forms',
-            table1Rows: cleanTable1Rows,
-            table2Title: formTables.table2Title || 'Important Portal & Download Links',
-            table2Rows: cleanTable2Rows,
-          },
-          doctors,
-          emergencyPhone: form.emergencyPhone ?? '',
-          appointmentHours: form.appointmentHours ?? '',
-          facilities,
-        }),
+      const res = await fetch(`${resolveUploadEndpoint}?kind=gallery`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
       });
-      done('Website draft saved! Preview your changes in Live Preview and submit for Super Admin publishing when ready.');
+      const body = await res.json().catch(() => ({})) as { media?: MediaAssetItem; error?: string };
+      if (!res.ok || !body.media?.id) {
+        throw new Error(body.error ?? `Upload failed (${res.status}).`);
+      }
+      const created = body.media;
+      setLocalMedia((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
+      setForm((prev) => ({
+        ...prev,
+        staffMembers: (prev.staffMembers ?? []).map((m, i) => (i === memberIdx ? { ...m, imageId: created.id } : m)),
+      }));
+      onMediaUploaded?.(created);
+      done('Team member photo uploaded! Click Save to publish your changes.');
     } catch (e) {
       fail(e);
     } finally {
-      setSaving(false);
+      setUploadingMemberId(null);
+    }
+  };
+
+  const moveStaffMember = (idx: number, delta: -1 | 1) => {
+    setForm((prev) => {
+      const list = [...(prev.staffMembers ?? [])];
+      const target = idx + delta;
+      if (target < 0 || target >= list.length) return prev;
+      const [item] = list.splice(idx, 1);
+      list.splice(target, 0, item);
+      return { ...prev, staffMembers: list };
+    });
+  };
+
+  const buildPayload = () => {
+    const facilities = facilitiesText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 24);
+    const missionBullets = bulletsText.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 8);
+    const amounts = amountsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+    const focusAreas = focusAreasText.split(/[,\n]+/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
+    const navTabs = (form.navTabs ?? []).filter((t) => t.label.trim()).slice(0, 16);
+    const trustBadges = (form.trustBadges ?? []).filter((b) => b.title.trim()).slice(0, 6);
+    const staffMembers = (form.staffMembers ?? []).filter((m) => m.name.trim()).slice(0, 30);
+    const doctors = (form.doctors ?? []).filter((d) => d.name.trim()).slice(0, 30);
+    const impactMetrics = (form.impactMetrics ?? []).filter((m) => m.value.trim() && m.label.trim()).slice(0, 8);
+    const projects = (form.projects ?? []).filter((p) => p.title.trim()).slice(0, 20);
+    const testimonials = (form.testimonials ?? []).filter((t) => t.name.trim() && t.quote.trim()).slice(0, 12);
+    const events = (form.events ?? []).filter((e) => e.title.trim()).slice(0, 20);
+    const articles = (form.articles ?? []).filter((a) => a.title.trim()).slice(0, 20);
+    const cleanTable1Rows = formTables.table1Rows.filter((r) => r.name.trim()).slice(0, 30);
+    const cleanTable2Rows = formTables.table2Rows.filter((r) => r.name.trim()).slice(0, 30);
+
+    return {
+      organizationTypeCode: orgCode,
+      templateFamily,
+      ...form,
+      theme: resolveWebsiteTheme(form.theme),
+      hero,
+      missionBullets,
+      impactMetrics,
+      donation: { ...donation, amounts },
+      volunteer,
+      projects,
+      testimonials,
+      events,
+      articles,
+      newsletter,
+      navTabs,
+      trustBadges,
+      focusAreas,
+      staffMembers,
+      whatsappNumber: form.whatsappNumber ?? '',
+      formTables: {
+        table1Title: formTables.table1Title || 'Active Application & Scholarship Forms',
+        table1Rows: cleanTable1Rows,
+        table2Title: formTables.table2Title || 'Important Portal & Download Links',
+        table2Rows: cleanTable2Rows,
+      },
+      doctors,
+      emergencyPhone: form.emergencyPhone ?? '',
+      appointmentHours: form.appointmentHours ?? '',
+      facilities,
+    };
+  };
+
+  const saveContent = async (opts: { publishNow?: boolean; submitForApproval?: boolean } = {}) => {
+    const modeTag: 'draft' | 'publish' | 'submit' = opts.publishNow ? 'publish' : opts.submitForApproval ? 'submit' : 'draft';
+    setSaving(modeTag);
+    try {
+      const payload = buildPayload();
+      if (isSuperAdmin && instituteId) {
+        await apiRequest(`/api/admin/website-builder/${encodeURIComponent(instituteId)}/content`, {
+          method: 'PUT',
+          body: JSON.stringify({ ...payload, publishNow: Boolean(opts.publishNow) }),
+        });
+        onSaved?.();
+        done(opts.publishNow
+          ? 'Website updated and published live immediately!'
+          : 'Website draft saved (live public site unchanged until published).');
+      } else {
+        await apiRequest('/api/center/website-builder/draft', {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        if (opts.submitForApproval) {
+          await apiRequest('/api/center/website-builder/publish-request', {
+            method: 'POST',
+            body: JSON.stringify({}),
+          });
+          onSaved?.();
+          done('Website changes saved and sent to Super Admin for approval. Your live site will update once approved.');
+        } else {
+          onSaved?.();
+          done('Website draft saved! Your live site stays unchanged until you submit and Super Admin approves.');
+        }
+      }
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -214,7 +310,7 @@ export const VisualBuilderEditor: React.FC<{
     ['forms', '5. Two Form-Link Tables'],
     ['donation', '6. Donation & Volunteer'],
     ['projects', '7. Projects & Causes'],
-    ['staff', '8. Staff & Members'],
+    ['staff', '8. Team Members (Photo & Bio)'],
     ['testimonials', '9. Testimonials'],
     ['events', '10. Events & News / Blog'],
     ['industry', orgCode === 'ET-003' ? '11. Hospital Doctors & OPD' : '11. Courses & Facilities'],
@@ -222,7 +318,7 @@ export const VisualBuilderEditor: React.FC<{
   ];
 
   return (
-    <form onSubmit={(e) => void saveDraft(e)} className="space-y-4">
+    <form onSubmit={(e) => { e.preventDefault(); void saveContent({ publishNow: isSuperAdmin }); }} className="space-y-4">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
         {/* Left Visual Section Picker */}
         <aside className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
@@ -387,7 +483,7 @@ export const VisualBuilderEditor: React.FC<{
                   <input className={inputCls} maxLength={500} value={hero.secondaryCtaHref} onChange={(e) => setForm({ ...form, hero: { ...hero, secondaryCtaHref: e.target.value } })} placeholder="#ngo-mission" />
                 </label>
                 <div className="sm:col-span-2">
-                  <MediaPicker label="Hero Background Photograph (from Media Library)" value={hero.imageId} media={media} onChange={(imageId) => setForm({ ...form, hero: { ...hero, imageId } })} />
+                  <MediaPicker label="Hero Background Photograph (from Media Library)" value={hero.imageId} media={localMedia} mediaUrl={resolveMediaUrl} onChange={(imageId) => setForm({ ...form, hero: { ...hero, imageId } })} />
                 </div>
               </div>
             </Panel>
@@ -559,7 +655,7 @@ export const VisualBuilderEditor: React.FC<{
                       <input className={inputCls} placeholder="Learn More URL (optional)" value={proj.linkUrl} onChange={(e) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, linkUrl: e.target.value } : p)) })} />
                     </div>
                     <textarea className={inputCls} rows={2} placeholder="Short project description..." value={proj.description} onChange={(e) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, description: e.target.value } : p)) })} />
-                    <MediaPicker label="Project Photograph" value={proj.imageId} media={media} onChange={(imageId) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, imageId } : p)) })} />
+                    <MediaPicker label="Project Photograph" value={proj.imageId} media={localMedia} mediaUrl={resolveMediaUrl} onChange={(imageId) => setForm({ ...form, projects: (form.projects ?? []).map((p, i) => (i === idx ? { ...p, imageId } : p)) })} />
                   </div>
                 ))}
                 {(form.projects ?? []).length < 20 && (
@@ -572,24 +668,118 @@ export const VisualBuilderEditor: React.FC<{
           )}
 
           {section === 'staff' && (
-            <Panel title="Our Staff & Members" description="Add founders, directors, coordinators, and team members with circular portraits from your Media Library.">
-              <div className="space-y-3">
-                {(form.staffMembers ?? []).map((member, idx) => (
-                  <div key={member.id} className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-slate-700">Member #{idx + 1}</span>
-                      <button type="button" onClick={() => setForm({ ...form, staffMembers: (form.staffMembers ?? []).filter((_, i) => i !== idx) })} className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 hover:underline"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+            <Panel title="Team Members & Leadership (Photo, Name & Bio)" description="Add, reorder, or edit founders, directors, coordinators, and team members with portrait photo, designation, and short bio. These appear live in the Our Team section and About Us page.">
+              <div className="space-y-3.5">
+                {(form.staffMembers ?? []).map((member, idx) => {
+                  const previewSrc = member.imageId
+                    ? resolveMediaUrl(member.imageId)
+                    : (member.photoUrl?.trim() || '');
+                  const total = (form.staffMembers ?? []).length;
+                  return (
+                    <div key={member.id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-3">
+                          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-brand-200 bg-white flex items-center justify-center text-sm font-black text-brand-800">
+                            {previewSrc ? (
+                              <img src={previewSrc} alt={member.name || `Member ${idx + 1}`} className="h-full w-full object-cover" />
+                            ) : (
+                              (member.name || 'TM').slice(0, 2).toUpperCase()
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-xs font-extrabold text-slate-900">Member #{idx + 1}{member.name ? ` · ${member.name}` : ''}</span>
+                            <p className="text-[11px] text-slate-500">{member.role || 'Add designation, photo & bio below'}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {uploadsEnabled && (
+                            <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-white px-2.5 py-1.5 text-xs font-bold text-brand-800 hover:bg-brand-50">
+                              <Upload className="h-3.5 w-3.5" />
+                              {uploadingMemberId === member.id ? 'Uploading…' : 'Upload Photo'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                className="hidden"
+                                disabled={uploadingMemberId === member.id}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (file) void handleUploadMemberPhoto(idx, member.id, file);
+                                }}
+                              />
+                            </label>
+                          )}
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveStaffMember(idx, -1)}
+                            title="Move up"
+                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                          >
+                            <ArrowUp className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === total - 1}
+                            onClick={() => moveStaffMember(idx, 1)}
+                            title="Move down"
+                            className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100 disabled:opacity-40"
+                          >
+                            <ArrowDown className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, staffMembers: (form.staffMembers ?? []).filter((_, i) => i !== idx) })}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
+                        <label className="block text-xs font-bold text-slate-700">Full Name *
+                          <input className={inputCls} maxLength={100} placeholder="e.g. Mr. Rahul Dhakad" value={member.name} onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)) })} />
+                        </label>
+                        <label className="block text-xs font-bold text-slate-700">Designation / Role
+                          <input className={inputCls} maxLength={100} placeholder="e.g. Founder & President" value={member.role} onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, role: e.target.value } : m)) })} />
+                        </label>
+                      </div>
+                      <label className="block text-xs font-bold text-slate-700">Bio / Short Profile
+                        <textarea
+                          className={inputCls}
+                          rows={2}
+                          maxLength={1000}
+                          placeholder="Brief background, qualifications, or message (shown on team card & profile modal)..."
+                          value={member.bio ?? ''}
+                          onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, bio: e.target.value } : m)) })}
+                        />
+                      </label>
+                      <label className="block text-xs font-bold text-slate-700">Direct Photo URL (optional — or pick/upload below)
+                        <input
+                          className={inputCls}
+                          maxLength={500}
+                          placeholder="https://... (leave blank if using uploaded photo below)"
+                          value={member.photoUrl ?? ''}
+                          onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, photoUrl: e.target.value } : m)) })}
+                        />
+                      </label>
+                      <MediaPicker
+                        label="Or Pick Uploaded Portrait from Media Library"
+                        value={member.imageId}
+                        media={localMedia}
+                        mediaUrl={resolveMediaUrl}
+                        onChange={(imageId) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, imageId } : m)) })}
+                      />
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <input className={inputCls} placeholder="Full Name *" value={member.name} onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, name: e.target.value } : m)) })} />
-                      <input className={inputCls} placeholder="Designation / Role (e.g. Founder & Director)" value={member.role} onChange={(e) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, role: e.target.value } : m)) })} />
-                    </div>
-                    <MediaPicker label="Member Portrait Photo" value={member.imageId} media={media} onChange={(imageId) => setForm({ ...form, staffMembers: (form.staffMembers ?? []).map((m, i) => (i === idx ? { ...m, imageId } : m)) })} />
-                  </div>
-                ))}
+                  );
+                })}
                 {(form.staffMembers ?? []).length < 30 && (
-                  <button type="button" onClick={() => setForm({ ...form, staffMembers: [...(form.staffMembers ?? []), { id: uid('staff'), name: '', role: '', imageId: '' }] })} className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800">
-                    <Plus className="h-3.5 w-3.5" /> Add Staff / Member
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, staffMembers: [...(form.staffMembers ?? []), { id: uid('staff'), name: '', role: '', imageId: '', photoUrl: '', bio: '' }] })}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3.5 py-2 text-xs font-bold text-brand-800 hover:bg-brand-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Team Member
                   </button>
                 )}
               </div>
@@ -610,7 +800,7 @@ export const VisualBuilderEditor: React.FC<{
                       <input className={inputCls} placeholder="Designation (e.g. Student, Volunteer)" value={item.designation} onChange={(e) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, designation: e.target.value } : t)) })} />
                     </div>
                     <textarea className={inputCls} rows={2} placeholder="Testimonial quote..." value={item.quote} onChange={(e) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, quote: e.target.value } : t)) })} />
-                    <MediaPicker label="Person Photograph (optional)" value={item.imageId} media={media} onChange={(imageId) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, imageId } : t)) })} />
+                    <MediaPicker label="Person Photograph (optional)" value={item.imageId} media={localMedia} mediaUrl={resolveMediaUrl} onChange={(imageId) => setForm({ ...form, testimonials: (form.testimonials ?? []).map((t, i) => (i === idx ? { ...t, imageId } : t)) })} />
                   </div>
                 ))}
                 {(form.testimonials ?? []).length < 12 && (
@@ -665,7 +855,7 @@ export const VisualBuilderEditor: React.FC<{
                       </div>
                       <input className={inputCls} placeholder="Short summary..." value={art.excerpt} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, excerpt: e.target.value } : a)) })} />
                       <textarea className={inputCls} rows={3} placeholder="Full article content..." value={art.content} onChange={(e) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, content: e.target.value } : a)) })} />
-                      <MediaPicker label="Featured Article Photograph" value={art.imageId} media={media} onChange={(imageId) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, imageId } : a)) })} />
+                      <MediaPicker label="Featured Article Photograph" value={art.imageId} media={localMedia} mediaUrl={resolveMediaUrl} onChange={(imageId) => setForm({ ...form, articles: (form.articles ?? []).map((a, i) => (i === idx ? { ...a, imageId } : a)) })} />
                     </div>
                   ))}
                   {(form.articles ?? []).length < 20 && (
@@ -765,19 +955,61 @@ export const VisualBuilderEditor: React.FC<{
         </div>
       </div>
 
-      {/* Save Draft Footer Bar */}
+      {/* Save / Publish Footer Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
         <p className="text-xs text-slate-600">
-          Draft changes are saved privately in your organization workspace and go live only after Super Admin approval.
+          {isSuperAdmin
+            ? 'Super Admin edit mode: Save & Publish Live updates the public website immediately, or Save Draft Only to hold changes.'
+            : 'Institute edit mode: Changes save as a private draft and go live only after Super Admin approval.'}
         </p>
         <div className="flex flex-wrap gap-2">
-          <button type="submit" disabled={saving} className="rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-50">
-            {saving ? 'Saving Draft…' : 'Save Website Draft'}
-          </button>
-          {onOpenPublishRequest && (
-            <button type="button" onClick={onOpenPublishRequest} className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-bold text-brand-800 hover:bg-brand-100">
-              <Send className="h-4 w-4" /> Submit for Publishing
-            </button>
+          {isSuperAdmin ? (
+            <>
+              <button
+                type="button"
+                disabled={saving !== null}
+                onClick={() => void saveContent({ publishNow: false })}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {saving === 'draft' ? 'Saving Draft…' : 'Save Draft Only'}
+              </button>
+              <button
+                type="submit"
+                disabled={saving !== null}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
+              >
+                <Globe className="h-4 w-4" />
+                {saving === 'publish' ? 'Publishing Live…' : 'Save & Publish Live'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="submit"
+                disabled={saving !== null}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+              >
+                {saving === 'draft' ? 'Saving Draft…' : 'Save Website Draft'}
+              </button>
+              <button
+                type="button"
+                disabled={saving !== null}
+                onClick={() => void saveContent({ submitForApproval: true })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+                {saving === 'submit' ? 'Submitting…' : 'Save & Submit for Admin Approval'}
+              </button>
+              {onOpenPublishRequest && (
+                <button
+                  type="button"
+                  onClick={onOpenPublishRequest}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-sm font-bold text-brand-800 hover:bg-brand-100"
+                >
+                  Publish Status
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

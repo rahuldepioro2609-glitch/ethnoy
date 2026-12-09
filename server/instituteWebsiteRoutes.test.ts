@@ -191,7 +191,7 @@ test('public site: one template resolved by username; only that institute\'s app
   };
   const found = await run('get', '/public/sites/:username', { user: null, params: { username: 'RoseValley' }, handler });
   assert.equal(found.status, 200);
-  const scoped = found.queries.filter((q) => q.text !== WEBSITE_SQL.publicSite);
+  const scoped = found.queries.filter((q) => q.text !== WEBSITE_SQL.publicSite && !q.text.includes('subscription_settings'));
   assert.ok(scoped.length >= 5 && scoped.every((q) => q.values[0] === A), 'every content query is scoped to the resolved institute');
   assert.equal((found.body!.institute as { name: string }).name, 'Rose Valley Synthetic School');
   assert.deepEqual((found.body!.examinations as Array<{ section: string; feeRupees: number }>).map((e) => [e.section, e.feeRupees]), [['admissions', 500]]);

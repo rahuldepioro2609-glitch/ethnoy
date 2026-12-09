@@ -107,7 +107,18 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
       {resource.state.status === 'loading' && <Skeleton rows={6} label="Loading website" />}
       {resource.state.status === 'error' && <ErrorBox message={`Website could not be loaded: ${resource.state.message}`} onRetry={reloadAll} />}
       {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
-      {data && tab === 'builder' && <VisualBuilderEditor builder={builder} media={data.media} fallbackName={data.facts?.name ?? data.website.title} done={done} fail={fail} onOpenPublishRequest={onOpenPublishRequest} />}
+      {data && tab === 'builder' && (
+        <VisualBuilderEditor
+          builder={builder}
+          media={data.media}
+          fallbackName={data.facts?.name ?? data.website.title}
+          done={done}
+          fail={fail}
+          uploadsEnabled={data.uploads.enabled}
+          onMediaUploaded={() => reloadAll()}
+          onOpenPublishRequest={onOpenPublishRequest}
+        />
+      )}
       {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
       {data && tab === 'appearance' && <AppearanceTab data={data} builder={builder} done={done} fail={fail} />}
       {data && tab === 'preview' && <PreviewTab data={data} builder={builder} host={host} candidatePortal={candidatePortal} />}

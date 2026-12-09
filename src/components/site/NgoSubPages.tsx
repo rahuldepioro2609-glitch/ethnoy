@@ -123,7 +123,7 @@ export interface NgoSubPageProps {
   volunteerPortalHref: string;
   applyTargetProps: Record<string, string>;
   projects: Array<{ id: string; title: string; description: string; imageId?: string; linkUrl?: string }>;
-  staffMembers: Array<{ id: string; name: string; role?: string; imageId?: string }>;
+  staffMembers: Array<{ id: string; name: string; role?: string; imageId?: string; photoUrl?: string; bio?: string }>;
   impactMetrics: Array<{ value: string; label: string }>;
   verifiedStats: NgoVerifiedStats | null;
   paymentGateway?: NgoPaymentGatewayConfig;
@@ -591,21 +591,25 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
             <h2 className="text-lg font-black text-[#240B52]">Leadership, Staff &amp; Committee Members</h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {staffMembers.map((m) => (
-                <div key={m.id} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                  {m.imageId ? (
-                    <img src={mediaUrl(m.imageId)} alt={m.name} className="h-12 w-12 rounded-full object-cover" />
-                  ) : (
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-purple-100 text-xs font-black text-[#3B1E8C]">
-                      {m.name.slice(0, 2).toUpperCase()}
-                    </span>
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-extrabold text-[#1E1B4B]">{m.name}</p>
-                    {m.role && <p className="truncate text-xs text-slate-500">{m.role}</p>}
+              {staffMembers.map((m) => {
+                const photo = m.imageId ? mediaUrl(m.imageId) : (m.photoUrl?.trim() || '');
+                return (
+                  <div key={m.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                    {photo ? (
+                      <img src={photo} alt={m.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
+                    ) : (
+                      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-purple-100 text-xs font-black text-[#3B1E8C]">
+                        {m.name.slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-extrabold text-[#1E1B4B]">{m.name}</p>
+                      {m.role && <p className="truncate text-xs font-semibold text-[#087A35]">{m.role}</p>}
+                      {m.bio && <p className="mt-1 line-clamp-3 text-[11px] leading-4 text-slate-600">{m.bio}</p>}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
         )}

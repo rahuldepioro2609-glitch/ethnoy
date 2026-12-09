@@ -182,6 +182,7 @@ export const NgoSiteTemplate: React.FC<{
   const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
   const [activeStoryIndex, setActiveStoryIndex] = useState(0);
   const [storyModal, setStoryModal] = useState<HomepageStory | null>(null);
+  const [selectedTeamMember, setSelectedTeamMember] = useState<HomepageTeamMember | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
 
@@ -530,9 +531,16 @@ export const NgoSiteTemplate: React.FC<{
       linkUrl: '',
     }));
   const staffMembers = Array.isArray(cms?.staffMembers) ? cms.staffMembers.filter((m) => m.name?.trim()) : [];
+  const cmsTeam: HomepageTeamMember[] = staffMembers.map((m) => ({
+    id: m.id,
+    fullName: m.name.trim(),
+    designation: m.role?.trim() || 'Member',
+    photoUrl: m.imageId ? mediaUrl(m.imageId) : (m.photoUrl?.trim() || undefined),
+    bio: m.bio?.trim() || undefined,
+  }));
 
-  // Active Team, Stories, and Latest Updates (DB feed -> fallback defaults)
-  const displayTeam = feedTeam.length > 0 ? feedTeam : DEFAULT_TEAM_MEMBERS;
+  // Active Team, Stories, and Latest Updates (Website Builder Team -> DB feed -> fallback defaults)
+  const displayTeam = cmsTeam.length > 0 ? cmsTeam : (feedTeam.length > 0 ? feedTeam : DEFAULT_TEAM_MEMBERS);
   const presidentMember =
     displayTeam.find((m) => /president/i.test(m.designation) && !/vice/i.test(m.designation)) ||
     displayTeam[0];
@@ -1654,8 +1662,13 @@ export const NgoSiteTemplate: React.FC<{
                 className="mt-6 flex gap-5 overflow-x-auto pb-3 pt-1"
               >
                 {displayTeam.map((member) => (
-                  <div key={member.id} className="flex w-32 shrink-0 flex-col items-center text-center">
-                    <div className="rounded-full border-[3px] border-[#FF8A00] p-0.5 ring-2 ring-[#087A35] ring-offset-1">
+                  <button
+                    key={member.id}
+                    type="button"
+                    onClick={() => setSelectedTeamMember(member)}
+                    className="group flex w-36 shrink-0 flex-col items-center rounded-2xl p-2 text-center transition hover:bg-[#F5F9F6]"
+                  >
+                    <div className="rounded-full border-[3px] border-[#FF8A00] p-0.5 ring-2 ring-[#087A35] ring-offset-1 transition group-hover:scale-105">
                       {member.photoUrl ? (
                         <img
                           src={member.photoUrl}
@@ -1669,11 +1682,14 @@ export const NgoSiteTemplate: React.FC<{
                         </div>
                       )}
                     </div>
-                    <p className="mt-3 text-sm font-black text-[#102B55]">{member.fullName}</p>
+                    <p className="mt-3 text-sm font-black text-[#102B55] group-hover:text-[#087A35]">{member.fullName}</p>
                     <span className="mt-1 inline-block rounded-full border border-[#FF8A00]/40 bg-[#FFF5E8] px-3 py-0.5 text-[11px] font-extrabold text-[#C2410C]">
                       {member.designation}
                     </span>
-                  </div>
+                    {member.bio && (
+                      <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-slate-600">{member.bio}</p>
+                    )}
+                  </button>
                 ))}
               </div>
             </section>
@@ -2146,6 +2162,38 @@ export const NgoSiteTemplate: React.FC<{
           </span>
         </button>
       </div>
+
+      {/* Team Member Bio Modal */}
+      {selectedTeamMember && (
+        <div role="dialog" aria-modal="true" aria-label={selectedTeamMember.fullName} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={() => setSelectedTeamMember(null)}>
+          <div className="w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-emerald-100 bg-[#F5F9F6] px-5 py-3">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#087A35]">Team Member Profile</span>
+              <button type="button" onClick={() => setSelectedTeamMember(null)} aria-label="Close profile" className="rounded-full p-1 text-slate-500 hover:bg-white hover:text-[#102B55]">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex flex-col items-center p-6 text-center">
+              <div className="rounded-full border-[3px] border-[#FF8A00] p-1 ring-2 ring-[#087A35] ring-offset-2">
+                {selectedTeamMember.photoUrl ? (
+                  <img src={selectedTeamMember.photoUrl} alt={selectedTeamMember.fullName} className="h-28 w-28 rounded-full object-cover" />
+                ) : (
+                  <div className="grid h-28 w-28 place-items-center rounded-full bg-gradient-to-br from-[#EAF6EE] to-[#FFF4E5] text-2xl font-black text-[#102B55]">
+                    {initials(selectedTeamMember.fullName)}
+                  </div>
+                )}
+              </div>
+              <h3 className="mt-4 text-xl font-black text-[#102B55]">{selectedTeamMember.fullName}</h3>
+              <span className="mt-1 inline-block rounded-full border border-[#FF8A00]/40 bg-[#FFF5E8] px-3.5 py-0.5 text-xs font-extrabold text-[#C2410C]">
+                {selectedTeamMember.designation}
+              </span>
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-slate-600">
+                {selectedTeamMember.bio?.trim() || `${selectedTeamMember.fullName} serves as ${selectedTeamMember.designation} at ${name}, contributing to education and social welfare initiatives.`}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Story Modal */}
       {storyModal && (

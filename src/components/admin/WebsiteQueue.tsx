@@ -2,7 +2,7 @@
 // Desktop/Mobile in-app preview, Publish/Approve with version snapshots, Request Changes with reason,
 // Suspend/Reactivate, custom domain mapping, and ₹20,000 white-label ELTNOY branding removal.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Monitor, Smartphone } from 'lucide-react';
+import { Monitor, Pencil, Smartphone } from 'lucide-react';
 import { apiRequest } from '../../api';
 import {
   SECTION_KEYS, siteUrl, subdomainUrl,
@@ -16,6 +16,7 @@ import { type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../utils/settingsView';
 import { Badge } from '../workspace/finance/parts';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../site/InstituteSite';
+import { VisualBuilderEditor, type BuilderEditorState, type MediaAssetItem } from '../workspace/website/VisualBuilderEditor';
 import { LiveMetricStrip } from './LiveMetricStrip';
 
 interface QueueRow {
@@ -115,6 +116,15 @@ export const WebsiteQueue: React.FC = () => {
   const [publicHost, setPublicHost] = useState('eltnoy.com');
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
   const [previewState, setPreviewState] = useState<{ row: QueueRow; loading: boolean; error: string | null; detail: AdminSiteDetail | null } | null>(null);
+  const [editorState, setEditorState] = useState<{
+    row: QueueRow;
+    loading: boolean;
+    error: string | null;
+    builder: BuilderEditorState | null;
+    media: MediaAssetItem[];
+    uploadsEnabled: boolean;
+  } | null>(null);
+  const [editorNotice, setEditorNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     apiRequest<{ hostnames: DisclosedSurfaceHostnames }>('/api/surface-hostnames')
@@ -146,6 +156,26 @@ export const WebsiteQueue: React.FC = () => {
       setPreviewState({ row, loading: false, error: null, detail });
     } catch (e) {
       setPreviewState({ row, loading: false, error: errorText(e), detail: null });
+    }
+  };
+
+  const openAdminEditor = async (row: QueueRow) => {
+    setEditorNotice(null);
+    setEditorState({ row, loading: true, error: null, builder: null, media: [], uploadsEnabled: false });
+    try {
+      const snap = await apiRequest<BuilderEditorState & { media?: MediaAssetItem[]; uploads?: { enabled: boolean } }>(
+        `/api/admin/website-builder/${encodeURIComponent(row.instituteId)}`,
+      );
+      setEditorState({
+        row,
+        loading: false,
+        error: null,
+        builder: snap,
+        media: snap.media ?? [],
+        uploadsEnabled: Boolean(snap.uploads?.enabled),
+      });
+    } catch (e) {
+      setEditorState({ row, loading: false, error: errorText(e), builder: null, media: [], uploadsEnabled: false });
     }
   };
 
@@ -347,6 +377,7 @@ export const WebsiteQueue: React.FC = () => {
                     </td>
                     <td className="p-3">
                       <div className="flex flex-wrap gap-1.5 text-xs font-bold">
+                        <button type="button" onClick={() => void openAdminEditor(w)} className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-2.5 py-1 text-white hover:bg-brand-600"><Pencil className="h-3 w-3" /> Edit Website</button>
                         <button type="button" onClick={() => void openAdminPreview(w)} className="rounded-lg border border-brand-300 bg-brand-50 px-2 py-1 text-brand-800 hover:bg-brand-100">Preview</button>
                         {w.status === 'active' && w.username && (
                           <a href={siteUrl(w.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-slate-300 px-2 py-1 text-slate-700 hover:bg-slate-50">Open Live</a>
@@ -419,8 +450,19 @@ export const WebsiteQueue: React.FC = () => {
                   <button type="button" onClick={() => setPreviewViewport('desktop')} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${previewViewport === 'desktop' ? 'bg-brand-50 text-brand-800' : 'text-slate-600'}`}><Monitor className="h-3.5 w-3.5" /> Desktop</button>
                   <button type="button" onClick={() => setPreviewViewport('mobile')} className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 ${previewViewport === 'mobile' ? 'bg-brand-50 text-brand-800' : 'text-slate-600'}`}><Smartphone className="h-3.5 w-3.5" /> Mobile</button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetRow = previewState.row;
+                    setPreviewState(null);
+                    void openAdminEditor(targetRow);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-600"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> Edit Website
+                </button>
                 {previewState.row.status === 'active' && previewState.row.username && (
-                  <a href={siteUrl(previewState.row.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white">Open Live Website</a>
+                  <a href={siteUrl(previewState.row.username, publicHost)} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-800">Open Live Website</a>
                 )}
                 <button type="button" onClick={() => setPreviewState(null)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">Close</button>
               </div>
@@ -437,6 +479,74 @@ export const WebsiteQueue: React.FC = () => {
                     mediaUrl={(id) => `/api/admin/websites/${encodeURIComponent(previewState.row.instituteId)}/media/${encodeURIComponent(id)}/content`}
                   />
                 </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editorState && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4" role="dialog" aria-modal="true" aria-label={`Edit website for ${editorState.row.instituteName}`}>
+          <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-slate-50 shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-5 py-3.5">
+              <div>
+                <h3 className="text-sm font-extrabold text-eltnoy-navy-800">
+                  Super Admin Website Editor — {editorState.row.instituteName} {editorState.row.instituteCode ? `(${editorState.row.instituteCode})` : ''}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Edit any section, theme, or Team Members (photo, name, designation &amp; bio) directly.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetRow = editorState.row;
+                    setEditorState(null);
+                    void openAdminPreview(targetRow);
+                  }}
+                  className="rounded-lg border border-brand-300 bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-800 hover:bg-brand-100"
+                >
+                  Preview Site
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorState(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4">
+              {editorNotice && (
+                <p role={editorNotice.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-sm font-semibold ${editorNotice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
+                  {editorNotice.text}
+                </p>
+              )}
+              {editorState.loading && <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-600">Loading full website editor…</div>}
+              {editorState.error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900">{editorState.error}</div>}
+              {editorState.builder && (
+                <VisualBuilderEditor
+                  mode="super_admin"
+                  instituteId={editorState.row.instituteId}
+                  builder={editorState.builder}
+                  media={editorState.media}
+                  fallbackName={editorState.row.instituteName}
+                  uploadsEnabled={editorState.uploadsEnabled}
+                  mediaUrl={(id) => `/api/admin/websites/${encodeURIComponent(editorState.row.instituteId)}/media/${encodeURIComponent(id)}/content`}
+                  uploadMediaEndpoint={`/api/admin/websites/${encodeURIComponent(editorState.row.instituteId)}/media`}
+                  onMediaUploaded={(created) => {
+                    setEditorState((prev) => (prev ? { ...prev, media: [created, ...prev.media] } : prev));
+                  }}
+                  onSaved={() => { void load(); }}
+                  done={(text) => {
+                    setEditorNotice({ ok: true, text });
+                    setNotice({ ok: true, text: `${editorState.row.instituteName}: ${text}` });
+                    void load();
+                  }}
+                  fail={(err) => setEditorNotice({ ok: false, text: errorText(err) })}
+                />
               )}
             </div>
           </div>

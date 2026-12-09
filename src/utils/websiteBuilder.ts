@@ -401,6 +401,8 @@ export interface BuilderStaffMember {
   name: string;
   role: string;
   imageId: string;
+  photoUrl?: string;
+  bio?: string;
 }
 
 export interface BuilderThemeConfig {
@@ -760,6 +762,8 @@ export const builderDraftSchema = z.object({
     name: z.string().trim().min(1).max(100),
     role: z.string().trim().max(100).default(''),
     imageId: z.string().trim().max(80).default(''),
+    photoUrl: safeLinkSchema.default(''),
+    bio: z.string().trim().max(1000).default(''),
   }).strict()).max(30).default([]),
   whatsappNumber: z.string().trim().max(30).default(''),
   facilities: z.array(z.string().trim().min(1).max(160)).max(24).default([]),
@@ -780,6 +784,10 @@ export const builderDraftSchema = z.object({
   footerText: z.string().trim().max(400).default(''),
   sectionOrder: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
   enabledSections: z.record(z.string(), z.boolean()).default({}),
+}).strict();
+
+export const adminBuilderContentSchema = builderDraftSchema.extend({
+  publishNow: z.boolean().default(true),
 }).strict();
 
 export const adminBuilderDecisionSchema = z.object({

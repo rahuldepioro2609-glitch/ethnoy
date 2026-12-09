@@ -21,7 +21,7 @@ import {
   type SiteTemplate, type WebsiteStatus,
 } from '../src/utils/instituteWebsite.js';
 import {
-  ORGANIZATION_TYPES, ORG_TYPE_BY_CODE, WEBSITE_TEMPLATES, adminBuilderDecisionSchema, builderDraftSchema,
+  ORGANIZATION_TYPES, ORG_TYPE_BY_CODE, WEBSITE_TEMPLATES, adminBuilderContentSchema, adminBuilderDecisionSchema, builderDraftSchema,
   defaultBuilderContent, evaluateWebsiteCompletion, type OrgTypeCode, type PublishStatus, type TemplateFamily,
 } from '../src/utils/websiteBuilder.js';
 
@@ -679,6 +679,59 @@ export function createInstituteWebsiteRouter(
     await streamStoredObject(response, String(rows[0].storage_key), String(rows[0].detected_media_type));
   }));
 
+  router.post('/admin/websites/:institutionId/media', ...SUPER_ADMIN, imageLimiter, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.institutionId);
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const kind = String(request.query.kind ?? '');
+    if (!['logo', 'banner', 'gallery'].includes(kind)) throw new HttpError(400, 'Choose logo, banner, or gallery.', 'INVALID_REQUEST');
+    const policy = getInstitutionDocumentPolicy();
+    if (!policy.uploadEnabled) throw new HttpError(503, 'Media cannot be uploaded yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
+    if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
+    const user = userOf(request);
+    await inTransaction(database, (client) => own(client, id.data));
+    const staged = await stageUpload(request, {
+      maxBytes: IMAGE_MAX_BYTES,
+      allowedMediaTypes: ['image/jpeg', 'image/png'],
+    });
+    let finalPath: string | undefined;
+    let committed = false;
+    try {
+      const media = await inTransaction(database, async (client) => {
+        await own(client, id.data, true);
+        if (kind === 'gallery') {
+          const { rows } = await client.query(WEBSITE_SQL.galleryCount, [id.data]);
+          if (Number(rows[0]?.n ?? 0) >= MAX_GALLERY) {
+            throw new HttpError(409, `The gallery can hold at most ${MAX_GALLERY} images. Remove one first.`, 'GALLERY_FULL');
+          }
+        } else {
+          await client.query(WEBSITE_SQL.removeKind, [id.data, kind]);
+        }
+        const storageKey = randomUUID();
+        finalPath = await finalizeStagedFile(staged.quarantinePath, storageKey);
+        const inserted = await client.query(WEBSITE_SQL.insertMedia, [randomUUID(), id.data, kind, storageKey, staged.detectedMediaType, staged.fileSizeBytes, staged.contentSha256, user.id]);
+        await audit(client, { action: 'institute_website.media_changed', actor: auditActor(request), organizationId: id.data, resourceId: String(inserted.rows[0].id), metadata: { kind, change: 'super_admin_uploaded' } });
+        return inserted.rows[0];
+      });
+      committed = true;
+      response.status(201).json({ media: mediaView(media) });
+    } finally {
+      await cleanupUpload(staged, committed ? undefined : finalPath);
+    }
+  }));
+
+  router.post('/admin/websites/:institutionId/media/:mediaId/remove', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.institutionId);
+    const mediaId = uuidParam(request, 'mediaId');
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    body(empty, request);
+    await inTransaction(database, async (client) => {
+      const { rows } = await client.query(WEBSITE_SQL.removeMedia, [mediaId, id.data]);
+      if (!rows[0]) throw new HttpError(404, 'Media not found.', 'NOT_FOUND');
+      await audit(client, { action: 'institute_website.media_changed', actor: auditActor(request), organizationId: id.data, resourceId: mediaId, metadata: { kind: String(rows[0].kind), change: 'super_admin_removed' } });
+    });
+    response.json({ ok: true });
+  }));
+
   router.get('/public/organization-types', route(async (_request, response) => {
     response.set('Cache-Control', 'public, max-age=300').json({ organizationTypes: ORGANIZATION_TYPES });
   }));
@@ -914,39 +967,46 @@ export function createInstituteWebsiteRouter(
         hasBanner,
         photoCount,
       });
+      const isAlreadyLive = current.status === 'active' || currentPublishStatus === 'published';
       const nextPublishStatus = ['draft', 'incomplete', 'ready_for_submission', 'changes_requested'].includes(currentPublishStatus)
         ? (completion.readyForSubmission ? 'ready_for_submission' : 'incomplete')
         : currentPublishStatus;
       const mappedTemplate = mapOrgCodeToSiteTemplate(orgCode);
-      await client.query(
-        `UPDATE institute_websites
-            SET organization_type_code = $2,
-                template_family = $3,
-                site_template = $4,
-                title = COALESCE(NULLIF($5, ''), title),
-                tagline = $6,
-                about = $7,
-                completion_percent = $8,
-                publish_status = $9,
-                version = version + 1,
-                updated_at = now()
-          WHERE institute_id = $1`,
-        [user.id, orgCode, data.templateFamily, mappedTemplate, data.instituteName, data.tagline, data.about, completion.percent, nextPublishStatus],
-      );
+      if (isAlreadyLive) {
+        // Live website edits from an institute stay strictly in draft_json until Super Admin approves & publishes.
+        await client.query(
+          `UPDATE institute_websites
+              SET completion_percent = $2,
+                  updated_at = now()
+            WHERE institute_id = $1`,
+          [user.id, completion.percent],
+        );
+      } else {
+        await client.query(
+          `UPDATE institute_websites
+              SET organization_type_code = $2,
+                  template_family = $3,
+                  site_template = $4,
+                  title = COALESCE(NULLIF($5, ''), title),
+                  tagline = $6,
+                  about = $7,
+                  completion_percent = $8,
+                  publish_status = $9,
+                  version = version + 1,
+                  updated_at = now()
+            WHERE institute_id = $1`,
+          [user.id, orgCode, data.templateFamily, mappedTemplate, data.instituteName, data.tagline, data.about, completion.percent, nextPublishStatus],
+        );
+      }
       await client.query(
         `INSERT INTO website_content (institute_id, draft_json, updated_at)
          VALUES ($1, $2::jsonb, now())
          ON CONFLICT (institute_id) DO UPDATE
            SET draft_json = EXCLUDED.draft_json,
-               published_json = CASE
-                 WHEN website_content.published_json IS NOT NULL AND ($2::jsonb ? 'theme')
-                 THEN jsonb_set(website_content.published_json, '{theme}', ($2::jsonb -> 'theme'), true)
-                 ELSE website_content.published_json
-               END,
                updated_at = now()`,
         [user.id, JSON.stringify(data)],
       );
-      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily], completion_percent: completion.percent } });
+      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily], completion_percent: completion.percent, draft_only_awaiting_approval: isAlreadyLive } });
       return loadBuilderSnapshot(client, user.id);
     });
     response.json(snapshot);
@@ -1105,32 +1165,100 @@ export function createInstituteWebsiteRouter(
     });
   }));
 
+  router.get('/admin/website-builder/:instituteId', ...SUPER_ADMIN, route(async (request, response) => {
+    const id = INSTITUTE_ID.safeParse(request.params.instituteId);
+    if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const snapshot = await inTransaction(database, (client) => loadBuilderSnapshot(client, id.data));
+    const policy = getInstitutionDocumentPolicy();
+    response.set('Cache-Control', 'no-store').json({
+      ...snapshot,
+      uploads: { enabled: policy.uploadEnabled, maxBytes: IMAGE_MAX_BYTES },
+    });
+  }));
+
   router.put('/admin/website-builder/:instituteId/content', ...SUPER_ADMIN, route(async (request, response) => {
     const id = INSTITUTE_ID.safeParse(request.params.instituteId);
     if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
-    const data = body(builderDraftSchema, request);
+    const parsed = body(adminBuilderContentSchema, request);
+    const { publishNow, ...draftPayload } = parsed;
+    const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
-      await own(client, id.data, true);
-      const orgCode = (data.organizationTypeCode || 'ET-001') as OrgTypeCode;
-      await client.query(
-        `UPDATE institute_websites
-            SET organization_type_code = COALESCE($2, organization_type_code),
-                template_family = $3,
-                site_template = $4,
-                title = COALESCE(NULLIF($5, ''), title),
-                tagline = $6,
-                about = $7,
-                updated_at = now()
-          WHERE institute_id = $1`,
-        [id.data, data.organizationTypeCode ?? null, data.templateFamily, mapOrgCodeToSiteTemplate(orgCode), data.instituteName, data.tagline, data.about],
+      const current = await own(client, id.data, true);
+      const { rows: metaRows } = await client.query(
+        `SELECT organization_type_code, live_version FROM institute_websites WHERE institute_id = $1`,
+        [id.data],
       );
-      await client.query(
-        `INSERT INTO website_content (institute_id, draft_json, updated_at)
-         VALUES ($1, $2::jsonb, now())
-         ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
-        [id.data, JSON.stringify(data)],
-      );
-      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit'] } });
+      const orgCode = (draftPayload.organizationTypeCode || String(metaRows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
+      const liveVersion = Number(metaRows[0]?.live_version ?? 0);
+      const mediaRes = await client.query(WEBSITE_SQL.media, [id.data]);
+      const hasLogo = mediaRes.rows.some((m) => m.kind === 'logo');
+      const hasBanner = mediaRes.rows.some((m) => m.kind === 'banner');
+      const photoCount = mediaRes.rows.filter((m) => m.kind === 'gallery').length;
+      const username = current.slug ? String(current.slug) : current.requested_slug ? String(current.requested_slug) : null;
+      const completion = evaluateWebsiteCompletion({
+        username,
+        instituteName: draftPayload.instituteName,
+        about: draftPayload.about,
+        mission: draftPayload.mission,
+        contactEmail: draftPayload.contactEmail,
+        address: draftPayload.address,
+        hasLogo,
+        hasBanner,
+        photoCount,
+      });
+      const isActive = current.status === 'active';
+      const nextVersion = publishNow && isActive ? liveVersion + 1 : liveVersion;
+
+      if (publishNow) {
+        await client.query(
+          `UPDATE institute_websites
+              SET organization_type_code = $2,
+                  template_family = $3,
+                  site_template = $4,
+                  title = COALESCE(NULLIF($5, ''), title),
+                  tagline = $6,
+                  about = $7,
+                  completion_percent = $8,
+                  live_version = $9,
+                  publish_status = CASE WHEN status = 'active' THEN 'published' ELSE publish_status END,
+                  version = version + 1,
+                  updated_at = now()
+            WHERE institute_id = $1`,
+          [id.data, orgCode, draftPayload.templateFamily, mapOrgCodeToSiteTemplate(orgCode), draftPayload.instituteName, draftPayload.tagline, draftPayload.about, completion.percent, nextVersion],
+        );
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, published_json, updated_at)
+           VALUES ($1, $2::jsonb, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE
+             SET draft_json = EXCLUDED.draft_json,
+                 published_json = EXCLUDED.published_json,
+                 updated_at = now()`,
+          [id.data, JSON.stringify(draftPayload)],
+        );
+        if (isActive) {
+          await client.query(
+            `INSERT INTO website_versions (id, institute_id, version_number, template_family, organization_type_code, snapshot_json, published_by)
+             VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+             ON CONFLICT (institute_id, version_number) DO NOTHING`,
+            [randomUUID(), id.data, nextVersion, draftPayload.templateFamily, orgCode, JSON.stringify(draftPayload), user.id],
+          );
+        }
+        await event(client, id.data, 'super_admin_edited_live', 'eltnoy', user.id, username, isActive ? `Super Admin updated live website (v${nextVersion})` : 'Super Admin updated website content');
+        await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit_live'], publish_now: true, live_version: nextVersion } });
+      } else {
+        await client.query(
+          `UPDATE institute_websites SET completion_percent = $2, updated_at = now() WHERE institute_id = $1`,
+          [id.data, completion.percent],
+        );
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
+          [id.data, JSON.stringify(draftPayload)],
+        );
+        await event(client, id.data, 'super_admin_edited_draft', 'eltnoy', user.id, username, 'Super Admin saved website draft');
+        await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit_draft'], publish_now: false } });
+      }
       return loadBuilderSnapshot(client, id.data);
     });
     response.json(snapshot);
@@ -1176,6 +1304,11 @@ export function createInstituteWebsiteRouter(
         const nextVersion = liveVersion + 1;
         const { rows: contentRows } = await client.query(`SELECT draft_json FROM website_content WHERE institute_id = $1`, [id.data]);
         const snapshotJson = (contentRows[0]?.draft_json as Record<string, unknown> | undefined) ?? {};
+        const draftOrgCode = (typeof snapshotJson.organizationTypeCode === 'string' && snapshotJson.organizationTypeCode ? snapshotJson.organizationTypeCode : orgTypeCode) as OrgTypeCode;
+        const draftTplFamily = typeof snapshotJson.templateFamily === 'string' && snapshotJson.templateFamily ? snapshotJson.templateFamily : templateFamily;
+        const draftTitle = typeof snapshotJson.instituteName === 'string' ? snapshotJson.instituteName.trim() : '';
+        const draftTagline = typeof snapshotJson.tagline === 'string' ? snapshotJson.tagline : null;
+        const draftAbout = typeof snapshotJson.about === 'string' ? snapshotJson.about : null;
         await client.query(
           `INSERT INTO website_content (institute_id, draft_json, published_json, updated_at)
            VALUES ($1, $2::jsonb, $2::jsonb, now())
@@ -1187,7 +1320,7 @@ export function createInstituteWebsiteRouter(
           `INSERT INTO website_versions (id, institute_id, version_number, template_family, organization_type_code, snapshot_json, published_by)
            VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
            ON CONFLICT (institute_id, version_number) DO NOTHING`,
-          [randomUUID(), id.data, nextVersion, templateFamily, orgTypeCode, JSON.stringify(snapshotJson), user.id],
+          [randomUUID(), id.data, nextVersion, draftTplFamily, draftOrgCode, JSON.stringify(snapshotJson), user.id],
         );
         await client.query(
           `INSERT INTO website_domains (id, institute_id, username, primary_domain, domain_status, valid_until, annual_renewal_fee_paise)
@@ -1204,9 +1337,14 @@ export function createInstituteWebsiteRouter(
           `UPDATE institute_websites
               SET slug = $2, requested_slug = NULL, status = 'active', publish_status = 'published',
                   status_reason = '', live_version = $3, reviewed_by = $4, reviewed_at = now(),
-                  activated_at = COALESCE(activated_at, now()), version = version + 1, updated_at = now()
+                  activated_at = COALESCE(activated_at, now()),
+                  organization_type_code = $5, template_family = $6, site_template = $7,
+                  title = COALESCE(NULLIF($8, ''), title),
+                  tagline = COALESCE($9, tagline),
+                  about = COALESCE($10, about),
+                  version = version + 1, updated_at = now()
             WHERE institute_id = $1`,
-          [id.data, slug, nextVersion, user.id],
+          [id.data, slug, nextVersion, user.id, draftOrgCode, draftTplFamily, mapOrgCodeToSiteTemplate(draftOrgCode), draftTitle, draftTagline, draftAbout],
         );
         await client.query(
           `UPDATE website_publish_requests SET status = 'published', review_note = $2, reviewer_id = $3, reviewed_at = now(), published_at = now(), updated_at = now() WHERE institute_id = $1 AND status IN ('pending_approval', 'under_review')`,

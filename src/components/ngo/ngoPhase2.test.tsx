@@ -179,10 +179,25 @@ test('NgoSiteTemplate renders all 17 GROW INDIA homepage sections including Team
   assert.match(html, /Our Presence Across India/);
   assert.match(html, /Latest Updates/);
   assert.match(html, /Our Team/);
-  assert.match(html, /Rahul Sharma/);
-  assert.match(html, /Ritu Sinha/);
+  assert.match(html, /Programme Coordinator/);
   assert.match(html, /Support a Child&#x27;s Education Today!/);
   assert.match(html, /Building an Educated, Skilled and Compassionate India/);
   assert.match(html, /Chat with Us/);
   assert.match(html, /Hi! How can I help you today\?/);
+
+  const fallbackHtml = renderToStaticMarkup(
+    React.createElement(NgoSiteTemplate, {
+      data: {
+        ...sampleSiteData,
+        site: {
+          ...sampleSiteData.site,
+          builderContent: { ...sampleSiteData.site.builderContent, staffMembers: [] },
+        },
+      },
+      mediaUrl: (id: string) => `/media/${id}`,
+      candidatePortal: '/login/candidate',
+    }),
+  );
+  assert.match(fallbackHtml, /Rahul Sharma/);
+  assert.match(fallbackHtml, /Ritu Sinha/);
 });
