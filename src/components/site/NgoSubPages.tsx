@@ -71,6 +71,7 @@ export type NgoPageId =
   | 'women-empowerment'
   | 'child-welfare'
   | 'social-welfare'
+  | 'rural-development'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -2154,9 +2155,15 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     page === 'health-mission' ||
     page === 'women-empowerment' ||
     page === 'child-welfare' ||
-    page === 'social-welfare'
+    page === 'social-welfare' ||
+    page === 'rural-development'
   ) {
-    type DedicatedMissionId = 'health-mission' | 'women-empowerment' | 'child-welfare' | 'social-welfare';
+    type DedicatedMissionId =
+      | 'health-mission'
+      | 'women-empowerment'
+      | 'child-welfare'
+      | 'social-welfare'
+      | 'rural-development';
     interface DedicatedMissionConfig {
       title: string;
       tagline: string[];
@@ -2187,7 +2194,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         icon: React.ComponentType<{ className?: string }>;
         iconCls: string;
       }>;
-      visualType: 'health' | 'women' | 'child' | 'social';
+      visualType: 'health' | 'women' | 'child' | 'social' | 'rural';
       primaryCtaLabel: string;
       primaryCtaPage: NgoPageId;
     }
@@ -2493,6 +2500,81 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         primaryCtaLabel: 'Support Social Welfare',
         primaryCtaPage: 'donate',
       },
+      'rural-development': {
+        title: 'Rural Development Mission',
+        tagline: ['Sustainable Villages', 'Stronger Communities', 'Self-Reliant Rural India'],
+        ribbonCls: 'from-[#0B2545] via-[#1D4ED8] to-[#0B2545]',
+        ribbonIcon: Home,
+        ribbonIconCls: 'text-emerald-300',
+        leftHeading: 'Our Rural Development Mission',
+        leftHeadingCls: 'bg-gradient-to-r from-[#0B2545] to-[#1D4ED8]',
+        leftBgCls: 'border-emerald-200/80 from-sky-50/85 via-white to-emerald-50/50',
+        missionStatement:
+          'To empower rural communities through education, livelihood, infrastructure, skill development and sustainable development for self-reliant, healthy and prosperous villages.',
+        focusLabel: 'Our Focus Areas',
+        focusIcon: Target,
+        focusSummary: 'Holistic and inclusive development of rural areas for better livelihood, infrastructure and quality of life.',
+        projectsPillLabel: 'Launched Projects (Rural Development)',
+        projects: [
+          {
+            title: 'Rural Education & Digital Learning',
+            desc: 'Quality education, digital access and learning support in villages.',
+            icon: BookOpen,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-blue-50',
+            iconCls: 'text-[#0B2545]',
+            targetPage: 'free-education',
+          },
+          {
+            title: 'Sustainable Agriculture Support',
+            desc: 'Modern farming, soil health, irrigation support and farmer training programs.',
+            icon: Sprout,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-emerald-50',
+            iconCls: 'text-[#087A35]',
+            targetPage: 'projects',
+          },
+          {
+            title: 'Rural Skill & Livelihood',
+            desc: 'Skill training, local employment and self-employment opportunities.',
+            icon: Briefcase,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#0B2545]',
+            targetPage: 'apply-job',
+          },
+          {
+            title: 'Clean Water & Sanitation',
+            desc: 'Safe drinking water, cleanliness drives and hygiene facilities in rural areas.',
+            icon: Droplets,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-sky-50',
+            iconCls: 'text-[#1D4ED8]',
+            targetPage: 'health-mission',
+          },
+          {
+            title: 'Rural Infrastructure Development',
+            desc: 'Support for roads, electricity, digital connectivity and basic community infrastructure.',
+            icon: Home,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-emerald-50',
+            iconCls: 'text-[#087A35]',
+            targetPage: 'impact',
+          },
+        ],
+        goalsLabel: 'Our Impact Goals',
+        goalsIcon: TrendingUp,
+        goals: [
+          { title: 'Empowered Rural Communities', icon: Users, iconCls: 'text-[#087A35]' },
+          { title: 'Higher Rural Incomes', icon: Leaf, iconCls: 'text-[#EA580C]' },
+          { title: 'Better Health & Hygiene', icon: Heart, iconCls: 'text-rose-600' },
+          { title: 'Sustainable Agriculture & Resources', icon: Sprout, iconCls: 'text-[#16A34A]' },
+          { title: 'Developed & Self-Reliant Villages', icon: Home, iconCls: 'text-[#1D4ED8]' },
+        ],
+        visualType: 'rural',
+        primaryCtaLabel: 'Support Rural Villages',
+        primaryCtaPage: 'donate',
+      },
     };
 
     const cfg = missionConfigs[page];
@@ -2506,6 +2588,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       { id: 'women-empowerment', label: 'Women Empowerment' },
       { id: 'child-welfare', label: 'Child Welfare' },
       { id: 'social-welfare', label: 'Social Welfare' },
+      { id: 'rural-development', label: 'Rural Development' },
     ];
 
     return (
@@ -2620,6 +2703,17 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                     </div>
                     <p className="mt-3 text-xs font-extrabold text-[#581C87]">Dignity, Skill &amp; Leadership</p>
                     <p className="mt-0.5 text-[11px] text-slate-500">Financial &amp; Social Independence</p>
+                  </div>
+                ) : cfg.visualType === 'rural' ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-gradient-to-b from-amber-50/70 via-white to-emerald-50/80 p-5 text-center shadow-inner">
+                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#087A35] via-[#16A34A] to-[#0B2545] text-white shadow-lg ring-8 ring-emerald-100">
+                      <Home className="h-11 w-11" />
+                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#FF8A00] text-white shadow">
+                        <Sprout className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 text-xs font-extrabold text-[#0B2545]">Sustainable &amp; Self-Reliant Villages</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Solar, Agriculture &amp; Rural Connectivity</p>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-white/90 p-5 text-center shadow-inner">
