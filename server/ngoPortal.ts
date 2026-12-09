@@ -54,16 +54,11 @@ import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, forma
 import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail } from './registrationPdf.js';
 
 export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
-  { fullName: 'Rahul Sharma', designation: 'President', displayOrder: 1 },
-  { fullName: 'Priya Verma', designation: 'Vice President', displayOrder: 2 },
-  { fullName: 'Amit Gupta', designation: 'Secretary', displayOrder: 3 },
-  { fullName: 'Neha Singh', designation: 'Joint Secretary', displayOrder: 4 },
-  { fullName: 'Vikas Kumar', designation: 'Treasurer', displayOrder: 5 },
-  { fullName: 'Pooja Yadav', designation: 'Member', displayOrder: 6 },
-  { fullName: 'Sandeep Roy', designation: 'Member', displayOrder: 7 },
-  { fullName: 'Kavita Mehta', designation: 'Member', displayOrder: 8 },
-  { fullName: 'Arjun Patel', designation: 'Member', displayOrder: 9 },
-  { fullName: 'Ritu Sinha', designation: 'Member', displayOrder: 10 },
+  { fullName: 'Deevan Singh Dhakad', designation: 'National President / मुख्य संरक्षक', displayOrder: 1 },
+  { fullName: 'Dharmendra Dhakad', designation: 'Director · Madhya Pradesh', displayOrder: 2 },
+  { fullName: 'Mahendra Singh Dhakad', designation: 'Deputy Director · Madhya Pradesh', displayOrder: 3 },
+  { fullName: 'Ankit Dhakad', designation: 'Project Manager · Madhya Pradesh', displayOrder: 4 },
+  { fullName: 'Mrs. Roshni Jaiswal', designation: 'Project Head · Madhya Pradesh', displayOrder: 5 },
 ];
 
 export function verifyRazorpaySignature(

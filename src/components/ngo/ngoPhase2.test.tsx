@@ -198,6 +198,9 @@ test('NgoSiteTemplate renders all 17 GROW INDIA homepage sections including Team
       candidatePortal: '/login/candidate',
     }),
   );
-  assert.match(fallbackHtml, /Rahul Sharma/);
-  assert.match(fallbackHtml, /Ritu Sinha/);
+  assert.match(fallbackHtml, /Deevan Singh Dhakad/);
+  assert.match(fallbackHtml, /Dharmendra Dhakad/);
+  assert.match(fallbackHtml, /Mahendra Singh Dhakad/);
+  assert.match(fallbackHtml, /Ankit Dhakad/);
+  assert.match(fallbackHtml, /Mrs\. Roshni Jaiswal/);
 });

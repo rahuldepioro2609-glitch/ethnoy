@@ -50,17 +50,47 @@ interface HomepageUpdate {
   publishedDate: string;
 }
 
+const LEGACY_PLACEHOLDER_TEAM_NAMES = new Set([
+  'Rahul Sharma', 'Priya Verma', 'Amit Gupta', 'Neha Singh', 'Vikas Kumar',
+  'Pooja Yadav', 'Sandeep Roy', 'Kavita Mehta', 'Arjun Patel', 'Ritu Sinha',
+]);
+
 const DEFAULT_TEAM_MEMBERS: HomepageTeamMember[] = [
-  { id: 't-1', fullName: 'Rahul Sharma', designation: 'President' },
-  { id: 't-2', fullName: 'Priya Verma', designation: 'Vice President' },
-  { id: 't-3', fullName: 'Amit Gupta', designation: 'Secretary' },
-  { id: 't-4', fullName: 'Neha Singh', designation: 'Joint Secretary' },
-  { id: 't-5', fullName: 'Vikas Kumar', designation: 'Treasurer' },
-  { id: 't-6', fullName: 'Pooja Yadav', designation: 'Member' },
-  { id: 't-7', fullName: 'Sandeep Roy', designation: 'Member' },
-  { id: 't-8', fullName: 'Kavita Mehta', designation: 'Member' },
-  { id: 't-9', fullName: 'Arjun Patel', designation: 'Member' },
-  { id: 't-10', fullName: 'Ritu Sinha', designation: 'Member' },
+  {
+    id: 't-1',
+    fullName: 'Deevan Singh Dhakad',
+    designation: 'National President / मुख्य संरक्षक',
+    photoUrl: '/assets/team-deevan.jpg',
+    bio: 'When individuals come together with a shared commitment to society, even small efforts can create meaningful and lasting change. I invite you to join us in this journey of service, community support, awareness, and social development. Together, let us build a society where people support one another, opportunities are accessible, and every individual is treated with dignity and respect.',
+  },
+  {
+    id: 't-2',
+    fullName: 'Dharmendra Dhakad',
+    designation: 'Director · Madhya Pradesh',
+    photoUrl: '/assets/team-dharmendra.jpg',
+    bio: 'I invite you to join us in this journey of service, community support, awareness, and social development. Together, let us build a society where people support one another, opportunities are accessible, and every individual is treated with dignity and respect.',
+  },
+  {
+    id: 't-3',
+    fullName: 'Mahendra Singh Dhakad',
+    designation: 'Deputy Director · Madhya Pradesh',
+    photoUrl: '/assets/team-mahendra.jpg',
+    bio: 'I invite you to join us in this journey of service, community support, awareness, and social development. Together, let us build a society where people support one another, opportunities are accessible, and every individual is treated with dignity and respect.',
+  },
+  {
+    id: 't-4',
+    fullName: 'Ankit Dhakad',
+    designation: 'Project Manager · Madhya Pradesh',
+    photoUrl: '/assets/team-ankit.jpg',
+    bio: 'I invite you to join us in this journey of service, community support, awareness, and social development. Together, let us build a society where people support one another, opportunities are accessible, and every individual is treated with dignity and respect.',
+  },
+  {
+    id: 't-5',
+    fullName: 'Mrs. Roshni Jaiswal',
+    designation: 'Project Head · Madhya Pradesh',
+    photoUrl: '/assets/eltnoy-logo.png',
+    bio: 'I invite you to join us in this journey of service, community support, awareness, and social development. Together, let us build a society where people support one another, opportunities are accessible, and every individual is treated with dignity and respect.',
+  },
 ];
 
 const DEFAULT_STORIES: HomepageStory[] = [
@@ -533,8 +563,14 @@ export const NgoSiteTemplate: React.FC<{
     bio: m.bio?.trim() || undefined,
   }));
 
-  // Active Team, Stories, and Latest Updates (Website Builder Team -> DB feed -> fallback defaults)
-  const displayTeam = cmsTeam.length > 0 ? cmsTeam : (feedTeam.length > 0 ? feedTeam : DEFAULT_TEAM_MEMBERS);
+  // Active Team, Stories, and Latest Updates (Website Builder Team -> real DB feed -> Grow India leadership defaults)
+  const resolvedDefaultTeam: HomepageTeamMember[] = DEFAULT_TEAM_MEMBERS.map((m) =>
+    m.id === 't-5'
+      ? { ...m, photoUrl: data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png' }
+      : m,
+  );
+  const hasCustomFeedTeam = feedTeam.length > 0 && !feedTeam.every((m) => LEGACY_PLACEHOLDER_TEAM_NAMES.has(m.fullName));
+  const displayTeam = cmsTeam.length > 0 ? cmsTeam : (hasCustomFeedTeam ? feedTeam : resolvedDefaultTeam);
   const presidentMember =
     displayTeam.find((m) => /president/i.test(m.designation) && !/vice/i.test(m.designation)) ||
     displayTeam[0];
@@ -1252,7 +1288,7 @@ export const NgoSiteTemplate: React.FC<{
             volunteerPortalHref={volunteerPortalHref}
             applyTargetProps={applyTargetProps}
             projects={projects}
-            staffMembers={staffMembers}
+            staffMembers={displayTeam.map((m) => ({ id: m.id, name: m.fullName, role: m.designation, imageId: '', photoUrl: m.photoUrl, bio: m.bio }))}
             impactMetrics={impactMetrics}
             verifiedStats={verifiedStats}
             paymentGateway={paymentGateway}

@@ -332,10 +332,10 @@ test('NGO public website lookup checks institute_websites.status = active (match
   assert.doesNotMatch(src, /w\.status\s*=\s*'live'/);
 });
 
-test('GROW INDIA CMS tables, grants, Razorpay HMAC verification, default 10-member team, and 16 new routes', async () => {
-  assert.equal(DEFAULT_GROW_INDIA_TEAM.length, 10);
-  assert.equal(DEFAULT_GROW_INDIA_TEAM[0]?.fullName, 'Rahul Sharma');
-  assert.equal(DEFAULT_GROW_INDIA_TEAM[0]?.designation, 'President');
+test('GROW INDIA CMS tables, grants, Razorpay HMAC verification, default leadership team, and 16 new routes', async () => {
+  assert.equal(DEFAULT_GROW_INDIA_TEAM.length, 5);
+  assert.equal(DEFAULT_GROW_INDIA_TEAM[0]?.fullName, 'Deevan Singh Dhakad');
+  assert.equal(DEFAULT_GROW_INDIA_TEAM[0]?.designation, 'National President / मुख्य संरक्षक');
 
   const secret = 'test_rzp_secret_123';
   const orderId = 'order_Test123';
