@@ -371,7 +371,10 @@ export const NgoSiteTemplate: React.FC<{
   const studentLoginHref = candidateUrl(candidatePortal, { site: siteSlug });
   const admitCardHref = candidateUrl(candidatePortal, { service: 'admit-card', site: siteSlug });
   const checkResultHref = candidateUrl(candidatePortal, { service: 'results', site: siteSlug });
-  const volunteerPortalHref = siteSlug ? `/ngo/volunteer?site=${encodeURIComponent(siteSlug)}` : '/ngo/volunteer';
+  const volunteerPortalOrigin = /^https?:\/\//i.test(candidatePortal)
+    ? (() => { try { return new URL(candidatePortal).origin; } catch { return ''; } })()
+    : '';
+  const volunteerPortalHref = `${volunteerPortalOrigin}/ngo/volunteer${siteSlug ? `?site=${encodeURIComponent(siteSlug)}` : ''}`;
 
   interface NavSubTab {
     label: string;

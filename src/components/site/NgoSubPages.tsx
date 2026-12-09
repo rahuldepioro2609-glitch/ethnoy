@@ -5184,18 +5184,10 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </aside>
           </div>
 
-          {/* 3 Bottom Action Buttons: Apply for Partnership opens form; other 2 inactive */}
+          {/* 3 Bottom Action Buttons: All active & open Apply for Partnership form */}
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => onNavigatePage('apply-partnership')}
-              className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-sky-300 bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0284C7] px-5 py-3 text-sm font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105"
-            >
-              <HeartHandshake className="h-4 w-4 shrink-0" />
-              <span>Apply for Partnership</span>
-              <ArrowRight className="h-4 w-4 shrink-0" />
-            </button>
             {[
+              { label: 'Apply for Partnership', icon: HeartHandshake, cls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
               { label: 'CSR Partnership Request', icon: Users, cls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
               { label: 'Institutional Collaboration', icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
             ].map((btn) => {
@@ -5204,9 +5196,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 <button
                   key={btn.label}
                   type="button"
-                  aria-disabled="true"
-                  title="Button will be activated soon"
-                  className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-3 text-sm font-black text-white shadow-md opacity-95 ${btn.cls}`}
+                  onClick={() => onNavigatePage('apply-partnership')}
+                  className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-3 text-sm font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105 ${btn.cls}`}
                 >
                   <BIcon className="h-4 w-4 shrink-0" />
                   <span>{btn.label}</span>
@@ -5501,9 +5492,11 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 </ul>
               </div>
 
-              {/* Register as a Volunteer Now CTA -> Opens dedicated Volunteer Portal / Registration page */}
+              {/* Register as a Volunteer Now CTA -> Opens dedicated Volunteer Registration Form in a new tab */}
               <a
                 href={volunteerPortalHref}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-amber-300 bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-5 py-3.5 text-center text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
               >
                 <UserPlus className="h-5 w-5 shrink-0" />
