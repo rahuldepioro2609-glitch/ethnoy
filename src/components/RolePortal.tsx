@@ -998,20 +998,50 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     }
   };
 
-  const createPortalNotice = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const createPortalNotice = async (event?: React.FormEvent, publishImmediately = false) => {
+    event?.preventDefault();
     setError(null);
+    const trimmedTitle = noticeDraft.title.trim();
+    if (trimmedTitle.length < 8) {
+      setError('News headline must be at least 8 characters long.');
+      return;
+    }
+    const trimmedSummary = noticeDraft.summary.trim();
+    const resolvedSummary = trimmedSummary.length >= 10
+      ? trimmedSummary
+      : (trimmedTitle.length >= 10 ? trimmedTitle : `${trimmedTitle} — Official ELTNOY update.`);
+    const trimmedFullContent = noticeDraft.fullContent.trim();
+    const resolvedFullContent = trimmedFullContent.length >= 10 ? trimmedFullContent : resolvedSummary;
+    const trimmedRef = noticeDraft.referenceNumber.trim();
+    const resolvedRef = trimmedRef.length >= 3
+      ? trimmedRef
+      : `ELTNOY/NEWS/${new Date().getFullYear()}/${String(Math.floor(1000 + Math.random() * 9000))}`;
+
     setIsSavingNotice(true);
     try {
-      await apiRequest('/api/admin/notices', {
+      const created = await apiRequest<{ notice?: { id?: string } }>('/api/admin/notices', {
         method: 'POST',
-        body: JSON.stringify(noticeDraft),
+        body: JSON.stringify({
+          ...noticeDraft,
+          title: trimmedTitle,
+          summary: resolvedSummary,
+          fullContent: resolvedFullContent,
+          referenceNumber: resolvedRef,
+        }),
       });
+      if (publishImmediately && permissions.canPublishNotices && created?.notice?.id) {
+        await apiRequest(`/api/admin/notices/${encodeURIComponent(String(created.notice.id))}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ isPublished: true }),
+        });
+        setNotice('News published! It is now scrolling live on the homepage news bar.');
+      } else {
+        setNotice('Notice saved as a draft. A Super Admin can publish it after review.');
+      }
       setNoticeDraft(emptyNoticeDraft);
-      setNotice('Notice saved as a draft. A Super Admin can publish it after review.');
       await refresh();
     } catch (createError) {
-      setError(createError instanceof Error ? createError.message : 'Could not save notice draft.');
+      setError(createError instanceof Error ? createError.message : 'Could not save notice.');
     } finally {
       setIsSavingNotice(false);
     }
@@ -2359,45 +2389,62 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && user.isSuperAdmin && tab === 'profile-requests' && <ProfileRequestQueue />}
             {user.role === 'official' && tab === 'notices' && (
               <section className="space-y-5">
-                <form onSubmit={(event) => void createPortalNotice(event)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+                <form onSubmit={(event) => void createPortalNotice(event, permissions.canPublishNotices)} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div>
-                    <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Create a portal notice draft</h2>
-                    <p className="mt-1 text-sm text-slate-600">Published notices appear automatically in the scrolling Latest Updates bar, Public Notices, and site search.</p>
+                    <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Homepage News Ticker (Patti) &amp; Public Notices</h2>
+                    <p className="mt-1 text-sm text-slate-600">Published items scroll live across the homepage news bar right below the navigation menu, and also appear in Public Notices and site search.</p>
                   </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm font-semibold text-slate-700">Notice title
-                      <input required minLength={8} maxLength={180} value={noticeDraft.title} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, title: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Enter a clear announcement title" />
+                    <label className="text-sm font-semibold text-slate-700">News headline / Notice title
+                      <input required minLength={8} maxLength={180} value={noticeDraft.title} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, title: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="e.g., Registration open for ELTNOY National Scholarship Exam 2026" />
                     </label>
                     <label className="text-sm font-semibold text-slate-700">Category
                       <select value={noticeDraft.category} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, category: event.target.value as NoticeDraft['category'] }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-normal">
                         {(['Registration', 'Admit Card', 'Answer Key', 'Result', 'Circular'] as const).map((category) => <option key={category} value={category}>{category}</option>)}
                       </select>
                     </label>
-                    <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Short summary
-                      <textarea required minLength={10} maxLength={500} rows={2} value={noticeDraft.summary} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, summary: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Short description shown in notices and search" />
+                    <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Short summary <span className="font-normal text-slate-400">(optional — auto-filled from headline if blank)</span>
+                      <textarea maxLength={500} rows={2} value={noticeDraft.summary} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, summary: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Short description shown when a visitor clicks the news headline" />
                     </label>
-                    <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Full notice details
-                      <textarea required minLength={10} maxLength={10000} rows={6} value={noticeDraft.fullContent} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, fullContent: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Write the full notice. Line breaks are preserved." />
+                    <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Full notice details <span className="font-normal text-slate-400">(optional)</span>
+                      <textarea maxLength={10000} rows={4} value={noticeDraft.fullContent} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, fullContent: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" placeholder="Write the full notice details if needed. Line breaks are preserved." />
                     </label>
-                    <label className="text-sm font-semibold text-slate-700">Reference number
-                      <input required minLength={3} maxLength={80} pattern="[A-Za-z0-9._/-]+" value={noticeDraft.referenceNumber} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, referenceNumber: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono font-normal" placeholder="ELTNOY/NOTICE/2026/001" />
+                    <label className="text-sm font-semibold text-slate-700">Reference number <span className="font-normal text-slate-400">(optional — auto-generated if blank)</span>
+                      <input maxLength={80} pattern="[A-Za-z0-9._/-]*" value={noticeDraft.referenceNumber} onChange={(event) => setNoticeDraft((draft) => ({ ...draft, referenceNumber: event.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-mono font-normal" placeholder="ELTNOY/NEWS/2026/001" />
                     </label>
                   </div>
-                  <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{SUPER_ADMIN_ONLY_TEXT.noticePublishing}</p>
-                  <button disabled={isSavingNotice} type="submit" className="rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-60">{isSavingNotice ? 'Saving…' : 'Save notice draft'}</button>
+                  {!permissions.canPublishNotices && (
+                    <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">{SUPER_ADMIN_ONLY_TEXT.noticePublishing}</p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-3">
+                    {permissions.canPublishNotices ? (
+                      <>
+                        <button disabled={isSavingNotice} type="submit" className="rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-60">
+                          {isSavingNotice ? 'Publishing…' : 'Publish Live to News Bar'}
+                        </button>
+                        <button disabled={isSavingNotice} type="button" onClick={() => void createPortalNotice(undefined, false)} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+                          Save as Draft
+                        </button>
+                      </>
+                    ) : (
+                      <button disabled={isSavingNotice} type="submit" className="rounded-lg bg-brand-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-brand-600 disabled:opacity-60">
+                        {isSavingNotice ? 'Saving…' : 'Save notice draft'}
+                      </button>
+                    )}
+                  </div>
                 </form>
 
                 <section className="space-y-3">
                   <div>
                     <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Published and unpublished updates</h2>
-                    <p className="text-sm text-slate-600">Unpublished notices are hidden from the public site.</p>
+                    <p className="text-sm text-slate-600">Published items scroll live on the homepage news bar. Unpublished items stay hidden.</p>
                   </div>
                   {filteredList('notices').length ? filteredList('notices').map((item) => (
                     <article key={String(item.id)} className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <h3 className="font-bold text-slate-900">{String(item.title)}</h3>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${item.is_published ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{item.is_published ? 'Published' : 'Draft'}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${item.is_published ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>{item.is_published ? 'Live on News Bar' : 'Draft'}</span>
                         </div>
                         <p className="mt-1 text-xs text-slate-500">{String(item.category)} · {String(item.reference_number)} · {new Date(String(item.created_at)).toLocaleString()}</p>
                         <p className="mt-2 text-sm text-slate-600">{String(item.summary)}</p>
@@ -2406,7 +2453,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                         ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/notices/${encodeURIComponent(String(item.id))}`, !Boolean(item.is_published), 'Notice')} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">{item.is_published ? 'Unpublish' : 'Publish'}</button>
                         : <span className="text-xs text-slate-500">{SUPER_ADMIN_ONLY_TEXT.noticePublishing}</span>}
                     </article>
-                  )) : <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No portal updates yet. Publish the first notice above.</p>}
+                  )) : <p className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-500">No portal updates yet. Publish the first headline above to start scrolling news.</p>}
                 </section>
               </section>
             )}

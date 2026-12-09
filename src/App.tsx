@@ -26,7 +26,7 @@ import { AnswerKeyObjectionModal } from './components/AnswerKeyObjectionModal';
 import { FeedbackSlideOut } from './components/FeedbackSlideOut';
 import { PublicDirectApplyModal, type DirectApplyTarget } from './components/site/PublicDirectApplyModal';
 import { ExamItem, NoticeItem } from './data/portalData';
-import { CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Clock, LayoutDashboard, LogOut, Megaphone, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
 import { PortalRole, RoleDashboard, RoleLoginPage } from './components/RolePortal';
 import { InstituteSignOutPage } from './components/InstituteSignOutPage';
@@ -824,8 +824,68 @@ export default function App() {
         setActiveNavTab={setActiveNavTab}
       />
 
-      <div role="note" className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs font-medium text-amber-950">
-        {t('Preview environment: exam schedules, center details, and answer keys may contain sample content. Verify all information before accepting public applications.')}
+      <div role="region" aria-label={t('Latest News Ticker')} className="border-b border-brand-200 bg-gradient-to-r from-brand-50 via-white to-brand-50">
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2">
+          <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-brand-800 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-sm">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            <Megaphone className="h-3.5 w-3.5 text-amber-300" />
+            <span>{t('Latest News')}</span>
+          </span>
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <div className="portal-news-track flex w-max items-center gap-8 whitespace-nowrap">
+              {portalNotices.length > 0 ? (
+                [...portalNotices, ...portalNotices].map((notice, index) => (
+                  <button
+                    key={`${notice.id}-${index}`}
+                    type="button"
+                    onClick={() => setActiveNotice(notice)}
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-eltnoy-navy-800 transition-colors hover:text-brand-700"
+                  >
+                    {notice.isNew && (
+                      <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                        NEW
+                      </span>
+                    )}
+                    <span className="rounded-full border border-brand-200 bg-brand-100/70 px-2 py-0.5 text-[10px] font-bold text-brand-800">
+                      {t(notice.category)}
+                    </span>
+                    <span>{notice.title}</span>
+                    <span className="text-brand-300" aria-hidden="true">•</span>
+                  </button>
+                ))
+              ) : publishedExams.length > 0 ? (
+                [...publishedExams, ...publishedExams].map((exam, index) => (
+                  <button
+                    key={`${exam.id}-${index}`}
+                    type="button"
+                    onClick={() => handleOpenExamApply(exam)}
+                    className="inline-flex items-center gap-2 text-xs font-semibold text-eltnoy-navy-800 transition-colors hover:text-brand-700"
+                  >
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      {t(exam.status)}
+                    </span>
+                    <span>
+                      {exam.code}: {exam.name} — {t('Exam')}: {exam.examDate}
+                    </span>
+                    <span className="text-brand-300" aria-hidden="true">•</span>
+                  </button>
+                ))
+              ) : (
+                [
+                  t('Welcome to ELTNOY Examination Portal — Official gateway for Exams, Scholarships, Admit Cards, and Results.'),
+                  t('Candidates and Institutions can register online for upcoming national and state-level assessments.'),
+                  t('Welcome to ELTNOY Examination Portal — Official gateway for Exams, Scholarships, Admit Cards, and Results.'),
+                  t('Candidates and Institutions can register online for upcoming national and state-level assessments.'),
+                ].map((headline, index) => (
+                  <span key={index} className="inline-flex items-center gap-2 text-xs font-semibold text-eltnoy-navy-800">
+                    <span>{headline}</span>
+                    <span className="text-brand-300" aria-hidden="true">•</span>
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
 
