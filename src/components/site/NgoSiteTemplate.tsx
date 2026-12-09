@@ -1294,6 +1294,31 @@ export const NgoSiteTemplate: React.FC<{
               })}
               <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-black/35 via-transparent to-black/10" />
 
+              {/* 4 Right-Side Floating Category Tabs (Desktop/Tablet) */}
+              <div className="absolute right-16 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 sm:flex lg:right-20">
+                {[
+                  { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
+                  { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
+                  { label: 'Women Empowerment', icon: Sparkles, bg: 'bg-[#DB2777]', page: 'projects' as NgoPageId },
+                  { label: 'Social Welfare', icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
+                ].map((pill) => {
+                  const PillIcon = pill.icon;
+                  return (
+                    <button
+                      key={pill.label}
+                      type="button"
+                      onClick={() => navigatePage(pill.page)}
+                      className="flex items-center gap-2.5 rounded-full bg-white/95 py-1.5 pl-1.5 pr-4 text-left shadow-lg backdrop-blur-xs transition hover:-translate-x-1 hover:bg-white"
+                    >
+                      <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${pill.bg}`}>
+                        <PillIcon className="h-4 w-4" />
+                      </span>
+                      <span className="text-xs font-extrabold leading-tight text-[#102B55]">{pill.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
               {heroSlides.length > 1 && (
                 <>
                   <button
@@ -1329,6 +1354,31 @@ export const NgoSiteTemplate: React.FC<{
                   </div>
                 </>
               )}
+            </div>
+
+            {/* Compact 2x2 Category Tabs on Mobile */}
+            <div className="grid grid-cols-2 gap-2 bg-[#0B2545] px-3 pb-14 pt-2.5 sm:hidden">
+              {[
+                { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
+                { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
+                { label: 'Women Empowerment', icon: Sparkles, bg: 'bg-[#DB2777]', page: 'projects' as NgoPageId },
+                { label: 'Social Welfare', icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
+              ].map((pill) => {
+                const PillIcon = pill.icon;
+                return (
+                  <button
+                    key={`m-${pill.label}`}
+                    type="button"
+                    onClick={() => navigatePage(pill.page)}
+                    className="flex items-center gap-2 rounded-full bg-white/95 py-1.5 pl-1.5 pr-3 text-left shadow-sm"
+                  >
+                    <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-white ${pill.bg}`}>
+                      <PillIcon className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="text-[11px] font-extrabold leading-tight text-[#102B55]">{pill.label}</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Curved Green & Orange Bottom Wave Accent */}
