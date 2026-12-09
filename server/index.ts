@@ -2703,6 +2703,8 @@ const passwordResetChallenges = new Map<string, {
   otpHash: string;
   expiresAt: number;
   attempts: number;
+  verified: boolean;
+  resetTokenHash?: string;
 }>();
 
 function pruneExpiredPasswordResetChallenges(): void {
@@ -2805,6 +2807,7 @@ app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (reques
     otpHash: hashResetOtp(resetId, otpCode),
     expiresAt: Date.now() + PASSWORD_RESET_TTL_MS,
     attempts: 0,
+    verified: false,
   });
 
   const emailResult = await sendPasswordResetOtpEmail({
@@ -2831,18 +2834,17 @@ app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (reques
   });
 }));
 
-app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (request, response) => {
+app.post('/api/auth/password-reset/verify', authLimiter, asyncRoute(async (request, response) => {
   const parsed = z.object({
     resetId: z.string().uuid(),
     otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.'),
-    newPassword: z.string().min(8, 'Password must be at least 8 characters.').max(128),
   }).safeParse(request.body);
   if (!parsed.success) {
     sendValidationError(response, parsed.error);
     return;
   }
   pruneExpiredPasswordResetChallenges();
-  const { resetId, otpCode, newPassword } = parsed.data;
+  const { resetId, otpCode } = parsed.data;
   const challenge = passwordResetChallenges.get(resetId);
   if (!challenge || challenge.expiresAt <= Date.now()) {
     passwordResetChallenges.delete(resetId);
@@ -2858,6 +2860,57 @@ app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (requ
     challenge.attempts += 1;
     response.status(400).json({ error: 'Incorrect OTP code. Please check your email and try again.' });
     return;
+  }
+
+  const resetToken = randomUUID();
+  challenge.verified = true;
+  challenge.resetTokenHash = hashResetOtp(resetId, resetToken);
+  challenge.expiresAt = Date.now() + PASSWORD_RESET_TTL_MS;
+  response.json({
+    ok: true,
+    resetToken,
+    message: 'OTP verified. You can now set a new password.',
+  });
+}));
+
+app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (request, response) => {
+  const parsed = z.object({
+    resetId: z.string().uuid(),
+    resetToken: z.string().uuid().optional(),
+    otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.').optional(),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  }).refine((val) => Boolean(val.resetToken || val.otpCode), {
+    message: 'Verify your OTP before setting a new password.',
+    path: ['otpCode'],
+  }).safeParse(request.body);
+  if (!parsed.success) {
+    sendValidationError(response, parsed.error);
+    return;
+  }
+  pruneExpiredPasswordResetChallenges();
+  const { resetId, resetToken, otpCode, newPassword } = parsed.data;
+  const challenge = passwordResetChallenges.get(resetId);
+  if (!challenge || challenge.expiresAt <= Date.now()) {
+    passwordResetChallenges.delete(resetId);
+    response.status(400).json({ error: 'This password reset session has expired. Please request a new OTP.' });
+    return;
+  }
+  if (resetToken) {
+    if (!challenge.verified || !challenge.resetTokenHash || hashResetOtp(resetId, resetToken) !== challenge.resetTokenHash) {
+      response.status(400).json({ error: 'OTP verification is invalid or expired. Please verify your OTP again.' });
+      return;
+    }
+  } else if (otpCode) {
+    if (challenge.attempts >= PASSWORD_RESET_MAX_ATTEMPTS) {
+      passwordResetChallenges.delete(resetId);
+      response.status(429).json({ error: 'Too many incorrect OTP attempts. Please request a new OTP.' });
+      return;
+    }
+    if (hashResetOtp(resetId, otpCode) !== challenge.otpHash) {
+      challenge.attempts += 1;
+      response.status(400).json({ error: 'Incorrect OTP code. Please check your email and try again.' });
+      return;
+    }
   }
 
   const passwordHash = await bcrypt.hash(newPassword, 12);
@@ -2881,6 +2934,12 @@ app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (requ
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
+    const pgCode = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : undefined;
+    console.error(JSON.stringify({ event: 'auth.password_reset_confirm_failed', pgCode, message: error instanceof Error ? error.message : String(error) }));
+    if (pgCode === '42883' || pgCode === '42501') {
+      response.status(503).json({ error: 'Password reset service is updating. Please try again in a moment.' });
+      return;
+    }
     throw error;
   } finally {
     client.release();

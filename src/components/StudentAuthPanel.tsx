@@ -17,7 +17,7 @@ import {
   type VerificationChallengeView,
 } from '../utils/authVerification';
 
-type Mode = 'sign-in' | 'forgot-choose' | 'forgot-request' | 'forgot-confirm' | 'forgot-application';
+type Mode = 'sign-in' | 'forgot-choose' | 'forgot-request' | 'forgot-verify' | 'forgot-confirm' | 'forgot-application';
 
 interface StudentAuthPanelProps {
   providers: ProviderStatus | null;
@@ -46,6 +46,7 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
 
   // Forgot Password state
   const [resetId, setResetId] = useState('');
+  const [resetToken, setResetToken] = useState('');
   const [maskedEmail, setMaskedEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -84,6 +85,8 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
     }
     if (next === 'sign-in') {
       setPassword('');
+      setResetId('');
+      setResetToken('');
       setOtpCode('');
       setNewPassword('');
       setConfirmPassword('');
@@ -155,13 +158,42 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
         body: JSON.stringify({ identifier: value }),
       });
       setResetId(data.resetId);
+      setResetToken('');
       setMaskedEmail(data.maskedEmail);
       setOtpCode('');
       setNewPassword('');
       setConfirmPassword('');
-      setMode('forgot-confirm');
+      setMode('forgot-verify');
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : t('Could not send password reset OTP. Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgotVerify = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError(t('Enter the 6-digit OTP sent to your email.'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const data = await apiRequest<{ ok: boolean; resetToken: string; message?: string }>('/api/auth/password-reset/verify', {
+        method: 'POST',
+        body: JSON.stringify({
+          resetId,
+          otpCode: otpCode.trim(),
+        }),
+      });
+      setResetToken(data.resetToken);
+      setNewPassword('');
+      setConfirmPassword('');
+      setMode('forgot-confirm');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t('Could not verify OTP. Please try again.'));
     } finally {
       setBusy(false);
     }
@@ -170,8 +202,9 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
   const handleForgotConfirm = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy) return;
-    if (!/^\d{6}$/.test(otpCode.trim())) {
-      setError(t('Enter the 6-digit OTP sent to your email.'));
+    if (!resetToken) {
+      setError(t('Please verify your OTP first.'));
+      setMode('forgot-verify');
       return;
     }
     if (newPassword.length < 8) {
@@ -189,12 +222,13 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
         method: 'POST',
         body: JSON.stringify({
           resetId,
-          otpCode: otpCode.trim(),
+          resetToken,
           newPassword,
         }),
       });
       setNotice(data.message || t('Password updated successfully. You can now sign in with your new password.'));
       setResetId('');
+      setResetToken('');
       setMaskedEmail('');
       setOtpCode('');
       setNewPassword('');
@@ -359,18 +393,18 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
     );
   }
 
-  if (mode === 'forgot-confirm') {
+  if (mode === 'forgot-verify') {
     return (
       <>
         <button type="button" onClick={() => switchMode('forgot-request')} className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800">
           <ArrowLeft className="h-3.5 w-3.5" /> {t('Change account')}
         </button>
-        <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Verify OTP & set new password')}</h2>
+        <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Verify Email OTP')}</h2>
         <p className="mt-1 text-sm text-slate-500">
-          {t('Enter the 6-digit OTP sent to')} <strong className="text-slate-800">{maskedEmail}</strong> {t('and choose a new password.')}
+          {t('Enter the 6-digit OTP sent to')} <strong className="text-slate-800">{maskedEmail}</strong> {t('to continue.')}
         </p>
 
-        <form className="mt-6 space-y-4" onSubmit={handleForgotConfirm}>
+        <form className="mt-6 space-y-4" onSubmit={handleForgotVerify}>
           {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
           <div>
             <label htmlFor="reset-otp" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('6-digit Email OTP')}</label>
@@ -387,6 +421,39 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
               className={`${inputClass} text-center font-mono text-base tracking-[0.35em]`}
             />
           </div>
+          <button type="submit" disabled={busy || otpCode.trim().length !== 6} className={`flex w-full items-center justify-center gap-2 rounded-lg ${buttonClass} px-4 py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60`}>
+            <CheckCircle2 className="h-4 w-4" />
+            {t(busy ? 'Verifying OTP…' : 'Verify OTP')}
+          </button>
+          <div className="flex items-center justify-between pt-1 text-xs font-semibold">
+            <button type="button" onClick={() => void handleForgotStart()} disabled={busy} className="text-brand-800 hover:underline disabled:opacity-50">
+              {t('Resend OTP')}
+            </button>
+            <button type="button" onClick={() => switchMode('sign-in')} className="text-slate-500 hover:text-slate-800 hover:underline">
+              {t('Back to sign-in')}
+            </button>
+          </div>
+        </form>
+      </>
+    );
+  }
+
+  if (mode === 'forgot-confirm') {
+    return (
+      <>
+        <button type="button" onClick={() => switchMode('forgot-request')} className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800">
+          <ArrowLeft className="h-3.5 w-3.5" /> {t('Change account')}
+        </button>
+        <div className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+          <CheckCircle2 className="h-3.5 w-3.5" /> {t('OTP verified')} ({maskedEmail})
+        </div>
+        <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Set new password')}</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {t('Choose a strong new password for your student account.')}
+        </p>
+
+        <form className="mt-6 space-y-4" onSubmit={handleForgotConfirm}>
+          {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
           <div>
             <label htmlFor="reset-new-password" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('New Password')}</label>
             <div className="relative">
@@ -431,10 +498,7 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
             <KeyRound className="h-4 w-4" />
             {t(busy ? 'Updating password…' : 'Reset Password')}
           </button>
-          <div className="flex items-center justify-between pt-1 text-xs font-semibold">
-            <button type="button" onClick={() => void handleForgotStart()} disabled={busy} className="text-brand-800 hover:underline disabled:opacity-50">
-              {t('Resend OTP')}
-            </button>
+          <div className="flex items-center justify-end pt-1 text-xs font-semibold">
             <button type="button" onClick={() => switchMode('sign-in')} className="text-slate-500 hover:text-slate-800 hover:underline">
               {t('Back to sign-in')}
             </button>

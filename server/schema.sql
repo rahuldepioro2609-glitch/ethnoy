@@ -45,7 +45,8 @@ DECLARE
   rows_updated integer;
 BEGIN
   IF p_user_id IS NULL OR char_length(btrim(p_user_id)) = 0
-     OR p_password_hash IS NULL OR p_password_hash !~ '^\$2[aby]\$[0-9]{2}\$.{53}$' THEN
+     OR p_password_hash IS NULL OR char_length(p_password_hash) <> 60
+     OR left(p_password_hash, 4) NOT IN ('$2a$', '$2b$', '$2y$') THEN
     RAISE EXCEPTION 'invalid candidate password reset arguments';
   END IF;
 
