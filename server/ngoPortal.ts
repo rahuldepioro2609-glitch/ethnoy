@@ -2,6 +2,8 @@
 // Reuses existing `users`, `auth_sessions`, `institute_websites`, `website_content`,
 // `institute_website_notices`, `audit_events`, and private file storage (`institutionDocuments.ts`).
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -18,16 +20,36 @@ import {
   setSessionCookie,
 } from './auth.js';
 import { auditActor, recordAuditEvent } from './audit.js';
+import {
+  getPublicCaptchaConfig,
+  verifyCaptchaToken,
+  type CaptchaVerifier,
+  type PublicCaptchaConfig,
+} from './captcha.js';
 import { pool } from './db.js';
 import {
   DocumentHttpError,
   SUPPORTED_DOCUMENT_MEDIA_TYPES,
   cleanupUpload,
+  detectDocumentMediaType,
   finalizeStagedFile,
   getInstitutionDocumentPolicy,
   stageUpload,
   streamStoredObject,
 } from './institutionDocuments.js';
+import {
+  OTR_ALLOWED_IMAGE_MIMES,
+  OTR_CATEGORIES,
+  OTR_GENDERS,
+  OTR_PHOTO_MAX_BYTES,
+  OTR_SIGNATURE_MAX_BYTES,
+  isValidDateOfBirth,
+  isValidEmailAddress,
+  normalizeAadhaarDigits,
+  normalizeTenDigitMobile,
+  sanitizeOtrText,
+  type OtrFieldErrors,
+} from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
 import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail } from './registrationPdf.js';
 
@@ -159,30 +181,262 @@ const publicDirectFormApplySchema = z.object({
   notes: z.string().trim().max(1000).optional().default(''),
 }).strict();
 
-const otrRegisterSchema = z.object({
-  fullName: z.string().trim().min(2, 'Student full name is required.').max(160),
-  gender: z.enum(['Male', 'Female', 'Other']),
-  dateOfBirth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date of birth.'),
-  mobile: z.string().trim().regex(/^[0-9+\-\s]{10,20}$/, 'Enter a valid 10-digit mobile number.'),
-  alternateMobile: z.string().trim().regex(/^$|^[0-9+\-\s]{7,20}$/, 'Enter a valid alternate mobile number.').optional().default(''),
-  email: z.string().trim().email('A valid email address is mandatory.').max(254),
-  aadhaarNumber: z.string().trim().transform((val) => val.replace(/[\s-]/g, '')).pipe(z.string().regex(/^\d{12}$/, 'Enter a valid 12-digit Aadhaar number.')),
-  fatherName: z.string().trim().min(2, 'Father name is required.').max(120),
-  motherName: z.string().trim().min(2, 'Mother name is required.').max(120),
-  category: z.enum(['General', 'OBC', 'OBC-NCL', 'SC', 'ST', 'EWS', 'Gen-EWS']),
-  classOrCourse: z.string().trim().min(1, 'Select class / course.').max(120),
-  institutionName: z.string().trim().min(2, 'School / college name is required.').max(160),
-  state: z.string().trim().min(2, 'State is required.').max(80),
-  district: z.string().trim().min(2, 'District is required.').max(80),
-  city: z.string().trim().min(2, 'City is required.').max(80),
-  address: z.string().trim().min(5, 'Full address is required.').max(250),
-  pinCode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit PIN code.'),
-  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
-  referralCode: z.string().trim().max(40).optional().default(''),
-  declarationAccepted: z.literal(true, { error: 'Please accept the declaration to register.' }),
-  examCode: z.string().trim().max(40).optional().default(''),
-  programTitle: z.string().trim().max(160).optional().default(''),
-}).strict();
+interface ValidatedOtrImage {
+  buffer: Buffer;
+  mediaType: 'image/jpeg' | 'image/png';
+  safeFileName: string;
+  sizeBytes: number;
+}
+
+interface ValidatedOtrRegistration {
+  fullName: string;
+  gender: (typeof OTR_GENDERS)[number];
+  dateOfBirth: string;
+  mobile: string;
+  alternateMobile: string;
+  email: string;
+  aadhaarNumber: string;
+  fatherName: string;
+  motherName: string;
+  category: (typeof OTR_CATEGORIES)[number];
+  classOrCourse: string;
+  institutionName: string;
+  state: string;
+  district: string;
+  city: string;
+  address: string;
+  pinCode: string;
+  password: string;
+  referralCode: string;
+  photo: ValidatedOtrImage;
+  signature: ValidatedOtrImage;
+  captchaToken: string;
+  examCode: string;
+  programTitle: string;
+}
+
+function parseOtrImagePayload(
+  raw: unknown,
+  label: string,
+  maxBytes: number,
+): { ok: true; image: ValidatedOtrImage } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: `${label} is required (JPG/PNG, max ${Math.round(maxBytes / (1024 * 1024))} MB).` };
+  }
+  const rec = raw as Record<string, unknown>;
+  const rawFileName = typeof rec.fileName === 'string' ? rec.fileName.trim() : '';
+  const declaredMime = typeof rec.mimeType === 'string' ? rec.mimeType.trim().toLowerCase() : '';
+  let rawBase64 = typeof rec.dataBase64 === 'string' ? rec.dataBase64.trim() : '';
+  if (!rawBase64) {
+    return { ok: false, error: `${label} is required (JPG/PNG, max ${Math.round(maxBytes / (1024 * 1024))} MB).` };
+  }
+
+  const dataUrlMatch = /^data:([^;,]+);base64,(.+)$/i.exec(rawBase64);
+  let effectiveDeclaredMime = declaredMime;
+  if (dataUrlMatch) {
+    effectiveDeclaredMime = dataUrlMatch[1].toLowerCase();
+    rawBase64 = dataUrlMatch[2];
+  }
+  if (effectiveDeclaredMime && !(OTR_ALLOWED_IMAGE_MIMES as readonly string[]).includes(effectiveDeclaredMime)) {
+    return { ok: false, error: `${label} must be a JPG, JPEG, or PNG image.` };
+  }
+
+  const compactBase64 = rawBase64.replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(compactBase64) || compactBase64.length % 4 !== 0) {
+    return { ok: false, error: `${label} file encoding is invalid. Please re-upload a JPG or PNG image.` };
+  }
+  const estimatedBytes = Math.floor((compactBase64.length * 3) / 4);
+  if (estimatedBytes > maxBytes + 4) {
+    return { ok: false, error: `${label} must not exceed ${Math.round(maxBytes / (1024 * 1024))} MB.` };
+  }
+
+  const buffer = Buffer.from(compactBase64, 'base64');
+  if (buffer.length === 0) {
+    return { ok: false, error: `${label} file is empty. Please upload a valid JPG or PNG image.` };
+  }
+  if (buffer.length > maxBytes) {
+    return { ok: false, error: `${label} must not exceed ${Math.round(maxBytes / (1024 * 1024))} MB.` };
+  }
+
+  const prefix = buffer.subarray(0, Math.min(16, buffer.length));
+  const tail = buffer.subarray(Math.max(0, buffer.length - 16));
+  const detected = detectDocumentMediaType(prefix, tail);
+  if (detected !== 'image/jpeg' && detected !== 'image/png') {
+    return { ok: false, error: `${label} must be a valid JPG, JPEG, or PNG image file.` };
+  }
+
+  const ext = detected === 'image/png' ? 'png' : 'jpg';
+  const safeFileName = (rawFileName.replace(/[^A-Za-z0-9._ -]/g, '_').slice(0, 140) || `${label.toLowerCase().replace(/\s+/g, '_')}.${ext}`);
+  return {
+    ok: true,
+    image: {
+      buffer,
+      mediaType: detected,
+      safeFileName,
+      sizeBytes: buffer.length,
+    },
+  };
+}
+
+function validateOtrRegistrationBody(
+  rawBody: unknown,
+): { ok: true; data: ValidatedOtrRegistration } | { ok: false; error: string; fieldErrors: OtrFieldErrors } {
+  const body = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+  const fieldErrors: OtrFieldErrors = {};
+  const str = (key: string) => (typeof body[key] === 'string' ? body[key] : '');
+
+  const fullName = sanitizeOtrText(str('fullName'));
+  if (!fullName) fieldErrors.fullName = 'Student full name is required.';
+  else if (fullName.length < 2) fieldErrors.fullName = 'Student full name must be at least 2 characters.';
+  else if (fullName.length > 160) fieldErrors.fullName = 'Student full name cannot exceed 160 characters.';
+
+  const genderRaw = str('gender').trim();
+  if (!(OTR_GENDERS as readonly string[]).includes(genderRaw)) {
+    fieldErrors.gender = 'Please select a valid gender.';
+  }
+
+  const dateOfBirth = str('dateOfBirth').trim();
+  if (!dateOfBirth) {
+    fieldErrors.dateOfBirth = 'Date of birth is required.';
+  } else {
+    const dobCheck = isValidDateOfBirth(dateOfBirth);
+    if (!dobCheck.ok) fieldErrors.dateOfBirth = dobCheck.reason || 'Enter a valid date of birth.';
+  }
+
+  const mobileDigits = normalizeTenDigitMobile(str('mobile'));
+  if (!mobileDigits) fieldErrors.mobile = 'Mobile number is required.';
+  else if (!/^\d{10}$/.test(mobileDigits)) fieldErrors.mobile = 'Mobile number must be exactly 10 digits.';
+
+  const rawAltMobile = str('alternateMobile').trim();
+  const altMobileDigits = normalizeTenDigitMobile(rawAltMobile);
+  if (rawAltMobile && !/^\d{10}$/.test(altMobileDigits)) {
+    fieldErrors.alternateMobile = 'Alternate mobile number must be exactly 10 digits.';
+  }
+
+  const emailRaw = str('email').trim();
+  if (!emailRaw) fieldErrors.email = 'Email address is required.';
+  else if (!isValidEmailAddress(emailRaw)) fieldErrors.email = 'Please enter a valid email address.';
+
+  const aadhaarDigits = normalizeAadhaarDigits(str('aadhaarNumber'));
+  if (!aadhaarDigits) fieldErrors.aadhaarNumber = 'Aadhaar number is required.';
+  else if (!/^\d{12}$/.test(aadhaarDigits)) fieldErrors.aadhaarNumber = 'Aadhaar number must be exactly 12 digits.';
+
+  const fatherName = sanitizeOtrText(str('fatherName'));
+  if (!fatherName) fieldErrors.fatherName = "Father's name is required.";
+  else if (fatherName.length < 2) fieldErrors.fatherName = "Father's name must be at least 2 characters.";
+  else if (fatherName.length > 120) fieldErrors.fatherName = "Father's name cannot exceed 120 characters.";
+
+  const motherName = sanitizeOtrText(str('motherName'));
+  if (!motherName) fieldErrors.motherName = "Mother's name is required.";
+  else if (motherName.length < 2) fieldErrors.motherName = "Mother's name must be at least 2 characters.";
+  else if (motherName.length > 120) fieldErrors.motherName = "Mother's name cannot exceed 120 characters.";
+
+  const categoryRaw = str('category').trim();
+  if (!(OTR_CATEGORIES as readonly string[]).includes(categoryRaw)) {
+    fieldErrors.category = 'Please select a valid category.';
+  }
+
+  const classOrCourse = sanitizeOtrText(str('classOrCourse'));
+  if (!classOrCourse) fieldErrors.classOrCourse = 'Class / course selection is required.';
+  else if (classOrCourse.length > 120) fieldErrors.classOrCourse = 'Class / course is too long.';
+
+  const institutionName = sanitizeOtrText(str('institutionName'));
+  if (!institutionName) fieldErrors.institutionName = 'School / college name is required.';
+  else if (institutionName.length < 2) fieldErrors.institutionName = 'School / college name must be at least 2 characters.';
+  else if (institutionName.length > 160) fieldErrors.institutionName = 'School / college name cannot exceed 160 characters.';
+
+  const state = sanitizeOtrText(str('state'));
+  if (!state || state.length < 2) fieldErrors.state = 'State is required.';
+  else if (state.length > 80) fieldErrors.state = 'State name is too long.';
+
+  const district = sanitizeOtrText(str('district'));
+  if (!district) fieldErrors.district = 'District is required.';
+  else if (district.length < 2) fieldErrors.district = 'District must be at least 2 characters.';
+  else if (district.length > 80) fieldErrors.district = 'District name is too long.';
+
+  const city = sanitizeOtrText(str('city'));
+  if (!city) fieldErrors.city = 'City is required.';
+  else if (city.length < 2) fieldErrors.city = 'City must be at least 2 characters.';
+  else if (city.length > 80) fieldErrors.city = 'City name is too long.';
+
+  const address = sanitizeOtrText(str('address'));
+  if (!address) fieldErrors.address = 'Full address is required.';
+  else if (address.length < 5) fieldErrors.address = 'Full address must be at least 5 characters.';
+  else if (address.length > 250) fieldErrors.address = 'Full address cannot exceed 250 characters.';
+
+  const pinCode = str('pinCode').trim();
+  if (!pinCode) fieldErrors.pinCode = 'PIN code is required.';
+  else if (!/^\d{6}$/.test(pinCode)) fieldErrors.pinCode = 'PIN code must be exactly 6 digits.';
+
+  const password = str('password');
+  if (!password) fieldErrors.password = 'Password is required.';
+  else if (password.length < 8) fieldErrors.password = 'Password must be at least 8 characters long.';
+  else if (password.length > 128) fieldErrors.password = 'Password cannot exceed 128 characters.';
+
+  const confirmPassword = str('confirmPassword');
+  if (!confirmPassword) fieldErrors.confirmPassword = 'Confirm password is required.';
+  else if (password !== confirmPassword) fieldErrors.confirmPassword = 'Passwords do not match.';
+
+  const referralCode = sanitizeOtrText(str('referralCode')).toUpperCase();
+  if (referralCode.length > 40) fieldErrors.referralCode = 'Referral code cannot exceed 40 characters.';
+
+  const photoCheck = parseOtrImagePayload(body.photo, 'Passport-size photograph', OTR_PHOTO_MAX_BYTES);
+  if (!photoCheck.ok) fieldErrors.photo = photoCheck.error;
+
+  const signatureCheck = parseOtrImagePayload(body.signature, 'Student signature', OTR_SIGNATURE_MAX_BYTES);
+  if (!signatureCheck.ok) fieldErrors.signature = signatureCheck.error;
+
+  if (body.declarationAccepted !== true) {
+    fieldErrors.declarationAccepted = 'You must accept the declaration before registering.';
+  }
+
+  const captchaToken = str('captchaToken').trim();
+  if (!captchaToken) {
+    fieldErrors.captchaToken = 'Please complete the CAPTCHA verification.';
+  }
+
+  const errorKeys = Object.keys(fieldErrors);
+  if (errorKeys.length > 0 || !photoCheck.ok || !signatureCheck.ok) {
+    const firstMessage = fieldErrors[errorKeys[0] as keyof OtrFieldErrors] ?? 'Please correct the highlighted fields.';
+    return {
+      ok: false,
+      error: errorKeys.length === 1
+        ? firstMessage
+        : `Please fix ${errorKeys.length} highlighted fields before submitting. ${firstMessage}`,
+      fieldErrors,
+    };
+  }
+
+  return {
+    ok: true,
+    data: {
+      fullName,
+      gender: genderRaw as (typeof OTR_GENDERS)[number],
+      dateOfBirth,
+      mobile: mobileDigits,
+      alternateMobile: rawAltMobile ? altMobileDigits : '',
+      email: emailRaw.toLowerCase(),
+      aadhaarNumber: aadhaarDigits,
+      fatherName,
+      motherName,
+      category: categoryRaw as (typeof OTR_CATEGORIES)[number],
+      classOrCourse,
+      institutionName,
+      state,
+      district,
+      city,
+      address,
+      pinCode,
+      password,
+      referralCode,
+      photo: photoCheck.image,
+      signature: signatureCheck.image,
+      captchaToken,
+      examCode: sanitizeOtrText(str('examCode')).slice(0, 40),
+      programTitle: sanitizeOtrText(str('programTitle')).slice(0, 160),
+    },
+  };
+}
 
 const SCHOLARSHIP_CLASSES = ['Class 3', 'Class 4', 'Class 5', 'Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'] as const;
 
@@ -350,7 +604,7 @@ const adminNotificationSchema = z.object({
   category: z.string().trim().min(2).max(40).default('general'),
 }).strict();
 
-const DOC_TYPES = ['photo', 'id_proof', 'marksheet', 'bonafide', 'resume', 'other'] as const;
+const DOC_TYPES = ['photo', 'signature', 'id_proof', 'marksheet', 'bonafide', 'resume', 'other'] as const;
 
 // ---------------------------------------------------------------------------
 // Volunteer Session Guard (reuses `users` + `auth_sessions`, isolated from candidate/center/official)
@@ -452,10 +706,15 @@ export interface NgoPortalRouterOptions {
   studentAuth?: RequestHandler[];
   adminAuth?: RequestHandler[];
   disableRateLimit?: boolean;
+  verifyCaptcha?: CaptchaVerifier;
+  getCaptchaConfig?: () => PublicCaptchaConfig;
+  otrStorageDir?: string;
 }
 
 export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): express.Router {
   const database = options.database ?? pool;
+  const verifyCaptchaFn: CaptchaVerifier = options.verifyCaptcha ?? ((params) => verifyCaptchaToken(params));
+  const getCaptchaConfigFn = options.getCaptchaConfig ?? (() => getPublicCaptchaConfig());
   const router = express.Router();
 
   const passThrough: RequestHandler = (_req, _res, next) => next();
@@ -830,24 +1089,55 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     });
   }));
 
+  router.get('/public/captcha-config', (_request, response) => {
+    response.set('Cache-Control', 'no-store').json(getCaptchaConfigFn());
+  });
+
   router.post('/public/sites/:username/otr-register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
     const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
     if (!institute) {
       response.status(404).json({ error: 'Organization website not found.' });
       return;
     }
-    const parsed = otrRegisterSchema.safeParse(request.body ?? {});
-    if (!parsed.success) {
-      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid OTR registration details.' });
+    const validated = validateOtrRegistrationBody(request.body ?? {});
+    if (!validated.ok) {
+      response.status(400).json({
+        error: validated.error,
+        fieldErrors: validated.fieldErrors,
+        captchaReset: true,
+      });
       return;
     }
-    const d = parsed.data;
-    const emailLower = d.email.toLowerCase();
-    const mobileClean = d.mobile.replace(/[^0-9+]/g, '').slice(0, 20);
-    const altMobileClean = d.alternateMobile.replace(/[^0-9+]/g, '').slice(0, 20);
+    const d = validated.data;
+
+    // Mandatory server-side CAPTCHA verification before any DB or file writes.
+    const captchaResult = await verifyCaptchaFn({
+      token: d.captchaToken,
+      remoteIp: request.ip,
+    });
+    if (!captchaResult.ok) {
+      response.status(captchaResult.status).json({
+        error: captchaResult.error || 'CAPTCHA verification failed. Please verify again.',
+        code: captchaResult.code,
+        fieldErrors: { captchaToken: captchaResult.error || 'CAPTCHA verification failed. Please verify again.' },
+        captchaReset: true,
+      });
+      return;
+    }
+
+    const emailLower = d.email;
+    const mobileClean = d.mobile;
+    const altMobileClean = d.alternateMobile;
     const aadhaarLast4 = d.aadhaarNumber.slice(-4);
     const aadhaarHash = createHash('sha256').update(d.aadhaarNumber).digest('hex');
     const passwordHash = await bcrypt.hash(d.password, 12);
+
+    const storageDir = (options.otrStorageDir ?? process.env.INSTITUTION_DOCUMENT_STORAGE_DIR ?? '').trim();
+    const writtenFilePaths: string[] = [];
+    const photoDocId = randomUUID();
+    const photoStorageKey = randomUUID();
+    const signatureDocId = randomUUID();
+    const signatureStorageKey = randomUUID();
 
     const client = await database.connect();
     let registrationNumber = '';
@@ -860,8 +1150,26 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       );
       if (existingEmail.rows[0]) {
         await client.query('ROLLBACK');
+        const msg = `An OTR account (${String(existingEmail.rows[0].login_id)}) is already registered with this email. Please login using your Registration Number and password.`;
         response.status(409).json({
-          error: `An OTR account (${String(existingEmail.rows[0].login_id)}) is already registered with this email. Please login using your Registration Number and password.`,
+          error: msg,
+          fieldErrors: { email: 'This email address is already registered.' },
+          captchaReset: true,
+        });
+        return;
+      }
+
+      const existingMobile = await client.query(
+        `SELECT student_code FROM student_profiles WHERE regexp_replace(mobile, '[^0-9]', '', 'g') = $1 LIMIT 1`,
+        [mobileClean],
+      );
+      if (existingMobile.rows[0]) {
+        await client.query('ROLLBACK');
+        const msg = `An OTR account (${String(existingMobile.rows[0].student_code)}) is already registered with this mobile number. Please login using your Registration Number and password.`;
+        response.status(409).json({
+          error: msg,
+          fieldErrors: { mobile: 'This mobile number is already registered.' },
+          captchaReset: true,
         });
         return;
       }
@@ -885,9 +1193,34 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       }
       if (!created) {
         await client.query('ROLLBACK');
-        response.status(500).json({ error: 'Could not generate a unique Registration Number. Please try again.' });
+        response.status(500).json({ error: 'Could not generate a unique Registration Number. Please try again.', captchaReset: true });
         return;
       }
+
+      if (storageDir) {
+        const objectsDir = resolve(storageDir, 'objects');
+        await mkdir(objectsDir, { recursive: true, mode: 0o700 });
+        const photoPath = resolve(objectsDir, photoStorageKey);
+        await writeFile(photoPath, d.photo.buffer, { mode: 0o600 });
+        writtenFilePaths.push(photoPath);
+        const signaturePath = resolve(objectsDir, signatureStorageKey);
+        await writeFile(signaturePath, d.signature.buffer, { mode: 0o600 });
+        writtenFilePaths.push(signaturePath);
+      }
+
+      await client.query(
+        `INSERT INTO ngo_user_documents
+         (id, user_id, owner_role, doc_type, file_name, mime_type, size_bytes, storage_key)
+         VALUES ($1, $2, 'candidate', 'photo', $3, $4, $5, $6)`,
+        [photoDocId, userId, d.photo.safeFileName, d.photo.mediaType, d.photo.sizeBytes, photoStorageKey],
+      );
+
+      await client.query(
+        `INSERT INTO ngo_user_documents
+         (id, user_id, owner_role, doc_type, file_name, mime_type, size_bytes, storage_key)
+         VALUES ($1, $2, 'candidate', 'signature', $3, $4, $5, $6)`,
+        [signatureDocId, userId, d.signature.safeFileName, d.signature.mediaType, d.signature.sizeBytes, signatureStorageKey],
+      );
 
       const profileCompletion = computeStudentProfileCompletion({
         date_of_birth: d.dateOfBirth,
@@ -912,18 +1245,23 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `INSERT INTO student_profiles
          (user_id, student_code, institute_id, date_of_birth, gender, father_name, mother_name,
           address, state, district, city, pin_code, education_level, class_or_course, institution_name,
-          mobile, alternate_mobile, aadhaar_last4, aadhaar_hash, category, referral_code, profile_completion_pct)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)`,
+          mobile, alternate_mobile, aadhaar_last4, aadhaar_hash, category, referral_code,
+          profile_photo_document_id, signature_document_id, profile_completion_pct)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
         [
           userId, registrationNumber, institute.instituteId, d.dateOfBirth, d.gender, d.fatherName, d.motherName,
           d.address, d.state, d.district, d.city, d.pinCode, d.classOrCourse, d.classOrCourse, d.institutionName,
-          mobileClean, altMobileClean, aadhaarLast4, aadhaarHash, d.category, d.referralCode, profileCompletion,
+          mobileClean, altMobileClean, aadhaarLast4, aadhaarHash, d.category, d.referralCode,
+          photoDocId, signatureDocId, profileCompletion,
         ],
       );
 
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
+      for (const filePath of writtenFilePaths) {
+        await unlink(filePath).catch(() => undefined);
+      }
       throw error;
     } finally {
       client.release();
@@ -944,6 +1282,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         email: emailLower,
         mobile: mobileClean,
         organizationName: institute.instituteName,
+        photoDocumentId: photoDocId,
+        signatureDocumentId: signatureDocId,
         emailDelivery: emailResult.status,
       },
       message: `OTR registration successful! Your Registration Number is ${registrationNumber}. Use this Registration Number and your password to login and select your Test Category, Exam Center, and Paper Language.`,

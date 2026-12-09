@@ -69,6 +69,20 @@ ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS aadhaar_last4 text NOT NUL
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS aadhaar_hash text NOT NULL DEFAULT '';
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS category text NOT NULL DEFAULT '';
 ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS referral_code text NOT NULL DEFAULT '';
+ALTER TABLE student_profiles ADD COLUMN IF NOT EXISTS signature_document_id text REFERENCES ngo_user_documents(id) ON DELETE SET NULL;
+
+-- Safely extend `ngo_user_documents.doc_type` CHECK constraint to include `signature`.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.ngo_user_documents'::regclass AND conname = 'ngo_user_documents_doc_type_check'
+  ) THEN
+    ALTER TABLE ngo_user_documents DROP CONSTRAINT ngo_user_documents_doc_type_check;
+  END IF;
+  ALTER TABLE ngo_user_documents ADD CONSTRAINT ngo_user_documents_doc_type_check
+    CHECK (doc_type IN ('photo', 'signature', 'id_proof', 'marksheet', 'bonafide', 'resume', 'other'));
+END $$;
 
 -- 4. B. volunteer_profiles (1:1 extension of users where role = 'volunteer')
 CREATE TABLE IF NOT EXISTS volunteer_profiles (

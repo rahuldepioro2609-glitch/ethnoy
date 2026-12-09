@@ -122,10 +122,23 @@ app.use(helmet({
     directives: {
       styleSrc: ["'self'", "'unsafe-inline'"],
       styleSrcAttr: ["'unsafe-inline'"],
+      scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com'],
+      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com'],
+      connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com'],
     },
   },
 }));
-app.use(express.json({ limit: '32kb' }));
+const defaultJsonParser = express.json({ limit: '32kb' });
+const otrRegistrationJsonParser = express.json({ limit: '5mb' });
+const OTR_REGISTER_PATH_RE = /^\/api\/public\/sites\/[a-z0-9-]+\/otr-register\/?$/i;
+app.use((request, response, next) => {
+  if (request.method === 'POST' && OTR_REGISTER_PATH_RE.test(request.path)) {
+    otrRegistrationJsonParser(request, response, next);
+    return;
+  }
+  defaultJsonParser(request, response, next);
+});
 app.use(surfaceGate.enforceOrigin);
 app.use(surfaceGate.enforceRoutePolicy);
 
