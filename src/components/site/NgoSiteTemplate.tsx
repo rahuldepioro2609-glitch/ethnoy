@@ -2,7 +2,7 @@
 // Reference-inspired GROWINDIA × ELTNOY multi-page responsive NGO website:
 // Home, About, Projects, Impact, Free Education, Scholarship, Become a Member, Volunteer,
 // Apply for Job, Gallery, Notices, Contact, Privacy Policy, and Terms & Refund Policy.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, Award, BarChart3, BookOpen, Briefcase, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   ExternalLink, Eye, FileText, Globe, GraduationCap, Heart, HeartHandshake, Home, Image as ImageIcon,
@@ -71,37 +71,6 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   return null;
 }
 
-const FALLBACK_NAV_COLORS = [
-  'bg-[#2563EB] hover:bg-[#1E40AF]',
-  'bg-[#0891B2] hover:bg-[#0E7490]',
-  'bg-[#7C3AED] hover:bg-[#6D28D9]',
-  'bg-[#EA580C] hover:bg-[#C2410C]',
-  'bg-[#059669] hover:bg-[#047857]',
-  'bg-[#D97706] hover:bg-[#B45309]',
-  'bg-[#DB2777] hover:bg-[#BE185D]',
-  'bg-[#4F46E5] hover:bg-[#4338CA]',
-  'bg-[#0284C7] hover:bg-[#0369A1]',
-];
-
-function navTabColorClass(page: NgoPageId | null, idx: number): string {
-  switch (page) {
-    case 'home': return 'bg-[#229954] hover:bg-[#1E8449]';
-    case 'about': return 'bg-[#2563EB] hover:bg-[#1E40AF]';
-    case 'projects': return 'bg-[#0891B2] hover:bg-[#0E7490]';
-    case 'impact': return 'bg-[#7C3AED] hover:bg-[#6D28D9]';
-    case 'scholarship': return 'bg-[#EA580C] hover:bg-[#C2410C]';
-    case 'free-education': return 'bg-[#059669] hover:bg-[#047857]';
-    case 'volunteer': return 'bg-[#D97706] hover:bg-[#B45309]';
-    case 'gallery': return 'bg-[#DB2777] hover:bg-[#BE185D]';
-    case 'notices': return 'bg-[#4F46E5] hover:bg-[#4338CA]';
-    case 'contact': return 'bg-[#0284C7] hover:bg-[#0369A1]';
-    case 'donate': return 'bg-rose-600 hover:bg-rose-700';
-    case 'apply-job': return 'bg-[#0284C7] hover:bg-[#0369A1]';
-    case 'become-member': return 'bg-[#7E22CE] hover:bg-[#6B21A8]';
-    default: return FALLBACK_NAV_COLORS[idx % FALLBACK_NAV_COLORS.length];
-  }
-}
-
 export const NgoSiteTemplate: React.FC<{
   data: SiteData;
   mediaUrl: (id: string) => string;
@@ -111,10 +80,29 @@ export const NgoSiteTemplate: React.FC<{
   const [activePage, setActivePage] = useState<NgoPageId>('home');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loginMenuOpen, setLoginMenuOpen] = useState(false);
+  const loginMenuRef = useRef<HTMLDivElement | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
   const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' });
+
+  useEffect(() => {
+    if (!loginMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (loginMenuRef.current && !loginMenuRef.current.contains(e.target as Node)) {
+        setLoginMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLoginMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [loginMenuOpen]);
 
   const cms = data.site.builderContent ?? null;
   const brandingRemoved = Boolean(data.site.brandingRemoved);
@@ -460,11 +448,10 @@ export const NgoSiteTemplate: React.FC<{
       {/* 3. Deep Purple Navigation Bar (Colorful Buttons + Donate + Login) */}
       <header className="sticky top-0 z-30 bg-[#2E1065] text-white shadow-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-          <nav aria-label="Primary navigation" className="hidden flex-wrap items-center gap-1.5 lg:flex">
-            {navTabs.map((tab, idx) => {
+          <nav aria-label="Primary navigation" className="hidden flex-wrap items-center gap-1 lg:flex">
+            {navTabs.map((tab) => {
               const targetPage = mapHrefToPage(tab.href, tab.id);
               const isCurrent = targetPage ? activePage === targetPage : false;
-              const colorCls = navTabColorClass(targetPage, idx);
               return (
                 <a
                   key={tab.id}
@@ -472,7 +459,9 @@ export const NgoSiteTemplate: React.FC<{
                   onClick={handleNavClick(tab)}
                   target={/^https?:\/\//i.test(tab.href) ? '_blank' : undefined}
                   rel={/^https?:\/\//i.test(tab.href) ? 'noopener noreferrer' : undefined}
-                  className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition ${colorCls} ${isCurrent ? 'ring-2 ring-white/80 brightness-110' : ''}`}
+                  className={isCurrent
+                    ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#2E1065] shadow-xs transition'
+                    : 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold text-purple-100 transition hover:bg-white/12 hover:text-white'}
                 >
                   {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
                   {tab.label}
@@ -481,51 +470,76 @@ export const NgoSiteTemplate: React.FC<{
             })}
           </nav>
 
-          {/* Action Controls: Donate Now + Login Dropdown */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          {/* Action Controls: Donate Now + Login / Register Dropdown */}
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => navigatePage('donate')}
               className={activePage === 'donate'
-                ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-rose-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs ring-2 ring-white/80'
-                : 'inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700'}
+                ? 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs ring-2 ring-white/80'
+                : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700'}
             >
               <Heart className="h-3.5 w-3.5" /> Donate Now
             </button>
 
-            <div className="relative">
+            <div className="relative" ref={loginMenuRef}>
               <button
                 type="button"
                 onClick={() => setLoginMenuOpen((v) => !v)}
                 aria-expanded={loginMenuOpen}
                 aria-haspopup="menu"
-                className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#15803D] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
               >
-                <LogIn className="h-3.5 w-3.5" /> Login <ChevronDown className="h-3.5 w-3.5" />
+                <LogIn className="h-3.5 w-3.5" /> Login <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {loginMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl"
+                  className="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl"
                 >
                   <a
                     role="menuitem"
                     href={studentLoginHref}
                     {...applyTargetProps}
                     onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-purple-50 hover:text-[#2E1065]"
+                    className="flex items-start gap-2.5 px-3.5 py-2.5 transition hover:bg-purple-50"
                   >
-                    <GraduationCap className="h-4 w-4 text-[#5B21B6]" />
-                    <span>Student / Member Login</span>
+                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#5B21B6]" />
+                    <span>
+                      <span className="block text-xs font-extrabold text-slate-900">Student / Member Login</span>
+                      <span className="block text-[11px] text-slate-500">Dashboard, admit cards &amp; results</span>
+                    </span>
                   </a>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setLoginMenuOpen(false);
+                      setDirectApplyTarget({
+                        kind: 'program',
+                        programType: 'scholarship',
+                        title: `${name} — Student One Time Registration (OTR)`,
+                      });
+                    }}
+                    className="flex w-full items-start gap-2.5 border-t border-slate-100 px-3.5 py-2.5 text-left transition hover:bg-purple-50"
+                  >
+                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[#7E22CE]" />
+                    <span>
+                      <span className="block text-xs font-extrabold text-slate-900">New Registration (OTR)</span>
+                      <span className="block text-[11px] text-slate-500">One-time registration for all forms</span>
+                    </span>
+                  </button>
                   <a
                     role="menuitem"
                     href={volunteerPortalHref}
                     onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-center gap-2.5 border-t border-slate-100 px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-emerald-50 hover:text-[#14532D]"
+                    className="flex items-start gap-2.5 border-t border-slate-100 px-3.5 py-2.5 transition hover:bg-emerald-50"
                   >
-                    <HeartHandshake className="h-4 w-4 text-[#15803D]" />
-                    <span>Volunteer Login</span>
+                    <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+                    <span>
+                      <span className="block text-xs font-extrabold text-slate-900">Volunteer Portal Login</span>
+                      <span className="block text-[11px] text-slate-500">Assignments &amp; volunteer certificates</span>
+                    </span>
                   </a>
                 </div>
               )}
@@ -540,27 +554,36 @@ export const NgoSiteTemplate: React.FC<{
         {mobileNavOpen && (
           <div className="border-t border-white/15 bg-[#240B52] px-4 py-3 lg:hidden">
             <div className="flex flex-wrap gap-2">
-              {navTabs.map((tab, idx) => {
+              {navTabs.map((tab) => {
                 const targetPage = mapHrefToPage(tab.href, tab.id);
                 const isCurrent = targetPage ? activePage === targetPage : false;
-                const colorCls = navTabColorClass(targetPage, idx);
                 return (
                   <a
                     key={tab.id}
                     href={tab.href}
                     onClick={handleNavClick(tab)}
-                    className={`inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition ${colorCls} ${isCurrent ? 'ring-2 ring-white/80' : ''}`}
+                    className={isCurrent
+                      ? 'inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#2E1065] shadow-xs'
+                      : 'inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-purple-100 hover:bg-white/20 hover:text-white'}
                   >
                     {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
                     {tab.label}
                   </a>
                 );
               })}
-              <button type="button" onClick={() => navigatePage('donate')} className="rounded-md bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white">Donate Now</button>
-              <button type="button" onClick={() => navigatePage('apply-job')} className="rounded-md bg-[#0284C7] px-3 py-1.5 text-xs font-extrabold text-white">Apply Job</button>
-              <button type="button" onClick={() => navigatePage('become-member')} className="rounded-md bg-[#7E22CE] px-3 py-1.5 text-xs font-extrabold text-white">Become Member</button>
-              <a href={studentLoginHref} {...applyTargetProps} className="rounded-md bg-[#5B21B6] px-3 py-1.5 text-xs font-extrabold text-white">Student Login</a>
-              <a href={volunteerPortalHref} className="rounded-md bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white">Volunteer Login</a>
+              <button type="button" onClick={() => navigatePage('donate')} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white">Donate Now</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: `${name} — Student One Time Registration (OTR)` });
+                }}
+                className="rounded-lg bg-[#7E22CE] px-3 py-1.5 text-xs font-extrabold text-white"
+              >
+                New Registration (OTR)
+              </button>
+              <a href={studentLoginHref} {...applyTargetProps} className="rounded-lg bg-[#5B21B6] px-3 py-1.5 text-xs font-extrabold text-white">Student Login</a>
+              <a href={volunteerPortalHref} className="rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white">Volunteer Login</a>
             </div>
           </div>
         )}
@@ -663,23 +686,35 @@ export const NgoSiteTemplate: React.FC<{
 
                 {/* 3 Prominent Action Cards */}
                 <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-                  <button type="button" onClick={() => navigatePage('scholarship')} className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 transition hover:bg-emerald-100">
-                    <span className="flex items-center gap-2.5 text-sm font-extrabold text-[#14532D]">
-                      <GraduationCap className="h-5 w-5 text-[#15803D]" /> Apply Scholarship
+                  <button type="button" onClick={() => navigatePage('scholarship')} className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-left transition hover:bg-emerald-100">
+                    <span className="flex items-center gap-2.5">
+                      <GraduationCap className="h-5 w-5 shrink-0 text-[#15803D]" />
+                      <span>
+                        <span className="block text-sm font-extrabold text-[#14532D]">Apply Scholarship</span>
+                        <span className="block text-[11px] font-medium text-emerald-800/80">Scholarship Portal &amp; Student OTR</span>
+                      </span>
                     </span>
-                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#15803D] text-white"><ChevronRight className="h-4 w-4" /></span>
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#15803D] text-white"><ChevronRight className="h-4 w-4" /></span>
                   </button>
-                  <button type="button" onClick={() => navigatePage('apply-job')} className="flex w-full items-center justify-between rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-2.5 transition hover:bg-sky-100">
-                    <span className="flex items-center gap-2.5 text-sm font-extrabold text-[#0C4A6E]">
-                      <Briefcase className="h-5 w-5 text-[#0284C7]" /> Apply Job
+                  <button type="button" onClick={() => navigatePage('apply-job')} className="flex w-full items-center justify-between rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-2.5 text-left transition hover:bg-sky-100">
+                    <span className="flex items-center gap-2.5">
+                      <Briefcase className="h-5 w-5 shrink-0 text-[#0284C7]" />
+                      <span>
+                        <span className="block text-sm font-extrabold text-[#0C4A6E]">Apply Job</span>
+                        <span className="block text-[11px] font-medium text-sky-900/80">Educator &amp; coordinator openings</span>
+                      </span>
                     </span>
-                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#0284C7] text-white"><ChevronRight className="h-4 w-4" /></span>
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#0284C7] text-white"><ChevronRight className="h-4 w-4" /></span>
                   </button>
-                  <button type="button" onClick={() => navigatePage('become-member')} className="flex w-full items-center justify-between rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 transition hover:bg-purple-100">
-                    <span className="flex items-center gap-2.5 text-sm font-extrabold text-[#3B0764]">
-                      <UserPlus className="h-5 w-5 text-[#7E22CE]" /> Become Member
+                  <button type="button" onClick={() => navigatePage('become-member')} className="flex w-full items-center justify-between rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 text-left transition hover:bg-purple-100">
+                    <span className="flex items-center gap-2.5">
+                      <UserPlus className="h-5 w-5 shrink-0 text-[#7E22CE]" />
+                      <span>
+                        <span className="block text-sm font-extrabold text-[#3B0764]">Become Member</span>
+                        <span className="block text-[11px] font-medium text-purple-900/80">Get official Membership ID &amp; certificate</span>
+                      </span>
                     </span>
-                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#7E22CE] text-white"><ChevronRight className="h-4 w-4" /></span>
+                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#7E22CE] text-white"><ChevronRight className="h-4 w-4" /></span>
                   </button>
                 </div>
               </div>
@@ -771,7 +806,18 @@ export const NgoSiteTemplate: React.FC<{
                           </td>
                         </tr>
                       )) : (
-                        <tr><td colSpan={3} className="px-4 py-5 text-center text-slate-500">No active forms yet. Add rows in Website Management.</td></tr>
+                        <tr>
+                          <td colSpan={3} className="px-4 py-6 text-center">
+                            <p className="text-xs font-semibold text-slate-600">Complete your One Time Registration (OTR) to apply for upcoming scholarships &amp; exams.</p>
+                            <button
+                              type="button"
+                              onClick={() => setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: `${name} — Student One Time Registration (OTR)` })}
+                              className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+                            >
+                              <UserPlus className="h-3.5 w-3.5" /> Start OTR Registration
+                            </button>
+                          </td>
+                        </tr>
                       )}
                     </tbody>
                   </table>
@@ -1046,6 +1092,7 @@ export const NgoSiteTemplate: React.FC<{
       <PublicDirectApplyModal
         target={directApplyTarget}
         siteSlug={siteSlug}
+        preview={preview}
         organizationName={name}
         organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
         organizationTagline={tagline}
