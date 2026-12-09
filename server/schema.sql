@@ -29,6 +29,37 @@ BEGIN
   END IF;
 END $$;
 
+-- Narrowly scoped SECURITY DEFINER routine for candidate password reset.
+-- Keeps direct UPDATE (password_hash) on public.users revoked from eltnoy_app so
+-- Official / Super Admin / Institute password hashes remain protected.
+CREATE OR REPLACE FUNCTION public.reset_candidate_password_hash(
+  p_user_id text,
+  p_password_hash text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $$
+DECLARE
+  rows_updated integer;
+BEGIN
+  IF p_user_id IS NULL OR char_length(btrim(p_user_id)) = 0
+     OR p_password_hash IS NULL OR p_password_hash !~ '^\$2[aby]\$[0-9]{2}\$.{53}$' THEN
+    RAISE EXCEPTION 'invalid candidate password reset arguments';
+  END IF;
+
+  UPDATE public.users
+     SET password_hash = p_password_hash
+   WHERE id = p_user_id
+     AND role = 'candidate'
+     AND is_super_admin = false
+     AND account_status = 'approved';
+  GET DIAGNOSTICS rows_updated = ROW_COUNT;
+  RETURN rows_updated = 1;
+END;
+$$;
+
 CREATE TABLE IF NOT EXISTS institute_status_history (
   id text PRIMARY KEY,
   institution_id text NOT NULL REFERENCES users(id) ON DELETE RESTRICT,

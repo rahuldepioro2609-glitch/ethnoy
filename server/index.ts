@@ -2865,10 +2865,10 @@ app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (requ
   try {
     await client.query('BEGIN');
     const updated = await client.query(
-      `UPDATE users SET password_hash = $2 WHERE id = $1 AND role = 'candidate' RETURNING id`,
+      'SELECT public.reset_candidate_password_hash($1, $2) AS updated',
       [challenge.userId, passwordHash],
     );
-    if (!updated.rows[0]) {
+    if (updated.rows[0]?.updated !== true) {
       await client.query('ROLLBACK');
       passwordResetChallenges.delete(resetId);
       response.status(404).json({ error: 'Student account not found.' });
@@ -2976,7 +2976,7 @@ app.post('/api/auth/recover-application', authLimiter, asyncRoute(async (request
   const appMap = new Map<string, { applicationNumber: string; label: string; status: string }>();
   if (userIds.length > 0) {
     const examApps = await pool.query(
-      `SELECT application_number, exam_code, status FROM applications WHERE user_id = ANY($1::uuid[]) ORDER BY created_at DESC LIMIT 20`,
+      `SELECT application_number, exam_code, status FROM applications WHERE user_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 20`,
       [userIds],
     ).catch(() => ({ rows: [] as Record<string, any>[] }));
     for (const a of examApps.rows) {
@@ -2987,7 +2987,7 @@ app.post('/api/auth/recover-application', authLimiter, asyncRoute(async (request
       });
     }
     const ngoApps = await pool.query(
-      `SELECT application_code, program_type, sub_category, status FROM ngo_program_applications WHERE user_id = ANY($1::uuid[]) ORDER BY created_at DESC LIMIT 20`,
+      `SELECT application_code, program_type, sub_category, status FROM ngo_program_applications WHERE user_id = ANY($1::text[]) ORDER BY created_at DESC LIMIT 20`,
       [userIds],
     ).catch(() => ({ rows: [] as Record<string, any>[] }));
     for (const a of ngoApps.rows) {

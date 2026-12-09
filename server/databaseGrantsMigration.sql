@@ -351,6 +351,8 @@ BEGIN
     FROM PUBLIC, eltnoy_app, eltnoy_audit_writer, eltnoy_audit_reader, eltnoy_audit_verifier;
   GRANT EXECUTE ON FUNCTION public.confirm_admin_mfa_enrolment_factor(text, text, text, text, bigint)
     TO eltnoy_app;
+  GRANT EXECUTE ON FUNCTION public.reset_candidate_password_hash(text, text)
+    TO eltnoy_app;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;
