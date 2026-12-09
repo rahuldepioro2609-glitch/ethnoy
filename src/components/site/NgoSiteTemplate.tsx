@@ -1,12 +1,13 @@
 // Dedicated NGO / Social Welfare Foundation Website Template (ET-002 / siteTemplate === 'ngo').
-// Reference-inspired GROWINDIA × ELTNOY multi-page responsive NGO website:
+// Editorial sanctuary design inspired by Gau Seva Dham (warm ivory, saffron-terracotta, forest green,
+// deep espresso charcoal, serif display typography) integrated with ELTNOY multi-page NGO workflows:
 // Home, About, Projects, Impact, Free Education, Scholarship, Become a Member, Volunteer,
-// Apply for Job, Gallery, Notices, Contact, Privacy Policy, and Terms & Refund Policy.
+// Apply for Job, Donate, Gallery, Notices, Contact, Privacy Policy, and Terms & Refund Policy.
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, Award, BarChart3, BookOpen, Briefcase, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   ExternalLink, Eye, FileText, Globe, GraduationCap, Heart, HeartHandshake, Home, Image as ImageIcon,
-  Leaf, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, Phone, ShieldCheck, Sparkles, Sprout,
+  Leaf, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, Phone, Quote, ShieldCheck, Sparkles, Sprout,
   Target, UserPlus, Users, Wrench, X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
@@ -129,8 +130,8 @@ export const NgoSiteTemplate: React.FC<{
   const title = data.site.title || name;
   const tagline = cms?.tagline?.trim() || data.site.tagline || 'Educate • Empower • Uplift';
   const aboutText = cms?.about?.trim() || data.site.about || '';
-  const missionText = cms?.mission?.trim() || aboutText || 'To provide quality education, equal opportunities, and social support to every section of society.';
-  const visionText = cms?.vision?.trim() || '';
+  const missionText = cms?.mission?.trim() || aboutText || 'To provide quality education, equal opportunities, and compassionate social support to every section of society.';
+  const visionText = cms?.vision?.trim() || 'A society where every student and family lives with dignity, opportunity, and lifelong support.';
   const contactEmail = cms?.contactEmail?.trim() || data.institute?.email || '';
   const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone || '';
   const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '').replace(/[^0-9]/g, '');
@@ -140,6 +141,7 @@ export const NgoSiteTemplate: React.FC<{
     data.institute?.state,
     data.institute?.pinCode,
   ].filter(Boolean).join(', ');
+  const locationBadge = [data.institute?.district, data.institute?.state].filter(Boolean).join(', ');
 
   // Direct Student Login destinations for Scholarship / Free Education / Job / Member forms
   const openScholarship = data.examinations.find((e) => e.section === 'scholarships' && e.status === 'registration_open');
@@ -159,18 +161,17 @@ export const NgoSiteTemplate: React.FC<{
   const checkResultHref = candidateUrl(candidatePortal, { service: 'results', site: siteSlug });
   const volunteerPortalHref = siteSlug ? `/ngo/volunteer?site=${encodeURIComponent(siteSlug)}` : '/ngo/volunteer';
 
-  // Editable Navigation Tabs (matching reference order; customizable via Website Management)
   const defaultNavTabs = [
     { id: 'home', label: 'Home', href: '#ngo-top', visible: true },
     { id: 'about', label: 'About Us', href: '#ngo-about', visible: true },
-    { id: 'projects', label: 'Our Projects', href: '#ngo-projects', visible: true },
-    { id: 'impact', label: 'Our Impact', href: '#ngo-impact', visible: true },
+    { id: 'projects', label: 'Campaigns', href: '#ngo-projects', visible: true },
+    { id: 'impact', label: 'Impact', href: '#ngo-impact', visible: true },
     { id: 'scholarship', label: 'Scholarship', href: '#ngo-scholarship', visible: true },
     { id: 'free-education', label: 'Free Education', href: '#ngo-free-education', visible: true },
     { id: 'volunteer', label: 'Volunteer', href: '#ngo-volunteer', visible: true },
     { id: 'gallery', label: 'Gallery', href: '#ngo-gallery', visible: true },
     { id: 'notices', label: 'Notices', href: '#ngo-notices', visible: true },
-    { id: 'contact', label: 'Contact Us', href: '#ngo-contact', visible: true },
+    { id: 'contact', label: 'Contact', href: '#ngo-contact', visible: true },
   ];
   const navTabs = (cms?.navTabs && cms.navTabs.length > 0 ? cms.navTabs : defaultNavTabs).filter((t) => t.visible !== false);
 
@@ -181,7 +182,6 @@ export const NgoSiteTemplate: React.FC<{
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Editable Trust Badges in Header (only from org's DB/CMS)
   const trustBadges = (cms?.trustBadges && cms.trustBadges.length > 0)
     ? cms.trustBadges
     : [
@@ -189,12 +189,11 @@ export const NgoSiteTemplate: React.FC<{
       ...(data.institute?.affiliation ? [{ id: 'aff', title: 'Recognition', subtitle: data.institute.affiliation }] : []),
     ];
 
-  // Editable Hero
   const hero = cms?.hero;
-  const heroHeading = hero?.heading?.trim() || 'Working for';
-  const heroHighlight = hero?.highlightWord?.trim() || 'Education, Equality and Social Welfare';
+  const heroHeading = hero?.heading?.trim() || 'A Sanctuary of Seva,';
+  const heroHighlight = hero?.highlightWord?.trim() || 'Education & Lifelong Empowerment';
   const heroDesc = hero?.description?.trim()
-    || (aboutText ? (aboutText.length > 160 ? `${aboutText.slice(0, 157).trim()}…` : aboutText) : 'A non-profit organization committed to education, women empowerment, child welfare, and inclusive social development.');
+    || (aboutText ? (aboutText.length > 180 ? `${aboutText.slice(0, 177).trim()}…` : aboutText) : 'A registered non-profit foundation dedicated to free education, scholarships, women empowerment, child welfare, and compassionate community seva.');
   const heroImageSrc = hero?.imageId
     ? mediaUrl(hero.imageId)
     : data.media.banner
@@ -221,7 +220,7 @@ export const NgoSiteTemplate: React.FC<{
   const staffMembers = Array.isArray(cms?.staffMembers) ? cms.staffMembers.filter((m) => m.name?.trim()) : [];
   const socialEntries = Object.entries(data.site.socialLinks || {}).filter(([, url]) => Boolean(url));
 
-  // Two Strict Form-Link Tables — Direct Apply Now opens the form portal without requiring login first
+  // Two Strict Form-Link Tables
   const table1Title = cms?.formTables?.table1Title?.trim() || 'Active Application, Scholarship & Job Forms';
   type NgoTableRow = {
     id: string;
@@ -331,6 +330,16 @@ export const NgoSiteTemplate: React.FC<{
   }));
   const table2Rows: NgoTableRow[] = [...builtInTable2, ...importantLinkRows, ...customTable2Rows];
 
+  // Hero floating stat strip (Gau Seva Dham 4-metric bar)
+  const heroStats = impactMetrics.length >= 2
+    ? impactMetrics.slice(0, 4)
+    : [
+      { value: String(table1Rows.length || 1), label: 'Active Initiatives' },
+      { value: String(verifiedStats?.approvedScholarships ?? 0), label: 'Scholarships Approved' },
+      { value: String(verifiedStats?.verifiedVolunteers ?? 0), label: 'Verified Volunteers' },
+      { value: String(projects.length || focusAreas.length), label: 'Seva Programmes' },
+    ];
+
   useEffect(() => {
     if (lightboxIndex === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -355,42 +364,55 @@ export const NgoSiteTemplate: React.FC<{
     }
   };
 
+  const featuredProject = projects[0] ?? null;
+  const secondaryProjects = projects.slice(1, 5);
+
   return (
-    <div id="ngo-top" className="min-h-screen bg-[#F5F6FA] text-slate-900 antialiased">
+    <div id="ngo-top" className="min-h-screen bg-[#FAF6F0] text-[#231A14] antialiased">
       {preview && (
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
-          Live Preview (NGO Portal Template · ET-002) —{' '}
+          Live Preview (NGO Sanctuary Template · ET-002) —{' '}
           {brandingRemoved
             ? 'White-Label active (ELTNOY branding removed).'
             : 'Default ELTNOY Technology Pvt Ltd branding active (removable via ₹20,000 White-Label).'}
         </div>
       )}
 
-      {/* 1. Top Deep Purple Utility Bar */}
-      <div className="bg-[#240B52] px-4 py-1.5 text-[11px] text-purple-100">
+      {/* 1. Slim Warm Espresso Utility Bar */}
+      <div className="bg-[#1B140F] px-4 py-1.5 text-[11px] text-[#E7DCCE]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 font-semibold">
-            <span className="inline-flex items-center gap-1 text-emerald-400">
+          <div className="flex flex-wrap items-center gap-2 font-medium">
+            <span className="inline-flex items-center gap-1 font-semibold text-[#E6B86A]">
               <CheckCircle2 className="h-3.5 w-3.5" /> Registered NGO
             </span>
-            <span className="opacity-40">|</span>
-            <span>{focusAreas.slice(0, 4).join('  |  ')}</span>
+            {locationBadge && (
+              <>
+                <span className="opacity-35">·</span>
+                <span>{locationBadge}</span>
+              </>
+            )}
+            {!brandingRemoved && (
+              <>
+                <span className="hidden opacity-35 sm:inline">·</span>
+                <span className="hidden text-[#C7B8A5] sm:inline">Powered by {companyName}</span>
+              </>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {contactEmail && (
-              <a href={`mailto:${contactEmail}`} className="inline-flex items-center gap-1 hover:text-white">
-                <Mail className="h-3.5 w-3.5 text-purple-300" /> {contactEmail}
+            {contactPhone && (
+              <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="inline-flex items-center gap-1 hover:text-white">
+                <Phone className="h-3 w-3 text-[#E6B86A]" /> {contactPhone}
               </a>
             )}
-            {data.institute?.website && (
-              <a href={data.institute.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 hover:text-white">
-                <Globe className="h-3.5 w-3.5 text-purple-300" /> {data.institute.website.replace(/^https?:\/\//, '')}
+            {contactEmail && (
+              <a href={`mailto:${contactEmail}`} className="inline-flex items-center gap-1 hover:text-white">
+                <Mail className="h-3 w-3 text-[#E6B86A]" /> {contactEmail}
               </a>
             )}
             {socialEntries.length > 0 && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 {socialEntries.map(([k, url]) => (
-                  <a key={k} href={url} target="_blank" rel="noopener noreferrer" className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase hover:bg-white/25">
+                  <a key={k} href={url} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold uppercase text-[#F4E9DA] hover:bg-[#C2521A] hover:text-white">
                     {k === 'x' ? 'X' : k.slice(0, 2)}
                   </a>
                 ))}
@@ -400,56 +422,27 @@ export const NgoSiteTemplate: React.FC<{
         </div>
       </div>
 
-      {/* 2. White Institutional Banner Strip (Org Logo + ELTNOY Technology Pvt Ltd + Trust Badges) */}
-      <div className="border-b border-slate-200 bg-white px-4 py-3">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
+      {/* 2. Clean Sticky Sanctuary Header (Gau Seva Dham inspired) */}
+      <header className="sticky top-0 z-30 border-b border-[#E8DEC8] bg-[#FFFDF9]/95 shadow-2xs backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
+          {/* Brand Identity */}
           <button type="button" onClick={() => navigatePage('home')} className="flex min-w-0 items-center gap-3 text-left">
             {data.media.logo ? (
-              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-14 w-14 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5" />
+              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-12 w-12 shrink-0 rounded-full border border-[#E5D7C3] bg-white object-contain p-0.5 shadow-2xs" />
             ) : (
-              <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#166534] to-[#240B52] text-lg font-black text-white">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#C2521A] to-[#8C340B] font-serif text-base font-black text-white shadow-xs">
                 {initials(name)}
               </span>
             )}
             <div className="min-w-0">
-              <p className="truncate text-lg font-black leading-tight text-[#1E1B4B] sm:text-xl">{title}</p>
-              <p className="mt-0.5 truncate text-xs font-bold text-[#15803D]">{tagline}</p>
+              <p className="truncate font-serif text-base font-bold leading-tight text-[#1E1610] sm:text-lg">{title}</p>
+              <p className="mt-0.5 truncate text-[11px] font-semibold tracking-wide text-[#1E513B]">{tagline}</p>
             </div>
           </button>
 
-          {!brandingRemoved && (
-            <div className="hidden items-center gap-2 border-x border-slate-200 px-5 lg:flex">
-              <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-9 w-auto object-contain" />
-              <div>
-                <p className="text-lg font-black leading-none tracking-tight text-[#240B52]">ELTNOY</p>
-                <span className="mt-1 inline-block rounded-full bg-[#3B1E8C] px-2.5 py-0.5 text-[10px] font-bold text-white">
-                  Powered by {companyName}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {trustBadges.length > 0 && (
-            <div className="hidden flex-wrap items-center gap-3 md:flex">
-              {trustBadges.slice(0, 3).map((b) => (
-                <div key={b.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-left">
-                  <ShieldCheck className="h-5 w-5 shrink-0 text-[#15803D]" />
-                  <div>
-                    <p className="text-[11px] font-extrabold leading-tight text-[#1E1B4B]">{b.title}</p>
-                    {b.subtitle && <p className="font-mono text-[10px] font-semibold text-slate-600">{b.subtitle}</p>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 3. Deep Purple Navigation Bar (Colorful Buttons + Donate + Login) */}
-      <header className="sticky top-0 z-30 bg-[#2E1065] text-white shadow-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-          <nav aria-label="Primary navigation" className="hidden flex-wrap items-center gap-1 lg:flex">
-            {navTabs.map((tab) => {
+          {/* Primary Navigation */}
+          <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 xl:flex">
+            {navTabs.slice(0, 8).map((tab) => {
               const targetPage = mapHrefToPage(tab.href, tab.id);
               const isCurrent = targetPage ? activePage === targetPage : false;
               return (
@@ -460,8 +453,8 @@ export const NgoSiteTemplate: React.FC<{
                   target={/^https?:\/\//i.test(tab.href) ? '_blank' : undefined}
                   rel={/^https?:\/\//i.test(tab.href) ? 'noopener noreferrer' : undefined}
                   className={isCurrent
-                    ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-white px-2.5 py-1.5 text-xs font-extrabold text-[#2E1065] shadow-xs transition'
-                    : 'inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold text-purple-100 transition hover:bg-white/12 hover:text-white'}
+                    ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#F4E6D6] px-3 py-1.5 text-xs font-bold text-[#A54010] transition'
+                    : 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold text-[#4B3D32] transition hover:bg-[#F5EFE6] hover:text-[#1E1610]'}
                 >
                   {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
                   {tab.label}
@@ -470,14 +463,14 @@ export const NgoSiteTemplate: React.FC<{
             })}
           </nav>
 
-          {/* Action Controls: Donate Now + Login / Register Dropdown */}
+          {/* Right Pill CTAs: Donate Now (Saffron) + Login Dropdown (Forest Green) */}
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => navigatePage('donate')}
               className={activePage === 'donate'
-                ? 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-700 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs ring-2 ring-white/80'
-                : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-rose-700'}
+                ? 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#A54010] px-4 py-2 text-xs font-extrabold text-white shadow-sm ring-2 ring-[#E6B86A]'
+                : 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#C2521A] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#A54010]'}
             >
               <Heart className="h-3.5 w-3.5" /> Donate Now
             </button>
@@ -488,26 +481,26 @@ export const NgoSiteTemplate: React.FC<{
                 onClick={() => setLoginMenuOpen((v) => !v)}
                 aria-expanded={loginMenuOpen}
                 aria-haspopup="menu"
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#15803D] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#1E513B] px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#163D2C]"
               >
                 <LogIn className="h-3.5 w-3.5" /> Login <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {loginMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl"
+                  className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-[#E5D9C8] bg-[#FFFDF9] py-1.5 text-[#231A14] shadow-xl"
                 >
                   <a
                     role="menuitem"
                     href={studentLoginHref}
                     {...applyTargetProps}
                     onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-start gap-2.5 px-3.5 py-2.5 transition hover:bg-purple-50"
+                    className="flex items-start gap-2.5 px-4 py-2.5 transition hover:bg-[#FAF1E6]"
                   >
-                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#5B21B6]" />
+                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#C2521A]" />
                     <span>
-                      <span className="block text-xs font-extrabold text-slate-900">Student / Member Login</span>
-                      <span className="block text-[11px] text-slate-500">Dashboard, admit cards &amp; results</span>
+                      <span className="block text-xs font-extrabold text-[#1E1610]">Student / Member Login</span>
+                      <span className="block text-[11px] text-[#6E5D4F]">Dashboard, admit cards &amp; results</span>
                     </span>
                   </a>
                   <button
@@ -521,38 +514,44 @@ export const NgoSiteTemplate: React.FC<{
                         title: `${name} — Student One Time Registration (OTR)`,
                       });
                     }}
-                    className="flex w-full items-start gap-2.5 border-t border-slate-100 px-3.5 py-2.5 text-left transition hover:bg-purple-50"
+                    className="flex w-full items-start gap-2.5 border-t border-[#EFE6D8] px-4 py-2.5 text-left transition hover:bg-[#FAF1E6]"
                   >
-                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[#7E22CE]" />
+                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[#A54010]" />
                     <span>
-                      <span className="block text-xs font-extrabold text-slate-900">New Registration (OTR)</span>
-                      <span className="block text-[11px] text-slate-500">One-time registration for all forms</span>
+                      <span className="block text-xs font-extrabold text-[#1E1610]">New Registration (OTR)</span>
+                      <span className="block text-[11px] text-[#6E5D4F]">One-time registration for all forms</span>
                     </span>
                   </button>
                   <a
                     role="menuitem"
                     href={volunteerPortalHref}
                     onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-start gap-2.5 border-t border-slate-100 px-3.5 py-2.5 transition hover:bg-emerald-50"
+                    className="flex items-start gap-2.5 border-t border-[#EFE6D8] px-4 py-2.5 transition hover:bg-[#EEF6F1]"
                   >
-                    <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" />
+                    <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#1E513B]" />
                     <span>
-                      <span className="block text-xs font-extrabold text-slate-900">Volunteer Portal Login</span>
-                      <span className="block text-[11px] text-slate-500">Assignments &amp; volunteer certificates</span>
+                      <span className="block text-xs font-extrabold text-[#1E1610]">Volunteer Portal Login</span>
+                      <span className="block text-[11px] text-[#6E5D4F]">Assignments &amp; volunteer certificates</span>
                     </span>
                   </a>
                 </div>
               )}
             </div>
 
-            <button type="button" onClick={() => setMobileNavOpen((v) => !v)} aria-label="Toggle menu" className="inline-flex rounded-lg border border-white/20 p-1.5 text-white lg:hidden">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((v) => !v)}
+              aria-label="Toggle menu"
+              className="inline-flex rounded-full border border-[#DFD2BF] bg-[#FAF6F0] p-2 text-[#231A14] xl:hidden"
+            >
               {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </div>
 
+        {/* Mobile / Tablet Navigation Drawer */}
         {mobileNavOpen && (
-          <div className="border-t border-white/15 bg-[#240B52] px-4 py-3 lg:hidden">
+          <div className="border-t border-[#E8DEC8] bg-[#FAF6F0] px-4 py-3 xl:hidden">
             <div className="flex flex-wrap gap-2">
               {navTabs.map((tab) => {
                 const targetPage = mapHrefToPage(tab.href, tab.id);
@@ -563,34 +562,33 @@ export const NgoSiteTemplate: React.FC<{
                     href={tab.href}
                     onClick={handleNavClick(tab)}
                     className={isCurrent
-                      ? 'inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-extrabold text-[#2E1065] shadow-xs'
-                      : 'inline-flex items-center gap-1 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-semibold text-purple-100 hover:bg-white/20 hover:text-white'}
+                      ? 'inline-flex items-center gap-1 rounded-full bg-[#C2521A] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs'
+                      : 'inline-flex items-center gap-1 rounded-full border border-[#E2D6C5] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#3C2F26] hover:border-[#C2521A]'}
                   >
                     {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
                     {tab.label}
                   </a>
                 );
               })}
-              <button type="button" onClick={() => navigatePage('donate')} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white">Donate Now</button>
               <button
                 type="button"
                 onClick={() => {
                   setMobileNavOpen(false);
                   setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: `${name} — Student One Time Registration (OTR)` });
                 }}
-                className="rounded-lg bg-[#7E22CE] px-3 py-1.5 text-xs font-extrabold text-white"
+                className="rounded-full bg-[#1B140F] px-3.5 py-1.5 text-xs font-bold text-[#F5E6D3]"
               >
                 New Registration (OTR)
               </button>
-              <a href={studentLoginHref} {...applyTargetProps} className="rounded-lg bg-[#5B21B6] px-3 py-1.5 text-xs font-extrabold text-white">Student Login</a>
-              <a href={volunteerPortalHref} className="rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white">Volunteer Login</a>
+              <a href={studentLoginHref} {...applyTargetProps} className="rounded-full bg-[#1E513B] px-3.5 py-1.5 text-xs font-bold text-white">Student Login</a>
+              <a href={volunteerPortalHref} className="rounded-full border border-[#1E513B] bg-white px-3.5 py-1.5 text-xs font-bold text-[#1E513B]">Volunteer Login</a>
             </div>
           </div>
         )}
       </header>
 
       {/* Main Content Wrapper */}
-      <div className="mx-auto max-w-7xl space-y-6 px-4 py-5">
+      <div className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:py-8">
         {activePage !== 'home' ? (
           <NgoSubPages
             page={activePage}
@@ -623,183 +621,408 @@ export const NgoSiteTemplate: React.FC<{
           />
         ) : (
           <>
-            {/* 4. Hero Split + Right News & Notice + 3 Direct Action Buttons */}
-            <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-8">
-                <img src={heroImageSrc} alt={`${name} hero`} className="absolute inset-0 h-full w-full object-cover object-right" />
-                <div className="absolute inset-0 bg-gradient-to-r from-white via-white/92 to-white/10" aria-hidden="true" />
-                <div className="relative z-10 flex h-full min-h-[300px] flex-col justify-center p-6 sm:p-10">
-                  <div className="max-w-md">
-                    <h1 className="text-3xl font-black leading-[1.1] tracking-tight sm:text-4xl">
-                      <span className="block text-[#1E1B4B]">{heroHeading}</span>
-                      <span className="block text-[#15803D]">{heroHighlight}</span>
+            {/* 3. Full-Bleed Sanctuary Hero + Overlapping 4-Stat Impact Bar (Gau Seva Dham signature) */}
+            <section className="relative">
+              <div className="relative overflow-hidden rounded-3xl bg-[#1A120C] shadow-xl">
+                <img
+                  src={heroImageSrc}
+                  alt={`${name} sanctuary hero`}
+                  className="absolute inset-0 h-full w-full object-cover object-center opacity-70"
+                />
+                <div
+                  className="absolute inset-0 bg-gradient-to-r from-[#17100B]/95 via-[#1C140E]/75 to-[#1A120C]/35"
+                  aria-hidden="true"
+                />
+                <div className="relative z-10 flex min-h-[380px] flex-col justify-center px-6 py-12 sm:min-h-[440px] sm:px-12 lg:px-16">
+                  <div className="max-w-2xl">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-[#E6B86A]/40 bg-[#1B140F]/70 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[#E6B86A] backdrop-blur-xs">
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {locationBadge ? `${name} · ${locationBadge}` : name}
+                    </span>
+                    <h1 className="mt-4 font-serif text-3xl font-bold leading-[1.12] tracking-tight text-[#FFFDF9] sm:text-5xl">
+                      <span className="block">{heroHeading}</span>
+                      <span className="mt-1 block text-[#F3B562]">{heroHighlight}</span>
                     </h1>
-                    <p className="mt-3 border-l-4 border-[#15803D] pl-3 text-sm font-medium leading-6 text-slate-700">
+                    <p className="mt-4 max-w-xl text-sm leading-7 text-[#EAE0D5] sm:text-base">
                       {heroDesc}
                     </p>
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      <button type="button" onClick={() => navigatePage('projects')} className="inline-flex items-center gap-2 rounded-full bg-[#15803D] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#166534]">
-                        {hero?.primaryCtaLabel?.trim() || 'Our Projects'} <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
+                    <div className="mt-7 flex flex-wrap items-center gap-3">
                       <button
                         type="button"
                         onClick={() => navigatePage('donate')}
-                        className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#1E1B4B] bg-white px-5 py-2 text-xs font-extrabold text-[#1E1B4B] transition hover:border-rose-600 hover:bg-rose-50"
+                        className="inline-flex items-center gap-2 rounded-full bg-[#C2521A] px-6 py-3 text-xs font-extrabold uppercase tracking-wider text-white shadow-md transition hover:bg-[#A54010]"
                       >
-                        Donate Now <Heart className="h-3.5 w-3.5 text-rose-600" />
+                        <Heart className="h-4 w-4" /> Donate Now
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigatePage('projects')}
+                        className="inline-flex items-center gap-2 rounded-full border border-[#F3E5D4]/40 bg-white/10 px-6 py-3 text-xs font-extrabold uppercase tracking-wider text-white backdrop-blur-xs transition hover:bg-white/20"
+                      >
+                        {hero?.primaryCtaLabel?.trim() || 'Explore Seva'} <ArrowRight className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigatePage('scholarship')}
+                        className="inline-flex items-center gap-2 rounded-full bg-[#1E513B] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#163D2C]"
+                      >
+                        <GraduationCap className="h-4 w-4" /> Scholarship Portal
                       </button>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-3 lg:col-span-4">
-                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                  <div className="flex items-center justify-between bg-[#1E1B4B] px-4 py-2.5 text-white">
-                    <h2 className="flex items-center gap-2 text-sm font-extrabold">
-                      <Megaphone className="h-4 w-4 text-amber-300" /> News &amp; Notice
-                    </h2>
-                    <button type="button" onClick={() => navigatePage('notices')} className="rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-black uppercase hover:bg-rose-700">
-                      New
-                    </button>
-                  </div>
-                  <div className="p-3.5">
-                    {data.notices.length > 0 ? (
-                      <ul className="divide-y divide-slate-100 text-xs">
-                        {data.notices.slice(0, 4).map((n, idx) => (
-                          <li key={n.id} className="flex items-start gap-2 py-2 first:pt-0 last:pb-0">
-                            <span className="mt-1 text-[10px] text-rose-600" aria-hidden="true">▶</span>
-                            <div className="min-w-0 flex-1">
-                              <button type="button" onClick={() => navigatePage('notices')} className="text-left font-bold text-slate-800 hover:text-[#3B1E8C]">
-                                {n.title}
-                              </button>
-                              {idx === 0 && <span className="ml-1.5 rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black text-white">NEW</span>}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="py-3 text-xs text-slate-500">Official notices published from Website Management appear here.</p>
-                    )}
+              {/* Overlapping Warm Ivory 4-Stat Strip */}
+              <div className="relative z-20 mx-auto -mt-7 max-w-5xl px-3 sm:px-6">
+                <div className="grid grid-cols-2 divide-y divide-[#EFE5D7] rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] shadow-lg sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+                  {heroStats.map((metric, idx) => (
+                    <div key={`${metric.label}-${idx}`} className="px-4 py-4 text-center sm:px-5 sm:py-5">
+                      <p className="font-serif text-2xl font-bold text-[#C2521A] sm:text-3xl">{metric.value}</p>
+                      <p className="mt-1 text-[11px] font-bold uppercase tracking-wider text-[#5A4B3E]">{metric.label}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            {/* 4. Who We Are / Our Mission Editorial Split + 4 Core Pillars */}
+            <section id="ngo-mission" className="scroll-mt-24 grid grid-cols-1 items-center gap-8 rounded-3xl border border-[#E8DEC8] bg-[#FFFDF9] p-6 shadow-xs sm:p-10 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <div className="relative overflow-hidden rounded-2xl border border-[#E6DAC8] shadow-md">
+                  <img src={missionImageSrc} alt={`${name} mission`} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#1B140F]/85 via-[#1B140F]/40 to-transparent px-4 py-3 text-white">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-[#E6B86A]">{tagline}</p>
                   </div>
                 </div>
+                {trustBadges.length > 0 && (
+                  <div className="mt-4 flex flex-wrap gap-2.5">
+                    {trustBadges.slice(0, 3).map((b) => (
+                      <div key={b.id} className="flex items-center gap-2 rounded-xl border border-[#E6DAC8] bg-[#FAF6F0] px-3 py-2">
+                        <ShieldCheck className="h-4 w-4 shrink-0 text-[#1E513B]" />
+                        <div>
+                          <p className="text-[11px] font-extrabold text-[#1E1610]">{b.title}</p>
+                          {b.subtitle && <p className="font-mono text-[10px] text-[#6B5B4D]">{b.subtitle}</p>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-                {/* 3 Prominent Action Cards */}
-                <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-                  <button type="button" onClick={() => navigatePage('scholarship')} className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-left transition hover:bg-emerald-100">
-                    <span className="flex items-center gap-2.5">
-                      <GraduationCap className="h-5 w-5 shrink-0 text-[#15803D]" />
-                      <span>
-                        <span className="block text-sm font-extrabold text-[#14532D]">Apply Scholarship</span>
-                        <span className="block text-[11px] font-medium text-emerald-800/80">Scholarship Portal &amp; Student OTR</span>
-                      </span>
-                    </span>
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#15803D] text-white"><ChevronRight className="h-4 w-4" /></span>
+              <div className="lg:col-span-7">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C2521A]">
+                  Devotion &amp; Service
+                </p>
+                <h2 className="mt-1.5 flex items-center gap-2.5 font-serif text-2xl font-bold text-[#1E1610] sm:text-3xl">
+                  <Target className="h-6 w-6 text-[#1E513B]" /> Our Mission
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[#4D3F35] sm:text-base">{missionText}</p>
+
+                {/* Gau Seva Dham 4-Pillar Grid: Vision, Mission, Promise, Belief */}
+                <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {[
+                    { title: 'Vision', text: visionText },
+                    { title: 'Promise', text: 'Every student, beneficiary, and donor is served with dignity, transparency, and accountability.' },
+                    { title: 'Seva Approach', text: 'Combining free education, scholarships, and grassroots outreach for lasting social upliftment.' },
+                    { title: 'Belief', text: 'True service is worship when done with a selfless heart and measurable community impact.' },
+                  ].map((pillar) => (
+                    <div key={pillar.title} className="rounded-2xl border border-[#EDE3D5] bg-[#FAF6F0] p-4">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#1E513B]">{pillar.title}</p>
+                      <p className="mt-1 text-xs leading-5 text-[#58493E]">{pillar.text}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-6 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('about')}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#1B140F] px-5 py-2.5 text-xs font-extrabold text-[#FFFDF9] transition hover:bg-[#33261D]"
+                  >
+                    Know More About Us <ArrowRight className="h-3.5 w-3.5" />
                   </button>
-                  <button type="button" onClick={() => navigatePage('apply-job')} className="flex w-full items-center justify-between rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-2.5 text-left transition hover:bg-sky-100">
-                    <span className="flex items-center gap-2.5">
-                      <Briefcase className="h-5 w-5 shrink-0 text-[#0284C7]" />
-                      <span>
-                        <span className="block text-sm font-extrabold text-[#0C4A6E]">Apply Job</span>
-                        <span className="block text-[11px] font-medium text-sky-900/80">Educator &amp; coordinator openings</span>
-                      </span>
-                    </span>
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#0284C7] text-white"><ChevronRight className="h-4 w-4" /></span>
-                  </button>
-                  <button type="button" onClick={() => navigatePage('become-member')} className="flex w-full items-center justify-between rounded-xl border border-purple-200 bg-purple-50/70 px-4 py-2.5 text-left transition hover:bg-purple-100">
-                    <span className="flex items-center gap-2.5">
-                      <UserPlus className="h-5 w-5 shrink-0 text-[#7E22CE]" />
-                      <span>
-                        <span className="block text-sm font-extrabold text-[#3B0764]">Become Member</span>
-                        <span className="block text-[11px] font-medium text-purple-900/80">Get official Membership ID &amp; certificate</span>
-                      </span>
-                    </span>
-                    <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#7E22CE] text-white"><ChevronRight className="h-4 w-4" /></span>
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('impact')}
+                    className="inline-flex items-center gap-2 rounded-full border border-[#D8C9B5] bg-white px-5 py-2.5 text-xs font-extrabold text-[#2E231B] transition hover:border-[#C2521A] hover:text-[#C2521A]"
+                  >
+                    View Social Impact <BarChart3 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
             </section>
 
-            {/* 5. 8-Item Focus Area Icon Strip */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+            {/* 5. What We Do — Complete Care & Focus Areas */}
+            <section className="space-y-5">
+              <div className="mx-auto max-w-2xl text-center">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C2521A]">What We Do</p>
+                <h2 className="mt-1 font-serif text-2xl font-bold text-[#1E1610] sm:text-3xl">
+                  Complete Care. Lifelong Commitment.
+                </h2>
+                <p className="mt-2 text-sm text-[#635347]">
+                  Dedicated grassroots initiatives spanning education, scholarships, livelihood skills, and community welfare.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {focusAreas.slice(0, 8).map((label, idx) => (
-                  <div key={`${label}-${idx}`} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-2.5 py-2 text-[11px] font-bold text-[#1E1B4B]">
-                    <span className="shrink-0 text-[#15803D]"><FocusIcon idx={idx} /></span>
-                    <span className="leading-tight">{label}</span>
+                  <div
+                    key={`${label}-${idx}`}
+                    className="group flex items-center gap-3 rounded-2xl border border-[#E8DEC8] bg-[#FFFDF9] p-4 shadow-2xs transition hover:-translate-y-0.5 hover:border-[#C2521A]/50 hover:shadow-md"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#FAF0E4] text-[#C2521A] transition group-hover:bg-[#C2521A] group-hover:text-white">
+                      <FocusIcon idx={idx} className="h-5 w-5" />
+                    </span>
+                    <span className="text-xs font-bold leading-snug text-[#231A14] sm:text-sm">{label}</span>
                   </div>
                 ))}
               </div>
             </section>
 
-            {/* 6. Our Mission + Our Impact Row */}
-            <section id="ngo-mission" className="scroll-mt-20 grid grid-cols-1 items-center gap-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:grid-cols-12">
-              <div className="lg:col-span-3">
-                <img src={missionImageSrc} alt={`${name} mission`} loading="lazy" className="aspect-[16/10] w-full rounded-xl object-cover shadow-xs" />
-              </div>
-              <div className={impactMetrics.length > 0 ? 'lg:col-span-4' : 'lg:col-span-9'}>
-                <h2 className="flex items-center gap-2 text-xl font-black text-[#2E1065]">
-                  <Target className="h-5 w-5 text-[#15803D]" /> Our Mission
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-slate-700">{missionText}</p>
-              </div>
-              {impactMetrics.length > 0 && (
-                <div className="border-t border-slate-100 pt-4 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
-                  <h2 className="flex items-center gap-2 text-xl font-black text-[#2E1065]">
-                    <BarChart3 className="h-5 w-5 text-[#15803D]" /> Our Impact
-                  </h2>
-                  <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    {impactMetrics.slice(0, 4).map((m, idx) => (
-                      <div key={`${m.label}-${idx}`} className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-3 text-center">
-                        <span className="mx-auto grid h-7 w-7 place-items-center rounded-lg bg-emerald-50 text-[#15803D]">
-                          {idx % 2 === 0 ? <Users className="h-4 w-4" /> : <Award className="h-4 w-4" />}
-                        </span>
-                        <p className="mt-1.5 text-base font-black text-[#1E1B4B]">{m.value}</p>
-                        <p className="text-[10px] font-semibold leading-tight text-slate-600">{m.label}</p>
-                      </div>
-                    ))}
+            {/* 6. Our Major Projects / Featured Campaigns (Gau Seva Dham Campaigns section) */}
+            {(projects.length > 0 || preview) && (
+              <section id="ngo-projects" className="scroll-mt-24 space-y-6">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C2521A]">Our Campaigns</p>
+                    <h2 className="mt-1 font-serif text-2xl font-bold text-[#1E1610] sm:text-3xl">
+                      Our Major Projects
+                    </h2>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('projects')}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D8C9B5] bg-white px-4 py-2 text-xs font-extrabold text-[#231A14] hover:border-[#C2521A] hover:text-[#C2521A]"
+                  >
+                    View All Campaigns <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              )}
+
+                {featuredProject ? (
+                  <div className="space-y-5">
+                    {/* Featured Campaign Horizontal Spotlight */}
+                    <article className="grid grid-cols-1 overflow-hidden rounded-3xl border border-[#E5D7C3] bg-[#FFFDF9] shadow-sm lg:grid-cols-12">
+                      <div className="relative lg:col-span-5">
+                        <img
+                          src={featuredProject.imageId ? mediaUrl(featuredProject.imageId) : '/assets/eltnoy-hero-campus.jpg'}
+                          alt={featuredProject.title}
+                          loading="lazy"
+                          className="h-64 w-full object-cover lg:h-full"
+                        />
+                        <span className="absolute left-4 top-4 rounded-full bg-[#C2521A] px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm">
+                          Featured Campaign
+                        </span>
+                      </div>
+                      <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-7">
+                        <div>
+                          <h3 className="font-serif text-2xl font-bold text-[#1E1610]">{featuredProject.title}</h3>
+                          <p className="mt-2.5 text-sm leading-7 text-[#58493E]">
+                            {featuredProject.description || 'Sustaining education, community support, and transparent welfare outreach for deserving beneficiaries.'}
+                          </p>
+                        </div>
+                        <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-[#EFE5D7] pt-5">
+                          <button
+                            type="button"
+                            onClick={() => navigatePage('donate')}
+                            className="inline-flex items-center gap-2 rounded-full bg-[#C2521A] px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#A54010]"
+                          >
+                            Support This Campaign <ArrowRight className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigatePage('projects')}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#D8C9B5] bg-[#FAF6F0] px-5 py-2.5 text-xs font-extrabold text-[#231A14] hover:border-[#1E513B] hover:text-[#1E513B]"
+                          >
+                            Know More
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+
+                    {/* Secondary Campaigns Grid */}
+                    {secondaryProjects.length > 0 && (
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        {secondaryProjects.map((proj, idx) => (
+                          <article
+                            key={proj.id}
+                            className="flex flex-col overflow-hidden rounded-2xl border border-[#E8DEC8] bg-[#FFFDF9] shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
+                          >
+                            <img
+                              src={proj.imageId ? mediaUrl(proj.imageId) : '/assets/eltnoy-hero-campus.jpg'}
+                              alt={proj.title}
+                              loading="lazy"
+                              className="aspect-[16/10] w-full object-cover"
+                            />
+                            <div className="flex flex-1 flex-col justify-between p-4">
+                              <div>
+                                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#EEF6F1] text-[#1E513B]">
+                                  <FocusIcon idx={idx + 1} />
+                                </span>
+                                <h3 className="mt-2 font-serif text-base font-bold leading-snug text-[#1E1610]">{proj.title}</h3>
+                                {proj.description && <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-[#635347]">{proj.description}</p>}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => navigatePage('projects')}
+                                className="mt-4 inline-flex w-fit items-center gap-1 text-xs font-extrabold text-[#C2521A] hover:underline"
+                              >
+                                Know More <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="rounded-2xl border border-dashed border-[#D8C9B5] bg-[#FFFDF9] p-6 text-center text-sm text-[#6E5D4F]">
+                    Add your major projects in Website Management → Visual Website Editor → Projects.
+                  </p>
+                )}
+              </section>
+            )}
+
+            {/* 7. Quick Participation Cards + Latest Notices (Warm Editorial 2-Column Split) */}
+            <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <div className="space-y-3 lg:col-span-7">
+                <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C2521A]">Get Involved</p>
+                <h2 className="font-serif text-2xl font-bold text-[#1E1610]">Join Our Mission &amp; Programmes</h2>
+                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('scholarship')}
+                    className="group flex flex-col justify-between rounded-2xl border border-[#DFD2BF] bg-[#FFFDF9] p-4 text-left shadow-2xs transition hover:border-[#1E513B] hover:shadow-md"
+                  >
+                    <div>
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#EEF6F1] text-[#1E513B]">
+                        <GraduationCap className="h-5 w-5" />
+                      </span>
+                      <p className="mt-3 font-serif text-base font-bold text-[#1E1610]">Apply Scholarship</p>
+                      <p className="mt-1 text-xs leading-5 text-[#635347]">Scholarship portal &amp; Student OTR registration.</p>
+                    </div>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#1E513B] group-hover:underline">
+                      Open Portal <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('apply-job')}
+                    className="group flex flex-col justify-between rounded-2xl border border-[#DFD2BF] bg-[#FFFDF9] p-4 text-left shadow-2xs transition hover:border-[#C2521A] hover:shadow-md"
+                  >
+                    <div>
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#FAF0E4] text-[#C2521A]">
+                        <Briefcase className="h-5 w-5" />
+                      </span>
+                      <p className="mt-3 font-serif text-base font-bold text-[#1E1610]">Apply Job</p>
+                      <p className="mt-1 text-xs leading-5 text-[#635347]">Educator, trainer &amp; field coordinator openings.</p>
+                    </div>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#C2521A] group-hover:underline">
+                      Explore Roles <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('become-member')}
+                    className="group flex flex-col justify-between rounded-2xl border border-[#DFD2BF] bg-[#FFFDF9] p-4 text-left shadow-2xs transition hover:border-[#1B140F] hover:shadow-md"
+                  >
+                    <div>
+                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#F3ECE2] text-[#2E231B]">
+                        <UserPlus className="h-5 w-5" />
+                      </span>
+                      <p className="mt-3 font-serif text-base font-bold text-[#1E1610]">Become Member</p>
+                      <p className="mt-1 text-xs leading-5 text-[#635347]">Receive official Membership ID &amp; certificate.</p>
+                    </div>
+                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold text-[#2E231B] group-hover:underline">
+                      Join Now <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Latest News & Notices */}
+              <div className="overflow-hidden rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] shadow-xs lg:col-span-5">
+                <div className="flex items-center justify-between border-b border-[#EFE5D7] bg-[#1B140F] px-5 py-3.5 text-white">
+                  <h2 className="flex items-center gap-2 font-serif text-base font-bold">
+                    <Megaphone className="h-4 w-4 text-[#E6B86A]" /> Latest News &amp; Notices
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('notices')}
+                    className="rounded-full bg-[#C2521A] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white hover:bg-[#A54010]"
+                  >
+                    View All
+                  </button>
+                </div>
+                <div className="p-4">
+                  {data.notices.length > 0 ? (
+                    <ul className="divide-y divide-[#F0E7DA] text-xs">
+                      {data.notices.slice(0, 4).map((n, idx) => (
+                        <li key={n.id} className="flex items-start gap-2.5 py-2.5 first:pt-0 last:pb-0">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C2521A]" aria-hidden="true" />
+                          <div className="min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onClick={() => navigatePage('notices')}
+                              className="text-left font-bold leading-snug text-[#231A14] hover:text-[#C2521A]"
+                            >
+                              {n.title}
+                            </button>
+                            <div className="mt-0.5 flex items-center gap-2 text-[10px] text-[#7D6B5D]">
+                              <span>{dateText(n.publishedAt)}</span>
+                              {idx === 0 && (
+                                <span className="rounded-full bg-[#C2521A] px-1.5 py-0.5 text-[9px] font-extrabold text-white">NEW</span>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="py-4 text-xs text-[#6E5D4F]">Official notices published from Website Management appear here.</p>
+                  )}
+                </div>
+              </div>
             </section>
 
-            {/* 7. Two Responsive Form-Link Tables (Student Login + Separate Volunteer Portal) */}
-            <section id="ngo-forms" className="scroll-mt-20 grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="flex items-center justify-between bg-[#2E1065] px-4 py-3 text-white">
+            {/* 8. Two Responsive Form-Link Tables (Student Login + Separate Volunteer Portal) */}
+            <section id="ngo-forms" className="scroll-mt-24 grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="overflow-hidden rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] shadow-xs">
+                <div className="flex items-center justify-between bg-[#1B140F] px-5 py-3.5 text-white">
                   <h2 className="flex items-center gap-2 text-sm font-extrabold">
-                    <FileText className="h-4 w-4 text-emerald-400" /> {table1Title}
+                    <FileText className="h-4 w-4 text-[#E6B86A]" /> {table1Title}
                   </h2>
                   <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">{table1Rows.length}</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <thead className="border-b border-[#EFE5D7] bg-[#FAF6F0] text-[11px] uppercase tracking-wider text-[#6E5D4F]">
                       <tr>
                         <th className="px-4 py-2.5 font-bold">Form / Scholarship Name</th>
                         <th className="px-4 py-2.5 font-bold">Last Date</th>
                         <th className="px-4 py-2.5 text-right font-bold">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#F2E9DC]">
                       {table1Rows.length > 0 ? table1Rows.map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-50">
-                          <td className="px-4 py-2.5">
-                            <p className="font-bold text-[#1E1B4B]">{row.name}</p>
-                            <p className="text-[11px] text-slate-500">{row.category}</p>
+                        <tr key={row.id} className="hover:bg-[#FAF6F0]">
+                          <td className="px-4 py-3">
+                            <p className="font-bold text-[#1E1610]">{row.name}</p>
+                            <p className="text-[11px] text-[#7D6B5D]">{row.category}</p>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-600">{row.deadline}</td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                          <td className="whitespace-nowrap px-4 py-3 font-medium text-[#5A4B3E]">{row.deadline}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
                             {row.directTarget ? (
                               <button
                                 type="button"
                                 onClick={() => setDirectApplyTarget(row.directTarget!)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534]"
+                                className="inline-flex items-center gap-1 rounded-full bg-[#C2521A] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#A54010]"
                               >
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </button>
                             ) : (
-                              <a href={row.url} {...applyTargetProps} className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534]">
+                              <a href={row.url} {...applyTargetProps} className="inline-flex items-center gap-1 rounded-full bg-[#C2521A] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#A54010]">
                                 {row.actionLabel} <ExternalLink className="h-3 w-3" />
                               </a>
                             )}
@@ -808,11 +1031,11 @@ export const NgoSiteTemplate: React.FC<{
                       )) : (
                         <tr>
                           <td colSpan={3} className="px-4 py-6 text-center">
-                            <p className="text-xs font-semibold text-slate-600">Complete your One Time Registration (OTR) to apply for upcoming scholarships &amp; exams.</p>
+                            <p className="text-xs font-semibold text-[#5A4B3E]">Complete your One Time Registration (OTR) to apply for upcoming scholarships &amp; exams.</p>
                             <button
                               type="button"
                               onClick={() => setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: `${name} — Student One Time Registration (OTR)` })}
-                              className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+                              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#C2521A] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#A54010]"
                             >
                               <UserPlus className="h-3.5 w-3.5" /> Start OTR Registration
                             </button>
@@ -824,38 +1047,38 @@ export const NgoSiteTemplate: React.FC<{
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="flex items-center justify-between bg-[#15803D] px-4 py-3 text-white">
+              <div className="overflow-hidden rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] shadow-xs">
+                <div className="flex items-center justify-between bg-[#1E513B] px-5 py-3.5 text-white">
                   <h2 className="flex items-center gap-2 text-sm font-extrabold">
-                    <GraduationCap className="h-4 w-4 text-white" /> {table2Title}
+                    <GraduationCap className="h-4 w-4 text-[#E6B86A]" /> {table2Title}
                   </h2>
                   <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">{table2Rows.length}</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                    <thead className="border-b border-[#EFE5D7] bg-[#FAF6F0] text-[11px] uppercase tracking-wider text-[#6E5D4F]">
                       <tr>
                         <th className="px-4 py-2.5 font-bold">Portal / Service Link</th>
                         <th className="px-4 py-2.5 font-bold">Category</th>
                         <th className="px-4 py-2.5 text-right font-bold">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#F2E9DC]">
                       {table2Rows.map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-50">
-                          <td className="px-4 py-2.5 font-bold text-[#1E1B4B]">{row.name}</td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-slate-600">{row.category}</td>
-                          <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                        <tr key={row.id} className="hover:bg-[#FAF6F0]">
+                          <td className="px-4 py-3 font-bold text-[#1E1610]">{row.name}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-[#5A4B3E]">{row.category}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
                             {row.directTarget ? (
                               <button
                                 type="button"
                                 onClick={() => setDirectApplyTarget(row.directTarget!)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#2E1065] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3B1E8C]"
+                                className="inline-flex items-center gap-1 rounded-full bg-[#1E513B] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#163D2C]"
                               >
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </button>
                             ) : (
-                              <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} className="inline-flex items-center gap-1 rounded-lg bg-[#2E1065] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#3B1E8C]">
+                              <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} className="inline-flex items-center gap-1 rounded-full bg-[#1E513B] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#163D2C]">
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </a>
                             )}
@@ -868,221 +1091,250 @@ export const NgoSiteTemplate: React.FC<{
               </div>
             </section>
 
-            {/* 8. Our Major Projects Section + Floating WhatsApp / Chat Actions */}
-            {(projects.length > 0 || preview) && (
-              <section id="ngo-projects" className="scroll-mt-20 space-y-4">
-                <div className="flex items-center justify-center">
-                  <span className="rounded-full bg-[#2E1065] px-7 py-2 text-sm font-black tracking-wide text-white shadow-sm">
-                    Our Major Projects
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                  <div className={whatsappRaw || contactEmail ? 'lg:col-span-10' : 'lg:col-span-12'}>
-                    {projects.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {projects.slice(0, 6).map((proj, idx) => (
-                          <article key={proj.id} className="flex items-center justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs transition hover:shadow-md">
-                            <div className="flex min-w-0 flex-1 flex-col justify-between">
-                              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-[#15803D]">
-                                <FocusIcon idx={idx} />
+            {/* 9. Our Guiding Light / Leadership Quote & Staff Strip (Gau Seva Dham Founder Spotlight) */}
+            {(staffMembers.length > 0 || data.institute?.head || preview) && (
+              <section id="ngo-staff" className="scroll-mt-24 rounded-3xl border border-[#E5D7C3] bg-[#F4ECE0] p-6 sm:p-8">
+                <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+                  <div className="lg:col-span-5">
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C2521A]">Our Guiding Light</p>
+                    <h2 className="mt-1 font-serif text-2xl font-bold text-[#1E1610]">
+                      {data.institute?.head?.name || 'Leadership & Seva Team'}
+                    </h2>
+                    {data.institute?.head?.designation && (
+                      <p className="text-xs font-bold text-[#1E513B]">{data.institute.head.designation}</p>
+                    )}
+                    <blockquote className="mt-4 rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] p-4 text-sm italic leading-6 text-[#3D3027] shadow-2xs">
+                      <Quote className="mb-1.5 h-5 w-5 text-[#C2521A]" />
+                      “Serving with compassion and educating every deserving mind is not charity — it is our shared dharma and responsibility.”
+                    </blockquote>
+                  </div>
+
+                  <div className="lg:col-span-7">
+                    <p className="mb-3 text-xs font-extrabold uppercase tracking-wider text-[#5A4B3E]">
+                      Our Staff &amp; Committee Members
+                    </p>
+                    {staffMembers.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        {staffMembers.slice(0, 6).map((member) => (
+                          <div key={member.id} className="flex items-center gap-3 rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] p-3 shadow-2xs">
+                            {member.imageId ? (
+                              <img src={mediaUrl(member.imageId)} alt={member.name} loading="lazy" className="h-12 w-12 rounded-full border-2 border-[#E6B86A] object-cover" />
+                            ) : (
+                              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#FAF0E4] font-serif text-sm font-bold text-[#C2521A]">
+                                {initials(member.name)}
                               </span>
-                              <h3 className="mt-2 text-sm font-extrabold leading-snug text-[#1E1B4B]">{proj.title}</h3>
-                              {proj.description && <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{proj.description}</p>}
-                              <button
-                                type="button"
-                                onClick={() => navigatePage('projects')}
-                                className="mt-2.5 inline-flex w-fit items-center gap-1 rounded-full border border-emerald-600 px-3 py-1 text-[11px] font-bold text-[#15803D] transition hover:bg-[#15803D] hover:text-white"
-                              >
-                                Know More <ArrowRight className="h-3 w-3" />
-                              </button>
+                            )}
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-extrabold text-[#1E1610]">{member.name}</p>
+                              {member.role && <p className="truncate text-xs font-medium text-[#6E5D4F]">{member.role}</p>}
                             </div>
-                            <img
-                              src={proj.imageId ? mediaUrl(proj.imageId) : '/assets/eltnoy-hero-campus.jpg'}
-                              alt={proj.title}
-                              loading="lazy"
-                              className="h-28 w-24 shrink-0 rounded-xl object-cover"
-                            />
-                          </article>
+                          </div>
                         ))}
                       </div>
                     ) : (
-                      <p className="rounded-xl border border-dashed border-slate-300 bg-white p-5 text-center text-sm text-slate-500">
-                        Add your major projects in Website Management → Visual Website Editor → Projects.
+                      <p className="rounded-2xl border border-dashed border-[#D5C5B0] bg-[#FFFDF9] p-4 text-xs text-[#6E5D4F]">
+                        Add staff &amp; committee members in Website Management → Staff &amp; Members.
                       </p>
                     )}
                   </div>
-
-                  {(whatsappRaw || contactEmail) && (
-                    <div className="flex flex-row gap-2.5 lg:col-span-2 lg:flex-col lg:justify-center">
-                      {whatsappRaw && (
-                        <a
-                          href={`https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#22C55E] px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#16A34A] lg:flex-none"
-                        >
-                          <MessageCircle className="h-4 w-4" /> WhatsApp
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => navigatePage('contact')}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#6D28D9] px-4 py-3 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#5B21B6] lg:flex-none"
-                      >
-                        <Mail className="h-4 w-4" /> Chat with Us
-                      </button>
-                    </div>
-                  )}
                 </div>
               </section>
             )}
 
-            {/* 9. Our Staff & Members Horizontal Strip */}
-            {(staffMembers.length > 0 || preview) && (
-              <section id="ngo-staff" className="scroll-mt-20 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-                <div className="flex flex-col items-stretch sm:flex-row">
-                  <div className="flex shrink-0 items-center gap-2.5 bg-[#5B21B6] px-5 py-4 text-white sm:w-48">
-                    <Users className="h-6 w-6 shrink-0 text-purple-200" />
-                    <h2 className="text-sm font-black leading-tight">Our Staff &amp; Members</h2>
-                  </div>
-                  <div className="flex flex-1 items-center gap-4 overflow-x-auto px-4 py-3">
-                    {staffMembers.length > 0 ? staffMembers.map((member) => (
-                      <div key={member.id} className="flex shrink-0 items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
-                        {member.imageId ? (
-                          <img src={mediaUrl(member.imageId)} alt={member.name} loading="lazy" className="h-11 w-11 rounded-full border-2 border-purple-200 object-cover" />
-                        ) : (
-                          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-purple-100 text-xs font-black text-[#3B1E8C]">
-                            {initials(member.name)}
-                          </span>
-                        )}
-                        <div>
-                          <p className="text-xs font-extrabold text-[#1E1B4B]">{member.name}</p>
-                          {member.role && <p className="text-[11px] font-medium text-slate-500">{member.role}</p>}
-                        </div>
-                      </div>
-                    )) : (
-                      <p className="text-xs text-slate-500">Add staff &amp; committee members in Website Management → Staff &amp; Members.</p>
-                    )}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* 10. Live Website Counter Strip (Real Verified DB Counts Only) */}
-            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
+            {/* 10. Live Website Counter Strip */}
+            <section className="overflow-hidden rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] shadow-xs">
               <div className="flex flex-col items-stretch sm:flex-row">
-                <div className="flex shrink-0 items-center gap-2 bg-[#15803D] px-5 py-3.5 text-white sm:w-48">
-                  <BarChart3 className="h-5 w-5" />
-                  <span className="text-sm font-black">Website Counter</span>
+                <div className="flex shrink-0 items-center gap-2.5 bg-[#1E513B] px-5 py-4 text-white sm:w-52">
+                  <BarChart3 className="h-5 w-5 text-[#E6B86A]" />
+                  <span className="font-serif text-base font-bold">Website Counter</span>
                 </div>
-                <div className="grid flex-1 grid-cols-2 divide-x divide-slate-100 sm:grid-cols-4">
-                  <div className="flex items-center gap-2.5 px-4 py-3">
-                    <FileText className="h-5 w-5 text-[#15803D]" />
-                    <div><p className="text-[10px] font-semibold text-slate-500">Active Forms</p><p className="text-sm font-black text-[#1E1B4B]">{table1Rows.length}</p></div>
+                <div className="grid flex-1 grid-cols-2 divide-x divide-[#F0E7DA] sm:grid-cols-4">
+                  <div className="flex items-center gap-2.5 px-4 py-3.5">
+                    <FileText className="h-5 w-5 text-[#C2521A]" />
+                    <div><p className="text-[10px] font-bold uppercase text-[#7D6B5D]">Active Forms</p><p className="font-serif text-lg font-bold text-[#1E1610]">{table1Rows.length}</p></div>
                   </div>
-                  <div className="flex items-center gap-2.5 px-4 py-3">
-                    <Users className="h-5 w-5 text-[#15803D]" />
-                    <div><p className="text-[10px] font-semibold text-slate-500">Verified Volunteers</p><p className="text-sm font-black text-[#1E1B4B]">{verifiedStats?.verifiedVolunteers ?? 0}</p></div>
+                  <div className="flex items-center gap-2.5 px-4 py-3.5">
+                    <Users className="h-5 w-5 text-[#1E513B]" />
+                    <div><p className="text-[10px] font-bold uppercase text-[#7D6B5D]">Verified Volunteers</p><p className="font-serif text-lg font-bold text-[#1E1610]">{verifiedStats?.verifiedVolunteers ?? 0}</p></div>
                   </div>
-                  <div className="flex items-center gap-2.5 px-4 py-3">
-                    <BookOpen className="h-5 w-5 text-[#15803D]" />
-                    <div><p className="text-[10px] font-semibold text-slate-500">Projects</p><p className="text-sm font-black text-[#1E1B4B]">{projects.length}</p></div>
+                  <div className="flex items-center gap-2.5 px-4 py-3.5">
+                    <BookOpen className="h-5 w-5 text-[#C2521A]" />
+                    <div><p className="text-[10px] font-bold uppercase text-[#7D6B5D]">Projects</p><p className="font-serif text-lg font-bold text-[#1E1610]">{projects.length}</p></div>
                   </div>
-                  <div className="flex items-center gap-2.5 px-4 py-3">
-                    <Eye className="h-5 w-5 text-[#15803D]" />
-                    <div><p className="text-[10px] font-semibold text-slate-500">Published Notices</p><p className="text-sm font-black text-[#1E1B4B]">{verifiedStats?.publishedNotices ?? data.notices.length}</p></div>
+                  <div className="flex items-center gap-2.5 px-4 py-3.5">
+                    <Eye className="h-5 w-5 text-[#1E513B]" />
+                    <div><p className="text-[10px] font-bold uppercase text-[#7D6B5D]">Published Notices</p><p className="font-serif text-lg font-bold text-[#1E1610]">{verifiedStats?.publishedNotices ?? data.notices.length}</p></div>
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* 11. Gallery Preview */}
+            {/* 11. Photo Gallery Mosaic */}
             {data.media.gallery.length > 0 && (
-              <section id="ngo-gallery" className="scroll-mt-20 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-lg font-black text-[#2E1065]">
-                    <ImageIcon className="h-5 w-5 text-[#15803D]" /> Photo Gallery
-                  </h2>
-                  <button type="button" onClick={() => navigatePage('gallery')} className="text-xs font-bold text-[#5B21B6] hover:underline">
-                    View All ({data.media.gallery.length})
+              <section id="ngo-gallery" className="scroll-mt-24 space-y-4">
+                <div className="flex items-end justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-[#C2521A]">Seva in Action</p>
+                    <h2 className="mt-1 flex items-center gap-2 font-serif text-2xl font-bold text-[#1E1610]">
+                      <ImageIcon className="h-5 w-5 text-[#1E513B]" /> Photo Gallery
+                    </h2>
+                  </div>
+                  <button type="button" onClick={() => navigatePage('gallery')} className="text-xs font-extrabold text-[#C2521A] hover:underline">
+                    View All ({data.media.gallery.length}) →
                   </button>
                 </div>
-                <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   {data.media.gallery.slice(0, 8).map((id, idx) => (
                     <li key={id}>
-                      <button type="button" onClick={() => setLightboxIndex(idx)} className="group block w-full overflow-hidden rounded-xl border border-slate-200">
-                        <img src={mediaUrl(id)} alt={`${name} gallery ${idx + 1}`} loading="lazy" className="aspect-[4/3] w-full object-cover transition group-hover:scale-105" />
+                      <button
+                        type="button"
+                        onClick={() => setLightboxIndex(idx)}
+                        className="group block w-full overflow-hidden rounded-2xl border border-[#E5D7C3] bg-white shadow-2xs"
+                      >
+                        <img
+                          src={mediaUrl(id)}
+                          alt={`${name} gallery ${idx + 1}`}
+                          loading="lazy"
+                          className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-105"
+                        />
                       </button>
                     </li>
                   ))}
                 </ul>
               </section>
             )}
+
+            {/* 12. Warm Sanctuary Donation CTA Band (Gau Seva Dham "Your Donation. Their Second Chance.") */}
+            <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#1E140E] via-[#3A2012] to-[#1E513B] px-6 py-10 text-center text-white shadow-lg sm:px-12">
+              <p className="text-[11px] font-extrabold uppercase tracking-[0.24em] text-[#E6B86A]">
+                Seva Paramo Dharmah
+              </p>
+              <h2 className="mt-2 font-serif text-2xl font-bold sm:text-4xl">
+                Your Contribution. Their Brighter Tomorrow.
+              </h2>
+              <p className="mx-auto mt-2.5 max-w-2xl text-sm text-[#EADFD1]">
+                Every contribution strengthens free education, scholarships, and compassionate community outreach at {name}.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigatePage('donate')}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#C2521A] px-6 py-3 text-xs font-extrabold uppercase tracking-wider text-white shadow-md transition hover:bg-[#A54010]"
+                >
+                  <Heart className="h-4 w-4" /> Donate Now
+                </button>
+                <a
+                  href={volunteerPortalHref}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-6 py-3 text-xs font-extrabold uppercase tracking-wider text-white backdrop-blur-xs transition hover:bg-white/20"
+                >
+                  <HeartHandshake className="h-4 w-4" /> Volunteer With Us
+                </a>
+                {whatsappRaw && (
+                  <a
+                    href={`https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-[#1E513B] px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-white shadow-sm transition hover:bg-[#163D2C]"
+                  >
+                    <MessageCircle className="h-4 w-4" /> WhatsApp
+                  </a>
+                )}
+              </div>
+            </section>
           </>
         )}
       </div>
 
-      {/* 12. Deep Purple/Navy Multi-Column Footer */}
-      <footer id="ngo-contact" className="scroll-mt-20 bg-[#240B52] text-purple-100">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-8 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="flex items-start gap-2.5">
-            {data.media.logo ? (
-              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-10 w-10 shrink-0 rounded-lg bg-white object-contain p-0.5" />
-            ) : (
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white/15 text-xs font-black text-emerald-400">{initials(name)}</span>
-            )}
-            <div>
-              <p className="text-sm font-black text-white">{name}</p>
-              <p className="mt-0.5 text-[11px] text-purple-200">{tagline}</p>
+      {/* 13. Dark Sanctuary Multi-Column Footer (Gau Seva Dham inspired) */}
+      <footer id="ngo-contact" className="mt-10 scroll-mt-20 bg-[#19120D] text-[#DDD1C2]">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="lg:col-span-2">
+            <div className="flex items-start gap-3">
+              {data.media.logo ? (
+                <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-12 w-12 shrink-0 rounded-full bg-white object-contain p-0.5" />
+              ) : (
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#C2521A] font-serif text-base font-bold text-white">{initials(name)}</span>
+              )}
+              <div>
+                <p className="font-serif text-lg font-bold text-white">{name}</p>
+                <p className="mt-0.5 text-xs font-semibold text-[#E6B86A]">{tagline}</p>
+              </div>
+            </div>
+            <p className="mt-4 max-w-sm text-xs leading-6 text-[#C4B5A3]">
+              {aboutText ? (aboutText.length > 180 ? `${aboutText.slice(0, 177).trim()}…` : aboutText) : missionText}
+            </p>
+            <div className="mt-4 space-y-1.5 text-xs text-[#D6C8B7]">
+              <p className="flex items-start gap-2">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#E6B86A]" />
+                <span>{address || 'Address updated via organization profile.'}</span>
+              </p>
+              {contactPhone && (
+                <p className="flex items-center gap-2">
+                  <Phone className="h-4 w-4 shrink-0 text-[#E6B86A]" />
+                  <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="hover:text-white">{contactPhone}</a>
+                </p>
+              )}
+              {contactEmail && (
+                <p className="flex items-center gap-2">
+                  <Mail className="h-4 w-4 shrink-0 text-[#E6B86A]" />
+                  <a href={`mailto:${contactEmail}`} className="break-all hover:text-white">{contactEmail}</a>
+                </p>
+              )}
             </div>
           </div>
 
           <div className="text-xs">
-            <h3 className="font-extrabold text-white">Registered Office</h3>
-            <p className="mt-2 flex items-start gap-1.5 leading-5 text-purple-200">
-              <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              <span>{address || 'Address updated via organization profile.'}</span>
+            <h3 className="font-serif text-sm font-bold text-white">Quick Links</h3>
+            <ul className="mt-3 space-y-2 text-[#C8B9A6]">
+              <li><button type="button" onClick={() => navigatePage('about')} className="hover:text-[#E6B86A]">▸ About Us</button></li>
+              <li><button type="button" onClick={() => navigatePage('projects')} className="hover:text-[#E6B86A]">▸ Our Campaigns</button></li>
+              <li><button type="button" onClick={() => navigatePage('free-education')} className="hover:text-[#E6B86A]">▸ Free Education</button></li>
+              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#E6B86A]">▸ Scholarship</button></li>
+              <li><button type="button" onClick={() => navigatePage('become-member')} className="hover:text-[#E6B86A]">▸ Become a Member</button></li>
+              <li><button type="button" onClick={() => navigatePage('gallery')} className="hover:text-[#E6B86A]">▸ Photo Gallery</button></li>
+            </ul>
+          </div>
+
+          <div className="text-xs">
+            <h3 className="font-serif text-sm font-bold text-white">Portals &amp; Policies</h3>
+            <ul className="mt-3 space-y-2 text-[#C8B9A6]">
+              <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-[#E6B86A]">▸ Student Login</a></li>
+              <li><a href={volunteerPortalHref} className="hover:text-[#E6B86A]">▸ Volunteer Portal</a></li>
+              <li><button type="button" onClick={() => navigatePage('privacy')} className="hover:text-[#E6B86A]">▸ Privacy Policy</button></li>
+              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#E6B86A]">▸ Terms &amp; Refund Policy</button></li>
+              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#E6B86A]">▸ Verify Certificate</button></li>
+              <li><button type="button" onClick={() => navigatePage('contact')} className="hover:text-[#E6B86A]">▸ Contact Us</button></li>
+            </ul>
+          </div>
+
+          <div className="text-xs">
+            <h3 className="font-serif text-sm font-bold text-white">Support Our Cause</h3>
+            <p className="mt-3 leading-5 text-[#C8B9A6]">
+              Contribute securely via verified UPI QR gateway to directly support our educational and welfare initiatives.
             </p>
-          </div>
-
-          <div className="space-y-1.5 text-xs">
-            <h3 className="font-extrabold text-white">Contact</h3>
-            {contactPhone && <p className="flex items-center gap-1.5"><Phone className="h-3.5 w-3.5 text-emerald-400" /><a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="hover:text-white">{contactPhone}</a></p>}
-            {contactEmail && <p className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5 text-emerald-400" /><a href={`mailto:${contactEmail}`} className="break-all hover:text-white">{contactEmail}</a></p>}
-            {data.institute?.website && <p className="flex items-center gap-1.5"><Globe className="h-3.5 w-3.5 text-emerald-400" /><a href={data.institute.website} target="_blank" rel="noopener noreferrer" className="break-all hover:text-white">{data.institute.website}</a></p>}
-          </div>
-
-          <div className="text-xs">
-            <h3 className="font-extrabold text-white">Quick Links</h3>
-            <ul className="mt-2 space-y-1.5 text-purple-200">
-              <li><button type="button" onClick={() => navigatePage('about')} className="hover:text-white">› About Us</button></li>
-              <li><button type="button" onClick={() => navigatePage('free-education')} className="hover:text-white">› Free Education</button></li>
-              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-white">› Scholarship</button></li>
-              <li><button type="button" onClick={() => navigatePage('become-member')} className="hover:text-white">› Become a Member</button></li>
-              <li><button type="button" onClick={() => navigatePage('donate')} className="hover:text-white">› Donate Now</button></li>
-              <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-white">› Student Login</a></li>
-              <li><a href={volunteerPortalHref} className="hover:text-white">› Volunteer Login</a></li>
-            </ul>
-          </div>
-
-          <div className="text-xs">
-            <h3 className="font-extrabold text-white">Important &amp; Policies</h3>
-            <ul className="mt-2 space-y-1.5 text-purple-200">
-              <li><button type="button" onClick={() => navigatePage('privacy')} className="hover:text-white">› Privacy Policy</button></li>
-              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-white">› Terms &amp; Refund Policy</button></li>
-              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-white">› Certificate Verification</button></li>
-              <li><button type="button" onClick={() => navigatePage('contact')} className="hover:text-white">› Contact Us</button></li>
-            </ul>
+            <button
+              type="button"
+              onClick={() => navigatePage('donate')}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#C2521A] px-4 py-2.5 text-xs font-extrabold text-white transition hover:bg-[#A54010]"
+            >
+              <Heart className="h-3.5 w-3.5" /> Donate Now
+            </button>
+            {data.institute?.registrationNumber && (
+              <p className="mt-3 font-mono text-[10px] text-[#A89784]">
+                Reg: {data.institute.registrationNumber}
+              </p>
+            )}
           </div>
         </div>
 
-        <div className="border-t border-white/10 px-4 py-3 text-xs">
+        <div className="border-t border-white/10 px-4 py-4 text-xs text-[#B5A593]">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 sm:flex-row">
             <p>© {new Date().getFullYear()} {name}. All Rights Reserved.</p>
+            <p className="font-serif text-xs tracking-wide text-[#E6B86A]">|| सेवा परमो धर्मः ||</p>
             {!brandingRemoved && (
-              <div className="inline-flex items-center gap-2 font-bold text-white">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Powered by <strong>{companyName}</strong></span>
+              <div className="inline-flex items-center gap-2 font-semibold text-[#EADFD1]">
+                <Award className="h-3.5 w-3.5 text-[#E6B86A]" />
+                <span>Powered by <strong className="text-white">{companyName}</strong></span>
               </div>
             )}
           </div>
@@ -1105,7 +1357,7 @@ export const NgoSiteTemplate: React.FC<{
       />
 
       {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4" onClick={() => setLightboxIndex(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-[#140E0A]/92 p-4" onClick={() => setLightboxIndex(null)}>
           <button type="button" onClick={() => setLightboxIndex(null)} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white"><X className="h-5 w-5" /></button>
           {data.media.gallery.length > 1 && (
             <>
@@ -1113,7 +1365,7 @@ export const NgoSiteTemplate: React.FC<{
               <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % data.media.gallery.length); }} aria-label="Next" className="absolute right-4 rounded-full bg-white/15 p-2.5 text-white"><ChevronRight className="h-6 w-6" /></button>
             </>
           )}
-          <img src={mediaUrl(data.media.gallery[lightboxIndex])} alt={`${name} photo ${lightboxIndex + 1}`} className="max-h-[85vh] max-w-[90vw] rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
+          <img src={mediaUrl(data.media.gallery[lightboxIndex])} alt={`${name} photo ${lightboxIndex + 1}`} className="max-h-[85vh] max-w-[90vw] rounded-2xl object-contain" onClick={(e) => e.stopPropagation()} />
         </div>
       )}
     </div>

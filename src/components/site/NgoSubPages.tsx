@@ -111,21 +111,21 @@ const PageHeroBanner: React.FC<{
   subtitle: string;
   badgeText?: string;
 }> = ({ icon, title, highlight, subtitle, badgeText }) => (
-  <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#1E1B4B] via-[#1D4ED8] to-[#15803D] p-6 text-white shadow-md sm:p-8">
+  <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#1B140F] via-[#3A2012] to-[#1E513B] p-6 text-white shadow-md sm:p-9">
     <div className="relative z-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
       <div className="flex items-start gap-4">
-        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15 text-amber-300 shadow-xs">
+        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl border border-[#E6B86A]/30 bg-white/10 text-[#E6B86A] shadow-xs">
           {icon}
         </span>
         <div>
-          <h1 className="text-2xl font-black leading-tight sm:text-3xl">
-            {title} {highlight && <span className="text-[#FACC15]">{highlight}</span>}
+          <h1 className="font-serif text-2xl font-bold leading-tight sm:text-3xl">
+            {title} {highlight && <span className="text-[#F3B562]">{highlight}</span>}
           </h1>
-          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-blue-100">{subtitle}</p>
+          <p className="mt-1.5 max-w-2xl text-sm leading-6 text-[#EAE0D5]">{subtitle}</p>
         </div>
       </div>
       {badgeText && (
-        <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-[#FACC15] px-4 py-1.5 text-xs font-black uppercase tracking-wide text-[#1E1B4B] shadow-sm">
+        <span className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full bg-[#E6B86A] px-4 py-1.5 text-xs font-extrabold uppercase tracking-wide text-[#1B140F] shadow-sm">
           <Sparkles className="h-3.5 w-3.5" /> {badgeText}
         </span>
       )}
@@ -141,15 +141,15 @@ const FourStepStrip: React.FC<{
   ctaTargetProps?: Record<string, string>;
   onCtaClick?: () => void;
 }> = ({ title, steps, ctaLabel, ctaHref, ctaTargetProps = {}, onCtaClick }) => (
-  <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:grid-cols-12">
+  <div className="grid grid-cols-1 items-center gap-4 rounded-2xl border border-[#E5D7C3] bg-[#FFFDF9] p-5 shadow-xs lg:grid-cols-12">
     <div className="lg:col-span-8">
-      <span className="inline-block rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">{title}</span>
+      <span className="inline-block rounded-full bg-[#1B140F] px-4 py-1 text-xs font-extrabold text-[#E6B86A]">{title}</span>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {steps.map((s) => (
-          <div key={s.num} className="flex flex-col items-center rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-center">
-            <span className="rounded-full bg-[#15803D] px-2 py-0.5 text-[10px] font-black text-white">{s.num}</span>
-            <span className="mt-2 text-[#15803D]">{s.icon}</span>
-            <p className="mt-1.5 text-xs font-bold leading-snug text-[#1E1B4B]">{s.label}</p>
+          <div key={s.num} className="flex flex-col items-center rounded-xl border border-[#EDE3D5] bg-[#FAF6F0] p-3 text-center">
+            <span className="rounded-full bg-[#C2521A] px-2 py-0.5 text-[10px] font-black text-white">{s.num}</span>
+            <span className="mt-2 text-[#1E513B]">{s.icon}</span>
+            <p className="mt-1.5 text-xs font-bold leading-snug text-[#1E1610]">{s.label}</p>
           </div>
         ))}
       </div>
@@ -159,7 +159,7 @@ const FourStepStrip: React.FC<{
         <button
           type="button"
           onClick={onCtaClick}
-          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-6 py-3.5 text-sm font-black text-[#FACC15] shadow-md transition hover:brightness-110"
+          className="inline-flex items-center gap-2 rounded-full bg-[#C2521A] px-6 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-[#A54010]"
         >
           {ctaLabel} <ArrowRight className="h-4 w-4 text-white" />
         </button>
@@ -167,7 +167,7 @@ const FourStepStrip: React.FC<{
         <a
           href={ctaHref}
           {...ctaTargetProps}
-          className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-6 py-3.5 text-sm font-black text-[#FACC15] shadow-md transition hover:brightness-110"
+          className="inline-flex items-center gap-2 rounded-full bg-[#C2521A] px-6 py-3.5 text-sm font-extrabold text-white shadow-md transition hover:bg-[#A54010]"
         >
           {ctaLabel} <ArrowRight className="h-4 w-4 text-white" />
         </a>
