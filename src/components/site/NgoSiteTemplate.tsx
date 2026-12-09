@@ -184,7 +184,6 @@ export const NgoSiteTemplate: React.FC<{
   const [storyModal, setStoryModal] = useState<HomepageStory | null>(null);
   const [selectedTeamMember, setSelectedTeamMember] = useState<HomepageTeamMember | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
-  const [sliderPaused, setSliderPaused] = useState(false);
 
   // Interactive Chatbot state
   const [chatOpen, setChatOpen] = useState(false);
@@ -499,12 +498,12 @@ export const NgoSiteTemplate: React.FC<{
   ];
 
   useEffect(() => {
-    if (sliderPaused || heroSlides.length <= 1) return;
+    if (heroSlides.length <= 1) return;
     const timer = window.setInterval(() => {
       setActiveSlideIndex((i) => (i + 1) % heroSlides.length);
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [sliderPaused, heroSlides.length]);
+  }, [heroSlides.length]);
   const impactMetrics = Array.isArray(cms?.impactMetrics) ? cms.impactMetrics.filter((m) => m.value?.trim() && m.label?.trim()) : [];
   const projects = Array.isArray(cms?.projects) && cms.projects.length > 0
     ? cms.projects
@@ -1261,8 +1260,6 @@ export const NgoSiteTemplate: React.FC<{
               ================================================================= */}
           <section
             aria-label="Homepage image slider"
-            onMouseEnter={() => setSliderPaused(true)}
-            onMouseLeave={() => setSliderPaused(false)}
             className="relative w-full overflow-hidden bg-white"
           >
             <div className="relative aspect-[1600/533] w-full">
@@ -1273,7 +1270,7 @@ export const NgoSiteTemplate: React.FC<{
                     key={`${src}-${idx}`}
                     src={src}
                     alt={`${name} banner ${idx + 1}`}
-                    className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${isCurrent ? 'z-10 opacity-100' : 'z-0 opacity-0'}`}
+                    className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 ${isCurrent ? 'z-10 opacity-100' : 'z-0 opacity-0'}`}
                   />
                 );
               })}
