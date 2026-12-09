@@ -493,12 +493,6 @@ export const NgoSiteTemplate: React.FC<{
     : data.media.banner
       ? mediaUrl(data.media.banner)
       : '/assets/mission-students.png';
-  const missionImageSrc = resolvedTheme.missionImageId
-    ? mediaUrl(resolvedTheme.missionImageId)
-    : data.media.gallery[0]
-      ? mediaUrl(data.media.gallery[0])
-      : '/assets/eltnoy-hero-campus.jpg';
-
   const impactMetrics = Array.isArray(cms?.impactMetrics) ? cms.impactMetrics.filter((m) => m.value?.trim() && m.label?.trim()) : [];
   const projects = Array.isArray(cms?.projects) && cms.projects.length > 0
     ? cms.projects
@@ -513,6 +507,9 @@ export const NgoSiteTemplate: React.FC<{
 
   // Active Team, Stories, and Latest Updates (DB feed -> fallback defaults)
   const displayTeam = feedTeam.length > 0 ? feedTeam : DEFAULT_TEAM_MEMBERS;
+  const presidentMember =
+    displayTeam.find((m) => /president/i.test(m.designation) && !/vice/i.test(m.designation)) ||
+    displayTeam[0];
   const displayStories = feedStories.length > 0 ? feedStories : DEFAULT_STORIES;
   const currentStory = displayStories[activeStoryIndex % displayStories.length] ?? DEFAULT_STORIES[0];
   const displayUpdates: HomepageUpdate[] = feedUpdates.length > 0
@@ -761,8 +758,8 @@ export const NgoSiteTemplate: React.FC<{
       {/* =====================================================================
           SECTION 2: MAIN HEADER & ORGANIZATION LOGO + EMBLEMS + ACTION BUTTONS
           ===================================================================== */}
-      <header className="sticky top-0 z-30 border-b border-emerald-100 bg-white shadow-xs">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <header className="sticky top-0 z-40 border-b border-emerald-100 bg-white shadow-xs">
+        <div className="relative z-30 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           {/* Organization Logo & Brand */}
           <button type="button" onClick={() => navigatePage('home')} className="flex min-w-0 items-center gap-3 text-left">
             {data.media.logo ? (
@@ -806,10 +803,13 @@ export const NgoSiteTemplate: React.FC<{
               <UserPlus className="h-3.5 w-3.5" /> Register Now
             </button>
 
-            <div className="relative" ref={loginMenuRef}>
+            <div className="relative z-[60]" ref={loginMenuRef}>
               <button
                 type="button"
-                onClick={() => setLoginMenuOpen((v) => !v)}
+                onClick={() => {
+                  setOpenNavDropdown(null);
+                  setLoginMenuOpen((v) => !v);
+                }}
                 aria-expanded={loginMenuOpen}
                 aria-haspopup="menu"
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#087A35] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
@@ -819,7 +819,7 @@ export const NgoSiteTemplate: React.FC<{
               {loginMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-xl"
+                  className="absolute right-0 top-full z-[70] mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-2xl"
                 >
                   <a
                     role="menuitem"
@@ -887,7 +887,7 @@ export const NgoSiteTemplate: React.FC<{
         {/* ===================================================================
             SECTION 3: HORIZONTAL FOREST-GREEN NAVIGATION MENU WITH SUB-TABS
             =================================================================== */}
-        <div className="bg-gradient-to-r from-[#087A35] via-[#0B8A3D] to-[#087A35] text-white">
+        <div className="relative z-10 bg-gradient-to-r from-[#087A35] via-[#0B8A3D] to-[#087A35] text-white">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
@@ -898,7 +898,7 @@ export const NgoSiteTemplate: React.FC<{
                   <div
                     key={item.id}
                     className="relative"
-                    onMouseEnter={() => { if (hasSubs) setOpenNavDropdown(item.id); }}
+                    onMouseEnter={() => { if (hasSubs && !loginMenuOpen) setOpenNavDropdown(item.id); }}
                     onMouseLeave={() => { if (hasSubs) setOpenNavDropdown((cur) => (cur === item.id ? null : cur)); }}
                   >
                     <button
@@ -906,6 +906,7 @@ export const NgoSiteTemplate: React.FC<{
                       aria-expanded={hasSubs ? isOpen : undefined}
                       aria-haspopup={hasSubs ? 'menu' : undefined}
                       onClick={() => {
+                        setLoginMenuOpen(false);
                         if (!hasSubs) {
                           navigatePage(item.page);
                         } else if (isOpen) {
@@ -1554,17 +1555,49 @@ export const NgoSiteTemplate: React.FC<{
             </section>
 
             {/* ===============================================================
-                PRESERVED INSTITUTIONAL SECTIONS: OUR MISSION & OUR MAJOR PROJECTS
+                PRESIDENT'S MESSAGE & ABOUT THE ORGANISATION
                 =============================================================== */}
-            <section id="ngo-mission" className="grid grid-cols-1 items-center gap-6 rounded-3xl border border-emerald-100 bg-white p-6 shadow-xs lg:grid-cols-12">
-              <div className="lg:col-span-5">
-                <img src={missionImageSrc} alt={`${name} mission`} loading="lazy" className="aspect-[16/10] w-full rounded-2xl object-cover shadow-sm" />
+            <section id="ngo-president-message" className="grid grid-cols-1 items-center gap-6 rounded-3xl border border-emerald-100 bg-white p-6 shadow-xs sm:p-8 lg:grid-cols-12">
+              <div className="flex flex-col items-center text-center lg:col-span-4">
+                <div className="rounded-3xl border-[3px] border-[#FF8A00] p-1 ring-2 ring-[#087A35] ring-offset-2 shadow-md">
+                  {presidentMember?.photoUrl ? (
+                    <img
+                      src={presidentMember.photoUrl}
+                      alt={presidentMember.fullName}
+                      loading="lazy"
+                      className="h-48 w-44 rounded-2xl object-cover sm:h-52 sm:w-48"
+                    />
+                  ) : (
+                    <div className="grid h-48 w-44 place-items-center rounded-2xl bg-gradient-to-br from-[#EAF6EE] via-white to-[#FFF4E5] text-4xl font-black text-[#102B55] sm:h-52 sm:w-48">
+                      {initials(presidentMember?.fullName || name)}
+                    </div>
+                  )}
+                </div>
+                <p className="mt-4 text-lg font-black text-[#102B55]">{presidentMember?.fullName || 'President'}</p>
+                <span className="mt-1 inline-block rounded-full border border-[#FF8A00]/40 bg-[#FFF5E8] px-3.5 py-1 text-xs font-extrabold text-[#C2410C]">
+                  {presidentMember?.designation || 'President'}
+                </span>
+                <p className="mt-1.5 text-[11px] font-semibold text-slate-500">{name}</p>
               </div>
-              <div className="space-y-3 lg:col-span-7">
-                <h2 className="flex items-center gap-2 text-2xl font-black text-[#102B55]">
-                  <Target className="h-6 w-6 text-[#087A35]" /> Our Mission
-                </h2>
-                <p className="text-sm leading-7 text-slate-600">{missionText}</p>
+
+              <div className="space-y-4 lg:col-span-8">
+                <div className="space-y-1">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EAF6EE] px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#087A35]">
+                    <User className="h-3.5 w-3.5" /> Message from the {presidentMember?.designation || 'President'}
+                  </span>
+                  <h2 className="text-2xl font-black text-[#102B55] sm:text-3xl">About {name}</h2>
+                </div>
+
+                <div className="space-y-3 border-l-4 border-[#087A35] pl-4 text-sm leading-7 text-slate-600">
+                  {presidentMember?.bio?.trim() && (
+                    <p className="font-medium text-[#102B55]">“{presidentMember.bio.trim()}”</p>
+                  )}
+                  <p>{aboutText || missionText}</p>
+                  {visionText && visionText !== (aboutText || missionText) && (
+                    <p className="text-slate-600">{visionText}</p>
+                  )}
+                </div>
+
                 {projects.length > 0 && (
                   <div className="pt-2">
                     <h3 className="text-base font-black text-[#087A35]">Our Major Projects</h3>
