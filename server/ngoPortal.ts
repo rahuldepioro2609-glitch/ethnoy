@@ -1115,6 +1115,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         status: String(committedRow.status),
         feeLabel,
         emailDelivery: emailResult.status,
+        pdfBase64: pdfBuffer.toString('base64'),
         createdAt: committedRow.created_at,
       },
       message: 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
