@@ -527,6 +527,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/public/sites/:username/apply-form', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/public/captcha-config', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/otr-register', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/otr-register', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/scholarship-otr/start', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/scholarship-otr/verify', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/scholarship-login', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),

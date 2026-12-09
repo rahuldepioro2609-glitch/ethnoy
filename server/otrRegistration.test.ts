@@ -207,7 +207,7 @@ test('POST /public/sites/:username/otr-register enforces all 12 strict validatio
     }
     if (normalized.startsWith('INSERT INTO student_profiles')) {
       profiles.push({
-        user_id: values[0], student_code: values[1], mobile: values[15],
+        user_id: values[0], student_code: values[1], institute_id: values[2], mobile: values[15],
         aadhaar_last4: values[17], aadhaar_hash: values[18],
         profile_photo_document_id: values[21], signature_document_id: values[22],
       });
@@ -320,6 +320,18 @@ test('POST /public/sites/:username/otr-register enforces all 12 strict validatio
     // Duplicate email & duplicate mobile rejected (409)
     assert.equal((await postOtr(makePayload({ mobile: '7'.repeat(10) }))).status, 409);
     assert.equal((await postOtr(makePayload({ email: 'student.three@example.test' }))).status, 409);
+
+    // Portal-level /public/otr-register works without a tenant siteSlug
+    const portalRes = await invokeRouter(
+      router,
+      'POST',
+      '/public/otr-register',
+      makePayload({ email: 'portal.student@example.test', mobile: '8'.repeat(10), captchaToken: '' }),
+    );
+    assert.equal(portalRes.status, 201);
+    assert(/^OTR-/.test(String((portalRes.json.registration as Record<string, unknown>).registrationNumber)));
+    assert.equal(profiles[1].institute_id, null);
+    assert.equal((portalRes.json.registration as Record<string, unknown>).organizationName, 'ELTNOY Examination Portal');
   } finally {
     await rm(storageDir, { recursive: true, force: true });
   }

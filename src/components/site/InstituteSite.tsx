@@ -596,16 +596,54 @@ const InstitutionalSiteView: React.FC<{
                 >
                   Book Appointment <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </a>
-              ) : (
+              ) : showScholarships ? (
                 <a
-                  href={showScholarships ? '#site-scholarships' : applyOnlineHref}
-                  onClick={showScholarships ? go('site-scholarships') : applyOnlineHref.startsWith('#') ? go(applyOnlineHref.slice(1)) : undefined}
-                  {...(!showScholarships && !applyOnlineHref.startsWith('#') ? applyTargetProps : {})}
+                  href="#site-scholarships"
+                  onClick={go('site-scholarships')}
                   className="inline-flex items-center gap-2 rounded-full bg-[#6D28D9] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#5B21B6]"
                 >
-                  {showScholarships ? 'Explore Scholarships' : singleOpenExam ? `Apply · ${singleOpenExam.code}` : 'Explore Opportunities'}
+                  Explore Scholarships
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </a>
+              ) : singleOpenExam ? (
+                <button
+                  type="button"
+                  onClick={() => setDirectApplyTarget({
+                    kind: 'exam',
+                    examCode: singleOpenExam.code,
+                    title: singleOpenExam.title,
+                    category: singleOpenExam.category,
+                    mode: singleOpenExam.mode,
+                    deadline: singleOpenExam.applicationCloses ? dateText(singleOpenExam.applicationCloses) : undefined,
+                    feeRupees: singleOpenExam.feeRupees,
+                  })}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#6D28D9] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#5B21B6]"
+                >
+                  Apply · {singleOpenExam.code}
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              ) : openExams.length > 1 ? (
+                <a
+                  href="#site-opportunities"
+                  onClick={go('site-opportunities')}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#6D28D9] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#5B21B6]"
+                >
+                  Explore Opportunities
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setDirectApplyTarget({
+                    kind: 'program',
+                    programType: 'scholarship',
+                    title: `${name} Registration`,
+                  })}
+                  className="inline-flex items-center gap-2 rounded-full bg-[#6D28D9] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#5B21B6]"
+                >
+                  Apply Online
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
               )}
               <a
                 href="#site-about-editorial"
@@ -693,23 +731,70 @@ const InstitutionalSiteView: React.FC<{
             </>
           ) : (
             <>
-              <a
-                href={applyOnlineHref}
-                onClick={applyOnlineHref.startsWith('#') ? go(applyOnlineHref.slice(1)) : undefined}
-                {...(!applyOnlineHref.startsWith('#') ? applyTargetProps : {})}
-                className="group flex items-center justify-between gap-3 px-5 py-4.5 transition hover:bg-[#F8F7FC] lg:first:rounded-l-2xl"
-              >
-                <div className="flex items-center gap-3.5">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F3EFFC] text-[#5B21B6] transition group-hover:bg-[#5B21B6] group-hover:text-white">
-                    <GraduationCap className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-bold text-[#0F1736]">Apply Online</p>
-                    <p className="text-xs text-slate-500">Start your application</p>
+              {singleOpenExam ? (
+                <button
+                  type="button"
+                  onClick={() => setDirectApplyTarget({
+                    kind: 'exam',
+                    examCode: singleOpenExam.code,
+                    title: singleOpenExam.title,
+                    category: singleOpenExam.category,
+                    mode: singleOpenExam.mode,
+                    deadline: singleOpenExam.applicationCloses ? dateText(singleOpenExam.applicationCloses) : undefined,
+                    feeRupees: singleOpenExam.feeRupees,
+                  })}
+                  className="group flex w-full items-center justify-between gap-3 px-5 py-4.5 text-left transition hover:bg-[#F8F7FC] lg:first:rounded-l-2xl"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F3EFFC] text-[#5B21B6] transition group-hover:bg-[#5B21B6] group-hover:text-white">
+                      <GraduationCap className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-[#0F1736]">Apply Online</p>
+                      <p className="text-xs text-slate-500">Start your application</p>
+                    </div>
                   </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#5B21B6]" />
-              </a>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#5B21B6]" />
+                </button>
+              ) : openExams.length > 0 ? (
+                <a
+                  href="#site-opportunities"
+                  onClick={go('site-opportunities')}
+                  className="group flex items-center justify-between gap-3 px-5 py-4.5 transition hover:bg-[#F8F7FC] lg:first:rounded-l-2xl"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F3EFFC] text-[#5B21B6] transition group-hover:bg-[#5B21B6] group-hover:text-white">
+                      <GraduationCap className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-[#0F1736]">Apply Online</p>
+                      <p className="text-xs text-slate-500">Start your application</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#5B21B6]" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setDirectApplyTarget({
+                    kind: 'program',
+                    programType: 'scholarship',
+                    title: `${name} Registration`,
+                  })}
+                  className="group flex w-full items-center justify-between gap-3 px-5 py-4.5 text-left transition hover:bg-[#F8F7FC] lg:first:rounded-l-2xl"
+                >
+                  <div className="flex items-center gap-3.5">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#F3EFFC] text-[#5B21B6] transition group-hover:bg-[#5B21B6] group-hover:text-white">
+                      <GraduationCap className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-sm font-bold text-[#0F1736]">Apply Online</p>
+                      <p className="text-xs text-slate-500">Start your application</p>
+                    </div>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#5B21B6]" />
+                </button>
+              )}
 
               <a
                 href={admitCardHref}
@@ -1413,6 +1498,7 @@ const InstitutionalSiteView: React.FC<{
       <PublicDirectApplyModal
         target={directApplyTarget}
         siteSlug={siteSlug}
+        preview={preview}
         organizationName={name}
         organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
         organizationTagline={rawTagline}

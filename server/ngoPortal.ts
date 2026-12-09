@@ -1089,12 +1089,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     response.set('Cache-Control', 'no-store').json(getCaptchaConfigFn());
   });
 
-  router.post('/public/sites/:username/otr-register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
-    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
-    if (!institute) {
-      response.status(404).json({ error: 'Organization website not found.' });
-      return;
-    }
+  async function handleOtrRegistration(
+    request: Request,
+    response: Response,
+    target: { instituteId: string | null; organizationName: string },
+  ): Promise<void> {
     const validated = validateOtrRegistrationBody(request.body ?? {});
     if (!validated.ok) {
       response.status(400).json({
@@ -1230,7 +1229,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           profile_photo_document_id, signature_document_id, profile_completion_pct)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
         [
-          userId, registrationNumber, institute.instituteId, d.dateOfBirth, d.gender, d.fatherName, d.motherName,
+          userId, registrationNumber, target.instituteId, d.dateOfBirth, d.gender, d.fatherName, d.motherName,
           d.address, d.state, d.district, d.city, d.pinCode, d.classOrCourse, d.classOrCourse, d.institutionName,
           mobileClean, altMobileClean, aadhaarLast4, aadhaarHash, d.category, d.referralCode,
           photoDocId, signatureDocId, profileCompletion,
@@ -1252,7 +1251,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       registrationNumber,
       studentName: d.fullName,
       email: emailLower,
-      organizationName: institute.instituteName,
+      organizationName: target.organizationName,
     }).catch(() => ({ status: 'failed' as const }));
 
     response.status(201).json({
@@ -1262,12 +1261,31 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         studentName: d.fullName,
         email: emailLower,
         mobile: mobileClean,
-        organizationName: institute.instituteName,
+        organizationName: target.organizationName,
         photoDocumentId: photoDocId,
         signatureDocumentId: signatureDocId,
         emailDelivery: emailResult.status,
       },
       message: `OTR registration successful! Your Registration Number is ${registrationNumber}. Use this Registration Number and your password to login and select your Test Category, Exam Center, and Paper Language.`,
+    });
+  }
+
+  router.post('/public/otr-register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    await handleOtrRegistration(request, response, {
+      instituteId: null,
+      organizationName: 'ELTNOY Examination Portal',
+    });
+  }));
+
+  router.post('/public/sites/:username/otr-register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    await handleOtrRegistration(request, response, {
+      instituteId: institute.instituteId,
+      organizationName: institute.instituteName,
     });
   }));
 

@@ -24,6 +24,7 @@ import { ExamApplyModal } from './components/ExamApplyModal';
 import { CandidateResultModal } from './components/CandidateResultModal';
 import { AnswerKeyObjectionModal } from './components/AnswerKeyObjectionModal';
 import { FeedbackSlideOut } from './components/FeedbackSlideOut';
+import { PublicDirectApplyModal, type DirectApplyTarget } from './components/site/PublicDirectApplyModal';
 import { ExamItem, NoticeItem } from './data/portalData';
 import { CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
@@ -130,6 +131,7 @@ export default function App() {
   const [isMockExamOpen, setIsMockExamOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCenterLocatorOpen, setIsCenterLocatorOpen] = useState(false);
+  const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const [isResultOpen, setIsResultOpen] = useState(false);
   const [isAnswerKeyOpen, setIsAnswerKeyOpen] = useState(false);
@@ -437,7 +439,21 @@ export default function App() {
       window.setTimeout(() => setSystemAlert(null), 6000);
       return;
     }
-    requireCandidateLogin(() => setActiveApplyExam(exam));
+    if (loggedInUser?.accountRole === 'candidate') {
+      setActiveApplyExam(exam);
+    } else if (loggedInUser || portalHint?.role === 'center') {
+      requireCandidateLogin(() => setActiveApplyExam(exam));
+    } else {
+      setDirectApplyTarget({
+        kind: 'exam',
+        examCode: exam.code,
+        title: exam.name,
+        category: exam.category,
+        mode: exam.mode,
+        deadline: exam.regEnd,
+        feeRupees: 0,
+      });
+    }
   };
 
   const handleOpenGrievance = () => {
@@ -845,6 +861,7 @@ export default function App() {
             if (actionId === 'apply') {
               const openExam = publishedExams.find((exam) => exam.isButtonActive);
               if (openExam) handleOpenExamApply(openExam);
+              else if (!loggedInUser) setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: 'Student One Time Registration (OTR)' });
               else document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
             } else if (actionId === 'admit-card') handleOpenAdmitCard();
             else if (actionId === 'results') handleOpenResults();
@@ -864,6 +881,7 @@ export default function App() {
           onOpenExamApply={() => {
             const openExam = publishedExams.find((exam) => exam.isButtonActive);
             if (openExam) handleOpenExamApply(openExam);
+            else if (!loggedInUser) setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: 'Student One Time Registration (OTR)' });
             else setSystemAlert('No exam applications are currently open.');
           }}
           onOpenCenterLocator={handleOpenCenterLocator}
@@ -947,6 +965,13 @@ export default function App() {
         onOpen={handleOpenGrievance}
         onClose={() => setIsFeedbackOpen(false)}
         loggedInUser={loggedInUser}
+      />
+
+      <PublicDirectApplyModal
+        target={directApplyTarget}
+        organizationName="ELTNOY Examination Portal"
+        studentLoginHref="/login/candidate"
+        onClose={() => setDirectApplyTarget(null)}
       />
     </div>
   );

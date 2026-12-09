@@ -663,6 +663,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           brandingRemoved={Boolean(data.site.brandingRemoved)}
           paymentGateway={paymentGateway}
           onContactClick={() => onNavigatePage('contact')}
+          onOpenDirectApply={onOpenDirectApply}
         />
 
         {scholarshipExams.length > 0 && (
@@ -780,6 +781,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           ctaLabel="Become a Member Now"
           ctaHref={becomeMemberHref}
           ctaTargetProps={applyTargetProps}
+          onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'member', title: 'Membership Registration' }) : undefined}
         />
       </div>
     );

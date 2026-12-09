@@ -37,6 +37,7 @@ import {
 } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import type { NgoPaymentGatewayConfig } from './NgoSubPages';
+import type { DirectApplyTarget } from './PublicDirectApplyModal';
 
 const SCHOLARSHIP_CLASSES = [
   'Class 3',
@@ -143,6 +144,7 @@ export interface NgoScholarshipPortalProps {
   brandingRemoved?: boolean;
   paymentGateway?: NgoPaymentGatewayConfig;
   onContactClick?: () => void;
+  onOpenDirectApply?: (target: DirectApplyTarget) => void;
 }
 
 const STEP_LABELS = [
@@ -165,6 +167,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
   brandingRemoved = false,
   paymentGateway,
   onContactClick,
+  onOpenDirectApply,
 }) => {
   const [view, setView] = useState<PortalView>('home');
   const [dashTab, setDashTab] = useState<DashboardTab>('overview');
@@ -725,6 +728,14 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (onOpenDirectApply) {
+                    onOpenDirectApply({
+                      kind: 'program',
+                      programType: 'scholarship',
+                      title: `${organizationName} Scholarship Examination 2027`,
+                    });
+                    return;
+                  }
                   setError(null);
                   setInfoNotice(null);
                   setInstructionsAccepted(false);
@@ -780,7 +791,21 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                 <p className="mt-1">Available in both <strong>Online (CBT)</strong> and <strong>Offline (OMR)</strong> modes. Question papers are automatically delivered in the candidate&apos;s selected language (English, Hindi, Marathi, Bengali, Kannada, or Regional Bilingual).</p>
               </div>
             </div>
-            <button type="button" onClick={() => setView('instructions')} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] to-[#6D28D9] px-6 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110">
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenDirectApply) {
+                  onOpenDirectApply({
+                    kind: 'program',
+                    programType: 'scholarship',
+                    title: `${organizationName} Scholarship Examination 2027`,
+                  });
+                  return;
+                }
+                setView('instructions');
+              }}
+              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] to-[#6D28D9] px-6 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110"
+            >
               Proceed to New Registration (OTR) <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -1157,7 +1182,21 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
 
             <p className="text-center text-xs text-slate-600">
               New student?{' '}
-              <button type="button" onClick={() => setView('instructions')} className="font-extrabold text-[#5B21B6] hover:underline">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenDirectApply) {
+                    onOpenDirectApply({
+                      kind: 'program',
+                      programType: 'scholarship',
+                      title: `${organizationName} Scholarship Examination 2027`,
+                    });
+                    return;
+                  }
+                  setView('instructions');
+                }}
+                className="font-extrabold text-[#5B21B6] hover:underline"
+              >
                 Create OTR Registration
               </button>
             </p>

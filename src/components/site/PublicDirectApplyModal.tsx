@@ -59,7 +59,7 @@ export type DirectApplyTarget =
     }
   | {
       kind: 'program';
-      programType: 'scholarship' | 'free_education' | 'job';
+      programType: 'scholarship' | 'free_education' | 'job' | 'member';
       title: string;
       formId?: string;
       subtitle?: string;
@@ -69,6 +69,7 @@ export type DirectApplyTarget =
 interface PublicDirectApplyModalProps {
   target: DirectApplyTarget | null;
   siteSlug?: string;
+  preview?: boolean;
   organizationName: string;
   organizationLogoUrl?: string | null;
   organizationTagline?: string;
@@ -135,6 +136,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   target,
   siteSlug,
+  preview = false,
   organizationName,
   organizationLogoUrl,
   organizationTagline,
@@ -321,7 +323,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
     if (busy) return;
     setBannerError(null);
 
-    if (!siteSlug) {
+    if (preview) {
       setBannerError('OTR registration is active on the live published website.');
       return;
     }
@@ -369,7 +371,8 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
     setFieldErrors({});
     setBusy(true);
     try {
-      const res = await fetch(`/api/public/sites/${encodeURIComponent(siteSlug)}/otr-register`, {
+      const endpoint = siteSlug ? `/api/public/sites/${encodeURIComponent(siteSlug)}/otr-register` : '/api/public/otr-register';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -9,6 +9,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, IdCard, Smartphone } from 'lucide-react';
 import { ApiError, apiRequestWithMeta } from '../api';
 import { useLanguage } from '../utils/languageContext';
+import { PublicDirectApplyModal } from './site/PublicDirectApplyModal';
 import {
   emailOnlyVerification,
   isChallenge,
@@ -69,6 +70,8 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
+  const [showOtrModal, setShowOtrModal] = useState(false);
+  const siteSlug = new URLSearchParams(window.location.search).get('site')?.trim() || undefined;
   // Page-level messages (Google redirect notices, a restarted verification) arrive after mount.
   useEffect(() => { if (initialError) setError(initialError); }, [initialError]);
   useEffect(() => {
@@ -207,11 +210,19 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
       )}
 
       <div className="mt-6 space-y-3 text-center text-sm font-bold">
-        {mode !== 'register' && <button type="button" onClick={() => switchMode('register')} className="w-full text-brand-800 hover:underline">{t('New student? Create an account')}</button>}
+        {mode !== 'register' && <button type="button" onClick={() => setShowOtrModal(true)} className="w-full text-brand-800 hover:underline">{t('New student? Create an account')}</button>}
         {mode === 'sign-in' && <button type="button" onClick={() => switchMode('existing-account')} className="w-full text-brand-800 hover:underline">{t('Existing account? Sign in with Student ID')}</button>}
         {mode === 'register' && <button type="button" onClick={() => switchMode('sign-in')} className="w-full text-brand-800 hover:underline">{t(emailOnly ? 'Already have an account? Sign in' : 'Sign in with your mobile number')}</button>}
         {mode === 'existing-account' && <button type="button" onClick={() => switchMode('sign-in')} className="w-full text-brand-800 hover:underline">{t(emailOnly ? 'Use email or mobile number instead' : 'Use mobile number instead')}</button>}
       </div>
+
+      <PublicDirectApplyModal
+        target={showOtrModal ? { kind: 'program', programType: 'scholarship', title: 'Student One Time Registration (OTR)' } : null}
+        siteSlug={siteSlug}
+        organizationName="ELTNOY Examination Portal"
+        studentLoginHref="/login/candidate"
+        onClose={() => setShowOtrModal(false)}
+      />
     </>
   );
 };
