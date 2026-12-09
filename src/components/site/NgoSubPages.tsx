@@ -60,6 +60,7 @@ import { dateText } from '../../utils/settingsView';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { NgoPartnershipForm } from './NgoPartnershipForm';
+import { NgoVolunteerPortal } from '../ngo/NgoVolunteerPortal';
 
 export type NgoPageId =
   | 'home'
@@ -88,6 +89,7 @@ export type NgoPageId =
   | 'become-partner'
   | 'apply-partnership'
   | 'volunteer'
+  | 'apply-volunteer'
   | 'apply-job'
   | 'donate'
   | 'gallery'
@@ -1123,12 +1125,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             >
               <Building2 className="h-3.5 w-3.5" /> Our Organisation
             </button>
-            <a
-              href={volunteerPortalHref}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
+            <button
+              type="button"
+              onClick={() => onNavigatePage('apply-volunteer')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#087A35] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
             >
               <HeartHandshake className="h-3.5 w-3.5" /> Join Our Journey
-            </a>
+            </button>
             <button
               type="button"
               onClick={() => onNavigatePage('donate')}
@@ -1408,12 +1411,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 >
                   <Target className="h-3.5 w-3.5" /> Vision &amp; Mission
                 </button>
-                <a
-                  href={volunteerPortalHref}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
+                <button
+                  type="button"
+                  onClick={() => onNavigatePage('apply-volunteer')}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#087A35] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
                 >
                   <HeartHandshake className="h-3.5 w-3.5" /> Join as Volunteer
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={() => onNavigatePage('donate')}
@@ -2164,12 +2168,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                       <p className="mt-0.5 text-xs leading-5 text-slate-700">{selectedPillar.detail}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
-                      <a
-                        href={volunteerPortalHref}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#087A35]/30 bg-white px-3.5 py-1.5 text-[11px] font-extrabold text-[#087A35] hover:bg-emerald-50"
+                      <button
+                        type="button"
+                        onClick={() => onNavigatePage('apply-volunteer')}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#087A35]/30 bg-white px-3.5 py-1.5 text-[11px] font-extrabold text-[#087A35] hover:bg-emerald-50"
                       >
                         Volunteer
-                      </a>
+                      </button>
                       <button
                         type="button"
                         onClick={() => onNavigatePage('impact')}
@@ -2757,13 +2762,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   <span>{cfg.primaryCtaLabel}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
-                <a
-                  href={volunteerPortalHref}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0B2545]/20 bg-white px-4 py-2 text-xs font-extrabold text-[#0B2545] transition hover:bg-slate-50"
+                <button
+                  type="button"
+                  onClick={() => onNavigatePage('apply-volunteer')}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#0B2545]/20 bg-white px-4 py-2 text-xs font-extrabold text-[#0B2545] transition hover:bg-slate-50"
                 >
                   <UserPlus className="h-3.5 w-3.5 text-[#087A35]" />
                   <span>Join as Volunteer</span>
-                </a>
+                </button>
               </div>
             </aside>
 
@@ -5233,6 +5239,20 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     );
   }
 
+  if (page === 'apply-volunteer') {
+    return (
+      <NgoVolunteerPortal
+        embedded
+        siteSlug={siteSlug || 'growindia'}
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        upiId={activeUpiId}
+        upiPayeeName={activeUpiPayee}
+        onBack={() => onNavigatePage('volunteer')}
+      />
+    );
+  }
+
   if (page === 'volunteer') {
     const workAreas: Array<{
       title: string;
@@ -5494,17 +5514,16 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 </ul>
               </div>
 
-              {/* Register as a Volunteer Now CTA -> Opens dedicated Volunteer Registration Form in a new tab */}
-              <a
-                href={volunteerPortalHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-amber-300 bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-5 py-3.5 text-center text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
+              {/* Register as a Volunteer Now CTA -> Opens Volunteer Registration Form inline in same tab */}
+              <button
+                type="button"
+                onClick={() => onNavigatePage('apply-volunteer')}
+                className="inline-flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-full border-2 border-amber-300 bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-5 py-3.5 text-center text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
               >
                 <UserPlus className="h-5 w-5 shrink-0" />
                 <span>Register as a Volunteer Now</span>
                 <ArrowRight className="h-4 w-4 shrink-0" />
-              </a>
+              </button>
             </aside>
           </div>
 

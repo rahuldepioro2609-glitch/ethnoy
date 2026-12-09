@@ -1062,7 +1062,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'volunteer' || activePage === 'apply-volunteer'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (
@@ -1510,12 +1510,13 @@ export const NgoSiteTemplate: React.FC<{
                     <p className="mt-1.5 text-xs leading-5 text-purple-100">Join our mission and make a real difference on the ground.</p>
                   </div>
                 </div>
-                <a
-                  href={volunteerPortalHref}
-                  className="mt-5 inline-flex w-fit items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-black text-[#6B21A8] shadow-xs transition hover:bg-purple-50"
+                <button
+                  type="button"
+                  onClick={() => navigatePage('apply-volunteer')}
+                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-black text-[#6B21A8] shadow-xs transition hover:bg-purple-50"
                 >
                   Join Now <ArrowRight className="h-3.5 w-3.5" />
-                </a>
+                </button>
               </div>
             </section>
 
@@ -2107,7 +2108,7 @@ export const NgoSiteTemplate: React.FC<{
             <ul className="mt-3 space-y-2 text-emerald-100/90">
               <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› Apply for Scholarship</button></li>
               <li><button type="button" onClick={() => navigatePage('apply-job')} className="hover:text-[#FF8A00]">› Job Opportunities</button></li>
-              <li><a href={volunteerPortalHref} className="hover:text-[#FF8A00]">› Volunteer Registration</a></li>
+              <li><button type="button" onClick={() => navigatePage('apply-volunteer')} className="hover:text-[#FF8A00]">› Volunteer Registration</button></li>
               <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-[#FF8A00]">› Student Login &amp; Download Forms</a></li>
               <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#FF8A00]">› Verify Certificate</button></li>
             </ul>

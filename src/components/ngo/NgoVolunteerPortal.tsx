@@ -144,15 +144,36 @@ const VOLUNTEER_WORK_AREAS: Array<{
   { label: 'Digital Volunteering (Online)', icon: Laptop, iconCls: 'text-indigo-700' },
 ];
 
-export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+export const NgoVolunteerPortal: React.FC<{
+  onBack: () => void;
+  embedded?: boolean;
+  siteSlug?: string;
+  orgName?: string;
+  logoSrc?: string;
+  upiId?: string;
+  upiPayeeName?: string;
+}> = ({
+  onBack,
+  embedded = false,
+  siteSlug,
+  orgName,
+  logoSrc,
+  upiId: propUpiId,
+  upiPayeeName: propUpiPayeeName,
+}) => {
   const initialSite = (() => {
-    const raw = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    if (siteSlug && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(siteSlug.trim().toLowerCase())) {
+      return siteSlug.trim().toLowerCase();
+    }
+    const raw = typeof window !== 'undefined'
+      ? (new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '')
+      : '';
     return /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(raw) ? raw : 'growindia';
   })();
-  const initialMode = new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register';
+  const initialMode = !embedded && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register';
 
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialMode);
-  const [checkingSession, setCheckingSession] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(!embedded);
   const [profile, setProfile] = useState<VolunteerProfile | null>(null);
   const [assignments, setAssignments] = useState<VolunteerAssignment[]>([]);
   const [totalHours, setTotalHours] = useState(0);
@@ -165,8 +186,8 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
   const [busy, setBusy] = useState(false);
 
   // Inline ELTNOY UPI QR Payment state (inside Volunteer Registration Form)
-  const [upiId, setUpiId] = useState('8816876007@jio');
-  const [upiPayeeName, setUpiPayeeName] = useState('ELTNOY');
+  const [upiId, setUpiId] = useState(propUpiId || '8816876007@jio');
+  const [upiPayeeName, setUpiPayeeName] = useState(propUpiPayeeName || 'ELTNOY');
   const [submittedVolunteer, setSubmittedVolunteer] = useState<PendingVolunteerPayment | null>(null);
   const [utrInput, setUtrInput] = useState('');
   const [paymentReceipt, setPaymentReceipt] = useState<SubmittedPaymentReceipt | null>(null);
@@ -305,8 +326,10 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
   }, []);
 
   useEffect(() => {
-    void loadWorkspace();
-  }, [loadWorkspace]);
+    if (!embedded) {
+      void loadWorkspace();
+    }
+  }, [embedded, loadWorkspace]);
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -573,43 +596,8 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
     );
   }
 
-  return (
-    <main className="min-h-screen bg-[#F5F6FA] text-slate-900">
-      {/* Top Header */}
-      <header className="bg-[#240B52] text-white shadow-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/20 text-emerald-300">
-              <HeartHandshake className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-sm font-black tracking-wide">Volunteer Portal</p>
-              <p className="text-[11px] text-purple-200">Dedicated NGO Volunteer Workspace · Powered by ELTNOY</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-bold text-purple-100 hover:bg-white/10"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" /> {initialSite ? 'Back to NGO Site' : 'Home'}
-            </button>
-            {profile && !submittedVolunteer && (
-              <button
-                type="button"
-                onClick={() => void handleLogout()}
-                disabled={busy}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
-              >
-                <LogOut className="h-3.5 w-3.5" /> Sign Out
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-6xl px-4 py-8">
+  const innerBody = (
+      <div className={embedded ? 'space-y-5' : 'mx-auto max-w-6xl px-4 py-8'}>
         {notice && (
           <div role="status" className="mb-5 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
             <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-700" />{notice}</span>
@@ -653,7 +641,7 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
           <div className="mx-auto max-w-4xl overflow-hidden rounded-3xl border-2 border-purple-200 bg-white shadow-xl">
             {/* Top Mode Switcher */}
             <div className="flex items-center justify-between border-b border-purple-100 bg-purple-50/70 px-5 py-2.5">
-              <span className="text-xs font-extrabold text-[#581C87]">Separate Volunteer Portal</span>
+              <span className="text-xs font-extrabold text-[#581C87]">{embedded ? 'Volunteer Registration' : 'Separate Volunteer Portal'}</span>
               <div className="flex gap-1.5 rounded-xl bg-white p-1 shadow-2xs">
                 <button
                   type="button"
@@ -676,8 +664,12 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
             <div className="flex flex-col items-center px-5 pt-6 pb-4 text-center">
               <div className="flex items-center gap-3">
                 <img
-                  src="/assets/grow-india-logo.svg"
-                  alt="Grow India Education and Social Welfare Foundation"
+                  src={logoSrc || '/assets/grow-india-logo.svg'}
+                  alt={orgName || 'Grow India Education and Social Welfare Foundation'}
+                  onError={(e) => {
+                    const img = e.currentTarget as HTMLImageElement;
+                    if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg';
+                  }}
                   className="h-14 w-14 shrink-0 object-contain"
                 />
                 <div className="border-l-2 border-[#0B2545] pl-3 text-left">
@@ -1417,6 +1409,73 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
           </div>
         )}
       </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-extrabold text-[#0B2545] shadow-2xs transition hover:border-[#087A35] hover:text-[#087A35]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back to Volunteer Program</span>
+          </button>
+          {profile && !submittedVolunteer && (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Sign Out
+            </button>
+          )}
+        </div>
+        {innerBody}
+      </div>
+    );
+  }
+
+  return (
+    <main className="min-h-screen bg-[#F5F6FA] text-slate-900">
+      {/* Top Header */}
+      <header className="bg-[#240B52] text-white shadow-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 place-items-center rounded-xl bg-emerald-500/20 text-emerald-300">
+              <HeartHandshake className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-sm font-black tracking-wide">Volunteer Portal</p>
+              <p className="text-[11px] text-purple-200">Dedicated NGO Volunteer Workspace · Powered by ELTNOY</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1.5 text-xs font-bold text-purple-100 hover:bg-white/10"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> {initialSite ? 'Back to NGO Site' : 'Home'}
+            </button>
+            {profile && !submittedVolunteer && (
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+              >
+                <LogOut className="h-3.5 w-3.5" /> Sign Out
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {innerBody}
     </main>
   );
 };
