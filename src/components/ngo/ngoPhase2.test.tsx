@@ -83,6 +83,8 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
   const innerPages: Array<Exclude<NgoPageId, 'home'>> = [
     'about',
     'our-story',
+    'vision-mission',
+    'director-message',
     'projects',
     'impact',
     'free-education',

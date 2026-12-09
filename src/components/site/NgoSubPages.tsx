@@ -54,6 +54,8 @@ export type NgoPageId =
   | 'home'
   | 'about'
   | 'our-story'
+  | 'vision-mission'
+  | 'director-message'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -1085,6 +1087,293 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div
             aria-hidden="true"
             className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#FF8A00] via-white to-[#087A35]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VISION & MISSION (About Us — Sub-page #3)
+  // =========================================================================
+  if (page === 'vision-mission') {
+    const pillars = [
+      {
+        title: 'Education for All',
+        desc: 'Quality and inclusive education for a brighter, equal future.',
+        icon: BookOpen,
+        cardCls: 'border-sky-200 bg-sky-50/60',
+        iconBg: 'bg-sky-100 text-[#0B2545]',
+      },
+      {
+        title: 'Healthcare Support',
+        desc: 'Better access to basic healthcare, awareness, and well-being for communities.',
+        icon: Stethoscope,
+        cardCls: 'border-emerald-200 bg-emerald-50/60',
+        iconBg: 'bg-emerald-100 text-[#087A35]',
+      },
+      {
+        title: 'Women Empowerment',
+        desc: 'Education, skills, and opportunities to enable women to be independent, confident, and self-reliant.',
+        icon: Sparkles,
+        cardCls: 'border-orange-200 bg-orange-50/60',
+        iconBg: 'bg-orange-100 text-[#EA580C]',
+      },
+      {
+        title: 'Skill Development',
+        desc: 'Practical skills and training to enhance employability and livelihood opportunities.',
+        icon: Briefcase,
+        cardCls: 'border-amber-200 bg-amber-50/60',
+        iconBg: 'bg-amber-100 text-[#D97706]',
+      },
+      {
+        title: 'Community Welfare',
+        desc: 'Inclusive support for the overall development and well-being of communities.',
+        icon: Users,
+        cardCls: 'border-indigo-200 bg-indigo-50/60',
+        iconBg: 'bg-indigo-100 text-[#1E3A8A]',
+      },
+      {
+        title: 'Sustainability',
+        desc: 'People- and environment-friendly initiatives for long-term and lasting impact.',
+        icon: Leaf,
+        cardCls: 'border-green-200 bg-green-50/60',
+        iconBg: 'bg-green-100 text-[#15803D]',
+      },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-md sm:p-8">
+          <div className="grid gap-7 lg:grid-cols-12">
+            {/* Left Column: Branding, Vision & Mission Heading, Intro & Rounded Photo */}
+            <div className="flex flex-col justify-between space-y-5 lg:col-span-4">
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                    alt={name}
+                    className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+                  />
+                  <div className="min-w-0">
+                    <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                    <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                      Education &amp; Social Welfare Foundation
+                    </span>
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center gap-2 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-5 py-2 text-base font-black text-white shadow-sm">
+                  <Target className="h-4 w-4 text-emerald-300" />
+                  <span>Vision &amp; Mission</span>
+                </div>
+
+                <div className="h-1 w-24 rounded-full bg-[#087A35]" />
+
+                <p className="text-sm leading-7 text-slate-700">
+                  We are a social welfare organization dedicated to creating a stronger and more equitable India by promoting education, healthcare, skill development and inclusive community development for lasting and meaningful change in people&apos;s lives.
+                </p>
+              </div>
+
+              <div className="relative mx-auto w-full max-w-xs">
+                <div className="overflow-hidden rounded-[2.5rem] border-4 border-[#087A35]/80 bg-emerald-50 shadow-lg ring-4 ring-[#FF8A00]/30">
+                  <img
+                    src="/assets/gallery-books.jpg"
+                    alt="Smiling schoolchildren"
+                    className="h-52 w-full object-cover"
+                  />
+                </div>
+                <span className="absolute -bottom-2 -right-2 grid h-11 w-11 place-items-center rounded-full border-2 border-white bg-[#087A35] text-white shadow-md">
+                  <Leaf className="h-5 w-5" />
+                </span>
+              </div>
+            </div>
+
+            {/* Right Column: Mission & Vision Cards + 6 Pillars + Our Approach */}
+            <div className="space-y-6 lg:col-span-8">
+              {/* Top Two Cards: Our Mission & Our Vision */}
+              <div className="grid gap-5 pt-6 sm:grid-cols-2">
+                <div className="relative rounded-3xl border-2 border-emerald-200 bg-gradient-to-b from-emerald-50/90 to-white px-5 pb-6 pt-12 text-center shadow-sm">
+                  <span className="absolute left-1/2 top-0 grid h-16 w-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-emerald-500 bg-white text-[#087A35] shadow-md">
+                    <Target className="h-8 w-8" />
+                  </span>
+                  <span className="inline-block rounded-full bg-emerald-200/80 px-5 py-1 text-base font-black text-[#0B2545]">
+                    Our Mission
+                  </span>
+                  <p className="mt-3.5 text-sm leading-6 text-slate-700">
+                    To empower children, youth, women, and underserved communities through education, healthcare, skill development, and social welfare initiatives, creating equal opportunities for a dignified and self-reliant life.
+                  </p>
+                </div>
+
+                <div className="relative rounded-3xl border-2 border-orange-200 bg-gradient-to-b from-orange-50/90 to-white px-5 pb-6 pt-12 text-center shadow-sm">
+                  <span className="absolute left-1/2 top-0 grid h-16 w-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-4 border-[#1D4ED8] bg-white text-[#0B2545] shadow-md">
+                    <Eye className="h-8 w-8" />
+                  </span>
+                  <span className="inline-block rounded-full bg-sky-200/80 px-5 py-1 text-base font-black text-[#0B2545]">
+                    Our Vision
+                  </span>
+                  <p className="mt-3.5 text-sm leading-6 text-slate-700">
+                    To build an inclusive, educated, healthy, and empowered India where every individual gets the opportunity to learn, grow, live with dignity, and contribute to society.
+                  </p>
+                </div>
+              </div>
+
+              {/* 6 Focus Pillars Grid */}
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {pillars.map((pillar) => {
+                  const PIcon = pillar.icon;
+                  return (
+                    <div
+                      key={pillar.title}
+                      className={`flex items-start gap-3 rounded-2xl border p-3.5 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-sm ${pillar.cardCls}`}
+                    >
+                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${pillar.iconBg}`}>
+                        <PIcon className="h-5 w-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="text-xs font-black text-[#0B2545]">{pillar.title}</h2>
+                        <p className="mt-1 text-[11px] leading-4 text-slate-600">{pillar.desc}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Our Approach Strip */}
+              <div className="flex flex-col overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/70 shadow-xs sm:flex-row sm:items-center">
+                <div className="flex shrink-0 items-center gap-2.5 bg-gradient-to-r from-[#0B2545] to-[#1E40AF] px-5 py-3 text-white">
+                  <HeartHandshake className="h-5 w-5 text-emerald-300" />
+                  <span className="text-sm font-black tracking-wide">Our Approach</span>
+                </div>
+                <p className="px-5 py-3 text-xs font-bold text-[#0B2545] sm:text-sm">
+                  Grassroots action, transparency, community participation, and long-term impact.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#087A35] via-[#FF8A00] to-[#0B2545]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // DIRECTOR'S MESSAGE (About Us — Sub-page #4)
+  // =========================================================================
+  if (page === 'director-message') {
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-md sm:p-8">
+          {/* Top Header Row: Org Branding + Director's Message Pill */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-2.5 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1E40AF] px-6 py-2.5 text-base font-black text-white shadow-md sm:text-lg">
+              <Award className="h-5 w-5 text-amber-300" />
+              <span>Director&apos;s Message</span>
+            </div>
+          </div>
+
+          {/* Main Body: Left Director Portrait Card + Right Message Letter */}
+          <div className="mt-6 grid items-center gap-7 lg:grid-cols-12">
+            {/* Left Column: Portrait + Nameplate */}
+            <div className="flex flex-col items-center lg:col-span-4">
+              <div className="relative w-full max-w-xs">
+                <div className="overflow-hidden rounded-[2rem] border-4 border-white bg-slate-100 shadow-xl ring-4 ring-[#087A35]/25">
+                  <img
+                    src="/assets/team-dharmendra.jpg"
+                    alt="Dharmendra Dhakar — Director"
+                    className="aspect-[4/5] w-full object-cover object-top"
+                  />
+                </div>
+                <div className="-mt-5 relative z-10 mx-auto w-[92%] rounded-2xl border-b-4 border-[#FF8A00] bg-[#0B2545] px-4 py-3 text-center text-white shadow-lg">
+                  <p className="text-lg font-black tracking-tight">Dharmendra Dhakar</p>
+                  <div className="mt-0.5 flex items-center justify-center gap-2 text-xs font-bold text-emerald-300">
+                    <span className="h-px w-6 bg-white/40" />
+                    <span>Director</span>
+                    <span className="h-px w-6 bg-white/40" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Official Director's Letter */}
+            <div className="space-y-4 lg:col-span-8">
+              <h2 className="border-l-4 border-[#087A35] pl-3.5 text-lg font-black text-[#0B2545] sm:text-xl">
+                Dear Supporters, Partners and Well-wishers,
+              </h2>
+
+              <div className="space-y-3.5 text-sm leading-7 text-slate-700">
+                <p>
+                  It gives me immense pleasure to share the vision and journey of{' '}
+                  <strong className="text-[#0B2545]">Grow India Education and Social Welfare Foundation</strong>.
+                </p>
+                <p>
+                  Our foundation is dedicated to creating an inclusive and equitable society where quality education, healthcare, skill development and opportunities for a better life are accessible to every individual, especially to children, youth, women and underprivileged communities.
+                </p>
+                <p>
+                  We firmly believe that real change begins with education, supports with health and skills, and grows stronger through collective participation. With the trust of our partners, volunteers and donors, we are continuously working to reach more people, bring sustainable impact and contribute to the vision of a stronger, healthier and more empowered India.
+                </p>
+                <p>
+                  I sincerely invite you to join us in this meaningful mission of service, empowerment and nation building.
+                </p>
+              </div>
+
+              {/* Closing Appreciation Banner */}
+              <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-3.5 shadow-2xs">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#087A35] text-white shadow-xs">
+                  <HeartHandshake className="h-5 w-5" />
+                </span>
+                <p className="border-l border-emerald-300 pl-3.5 text-sm font-black italic text-[#0B2545]">
+                  Thank you for your continued support and belief in our mission.
+                </p>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigatePage('vision-mission')}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#0B2545]/20 bg-white px-5 py-2 text-xs font-extrabold text-[#0B2545] shadow-2xs transition hover:border-[#087A35] hover:text-[#087A35]"
+                >
+                  <Target className="h-3.5 w-3.5" /> Vision &amp; Mission
+                </button>
+                <a
+                  href={volunteerPortalHref}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
+                >
+                  <HeartHandshake className="h-3.5 w-3.5" /> Join as Volunteer
+                </a>
+                <button
+                  type="button"
+                  onClick={() => onNavigatePage('donate')}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FF8A00] to-[#EA580C] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
+                >
+                  <Heart className="h-3.5 w-3.5" /> Support Our Mission <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
           />
         </section>
       </div>
