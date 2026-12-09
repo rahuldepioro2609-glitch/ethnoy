@@ -59,6 +59,7 @@ import { NgoScholarshipPortal } from './NgoScholarshipPortal';
 import { dateText } from '../../utils/settingsView';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { NgoPartnershipForm } from './NgoPartnershipForm';
 
 export type NgoPageId =
   | 'home'
@@ -85,6 +86,7 @@ export type NgoPageId =
   | 'scholarship'
   | 'become-member'
   | 'become-partner'
+  | 'apply-partnership'
   | 'volunteer'
   | 'apply-job'
   | 'donate'
@@ -5182,10 +5184,18 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </aside>
           </div>
 
-          {/* 3 Bottom Action Buttons (Intentionally Inactive) */}
+          {/* 3 Bottom Action Buttons: Apply for Partnership opens form; other 2 inactive */}
           <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => onNavigatePage('apply-partnership')}
+              className="inline-flex items-center justify-center gap-2 rounded-full border-2 border-sky-300 bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0284C7] px-5 py-3 text-sm font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105"
+            >
+              <HeartHandshake className="h-4 w-4 shrink-0" />
+              <span>Apply for Partnership</span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </button>
             {[
-              { label: 'Apply for Partnership', icon: HeartHandshake, cls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
               { label: 'CSR Partnership Request', icon: Users, cls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
               { label: 'Institutional Collaboration', icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
             ].map((btn) => {
@@ -5216,6 +5226,17 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           </div>
         </section>
       </div>
+    );
+  }
+
+  if (page === 'apply-partnership') {
+    return (
+      <NgoPartnershipForm
+        siteSlug={siteSlug || 'growindia'}
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        onBack={() => onNavigatePage('become-partner')}
+      />
     );
   }
 
