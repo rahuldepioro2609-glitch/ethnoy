@@ -4,7 +4,7 @@
 // Razorpay + UPI QR donation checkout, and all preserved ELTNOY institutional portals.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowRight, Award, BarChart3, BookOpen, Briefcase, Calendar, CheckCircle2, ChevronDown,
+  AlertTriangle, ArrowRight, Award, BarChart3, BookOpen, Briefcase, Building2, Calendar, CheckCircle2, ChevronDown,
   ChevronLeft, ChevronRight, ClipboardCheck, CreditCard, Download, ExternalLink, Eye, FileText, Gavel,
   Globe, GraduationCap, Headphones, Heart, HeartHandshake, Home, Image as ImageIcon, Leaf, LifeBuoy,
   ListChecks, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, MessageSquare, Network, Phone, Play,
@@ -370,6 +370,7 @@ export const NgoSiteTemplate: React.FC<{
       label: language === 'hi' ? 'हमारे बारे में' : 'About Us',
       page: 'about',
       subTabs: [
+        { label: 'Our Organisation', icon: Building2, iconColor: 'text-[#087A35]', page: 'about' },
         { label: 'Our Story', icon: BookOpen, iconColor: 'text-[#087A35]', page: 'about' },
         { label: 'Vision & Mission', icon: Target, iconColor: 'text-[#087A35]', page: 'about' },
         { label: "Founder's Message", icon: User, iconColor: 'text-[#087A35]', page: 'about' },
@@ -833,7 +834,7 @@ export const NgoSiteTemplate: React.FC<{
 
         {/* Row B: Latest Updates Right-to-Left Linkable Marquee (left) + Register/Login/Donate Buttons (right) */}
         <div className="relative z-30 border-t border-emerald-100/80 bg-[#F7FBF8]">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 md:flex-nowrap">
             {/* Left: Latest Updates Vector Badge + Right-to-Left Linkable Marquee */}
             <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-xl border border-emerald-200/80 bg-white py-1 pl-1.5 pr-3 shadow-2xs">
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#087A35] to-[#16A34A] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-2xs">
@@ -2040,6 +2041,20 @@ export const NgoSiteTemplate: React.FC<{
           </div>
         </div>
       </footer>
+
+      {/* =====================================================================
+          FIXED BOTTOM-LEFT WHATSAPP BUTTON (VISIBLE ON EVERY PAGE)
+          ===================================================================== */}
+      <a
+        href={whatsappHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Chat with us on WhatsApp"
+        className="fixed bottom-5 left-5 z-40 inline-flex items-center gap-2.5 rounded-full bg-[#25D366] p-3 text-xs font-black text-white shadow-xl ring-2 ring-white transition hover:scale-105 hover:brightness-105 sm:px-4 sm:py-2.5"
+      >
+        <MessageCircle className="h-5 w-5 shrink-0 fill-current" />
+        <span className="hidden sm:inline">WhatsApp</span>
+      </a>
 
       {/* =====================================================================
           SECTION 17: FLOATING INTERACTIVE CHATBOT WIDGET
