@@ -97,21 +97,7 @@ const GROW_INDIA_FOCUS_CARDS = [
   { label: 'Relief & Emergency Aid', bg: 'bg-[#FEEEEE]', circle: 'bg-[#DC2626]', icon: 'relief' },
 ] as const;
 
-const INDIA_MAP_PINS = [
-  { x: 112, y: 58, label: 'Jammu & Kashmir' },
-  { x: 96, y: 112, label: 'Rajasthan' },
-  { x: 132, y: 110, label: 'Delhi NCR' },
-  { x: 158, y: 122, label: 'Uttar Pradesh' },
-  { x: 128, y: 150, label: 'Madhya Pradesh' },
-  { x: 86, y: 154, label: 'Gujarat' },
-  { x: 188, y: 138, label: 'Bihar' },
-  { x: 204, y: 156, label: 'West Bengal' },
-  { x: 238, y: 124, label: 'Assam' },
-  { x: 108, y: 196, label: 'Maharashtra' },
-  { x: 146, y: 204, label: 'Telangana' },
-  { x: 122, y: 242, label: 'Karnataka' },
-  { x: 136, y: 274, label: 'Tamil Nadu' },
-];
+
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'G';
@@ -1512,22 +1498,13 @@ export const NgoSiteTemplate: React.FC<{
                 </h2>
 
                 <div className="mt-3 grid grid-cols-12 items-center gap-3">
-                  {/* Clean Stylized India Map SVG with Orange Pins */}
+                  {/* High-Definition Official India Map with Distinct State/UT Boundaries & Active Presence Pins */}
                   <div className="col-span-6">
-                    <svg viewBox="40 20 230 290" className="mx-auto h-52 w-full" role="img" aria-label="Map of India showing GROW INDIA presence">
-                      <path
-                        d="M115,32 L138,44 L152,70 L176,84 L198,108 L224,104 L250,118 L244,140 L216,144 L214,164 L188,176 L176,204 L156,232 L144,274 L126,294 L112,268 L98,230 L88,194 L72,168 L62,148 L80,136 L76,112 L94,94 L98,64 Z"
-                        fill="#22C55E"
-                        stroke="#087A35"
-                        strokeWidth="3"
-                        strokeLinejoin="round"
-                      />
-                      {INDIA_MAP_PINS.map((pin) => (
-                        <g key={pin.label}>
-                          <circle cx={pin.x} cy={pin.y} r="5.5" fill="#FF8A00" stroke="#FFFFFF" strokeWidth="1.5" />
-                        </g>
-                      ))}
-                    </svg>
+                    <img
+                      src="/assets/india-presence-map.svg"
+                      alt="High-definition map of India showing GROW INDIA presence across states and districts"
+                      className="mx-auto h-56 w-full object-contain"
+                    />
                   </div>
 
                   <div className="col-span-6 space-y-3">
