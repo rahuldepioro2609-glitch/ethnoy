@@ -3049,24 +3049,316 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   }
 
   // =========================================================================
-  // SCHOLARSHIP PROGRAMME (Dedicated NGO Scholarship Examination Portal)
+  // SCHOLARSHIP PROGRAMME (Showcase + Dedicated NGO Scholarship Examination Portal)
   // =========================================================================
   if (page === 'scholarship') {
     const scholarshipExams = data.examinations.filter((e) => e.section === 'scholarships');
+    const scholarshipSchemes: Array<{
+      title: string;
+      desc: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconBgCls: string;
+      iconCls: string;
+    }> = [
+      {
+        title: 'School Education Scholarship',
+        desc: 'For Class 6th – 12th Students',
+        icon: BookOpen,
+        cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+        iconBgCls: 'bg-blue-50',
+        iconCls: 'text-[#1D4ED8]',
+      },
+      {
+        title: 'Higher Education Scholarship',
+        desc: 'For Graduation, Diploma & Professional Courses',
+        icon: GraduationCap,
+        cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+        iconBgCls: 'bg-purple-50',
+        iconCls: 'text-purple-700',
+      },
+      {
+        title: 'Girl Child Scholarship',
+        desc: 'To promote girls’ education and empowerment',
+        icon: Sparkles,
+        cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+        iconBgCls: 'bg-pink-50',
+        iconCls: 'text-pink-600',
+      },
+      {
+        title: 'Divyangjan Scholarship',
+        desc: 'For specially-abled students',
+        icon: HeartHandshake,
+        cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+        iconBgCls: 'bg-indigo-50',
+        iconCls: 'text-[#1E3A8A]',
+      },
+      {
+        title: 'Rural & EWS Scholarship',
+        desc: 'For students from rural and economically weaker sections',
+        icon: Users,
+        cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+        iconBgCls: 'bg-emerald-50',
+        iconCls: 'text-[#087A35]',
+      },
+    ];
+
+    const eligibilityPoints = [
+      'Indian citizen.',
+      'Currently studying in a recognized school/college.',
+      'Meets the academic and income criteria (as per scheme guidelines).',
+      'Students from rural, EWS, girl child and specially-abled categories are encouraged to apply.',
+    ];
+
+    const applicationSteps: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      circleCls: string;
+    }> = [
+      { label: 'Register Online', icon: Laptop, circleCls: 'bg-sky-500 text-white ring-sky-100' },
+      { label: 'Fill the Application Form', icon: FileText, circleCls: 'bg-purple-600 text-white ring-purple-100' },
+      { label: 'Upload Required Documents', icon: Upload, circleCls: 'bg-[#16A34A] text-white ring-emerald-100' },
+      { label: 'Verification & Screening', icon: Search, circleCls: 'bg-amber-500 text-white ring-amber-100' },
+      { label: 'Scholarship Award', icon: Award, circleCls: 'bg-rose-500 text-white ring-rose-100' },
+    ];
+
+    const advantagesList = [
+      'Financial support for your education.',
+      'Reduces the burden of fees and other academic expenses.',
+      'Helps you continue and complete your studies without interruption.',
+      'Encourages meritorious and talented students.',
+      'Special support for girls, rural students and Divyangjan.',
+      'Builds a stronger and brighter future with equal opportunities.',
+    ];
+
+    const scrollToPortal = () => {
+      if (typeof document !== 'undefined') {
+        document.getElementById('escholarship-portal')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    };
+
     return (
       <div className="space-y-6">
-        <NgoScholarshipPortal
-          organizationName={name}
-          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
-          tagline={tagline}
-          contactEmail={contactEmail}
-          contactPhone={contactPhone}
-          siteSlug={siteSlug}
-          brandingRemoved={Boolean(data.site.brandingRemoved)}
-          paymentGateway={paymentGateway}
-          onContactClick={() => onNavigatePage('contact')}
-          onOpenDirectApply={onOpenDirectApply}
-        />
+        {/* Scholarship Program Visual Showcase */}
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row: Org Identity + Centered Scholarship Program Ribbon */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-start lg:items-center">
+              <div className="inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-6 py-2.5 text-lg font-black tracking-tight text-white shadow-md sm:px-8 sm:text-2xl">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white">
+                  <GraduationCap className="h-5 w-5" />
+                </span>
+                <span>
+                  Scholarship <span className="text-[#FACC15]">Program</span>
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-extrabold text-[#0B2545] sm:text-xs">
+                <span>Financial Support for Education</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Equal Opportunity</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Brighter Future</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Main 12-Col Bento Grid: Left Students + Mission | Center Schemes + Eligibility + Process | Right Advantages */}
+          <div className="mt-6 grid gap-5 lg:grid-cols-12">
+            {/* Left Rail (3 cols): Students Photo + Our Scholarship Mission */}
+            <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
+              <div className="overflow-hidden rounded-3xl border-2 border-white bg-gradient-to-b from-amber-50 via-white to-emerald-50 shadow-md ring-1 ring-emerald-200/80">
+                <img
+                  src="/assets/mission-students.png"
+                  alt="Smiling students — Grow India Scholarship Program"
+                  className="h-52 w-full object-cover object-top"
+                />
+              </div>
+
+              <div className="flex-1 rounded-3xl border border-indigo-100 bg-gradient-to-b from-sky-50/75 via-white to-purple-50/50 p-5 shadow-xs">
+                <div className="inline-flex items-center rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                  Our Scholarship Mission
+                </div>
+                <p className="mt-3 text-sm font-medium leading-6 text-slate-700">
+                  To support meritorious and deserving students, especially from rural, economically weaker and
+                  underprivileged sections, to continue their education without financial barriers.
+                </p>
+              </div>
+            </aside>
+
+            {/* Center Panel (6 cols): About + 5 Schemes + Eligibility & Application Process + Red Apply CTA */}
+            <div className="flex flex-col justify-between gap-5 lg:col-span-6">
+              <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs sm:p-5">
+                {/* About the Scholarship Program Header */}
+                <div className="flex flex-col items-start gap-3 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/70 to-emerald-50/50 p-3 sm:flex-row sm:items-center">
+                  <div className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <GraduationCap className="h-4 w-4 text-amber-300" />
+                    <span>About the Scholarship Program</span>
+                  </div>
+                  <p className="text-xs font-bold leading-5 text-[#0B2545]">
+                    A need-based and merit-based financial support program to help students pursue quality education and
+                    achieve their academic goals.
+                  </p>
+                </div>
+
+                {/* Launched Scholarship Schemes Divider */}
+                <div className="my-4 flex items-center justify-center gap-3">
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent to-[#087A35]/40 sm:block" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1 text-xs font-black tracking-wide text-white shadow-sm">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-200" />
+                    <span>Launched Scholarship Schemes</span>
+                  </span>
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
+                </div>
+
+                {/* 5 Launched Scholarship Scheme Cards */}
+                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  {scholarshipSchemes.map((scheme) => {
+                    const SIcon = scheme.icon;
+                    return (
+                      <button
+                        key={scheme.title}
+                        type="button"
+                        onClick={scrollToPortal}
+                        className={`group flex flex-col items-center rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${scheme.cardCls}`}
+                      >
+                        <span
+                          className={`grid h-11 w-11 place-items-center rounded-xl shadow-2xs transition group-hover:scale-105 ${scheme.iconBgCls} ${scheme.iconCls}`}
+                        >
+                          <SIcon className="h-6 w-6" />
+                        </span>
+                        <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{scheme.title}</h3>
+                        <p className="mt-1 text-[11px] leading-4 text-slate-600">{scheme.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Eligibility (General) + Application Process Split */}
+                <div className="mt-5 grid gap-4 border-t border-slate-100 pt-4 md:grid-cols-12">
+                  {/* Eligibility */}
+                  <div className="md:col-span-5">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-3.5 py-1.5 text-xs font-black text-white shadow-xs">
+                      <Users className="h-3.5 w-3.5 text-sky-200" />
+                      <span>Eligibility (General)</span>
+                    </div>
+                    <ul className="mt-3 space-y-2">
+                      {eligibilityPoints.map((pt) => (
+                        <li key={pt} className="flex items-start gap-2 text-xs leading-5 text-slate-700">
+                          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                          <span>{pt}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Application Process (5 Steps) */}
+                  <div className="border-t border-slate-100 pt-4 md:col-span-7 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                    <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-3.5 py-1.5 text-xs font-black text-white shadow-xs">
+                      <FileText className="h-3.5 w-3.5 text-amber-300" />
+                      <span>Application Process</span>
+                    </div>
+                    <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                      {applicationSteps.map((step, idx) => {
+                        const StepIcon = step.icon;
+                        return (
+                          <div key={step.label} className="relative flex flex-col items-center text-center">
+                            <span
+                              className={`grid h-11 w-11 place-items-center rounded-full shadow-sm ring-4 ${step.circleCls}`}
+                            >
+                              <StepIcon className="h-5 w-5" />
+                            </span>
+                            <span className="mt-1.5 text-[10px] font-black uppercase tracking-wide text-slate-400">
+                              Step {idx + 1}
+                            </span>
+                            <span className="mt-0.5 text-[11px] font-extrabold leading-tight text-[#0B2545]">
+                              {step.label}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Signature Red-Gold CTA Button: Apply for eScholarship */}
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={scrollToPortal}
+                  className="group inline-flex items-center gap-3 rounded-full border-2 border-[#FACC15] bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-8 py-3.5 text-base font-black tracking-tight text-white shadow-lg transition hover:scale-[1.02] hover:shadow-xl sm:px-10 sm:text-lg"
+                >
+                  <GraduationCap className="h-6 w-6 text-[#FEF08A]" />
+                  <span>Apply for eScholarship</span>
+                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+                </button>
+              </div>
+            </div>
+
+            {/* Right Rail (3 cols): Advantages of the Scholarship */}
+            <aside className="flex flex-col rounded-3xl border border-purple-200 bg-gradient-to-b from-purple-50/75 via-white to-indigo-50/40 p-5 shadow-xs lg:col-span-3">
+              <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#4C1D95] px-4 py-3 text-white shadow-sm">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FACC15] text-[#581C87] shadow">
+                  <Award className="h-5 w-5" />
+                </span>
+                <div className="leading-tight">
+                  <p className="text-sm font-black">Advantages of</p>
+                  <p className="text-sm font-black text-[#FDE047]">the Scholarship</p>
+                </div>
+              </div>
+
+              <ul className="mt-4 flex flex-1 flex-col justify-between gap-3">
+                {advantagesList.map((adv) => (
+                  <li key={adv} className="flex items-start gap-2.5 text-xs font-semibold leading-5 text-slate-700">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                    <span>{adv}</span>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          </div>
+
+          {/* Bottom Tricolor Accent Wave */}
+          <div
+            aria-hidden="true"
+            className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+
+        {/* Live Interactive eScholarship Examination Portal */}
+        <div id="escholarship-portal" className="scroll-mt-24">
+          <NgoScholarshipPortal
+            organizationName={name}
+            organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+            tagline={tagline}
+            contactEmail={contactEmail}
+            contactPhone={contactPhone}
+            siteSlug={siteSlug}
+            brandingRemoved={Boolean(data.site.brandingRemoved)}
+            paymentGateway={paymentGateway}
+            onContactClick={() => onNavigatePage('contact')}
+            onOpenDirectApply={onOpenDirectApply}
+          />
+        </div>
 
         {scholarshipExams.length > 0 && (
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
