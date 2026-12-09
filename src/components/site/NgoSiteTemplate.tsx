@@ -410,14 +410,14 @@ export const NgoSiteTemplate: React.FC<{
     {
       id: 'mission',
       label: language === 'hi' ? 'हमारा मिशन' : 'Our Mission',
-      page: 'impact',
+      page: 'our-mission',
       subTabs: [
-        { label: 'Education Mission', icon: GraduationCap, iconColor: 'text-[#087A35]', page: 'free-education' },
-        { label: 'Health Mission', icon: Heart, iconColor: 'text-[#E11D48]', page: 'impact' },
-        { label: 'Women Empowerment', icon: Sparkles, iconColor: 'text-[#DB2777]', page: 'impact' },
-        { label: 'Child Welfare', icon: Users, iconColor: 'text-[#EA580C]', page: 'impact' },
-        { label: 'Social Welfare', icon: Sprout, iconColor: 'text-[#16A34A]', page: 'impact' },
-        { label: 'Rural Development', icon: Home, iconColor: 'text-[#087A35]', page: 'impact' },
+        { label: 'Education Mission', icon: GraduationCap, iconColor: 'text-[#087A35]', page: 'our-mission' },
+        { label: 'Health Mission', icon: Heart, iconColor: 'text-[#E11D48]', page: 'our-mission' },
+        { label: 'Women Empowerment', icon: Sparkles, iconColor: 'text-[#DB2777]', page: 'our-mission' },
+        { label: 'Child Welfare', icon: Users, iconColor: 'text-[#EA580C]', page: 'our-mission' },
+        { label: 'Social Welfare', icon: Sprout, iconColor: 'text-[#16A34A]', page: 'our-mission' },
+        { label: 'Rural Development', icon: Home, iconColor: 'text-[#087A35]', page: 'our-mission' },
       ],
     },
     {

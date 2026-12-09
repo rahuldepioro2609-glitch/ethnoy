@@ -21,6 +21,7 @@ import {
   HeartHandshake,
   HelpCircle,
   Image as ImageIcon,
+  Laptop,
   Leaf,
   Lightbulb,
   Mail,
@@ -58,6 +59,7 @@ export type NgoPageId =
   | 'director-message'
   | 'legal-status'
   | 'board-members'
+  | 'our-mission'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -269,6 +271,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // About Organisation right-side certificate hover-enlarge & full-screen zoom state
   const [hoveredCertId, setHoveredCertId] = useState<string | null>(null);
   const [zoomCertId, setZoomCertId] = useState<string | null>(null);
+  const [activeWelfareIndex, setActiveWelfareIndex] = useState<number>(0);
 
   // Contact Us form state (wired to POST /api/ngo/:username/contact)
   const [contactForm, setContactForm] = useState({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
@@ -1794,6 +1797,339 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div
             aria-hidden="true"
             className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // OUR MISSION (Education Mission + Launched Projects + Social Welfare Mission)
+  // =========================================================================
+  if (page === 'our-mission') {
+    const launchedEducationProjects: Array<{
+      title: string;
+      desc: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+      targetPage: NgoPageId;
+    }> = [
+      {
+        title: 'Grow India Scholarship Program',
+        desc: 'Financial support for meritorious & needy students.',
+        icon: GraduationCap,
+        cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/80 to-white hover:border-amber-400',
+        iconCls: 'text-[#0B2545]',
+        targetPage: 'scholarship',
+      },
+      {
+        title: 'Digital Learning Initiative',
+        desc: 'Online learning, study resources and skill-based courses.',
+        icon: Laptop,
+        cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/80 to-white hover:border-sky-400',
+        iconCls: 'text-[#0B2545]',
+        targetPage: 'free-education',
+      },
+      {
+        title: 'Community Education Centers',
+        desc: 'Quality learning support in rural & underserved areas.',
+        icon: Building2,
+        cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/80 to-white hover:border-emerald-400',
+        iconCls: 'text-[#087A35]',
+        targetPage: 'free-education',
+      },
+      {
+        title: 'Girl Education Support',
+        desc: 'Education, mentorship and academic assistance for girls.',
+        icon: Sparkles,
+        cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/80 to-white hover:border-pink-400',
+        iconCls: 'text-[#1E3A8A]',
+        targetPage: 'scholarship',
+      },
+      {
+        title: 'Exam Preparation Support',
+        desc: 'Guidance & coaching for school, competitive and entrance exams.',
+        icon: BookOpen,
+        cardCls: 'border-indigo-200 bg-gradient-to-b from-indigo-50/80 to-white hover:border-indigo-400',
+        iconCls: 'text-[#1E3A8A]',
+        targetPage: 'scholarship',
+      },
+    ];
+
+    const socialWelfarePillars = [
+      {
+        title: 'Health & Wellness',
+        detail: 'Free medical checkup camps, maternal & child nutrition drives, and preventive healthcare awareness across rural blocks.',
+        icon: Stethoscope,
+        circleCls: 'bg-[#15803D] text-white',
+        ringCls: 'ring-emerald-200',
+      },
+      {
+        title: 'Women Empowerment',
+        detail: 'Vocational training, tailoring & digital literacy workshops, and self-help micro-enterprise support for financial independence.',
+        icon: Users,
+        circleCls: 'bg-[#FF8A00] text-white',
+        ringCls: 'ring-orange-200',
+      },
+      {
+        title: 'Child Development',
+        detail: 'Holistic nutrition, safe learning spaces, school kits, and mentorship ensuring every child grows with dignity.',
+        icon: GraduationCap,
+        circleCls: 'bg-[#6D28D9] text-white',
+        ringCls: 'ring-purple-200',
+      },
+      {
+        title: 'Skill Development',
+        detail: 'Job-ready computer skills, communication training, and career placement support for rural youth.',
+        icon: Sprout,
+        circleCls: 'bg-[#087A35] text-white',
+        ringCls: 'ring-green-200',
+      },
+      {
+        title: 'Support for Underprivileged',
+        detail: 'Essential relief kits, winter clothing drives, food security, and direct welfare aid for vulnerable families.',
+        icon: Heart,
+        circleCls: 'bg-[#0369A1] text-white',
+        ringCls: 'ring-sky-200',
+      },
+      {
+        title: 'Inclusion & Equal Opportunity',
+        detail: 'Barrier-free access to education, scholarships, and community programs for differently-abled and marginalised citizens.',
+        icon: HeartHandshake,
+        circleCls: 'bg-[#DB2777] text-white',
+        ringCls: 'ring-pink-200',
+      },
+      {
+        title: 'Community Development',
+        detail: 'Cleanliness campaigns, tree plantation, rural infrastructure awareness, and participatory village upliftment.',
+        icon: Leaf,
+        circleCls: 'bg-[#1E40AF] text-white',
+        ringCls: 'ring-blue-200',
+      },
+    ];
+
+    const selectedPillar = socialWelfarePillars[activeWelfareIndex % socialWelfarePillars.length];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          {/* Decorative Top-Right Tricolor Corner Accent */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row: Org Logo + Centered Our Mission Pill & Pillar Tagline */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-start lg:items-center">
+              <div className="inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] via-[#1E3A8A] to-[#0B2545] px-7 py-2.5 text-lg font-black tracking-tight text-white shadow-md sm:text-xl">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-white/15 text-emerald-300">
+                  <Target className="h-5 w-5" />
+                </span>
+                <span>Our Mission</span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-extrabold text-[#0B2545] sm:text-xs">
+                <span>Education</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Empowerment</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Health</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Skill</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Social Development</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Main 12-Col Bento Grid */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            {/* Left Rail: Mission Statement + Visual Anchor + Direct CTAs */}
+            <aside className="flex flex-col justify-between rounded-3xl border border-sky-100 bg-gradient-to-b from-sky-50/85 via-white to-emerald-50/50 p-5 shadow-xs lg:col-span-3">
+              <div className="space-y-4">
+                <div className="inline-flex items-center gap-2 rounded-full border-r-4 border-[#FF8A00] bg-[#0B2545] px-4 py-1.5 text-sm font-black text-white shadow-xs">
+                  <Target className="h-4 w-4 text-emerald-300" /> Our Mission
+                </div>
+                <p className="text-sm font-medium leading-7 text-slate-700">
+                  To provide quality education, life skills, healthcare support and equal opportunities for children, youth, women and underprivileged communities through sustainable and impactful programs.
+                </p>
+              </div>
+
+              {/* Crafted Academic Emblem + Quick Stats */}
+              <div className="mt-6 space-y-4">
+                <div className="relative overflow-hidden rounded-2xl border border-sky-100 bg-white p-4 text-center shadow-2xs">
+                  <div className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-gradient-to-br from-[#0B2545] via-[#1E3A8A] to-[#087A35] text-amber-300 shadow-md">
+                    <GraduationCap className="h-9 w-9" />
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-center">
+                    <div className="rounded-xl bg-emerald-50 px-2 py-2">
+                      <p className="text-base font-black text-[#087A35]">5</p>
+                      <p className="text-[10px] font-bold text-slate-600">Launched Projects</p>
+                    </div>
+                    <div className="rounded-xl bg-orange-50 px-2 py-2">
+                      <p className="text-base font-black text-[#EA580C]">7</p>
+                      <p className="text-[10px] font-bold text-slate-600">Welfare Pillars</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('scholarship')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#087A35] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
+                  >
+                    Apply for Scholarship <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('donate')}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#EA580C] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
+                  >
+                    <Heart className="h-3.5 w-3.5" /> Support Our Mission
+                  </button>
+                </div>
+              </div>
+            </aside>
+
+            {/* Right Stage: Education Mission + Social Welfare Mission */}
+            <div className="space-y-6 lg:col-span-9">
+              {/* Panel 1: Education Mission + 5 Launched Projects */}
+              <div className="rounded-3xl border-2 border-emerald-200/80 bg-white p-5 shadow-xs sm:p-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center gap-2.5 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1E40AF] py-1.5 pl-2 pr-5 text-white shadow-sm">
+                    <span className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-sky-200">
+                      <BookOpen className="h-5 w-5" />
+                    </span>
+                    <span className="text-base font-black tracking-tight">Education Mission</span>
+                  </div>
+                  <p className="rounded-2xl border border-sky-100 bg-sky-50/80 px-4 py-2 text-xs font-bold leading-5 text-[#0B2545] sm:max-w-md">
+                    Our Education Mission aims to make quality, affordable and accessible education for all.
+                  </p>
+                </div>
+
+                {/* Centered Green Pill Divider */}
+                <div className="my-5 flex items-center gap-3">
+                  <span className="h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent via-[#087A35]/40 to-[#087A35]" />
+                  <span className="rounded-full bg-[#087A35] px-5 py-1 text-xs font-black tracking-wide text-white shadow-xs">
+                    Launched Projects (Education)
+                  </span>
+                  <span className="h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent via-[#087A35]/40 to-[#087A35]" />
+                </div>
+
+                {/* 5 Launched Education Project Cards */}
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+                  {launchedEducationProjects.map((proj) => {
+                    const PIcon = proj.icon;
+                    return (
+                      <button
+                        key={proj.title}
+                        type="button"
+                        onClick={() => onNavigatePage(proj.targetPage)}
+                        className={`group flex flex-col items-center justify-between rounded-2xl border-2 p-4 text-center shadow-2xs transition duration-200 hover:-translate-y-1 hover:shadow-md ${proj.cardCls}`}
+                      >
+                        <div className="flex flex-col items-center">
+                          <span className={`grid h-12 w-12 place-items-center rounded-2xl bg-white shadow-xs transition group-hover:scale-110 ${proj.iconCls}`}>
+                            <PIcon className="h-6 w-6" />
+                          </span>
+                          <h2 className="mt-3 text-xs font-black leading-snug text-[#0B2545]">{proj.title}</h2>
+                          <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{proj.desc}</p>
+                        </div>
+                        <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-2xs transition group-hover:bg-[#06622A]">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Launched
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Panel 2: Social Welfare Mission + 7 Interactive Pillars */}
+              <div className="rounded-3xl border-2 border-emerald-200/80 bg-white p-5 shadow-xs sm:p-6">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="inline-flex w-fit items-center gap-2.5 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1E40AF] py-1.5 pl-2 pr-5 text-white shadow-sm">
+                    <span className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-emerald-300">
+                      <HeartHandshake className="h-5 w-5" />
+                    </span>
+                    <span className="text-base font-black tracking-tight">Social Welfare Mission</span>
+                  </div>
+                  <p className="rounded-2xl border border-sky-100 bg-sky-50/80 px-4 py-2 text-xs font-bold leading-5 text-[#0B2545] sm:max-w-md">
+                    To work for the overall welfare, well-being and empowerment of individuals and communities.
+                  </p>
+                </div>
+
+                {/* 7 Interactive Social Welfare Pillar Tiles */}
+                <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
+                  {socialWelfarePillars.map((pillar, idx) => {
+                    const WIcon = pillar.icon;
+                    const isSelected = idx === activeWelfareIndex % socialWelfarePillars.length;
+                    return (
+                      <button
+                        key={pillar.title}
+                        type="button"
+                        onClick={() => setActiveWelfareIndex(idx)}
+                        className={`group flex flex-col items-center rounded-2xl border p-3 text-center transition ${isSelected ? 'border-[#087A35] bg-emerald-50/80 shadow-sm ring-2 ring-[#087A35]/20' : 'border-slate-100 bg-slate-50/50 hover:border-emerald-200 hover:bg-white hover:shadow-2xs'}`}
+                      >
+                        <span className={`grid h-12 w-12 place-items-center rounded-full shadow-sm ring-4 transition group-hover:scale-105 ${pillar.circleCls} ${pillar.ringCls}`}>
+                          <WIcon className="h-6 w-6" />
+                        </span>
+                        <span className="mt-2.5 text-[11px] font-black leading-tight text-[#0B2545]">
+                          {pillar.title}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Live Interactive Pillar Focus Callout */}
+                {selectedPillar && (
+                  <div className="mt-4 flex flex-col items-start justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-[#F4FAF6] via-white to-[#FFF7ED]/70 px-4 py-3.5 sm:flex-row sm:items-center">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black uppercase tracking-wider text-[#087A35]">
+                        Active Focus · {selectedPillar.title}
+                      </p>
+                      <p className="mt-0.5 text-xs leading-5 text-slate-700">{selectedPillar.detail}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <a
+                        href={volunteerPortalHref}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#087A35]/30 bg-white px-3.5 py-1.5 text-[11px] font-extrabold text-[#087A35] hover:bg-emerald-50"
+                      >
+                        Volunteer
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => onNavigatePage('impact')}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#0B2545] px-3.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#1E3A8A]"
+                      >
+                        View Impact <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Tricolor Accent Wave */}
+          <div
+            aria-hidden="true"
+            className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
           />
         </section>
       </div>
