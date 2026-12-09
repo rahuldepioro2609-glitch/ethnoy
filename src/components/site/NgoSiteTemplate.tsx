@@ -488,29 +488,25 @@ export const NgoSiteTemplate: React.FC<{
     ? mediaUrl(hero.imageId)
     : data.media.banner
       ? mediaUrl(data.media.banner)
-      : '/assets/mission-students.png';
+      : '/assets/hero-education.jpg';
   const heroSlides = (() => {
     const uploaded = [
       hero?.imageId ? mediaUrl(hero.imageId) : null,
       data.media.banner ? mediaUrl(data.media.banner) : null,
-      ...data.media.gallery.map((id) => mediaUrl(id)),
     ].filter((src): src is string => Boolean(src));
     const defaults = [
-      '/assets/mission-students.png',
-      '/assets/eltnoy-hero-campus.jpg',
-      '/assets/eltnoy-institutions.jpg',
+      '/assets/hero-education.jpg',
+      '/assets/hero-scholarship.jpg',
+      '/assets/hero-skill.jpg',
+      '/assets/hero-women.jpg',
+      '/assets/hero-health.jpg',
+      '/assets/hero-environment.jpg',
     ];
     const unique: string[] = [];
-    for (const src of uploaded) {
+    for (const src of [...defaults, ...uploaded]) {
       if (!unique.includes(src)) unique.push(src);
     }
-    if (unique.length < 3) {
-      for (const src of defaults) {
-        if (!unique.includes(src)) unique.push(src);
-        if (unique.length >= 3) break;
-      }
-    }
-    return unique.length > 0 ? unique : defaults;
+    return unique;
   })();
 
   useEffect(() => {
@@ -1278,9 +1274,9 @@ export const NgoSiteTemplate: React.FC<{
             aria-label="Homepage image slider"
             onMouseEnter={() => setSliderPaused(true)}
             onMouseLeave={() => setSliderPaused(false)}
-            className="relative w-full overflow-hidden bg-[#0B2545]"
+            className="relative w-full overflow-hidden bg-white"
           >
-            <div className="relative h-[250px] w-full sm:h-[380px] lg:h-[480px]">
+            <div className="relative aspect-[1600/533] w-full">
               {heroSlides.map((src, idx) => {
                 const isCurrent = idx === activeSlideIndex % heroSlides.length;
                 return (
@@ -1288,11 +1284,10 @@ export const NgoSiteTemplate: React.FC<{
                     key={`${src}-${idx}`}
                     src={src}
                     alt={`${name} banner ${idx + 1}`}
-                    className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${isCurrent ? 'z-10 opacity-100' : 'z-0 opacity-0'}`}
+                    className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${isCurrent ? 'z-10 opacity-100' : 'z-0 opacity-0'}`}
                   />
                 );
               })}
-              <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-black/35 via-transparent to-black/10" />
 
               {/* 4 Right-Side Floating Category Tabs (Desktop/Tablet) */}
               <div className="absolute right-16 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 sm:flex lg:right-20">
@@ -1338,7 +1333,7 @@ export const NgoSiteTemplate: React.FC<{
                     <ChevronRight className="h-5 w-5" />
                   </button>
 
-                  <div className="absolute bottom-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/35 px-3 py-1.5 backdrop-blur-xs">
+                  <div className="absolute bottom-2.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/35 px-3 py-1.5 backdrop-blur-xs sm:bottom-3.5">
                     {heroSlides.map((src, idx) => {
                       const active = idx === activeSlideIndex % heroSlides.length;
                       return (
@@ -1357,7 +1352,7 @@ export const NgoSiteTemplate: React.FC<{
             </div>
 
             {/* Compact 2x2 Category Tabs on Mobile */}
-            <div className="grid grid-cols-2 gap-2 bg-[#0B2545] px-3 pb-14 pt-2.5 sm:hidden">
+            <div className="grid grid-cols-2 gap-2 bg-[#0B2545] px-3 py-2.5 sm:hidden">
               {[
                 { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
                 { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
@@ -1381,18 +1376,13 @@ export const NgoSiteTemplate: React.FC<{
               })}
             </div>
 
-            {/* Curved Green & Orange Bottom Wave Accent */}
-            <svg viewBox="0 0 1440 70" className="pointer-events-none absolute bottom-0 left-0 z-10 w-full" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0,24 C280,68 580,0 920,38 C1180,66 1340,20 1440,30 L1440,70 L0,70 Z" fill="#21B34B" fillOpacity="0.28" />
-              <path d="M0,44 C360,12 720,66 1120,26 C1290,10 1390,34 1440,42 L1440,70 L0,70 Z" fill="#FF8A00" fillOpacity="0.30" />
-            </svg>
           </section>
 
           <div className="mx-auto max-w-7xl space-y-10 px-4">
             {/* ===============================================================
                 SECTION 5: IMPACT STATISTICS BAR ("Our Impact at a Glance")
                 =============================================================== */}
-            <section className="-mt-12 relative z-20 rounded-2xl border border-emerald-100 bg-white px-4 py-5 shadow-lg">
+            <section className="-mt-2 relative z-20 rounded-2xl border border-emerald-100 bg-white px-4 py-5 shadow-lg sm:-mt-4">
               <div className="grid grid-cols-2 items-center gap-4 sm:grid-cols-3 lg:grid-cols-7">
                 <div className="col-span-2 flex items-center gap-2.5 border-b border-slate-100 pb-3 sm:col-span-3 lg:col-span-1 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
                   <BarChart3 className="h-7 w-7 shrink-0 text-[#FF8A00]" />
