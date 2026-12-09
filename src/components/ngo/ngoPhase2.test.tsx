@@ -93,6 +93,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'child-welfare',
     'social-welfare',
     'rural-development',
+    'skill-development',
     'projects',
     'impact',
     'free-education',

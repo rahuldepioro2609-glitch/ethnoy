@@ -35,6 +35,7 @@ import {
   MessageCircle,
   Phone,
   QrCode,
+  Scissors,
   Search,
   Send,
   ShieldCheck,
@@ -49,6 +50,7 @@ import {
   Users,
   Utensils,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
@@ -72,6 +74,7 @@ export type NgoPageId =
   | 'child-welfare'
   | 'social-welfare'
   | 'rural-development'
+  | 'skill-development'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -2840,6 +2843,338 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div
             aria-hidden="true"
             className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // SKILL DEVELOPMENT PROGRAM (Programs → Skill Development)
+  // =========================================================================
+  if (page === 'skill-development') {
+    const trainingPrograms: Array<{
+      title: string;
+      desc: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconBgCls: string;
+      iconCls: string;
+    }> = [
+      {
+        title: 'Computer & Digital Skills',
+        desc: 'Learn essential computer, internet and digital tools for study and work.',
+        icon: Laptop,
+        cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+        iconBgCls: 'bg-sky-100/80',
+        iconCls: 'text-[#1D4ED8]',
+      },
+      {
+        title: 'Sewing & Fashion Design',
+        desc: 'Gain tailoring, stitching and basic fashion designing skills for livelihood.',
+        icon: Scissors,
+        cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+        iconBgCls: 'bg-purple-50',
+        iconCls: 'text-purple-700',
+      },
+      {
+        title: 'Spoken English & Communication',
+        desc: 'Improve English speaking, communication and interpersonal skills for better opportunities.',
+        icon: MessageCircle,
+        cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+        iconBgCls: 'bg-sky-50',
+        iconCls: 'text-[#0284C7]',
+      },
+      {
+        title: 'Entrepreneurship & Small Business Training',
+        desc: 'Learn business basics, planning, marketing and financial literacy to start and grow a business.',
+        icon: Building2,
+        cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+        iconBgCls: 'bg-amber-50',
+        iconCls: 'text-purple-700',
+      },
+      {
+        title: 'Technical & Vocational Skills',
+        desc: 'Get job-oriented hands-on training in relevant trades (e.g., electrical, plumbing, etc.) for employment.',
+        icon: Wrench,
+        cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/85 to-white hover:border-blue-400',
+        iconBgCls: 'bg-blue-50',
+        iconCls: 'text-[#0B2545]',
+      },
+    ];
+
+    const advantagesList = [
+      'Improves employability and job opportunities.',
+      'Builds confidence and a positive mindset.',
+      'Supports self-employment and entrepreneurship.',
+      'Develops practical, work-ready knowledge and abilities.',
+      'Increases income opportunities for a better standard of living.',
+      'Promotes self-reliance and long-term independence.',
+    ];
+
+    const whoCanApply: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+    }> = [
+      { label: 'Students', icon: GraduationCap, cardCls: 'border-sky-200 bg-sky-50/60', iconCls: 'text-[#1D4ED8]' },
+      { label: 'Youth', icon: Users, cardCls: 'border-emerald-200 bg-emerald-50/60', iconCls: 'text-[#087A35]' },
+      { label: 'Women', icon: Sparkles, cardCls: 'border-pink-200 bg-pink-50/60', iconCls: 'text-pink-600' },
+      { label: 'Rural Learners', icon: Home, cardCls: 'border-lime-200 bg-lime-50/60', iconCls: 'text-[#16A34A]' },
+      { label: 'Economically Weaker Applicants', icon: Wallet, cardCls: 'border-amber-200 bg-amber-50/60', iconCls: 'text-[#D97706]' },
+    ];
+
+    const applicationSteps: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      circleCls: string;
+    }> = [
+      { label: 'Register Online', icon: Laptop, circleCls: 'bg-sky-500 text-white ring-sky-100' },
+      { label: 'Fill Application Form', icon: FileText, circleCls: 'bg-purple-600 text-white ring-purple-100' },
+      { label: 'Upload Documents', icon: Upload, circleCls: 'bg-[#16A34A] text-white ring-emerald-100' },
+      { label: 'Screening', icon: Search, circleCls: 'bg-amber-500 text-white ring-amber-100' },
+      { label: 'Training Allotment', icon: Users, circleCls: 'bg-rose-500 text-white ring-rose-100' },
+    ];
+
+    const supportAreas: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+    }> = [
+      { label: 'Free / Subsidized Training', icon: GraduationCap, cardCls: 'border-sky-200 bg-sky-50/65', iconCls: 'text-[#1D4ED8]' },
+      { label: 'Study Material', icon: BookOpen, cardCls: 'border-amber-200 bg-amber-50/65', iconCls: 'text-[#EA580C]' },
+      { label: 'Practical Sessions', icon: Wrench, cardCls: 'border-emerald-200 bg-emerald-50/65', iconCls: 'text-[#087A35]' },
+      { label: 'Mentorship', icon: Users, cardCls: 'border-purple-200 bg-purple-50/65', iconCls: 'text-purple-700' },
+      { label: 'Career Guidance', icon: Target, cardCls: 'border-pink-200 bg-pink-50/65', iconCls: 'text-rose-600' },
+      { label: 'Certification', icon: Award, cardCls: 'border-blue-200 bg-blue-50/65', iconCls: 'text-[#0B2545]' },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row: Org Identity + Centered Skill Development Program Ribbon */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-start lg:items-center">
+              <div className="inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-6 py-2.5 text-lg font-black tracking-tight text-white shadow-md sm:px-8 sm:text-2xl">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white">
+                  <Wrench className="h-5 w-5" />
+                </span>
+                <span>
+                  Skill Development <span className="text-[#FACC15]">Program</span>
+                </span>
+              </div>
+              <p className="mt-2 text-center text-xs font-extrabold text-[#0B2545] sm:text-sm">
+                Practical training for employment, entrepreneurship and self-reliance.
+              </p>
+            </div>
+          </div>
+
+          {/* Row 1 (12 cols): Left About + Photo | Center 5 Training Programs | Right Advantages */}
+          <div className="mt-6 grid gap-5 lg:grid-cols-12">
+            {/* Left Rail (3 cols): Learner Visual + About the Skill Development Program */}
+            <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
+              <div className="overflow-hidden rounded-3xl border-2 border-white bg-gradient-to-b from-amber-50 via-white to-emerald-50 shadow-md ring-1 ring-emerald-200/80">
+                <img
+                  src="/assets/mission-students.png"
+                  alt="Youth learner — Grow India Skill Development Program"
+                  className="h-44 w-full object-cover object-top"
+                />
+              </div>
+
+              <div className="flex-1 rounded-3xl border border-indigo-100 bg-gradient-to-b from-sky-50/80 via-white to-purple-50/50 p-4 shadow-xs">
+                <div className="inline-flex items-center gap-2 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-3.5 py-1.5 text-xs font-black text-white shadow-xs">
+                  <BookOpen className="h-3.5 w-3.5 text-amber-300" />
+                  <span>About the Skill Development Program</span>
+                </div>
+                <p className="mt-3 text-xs font-medium leading-6 text-slate-700 sm:text-sm">
+                  The foundation helps youth, women, and underserved communities gain practical, digital, vocational,
+                  and livelihood skills for a better future.
+                </p>
+              </div>
+            </aside>
+
+            {/* Center Panel (6 cols): Training Programs (5 Cards with Green Open Badges) */}
+            <div className="flex flex-col rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs sm:p-5 lg:col-span-6">
+              <div className="mb-4 flex items-center justify-center gap-3">
+                <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent to-[#087A35]/40 sm:block" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-5 py-1.5 text-xs font-black tracking-wide text-white shadow-sm sm:text-sm">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+                  <span>Training Programs</span>
+                </span>
+                <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
+              </div>
+
+              <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {trainingPrograms.map((prog) => {
+                  const PIcon = prog.icon;
+                  return (
+                    <article
+                      key={prog.title}
+                      className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${prog.cardCls}`}
+                    >
+                      <div className="flex flex-col items-center">
+                        <span
+                          className={`grid h-11 w-11 place-items-center rounded-xl shadow-2xs ${prog.iconBgCls} ${prog.iconCls}`}
+                        >
+                          <PIcon className="h-6 w-6" />
+                        </span>
+                        <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{prog.title}</h3>
+                        <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{prog.desc}</p>
+                      </div>
+                      <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>Open</span>
+                      </span>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right Rail (3 cols): Advantages of Skill Development */}
+            <aside className="flex flex-col rounded-3xl border border-purple-200 bg-gradient-to-b from-purple-50/75 via-white to-indigo-50/40 p-5 shadow-xs lg:col-span-3">
+              <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#4C1D95] px-4 py-3 text-white shadow-sm">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FACC15] text-[#581C87] shadow">
+                  <Award className="h-5 w-5" />
+                </span>
+                <div className="leading-tight">
+                  <p className="text-sm font-black">Advantages of</p>
+                  <p className="text-sm font-black text-[#FDE047]">Skill Development</p>
+                </div>
+              </div>
+
+              <ul className="mt-4 flex flex-1 flex-col justify-between gap-2.5">
+                {advantagesList.map((adv) => (
+                  <li key={adv} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-700">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                    <span>{adv}</span>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          </div>
+
+          {/* Row 2 (12 cols): Who Can Apply? | Application Process + Inactive Apply Now | Support Areas */}
+          <div className="mt-5 grid gap-5 lg:grid-cols-12">
+            {/* Who Can Apply? (4 cols) */}
+            <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs lg:col-span-4">
+              <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                <Users className="h-4 w-4 text-sky-200" />
+                <span>Who Can Apply?</span>
+              </div>
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
+                {whoCanApply.map((item) => {
+                  const WIcon = item.icon;
+                  return (
+                    <div
+                      key={item.label}
+                      className={`flex flex-col items-center justify-center rounded-2xl border p-2.5 text-center ${item.cardCls}`}
+                    >
+                      <WIcon className={`h-6 w-6 ${item.iconCls}`} />
+                      <span className="mt-1.5 text-[10px] font-black leading-tight text-[#0B2545]">{item.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Application Process + Apply Now (Inactive Placeholder per User Request) (4 cols) */}
+            <div className="flex flex-col justify-between gap-4 lg:col-span-4">
+              <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs">
+                <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                  <FileText className="h-4 w-4 text-amber-300" />
+                  <span>Application Process</span>
+                </div>
+                <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {applicationSteps.map((step) => {
+                    const StepIcon = step.icon;
+                    return (
+                      <div key={step.label} className="flex flex-col items-center text-center">
+                        <span
+                          className={`grid h-10 w-10 place-items-center rounded-full shadow-sm ring-4 ${step.circleCls}`}
+                        >
+                          <StepIcon className="h-4 w-4" />
+                        </span>
+                        <span className="mt-2 text-[10px] font-extrabold leading-tight text-[#0B2545]">
+                          {step.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Apply Now button — intentionally inactive / unlinked until final portal integration */}
+              <div className="flex flex-col items-center">
+                <button
+                  type="button"
+                  aria-disabled="true"
+                  title="Application link will be activated soon"
+                  className="inline-flex cursor-not-allowed items-center gap-3 rounded-full border-2 border-[#FACC15] bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-8 py-3 text-base font-black tracking-tight text-white shadow-md opacity-95 sm:px-10 sm:text-lg"
+                >
+                  <GraduationCap className="h-5 w-5 text-[#FEF08A]" />
+                  <span>Apply Now</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Support Areas (4 cols) */}
+            <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs lg:col-span-4">
+              <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                <Wrench className="h-4 w-4 text-emerald-300" />
+                <span>Support Areas</span>
+              </div>
+              <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {supportAreas.map((area) => {
+                  const AIcon = area.icon;
+                  return (
+                    <div
+                      key={area.label}
+                      className={`flex flex-col items-center justify-center rounded-2xl border p-2.5 text-center ${area.cardCls}`}
+                    >
+                      <AIcon className={`h-5 w-5 ${area.iconCls}`} />
+                      <span className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{area.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Goal Banner */}
+          <div className="mt-6 flex items-center justify-center rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-6 py-3 text-center text-xs font-bold text-white shadow-md sm:text-sm">
+            <Target className="mr-2.5 h-5 w-5 shrink-0 text-[#FACC15]" />
+            <span>
+              <strong className="text-[#FDE047]">Our Goal:</strong> To empower every learner with skills for livelihood,
+              dignity and growth.
+            </span>
+          </div>
+
+          {/* Bottom Tricolor Accent Wave */}
+          <div
+            aria-hidden="true"
+            className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
           />
         </section>
       </div>
