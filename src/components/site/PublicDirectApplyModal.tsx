@@ -76,6 +76,16 @@ export type DirectApplyTarget =
       deadline?: string;
     };
 
+export interface OtrPrefillData {
+  fullName?: string;
+  fatherName?: string;
+  dateOfBirth?: string;
+  gender?: 'Male' | 'Female' | 'Other' | '';
+  category?: 'General' | 'OBC-NCL' | 'SC' | 'ST' | 'Gen-EWS' | '';
+  email?: string;
+  mobile?: string;
+}
+
 interface PublicDirectApplyModalProps {
   target: DirectApplyTarget | null;
   siteSlug?: string;
@@ -98,6 +108,8 @@ interface OtrReceipt {
   mobile: string;
   organizationName: string;
   emailDelivery?: string;
+  linkedExamApplicationsCount?: number;
+  linkedProgramApplicationsCount?: number;
 }
 
 interface UploadedImageAsset {
@@ -188,9 +200,16 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<OtrReceipt | null>(null);
   const [copied, setCopied] = useState(false);
+  const [switchedToOtrTarget, setSwitchedToOtrTarget] = useState<DirectApplyTarget | null>(null);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setSwitchedToOtrTarget(null);
+    setReceipt(null);
+    setBannerError(null);
+  }, [target]);
 
   useEffect(() => {
     if (!target) return;
@@ -203,10 +222,30 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
 
   if (!target) return null;
 
-  if (target.kind === 'exam') {
+  const activeTarget = switchedToOtrTarget ?? target;
+
+  const handleSwitchFromExamToOtr = (prefill: OtrPrefillData) => {
+    if (prefill.fullName) setFullName(prefill.fullName);
+    if (prefill.fatherName) setFatherName(prefill.fatherName);
+    if (prefill.dateOfBirth) setDateOfBirth(prefill.dateOfBirth);
+    if (prefill.gender) setGender(prefill.gender);
+    if (prefill.category) setCategory(prefill.category);
+    if (prefill.email) setEmail(prefill.email);
+    if (prefill.mobile) setMobile(prefill.mobile);
+    setFieldErrors({});
+    setBannerError(null);
+    setReceipt(null);
+    setSwitchedToOtrTarget({
+      kind: 'otr',
+      title: target.kind === 'exam' ? `OTR Registration · ${target.title}` : target.title,
+      deadline: target.deadline,
+    });
+  };
+
+  if (activeTarget.kind === 'exam') {
     return (
       <DirectExamApplicationForm
-        target={target}
+        target={activeTarget}
         siteSlug={siteSlug}
         preview={preview}
         organizationName={organizationName}
@@ -217,6 +256,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
         brandingRemoved={brandingRemoved}
         paymentGateway={paymentGateway}
         studentLoginHref={studentLoginHref}
+        onSwitchToOtr={handleSwitchFromExamToOtr}
         onClose={onClose}
       />
     );
@@ -442,7 +482,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
             : null,
           declarationAccepted: true,
           examCode: '',
-          programTitle: target.title,
+          programTitle: activeTarget.title,
         }),
       });
 
@@ -594,10 +634,10 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                 <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#5B21B6]">
                   Applying For
                 </p>
-                <p className="mt-0.5 text-sm font-black text-[#1E1B4B]">{target.title}</p>
-                {target.deadline && (
+                <p className="mt-0.5 text-sm font-black text-[#1E1B4B]">{activeTarget.title}</p>
+                {activeTarget.deadline && (
                   <p className="mt-0.5 text-[11px] font-bold text-[#15803D]">
-                    Last Date: {target.deadline}
+                    Last Date: {activeTarget.deadline}
                   </p>
                 )}
               </div>
@@ -1444,6 +1484,12 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                   <p className="mt-2 text-xs text-slate-600">
                     Candidate: <strong>{receipt.studentName}</strong> · Email: <strong>{receipt.email}</strong>
                   </p>
+                  {typeof receipt.linkedExamApplicationsCount === 'number' && receipt.linkedExamApplicationsCount > 0 && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-800">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {receipt.linkedExamApplicationsCount} existing exam application{receipt.linkedExamApplicationsCount > 1 ? 's' : ''} automatically linked to your Student Portal!
+                    </p>
+                  )}
                 </div>
 
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs text-emerald-950 space-y-1.5">

@@ -104,6 +104,60 @@ function clearSessionCookie(response: Response): void {
   });
 }
 
+async function findExistingCandidateUserId(
+  db: Pick<NgoDbClient, 'query'>,
+  emailLower: string,
+  mobileTenDigits: string,
+): Promise<string | null> {
+  const { rows } = await db.query(
+    `SELECT u.id
+     FROM users u
+     LEFT JOIN student_profiles sp ON sp.user_id = u.id
+     WHERE u.role = 'candidate'
+       AND u.account_status = 'approved'
+       AND (
+         lower(COALESCE(u.contact_email, '')) = $1
+         OR ($2 <> '' AND right(regexp_replace(COALESCE(sp.mobile, ''), '[^0-9]', '', 'g'), 10) = $2)
+       )
+     ORDER BY u.created_at DESC
+     LIMIT 1`,
+    [emailLower, mobileTenDigits],
+  );
+  return rows[0] ? String(rows[0].id) : null;
+}
+
+async function linkPendingApplicationsToCandidate(
+  client: NgoDbClient,
+  userId: string,
+  emailLower: string,
+  mobileTenDigits: string,
+): Promise<{ examApplicationsLinked: number; programApplicationsLinked: number }> {
+  const examRes = await client.query(
+    `UPDATE applications
+     SET user_id = $1
+     WHERE user_id IS NULL
+       AND (
+         lower(COALESCE(email, '')) = $2
+         OR ($3 <> '' AND right(regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )`,
+    [userId, emailLower, mobileTenDigits],
+  );
+  const programRes = await client.query(
+    `UPDATE ngo_program_applications
+     SET user_id = $1, updated_at = now()
+     WHERE user_id IS NULL
+       AND (
+         lower(COALESCE(applicant_email, '')) = $2
+         OR ($3 <> '' AND right(regexp_replace(COALESCE(applicant_mobile, ''), '[^0-9]', '', 'g'), 10) = $3)
+       )`,
+    [userId, emailLower, mobileTenDigits],
+  );
+  return {
+    examApplicationsLinked: Number(examRes.rowCount ?? 0),
+    programApplicationsLinked: Number(programRes.rowCount ?? 0),
+  };
+}
+
 export function computeStudentProfileCompletion(profile: Record<string, unknown>): number {
   const fields = [
     profile.date_of_birth,
@@ -930,6 +984,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
 
+      const phoneTenDigits = normalizeTenDigitMobile(input.phone);
+      const existingCandidateId = await findExistingCandidateUserId(client, emailLower, phoneTenDigits);
+
       const year = new Date().getUTCFullYear();
       const feeStatus = requiresUpiPayment ? 'paid' : 'standard';
       let inserted: Record<string, unknown> | undefined;
@@ -940,13 +997,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
            (id, user_id, application_number, exam_code, candidate_name, father_name, date_of_birth,
             gender, category, email, phone, first_city_preference, second_city_preference,
             language_medium, fee_status, fee_payable_paise)
-           VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
            ON CONFLICT (application_number) DO NOTHING
            RETURNING id, application_number, exam_code, candidate_name, father_name, date_of_birth,
                      gender, category, email, phone, first_city_preference, second_city_preference,
                      language_medium, status, created_at`,
           [
-            randomUUID(), appNo, examCode, input.candidateName, input.fatherName, input.dateOfBirth,
+            randomUUID(), existingCandidateId, appNo, examCode, input.candidateName, input.fatherName, input.dateOfBirth,
             input.gender, input.category, emailLower, input.phone, input.firstCityPreference,
             input.secondCityPreference, input.languageMedium, feeStatus, feeBreakdown.totalPayablePaise,
           ],
@@ -1109,14 +1166,19 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       notes: d.notes,
       submissionMode: 'direct_public_form',
     };
+    const existingCandidateId = await findExistingCandidateUserId(
+      database,
+      d.email.toLowerCase(),
+      normalizeTenDigitMobile(d.mobile),
+    );
     const { rows } = await database.query(
       `INSERT INTO ngo_program_applications
        (id, application_code, institute_id, user_id, program_type, sub_category,
         applicant_name, applicant_email, applicant_mobile, form_data, fee_paise)
-       VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9::jsonb, 0)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, 0)
        RETURNING id, application_code, program_type, sub_category, status, created_at`,
       [
-        id, applicationCode, institute.instituteId, d.programType,
+        id, applicationCode, institute.instituteId, existingCandidateId, d.programType,
         (d.formTitle || d.programType).slice(0, 80),
         d.fullName, d.email.toLowerCase(), d.mobile, JSON.stringify(formData),
       ],
@@ -1171,6 +1233,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const client = await database.connect();
     let registrationNumber = '';
     let userId = '';
+    let linkedCounts = { examApplicationsLinked: 0, programApplicationsLinked: 0 };
     try {
       await client.query('BEGIN');
       const existingEmail = await client.query(
@@ -1285,6 +1348,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         ],
       );
 
+      linkedCounts = await linkPendingApplicationsToCandidate(client, userId, emailLower, mobileClean);
+
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
@@ -1314,8 +1379,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         photoDocumentId: photoDocId,
         signatureDocumentId: signatureDocId,
         emailDelivery: emailResult.status,
+        linkedExamApplicationsCount: linkedCounts.examApplicationsLinked,
+        linkedProgramApplicationsCount: linkedCounts.programApplicationsLinked,
       },
-      message: `OTR registration successful! Your Registration Number is ${registrationNumber}. Use this Registration Number and your password to login and select your Test Category, Exam Center, and Paper Language.`,
+      message: linkedCounts.examApplicationsLinked > 0
+        ? `OTR registration successful! Your Registration Number is ${registrationNumber}. ${linkedCounts.examApplicationsLinked} existing exam application(s) matching your email/mobile have been automatically linked to your Student Portal.`
+        : `OTR registration successful! Your Registration Number is ${registrationNumber}. Use this Registration Number and your password to login and select your Test Category, Exam Center, and Paper Language.`,
     });
   }
 
@@ -1502,6 +1571,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
          VALUES ($1, $2, $3, $4, $5, $6, 25)`,
         [userId, registrationNumber, institute.instituteId, pending.dateOfBirth || null, pending.gender || '', pending.mobile || ''],
       );
+      await linkPendingApplicationsToCandidate(client, userId, emailLower, normalizeTenDigitMobile(pending.mobile || ''));
       await client.query('UPDATE ngo_scholarship_email_otps SET verified_at = now() WHERE id = $1', [otpId]);
       await client.query('COMMIT');
     } catch (error) {
