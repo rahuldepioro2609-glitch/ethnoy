@@ -169,7 +169,7 @@ test('NgoSiteTemplate renders all 17 GROW INDIA homepage sections including Team
     }),
   );
   assert.match(html, /A Registered Non-Profit Organization/);
-  assert.match(html, /Creating Opportunities/);
+  assert.match(html, /Homepage image slider/);
   assert.match(html, /Our Impact/);
   assert.match(html, /Apply for Scholarship Test/);
   assert.match(html, /Recruitment &amp; Job Opportunities/);

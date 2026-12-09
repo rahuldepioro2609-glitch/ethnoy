@@ -190,6 +190,8 @@ export const NgoSiteTemplate: React.FC<{
   const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
   const [activeStoryIndex, setActiveStoryIndex] = useState(0);
   const [storyModal, setStoryModal] = useState<HomepageStory | null>(null);
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [sliderPaused, setSliderPaused] = useState(false);
 
   // Interactive Chatbot state
   const [chatOpen, setChatOpen] = useState(false);
@@ -494,6 +496,37 @@ export const NgoSiteTemplate: React.FC<{
     : data.media.banner
       ? mediaUrl(data.media.banner)
       : '/assets/mission-students.png';
+  const heroSlides = (() => {
+    const uploaded = [
+      hero?.imageId ? mediaUrl(hero.imageId) : null,
+      data.media.banner ? mediaUrl(data.media.banner) : null,
+      ...data.media.gallery.map((id) => mediaUrl(id)),
+    ].filter((src): src is string => Boolean(src));
+    const defaults = [
+      '/assets/mission-students.png',
+      '/assets/eltnoy-hero-campus.jpg',
+      '/assets/eltnoy-institutions.jpg',
+    ];
+    const unique: string[] = [];
+    for (const src of uploaded) {
+      if (!unique.includes(src)) unique.push(src);
+    }
+    if (unique.length < 3) {
+      for (const src of defaults) {
+        if (!unique.includes(src)) unique.push(src);
+        if (unique.length >= 3) break;
+      }
+    }
+    return unique.length > 0 ? unique : defaults;
+  })();
+
+  useEffect(() => {
+    if (sliderPaused || heroSlides.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setActiveSlideIndex((i) => (i + 1) % heroSlides.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [sliderPaused, heroSlides.length]);
   const impactMetrics = Array.isArray(cms?.impactMetrics) ? cms.impactMetrics.filter((m) => m.value?.trim() && m.label?.trim()) : [];
   const projects = Array.isArray(cms?.projects) && cms.projects.length > 0
     ? cms.projects
@@ -1220,90 +1253,69 @@ export const NgoSiteTemplate: React.FC<{
       ) : (
         <main className="space-y-8 pb-6">
           {/* =================================================================
-              SECTION 4: HERO BANNER WITH 4 FLOATING PILLS & CURVED WAVES
+              SECTION 4: FULL-WIDTH IMAGE SLIDER BANNER
               ================================================================= */}
-          <section className="relative overflow-hidden bg-gradient-to-r from-[#F4FAF6] via-white to-[#EAF6EE]">
-            <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 pb-16 pt-8 lg:grid-cols-12 lg:pb-20 lg:pt-12">
-              {/* Left Copy */}
-              <div className="relative z-10 space-y-5 lg:col-span-6">
-                <h1 className="text-3xl font-black leading-[1.12] tracking-tight text-[#102B55] sm:text-5xl">
-                  Creating Opportunities
-                  <span className="mt-1 block">
-                    for a <span className="text-[#FF8A00]">Brighter</span>{' '}
-                    <span className="relative inline-block text-[#087A35]">
-                      India
-                      <span className="mt-1 block h-1.5 w-full rounded-full bg-gradient-to-r from-[#FF8A00] to-[#21B34B]" />
-                    </span>
-                  </span>
-                </h1>
-
-                <p className="max-w-lg text-sm font-medium leading-7 text-slate-700 sm:text-base">
-                  Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development.
-                </p>
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => navigatePage('projects')}
-                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#087A35] to-[#21B34B] px-6 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-110"
-                  >
-                    Explore Our Programs <ArrowRight className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStoryModal(currentStory)}
-                    className="inline-flex items-center gap-2 rounded-full border-2 border-[#087A35]/30 bg-white px-5 py-2.5 text-sm font-extrabold text-[#102B55] shadow-xs transition hover:border-[#087A35]"
-                  >
-                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#087A35] text-white">
-                      <Play className="h-3 w-3 fill-current" />
-                    </span>
-                    Watch Our Story
-                  </button>
-                </div>
-              </div>
-
-              {/* Right Authentic Photography + 4 Floating Category Pills */}
-              <div className="relative z-10 lg:col-span-6">
-                <div className="relative overflow-hidden rounded-3xl border-4 border-white shadow-xl">
+          <section
+            aria-label="Homepage image slider"
+            onMouseEnter={() => setSliderPaused(true)}
+            onMouseLeave={() => setSliderPaused(false)}
+            className="relative w-full overflow-hidden bg-[#0B2545]"
+          >
+            <div className="relative h-[250px] w-full sm:h-[380px] lg:h-[480px]">
+              {heroSlides.map((src, idx) => {
+                const isCurrent = idx === activeSlideIndex % heroSlides.length;
+                return (
                   <img
-                    src={heroImageSrc}
-                    alt={`${name} students`}
-                    className="h-72 w-full object-cover sm:h-96"
+                    key={`${src}-${idx}`}
+                    src={src}
+                    alt={`${name} banner ${idx + 1}`}
+                    className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ${isCurrent ? 'z-10 opacity-100' : 'z-0 opacity-0'}`}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-l from-[#102B55]/25 via-transparent to-transparent" />
+                );
+              })}
+              <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-black/35 via-transparent to-black/10" />
 
-                  {/* 4 Floating Category Pills */}
-                  <div className="absolute right-3 top-1/2 flex -translate-y-1/2 flex-col gap-2.5 sm:right-4">
-                    {[
-                      { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
-                      { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
-                      { label: 'Women Empowerment', icon: Sparkles, bg: 'bg-[#DB2777]', page: 'projects' as NgoPageId },
-                      { label: 'Social Welfare', icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
-                    ].map((pill) => {
-                      const PillIcon = pill.icon;
+              {heroSlides.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous slide"
+                    onClick={() => setActiveSlideIndex((i) => (i - 1 + heroSlides.length) % heroSlides.length)}
+                    className="absolute left-3 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-[#102B55] shadow-lg transition hover:bg-[#087A35] hover:text-white sm:left-5 sm:h-11 sm:w-11"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next slide"
+                    onClick={() => setActiveSlideIndex((i) => (i + 1) % heroSlides.length)}
+                    className="absolute right-3 top-1/2 z-20 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-[#102B55] shadow-lg transition hover:bg-[#087A35] hover:text-white sm:right-5 sm:h-11 sm:w-11"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+
+                  <div className="absolute bottom-14 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/35 px-3 py-1.5 backdrop-blur-xs">
+                    {heroSlides.map((src, idx) => {
+                      const active = idx === activeSlideIndex % heroSlides.length;
                       return (
                         <button
-                          key={pill.label}
+                          key={`dot-${src}-${idx}`}
                           type="button"
-                          onClick={() => navigatePage(pill.page)}
-                          className="flex items-center gap-2.5 rounded-full bg-white/95 py-1.5 pl-1.5 pr-4 text-left shadow-lg backdrop-blur-xs transition hover:-translate-x-1"
-                        >
-                          <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${pill.bg}`}>
-                            <PillIcon className="h-4 w-4" />
-                          </span>
-                          <span className="text-xs font-extrabold leading-tight text-[#102B55]">{pill.label}</span>
-                        </button>
+                          aria-label={`Go to slide ${idx + 1}`}
+                          onClick={() => setActiveSlideIndex(idx)}
+                          className={`h-2.5 rounded-full transition-all ${active ? 'w-7 bg-[#FF8A00]' : 'w-2.5 bg-white/75 hover:bg-white'}`}
+                        />
                       );
                     })}
                   </div>
-                </div>
-              </div>
+                </>
+              )}
             </div>
 
             {/* Curved Green & Orange Bottom Wave Accent */}
-            <svg viewBox="0 0 1440 70" className="pointer-events-none absolute bottom-0 left-0 w-full" preserveAspectRatio="none" aria-hidden="true">
-              <path d="M0,24 C280,68 580,0 920,38 C1180,66 1340,20 1440,30 L1440,70 L0,70 Z" fill="#21B34B" fillOpacity="0.22" />
-              <path d="M0,44 C360,12 720,66 1120,26 C1290,10 1390,34 1440,42 L1440,70 L0,70 Z" fill="#FF8A00" fillOpacity="0.25" />
+            <svg viewBox="0 0 1440 70" className="pointer-events-none absolute bottom-0 left-0 z-10 w-full" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,24 C280,68 580,0 920,38 C1180,66 1340,20 1440,30 L1440,70 L0,70 Z" fill="#21B34B" fillOpacity="0.28" />
+              <path d="M0,44 C360,12 720,66 1120,26 C1290,10 1390,34 1440,42 L1440,70 L0,70 Z" fill="#FF8A00" fillOpacity="0.30" />
             </svg>
           </section>
 
