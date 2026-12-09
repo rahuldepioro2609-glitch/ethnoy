@@ -3452,104 +3452,95 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       'community-outreach': {
         titleMain: 'Community Outreach',
         titleHighlight: 'Program',
-        taglineParts: ['Grassroots Awareness', 'Cleanliness Drives', 'Civic Empowerment', 'Collective Action'],
+        taglineParts: ['Reaching People', 'Serving Communities', 'Creating Lasting Change'],
         ribbonIcon: Users,
-        leftMissionTitle: 'Our Outreach Mission',
+        leftMissionTitle: 'Our Mission',
         leftMissionText:
-          'True social transformation begins with aware, active citizens. Our volunteers work directly with villages, schools, and local bodies to drive education, sanitation, environment, and rights awareness.',
+          'To reach out to every section of society, identify real needs, and provide on-ground support for education, health, hygiene, livelihood and overall community development.',
         aboutBarTitle: 'About Community Outreach',
         aboutBarText:
-          'Mobilizing local citizens, youth clubs, and institutions for sustainable village cleanliness, green drives, and public welfare access.',
+          'A people-centric initiative to take education, health, hygiene, social support and essential services directly to communities, especially in rural and underserved areas.',
         visualGradient: 'from-[#087A35] via-[#16A34A] to-[#0B2545]',
         visualRing: 'ring-emerald-100',
         visualPrimaryIcon: Users,
         visualBadgeIcon: Sprout,
-        visualTitle: 'Participatory Grassroots Action',
-        visualSub: 'Villages, Schools & Youth Clubs',
-        initiativesPill: 'Our Key Outreach Initiatives',
+        visualTitle: 'On-Ground Community Care',
+        visualSub: 'Education, Health, Hygiene & Livelihood',
+        initiativesPill: 'Our Community Outreach Initiatives',
         initiatives: [
           {
-            title: 'Swachhata & Sanitation Drives',
-            desc: 'Community cleanliness campaigns, waste segregation awareness and hygiene workshops.',
-            badge: 'Ongoing',
+            title: 'Health Outreach',
+            desc: 'Free health check-ups, awareness and preventive care medical camps.',
+            icon: Stethoscope,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#0284C7]',
+          },
+          {
+            title: 'Education Outreach',
+            desc: 'Learning support, career guidance and educational resources.',
+            icon: BookOpen,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-orange-50',
+            iconCls: 'text-[#EA580C]',
+          },
+          {
+            title: 'Menstrual Hygiene Outreach',
+            desc: 'Sanitary pad distribution and menstrual health awareness.',
+            icon: Sparkles,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-pink-50',
+            iconCls: 'text-pink-600',
+          },
+          {
+            title: 'Environment Outreach',
+            desc: 'Tree plantation, cleanliness drives and sustainable living.',
             icon: Sprout,
             cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
             iconBgCls: 'bg-emerald-50',
             iconCls: 'text-[#087A35]',
           },
           {
-            title: 'Tree Plantation & Green Villages',
-            desc: 'Mass plantation drives and environmental stewardship with schools and youth clubs.',
-            badge: 'Active',
-            icon: Leaf,
-            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
-            iconBgCls: 'bg-lime-50',
-            iconCls: 'text-[#16A34A]',
-          },
-          {
-            title: 'Education & Enrolment Drives',
-            desc: 'Door-to-door awareness to bring out-of-school children back into classrooms.',
-            badge: 'Regular Drives',
-            icon: BookOpen,
-            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
-            iconBgCls: 'bg-amber-50',
-            iconCls: 'text-[#D97706]',
-          },
-          {
-            title: 'Welfare Scheme Facilitation',
-            desc: 'Helpdesks guiding rural families on government entitlements, banking and documentation.',
-            badge: 'Helpdesk',
-            icon: FileText,
+            title: 'Women Empowerment',
+            desc: 'Skill training, livelihood support and self-reliance programs.',
+            icon: Users,
             cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
             iconBgCls: 'bg-purple-50',
             iconCls: 'text-purple-700',
           },
           {
-            title: 'Youth & Volunteer Leadership',
-            desc: 'Mobilizing college youth and local citizens to lead grassroots social initiatives.',
-            badge: 'Community Care',
-            icon: Users,
+            title: 'Elderly & Community Support',
+            desc: 'Care, support and assistance for the elderly and vulnerable groups.',
+            icon: HeartHandshake,
             cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/85 to-white hover:border-blue-400',
             iconBgCls: 'bg-blue-50',
             iconCls: 'text-[#1D4ED8]',
           },
         ],
-        rightCardTitle: 'Benefits & Impact',
-        rightCardHeaderCls: 'from-[#065F2A] via-[#087A35] to-[#0B2545]',
+        rightCardTitle: 'Impact & Benefits',
+        rightCardHeaderCls: 'from-[#581C87] via-[#7E22CE] to-[#4C1D95]',
         rightCardItems: [
-          'Stronger, self-aware local communities.',
-          'Cleaner, greener and healthier neighbourhoods.',
-          'Higher access to public welfare schemes.',
-          'Increased school enrolment in rural areas.',
-          'Active youth participation in nation-building.',
-          'Long-term participatory grassroots impact.',
+          'Brings essential services to people’s doorstep.',
+          'Improves health, hygiene and awareness.',
+          'Supports education and skill development.',
+          'Empowers women and young people.',
+          'Cares for the elderly and underprivileged.',
+          'Builds cleaner, greener and stronger communities.',
         ],
         inactiveCtas: [
           {
-            label: 'Join Community Outreach',
-            icon: UserPlus,
-            btnCls: 'from-[#0369A1] via-[#0284C7] to-[#1D4ED8] border-sky-300',
-          },
-          {
-            label: 'Host a Village Drive',
-            icon: Megaphone,
-            btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300',
-          },
-          {
-            label: 'Partner as Institution',
-            icon: HeartHandshake,
-            btnCls: 'from-[#581C87] via-[#7E22CE] to-[#9333EA] border-purple-300',
+            label: 'Join / Register for Community Outreach',
+            icon: Users,
+            btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-[#FACC15] px-8 py-3',
           },
         ],
-        bottomLeftTitle: 'Who Can Participate?',
+        bottomLeftTitle: 'Get Involved',
         bottomLeftItems: [
-          { label: 'College Youth', icon: GraduationCap, iconCls: 'text-[#1D4ED8]' },
-          { label: 'Local Citizens', icon: Users, iconCls: 'text-[#087A35]' },
-          { label: 'Educators', icon: BookOpen, iconCls: 'text-[#D97706]' },
-          { label: 'Women SHGs', icon: Sparkles, iconCls: 'text-pink-600' },
-          { label: 'Partner Institutions', icon: Building2, iconCls: 'text-purple-700' },
+          { label: 'Be a Volunteer', icon: Users, iconCls: 'text-purple-700' },
+          { label: 'Partner with Us', icon: HeartHandshake, iconCls: 'text-[#EA580C]' },
+          { label: 'Support a Community', icon: Heart, iconCls: 'text-rose-600' },
+          { label: 'Register Outreach Event', icon: Megaphone, iconCls: 'text-[#1D4ED8]' },
         ],
-        goalText: 'To unite citizens, youth and communities for sustainable, grassroots social change.',
       },
       'emergency-relief': {
         titleMain: 'Emergency Relief',
@@ -3781,8 +3772,12 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
                 </div>
 
-                {/* 5 Key Initiative Cards */}
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                {/* Key Initiative Cards (5 or 6 cards) */}
+                <div
+                  className={`grid gap-3 sm:grid-cols-2 ${
+                    cfg.initiatives.length >= 6 ? 'lg:grid-cols-3 xl:grid-cols-6' : 'xl:grid-cols-5'
+                  }`}
+                >
                   {cfg.initiatives.map((init) => {
                     const IIcon = init.icon;
                     return (
@@ -3810,8 +3805,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   })}
                 </div>
 
-                {/* 3 Colorful Action Buttons — Intentionally Inactive (not wired yet) */}
-                <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                {/* Action Buttons — Intentionally Inactive (not wired yet) */}
+                <div
+                  className={
+                    cfg.inactiveCtas.length === 1
+                      ? 'mt-5 flex justify-center'
+                      : 'mt-5 grid gap-3 sm:grid-cols-3'
+                  }
+                >
                   {cfg.inactiveCtas.map((cta) => {
                     const CIcon = cta.icon;
                     return (
@@ -3820,7 +3821,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                         type="button"
                         aria-disabled="true"
                         title="Button will be activated soon"
-                        className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-4 py-2.5 text-xs font-black leading-tight text-white shadow-md opacity-95 ${cta.btnCls}`}
+                        className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-2.5 text-xs font-black leading-tight text-white shadow-md opacity-95 sm:text-sm ${cta.btnCls}`}
                       >
                         <CIcon className="h-4 w-4 shrink-0 text-white/95" />
                         <span>{cta.label}</span>
