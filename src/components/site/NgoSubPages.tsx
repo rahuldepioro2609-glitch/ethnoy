@@ -75,6 +75,10 @@ export type NgoPageId =
   | 'social-welfare'
   | 'rural-development'
   | 'skill-development'
+  | 'health-camps'
+  | 'food-support'
+  | 'community-outreach'
+  | 'emergency-relief'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -3170,6 +3174,751 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               dignity and growth.
             </span>
           </div>
+
+          {/* Bottom Tricolor Accent Wave */}
+          <div
+            aria-hidden="true"
+            className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // DEDICATED PROGRAM PAGES (Health Campus, Food Support Mission, Community Outreach, Emergency Relief)
+  // NOTE: Action CTA buttons are intentionally inactive until final backend/form links are connected.
+  // =========================================================================
+  if (
+    page === 'health-camps' ||
+    page === 'food-support' ||
+    page === 'community-outreach' ||
+    page === 'emergency-relief'
+  ) {
+    type DedicatedProgramId = 'health-camps' | 'food-support' | 'community-outreach' | 'emergency-relief';
+    interface DedicatedProgramConfig {
+      titleMain: string;
+      titleHighlight: string;
+      taglineParts: string[];
+      ribbonIcon: React.ComponentType<{ className?: string }>;
+      leftMissionTitle: string;
+      leftMissionText: string;
+      aboutBarTitle: string;
+      aboutBarText: string;
+      visualGradient: string;
+      visualRing: string;
+      visualPrimaryIcon: React.ComponentType<{ className?: string }>;
+      visualBadgeIcon: React.ComponentType<{ className?: string }>;
+      visualTitle: string;
+      visualSub: string;
+      initiativesPill: string;
+      initiatives: Array<{
+        title: string;
+        desc: string;
+        badge?: string;
+        icon: React.ComponentType<{ className?: string }>;
+        cardCls: string;
+        iconBgCls: string;
+        iconCls: string;
+      }>;
+      rightCardTitle: string;
+      rightCardHeaderCls: string;
+      rightCardItems: string[];
+      inactiveCtas: Array<{
+        label: string;
+        icon: React.ComponentType<{ className?: string }>;
+        btnCls: string;
+      }>;
+      bottomLeftTitle: string;
+      bottomLeftItems: Array<{
+        label: string;
+        icon: React.ComponentType<{ className?: string }>;
+        iconCls: string;
+      }>;
+      bottomRightTitle?: string;
+      bottomRightItems?: Array<{
+        label: string;
+        icon: React.ComponentType<{ className?: string }>;
+        iconCls: string;
+      }>;
+      goalText?: string;
+    }
+
+    const programConfigs: Record<DedicatedProgramId, DedicatedProgramConfig> = {
+      'health-camps': {
+        titleMain: 'Health',
+        titleHighlight: 'Campus',
+        taglineParts: ['Health for All', 'Preventive Care', 'Community Wellness', 'Inclusive Healthcare'],
+        ribbonIcon: HeartHandshake,
+        leftMissionTitle: 'Our Health Mission',
+        leftMissionText:
+          'To promote accessible, affordable and preventive healthcare, support women’s health and hygiene, and create a healthier, stronger and empowered community.',
+        aboutBarTitle: 'About Health Campus',
+        aboutBarText:
+          'A community health initiative to provide medical support, health awareness, organ donation, and menstrual hygiene for a healthier and stronger society.',
+        visualGradient: 'from-[#0B2545] via-[#1D4ED8] to-[#087A35]',
+        visualRing: 'ring-sky-100',
+        visualPrimaryIcon: Stethoscope,
+        visualBadgeIcon: Heart,
+        visualTitle: 'Health Campus Care',
+        visualSub: 'Medical Camps, Organ Donation & Hygiene',
+        initiativesPill: 'Our Key Health Initiatives',
+        initiatives: [
+          {
+            title: 'Medical Camp',
+            desc: 'Free / Low-Cost Health Check-up, Diagnosis & Consultation',
+            badge: 'Ongoing',
+            icon: Stethoscope,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#0284C7]',
+          },
+          {
+            title: 'Organ & Body Part Donation',
+            desc: 'Pledge to Donate Organs / Tissues and Save Lives',
+            badge: 'Registration Open',
+            icon: HeartHandshake,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-orange-50',
+            iconCls: 'text-[#EA580C]',
+          },
+          {
+            title: 'Sanitary Pad Distribution',
+            desc: 'Menstrual Hygiene Support for School Girls, College Students and Women',
+            badge: 'Drive Ongoing',
+            icon: Sparkles,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-pink-50',
+            iconCls: 'text-pink-600',
+          },
+          {
+            title: 'Health Awareness',
+            desc: 'Awareness on Nutrition, Hygiene, Mental Health and Lifestyle',
+            badge: 'Regular Programs',
+            icon: Users,
+            cardCls: 'border-indigo-200 bg-gradient-to-b from-indigo-50/85 to-white hover:border-indigo-400',
+            iconBgCls: 'bg-indigo-50',
+            iconCls: 'text-[#1E3A8A]',
+          },
+          {
+            title: 'Preventive Healthcare',
+            desc: 'Vaccination, Screening, Early Detection and Health Guidance',
+            badge: 'Community Care',
+            icon: ShieldCheck,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-50',
+            iconCls: 'text-[#087A35]',
+          },
+        ],
+        rightCardTitle: 'Why Join Health Campus?',
+        rightCardHeaderCls: 'from-[#9D174D] via-[#BE185D] to-[#831843]',
+        rightCardItems: [
+          'Free and accessible health services.',
+          'Opportunity to register as an organ donor.',
+          'Menstrual hygiene support through sanitary pad distribution.',
+          'Health check-ups and early disease detection.',
+          'Awareness and training for a healthier lifestyle.',
+          'Serve the community and help save lives.',
+        ],
+        inactiveCtas: [
+          {
+            label: 'Register for Medical Camp',
+            icon: Stethoscope,
+            btnCls: 'from-[#0369A1] via-[#0284C7] to-[#1D4ED8] border-sky-300',
+          },
+          {
+            label: 'Register as an Organ Donor',
+            icon: HeartHandshake,
+            btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-amber-300',
+          },
+          {
+            label: 'Support Sanitary Pad Distribution',
+            icon: Sparkles,
+            btnCls: 'from-[#9D174D] via-[#DB2777] to-[#7E22CE] border-pink-300',
+          },
+        ],
+        bottomLeftTitle: 'Health Services Include',
+        bottomLeftItems: [
+          { label: 'General Check-up', icon: Stethoscope, iconCls: 'text-[#1D4ED8]' },
+          { label: 'Dental Care', icon: ShieldCheck, iconCls: 'text-[#0369A1]' },
+          { label: 'Eye Check-up', icon: Eye, iconCls: 'text-[#1D4ED8]' },
+          { label: 'Women’s Health', icon: Heart, iconCls: 'text-pink-600' },
+          { label: 'Basic Lab Tests', icon: Activity, iconCls: 'text-[#0284C7]' },
+          { label: 'Medicine Support', icon: Droplets, iconCls: 'text-rose-600' },
+        ],
+        bottomRightTitle: 'Be a Part of Our Health Movement',
+        bottomRightItems: [
+          { label: 'Get Checked Regularly', icon: Heart, iconCls: 'text-[#EA580C]' },
+          { label: 'Give the Gift of Life (Organ Donation)', icon: HeartHandshake, iconCls: 'text-rose-600' },
+          { label: 'Support Menstrual Hygiene', icon: Sparkles, iconCls: 'text-pink-600' },
+          { label: 'Build a Healthier Community', icon: Users, iconCls: 'text-[#1D4ED8]' },
+        ],
+      },
+      'food-support': {
+        titleMain: 'Food Support',
+        titleHighlight: 'Mission',
+        taglineParts: ['Nutritious Food', 'Zero Hunger', 'Support the Needy', 'Healthy & Inclusive Society'],
+        ribbonIcon: Utensils,
+        leftMissionTitle: 'Our Food Mission',
+        leftMissionText:
+          'To fight hunger, reduce malnutrition and ensure nutritious food for underprivileged individuals and vulnerable communities across rural and urban areas.',
+        aboutBarTitle: 'About Food Support Mission',
+        aboutBarText:
+          'To ensure that no one in our society sleeps hungry by providing nutritious food to the underprivileged and needy.',
+        visualGradient: 'from-[#EA580C] via-[#F59E0B] to-[#087A35]',
+        visualRing: 'ring-amber-100',
+        visualPrimaryIcon: Utensils,
+        visualBadgeIcon: Heart,
+        visualTitle: 'Zero Hunger Community',
+        visualSub: 'Nutritious Meals & Food Bank Drives',
+        initiativesPill: 'Our Key Initiatives',
+        initiatives: [
+          {
+            title: 'Meal Distribution',
+            desc: 'Nutritious meals for the poor, homeless and daily wage workers.',
+            icon: Utensils,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-orange-50',
+            iconCls: 'text-[#EA580C]',
+          },
+          {
+            title: 'Child Nutrition Support',
+            desc: 'Healthy meals for school children and malnourished children.',
+            icon: Users,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#1D4ED8]',
+          },
+          {
+            title: 'Elderly Food Care',
+            desc: 'Food support for senior citizens living alone or in need.',
+            icon: Heart,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-pink-50',
+            iconCls: 'text-rose-600',
+          },
+          {
+            title: 'Emergency Food Relief',
+            desc: 'Immediate food assistance during natural disasters and crises.',
+            icon: ShieldCheck,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-50',
+            iconCls: 'text-[#087A35]',
+          },
+          {
+            title: 'Community Food Bank',
+            desc: 'A local food bank to collect, store and distribute food to needy families.',
+            icon: Building2,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-purple-50',
+            iconCls: 'text-purple-700',
+          },
+        ],
+        rightCardTitle: 'Benefits & Impact',
+        rightCardHeaderCls: 'from-[#581C87] via-[#7E22CE] to-[#4C1D95]',
+        rightCardItems: [
+          'Provides nutritious and safe food to the needy.',
+          'Reduces hunger and malnutrition.',
+          'Supports children’s education and better health.',
+          'Cares for the elderly and vulnerable.',
+          'Builds a compassionate and hunger-free society.',
+        ],
+        inactiveCtas: [
+          {
+            label: 'Apply for Food Support',
+            icon: Utensils,
+            btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-amber-300',
+          },
+          {
+            label: 'Register as a Food Beneficiary',
+            icon: Users,
+            btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300',
+          },
+          {
+            label: 'Support / Donate for Food Program',
+            icon: HeartHandshake,
+            btnCls: 'from-[#581C87] via-[#7E22CE] to-[#9333EA] border-purple-300',
+          },
+        ],
+        bottomLeftTitle: 'How You Can Participate',
+        bottomLeftItems: [
+          { label: 'Donate Food', icon: Heart, iconCls: 'text-[#087A35]' },
+          { label: 'Donate Funds', icon: Wallet, iconCls: 'text-[#EA580C]' },
+          { label: 'Sponsor a Meal', icon: Utensils, iconCls: 'text-[#D97706]' },
+          { label: 'Partner with Us', icon: HeartHandshake, iconCls: 'text-[#16A34A]' },
+          { label: 'Volunteer Your Time', icon: Users, iconCls: 'text-[#087A35]' },
+        ],
+      },
+      'community-outreach': {
+        titleMain: 'Community Outreach',
+        titleHighlight: 'Program',
+        taglineParts: ['Grassroots Awareness', 'Cleanliness Drives', 'Civic Empowerment', 'Collective Action'],
+        ribbonIcon: Users,
+        leftMissionTitle: 'Our Outreach Mission',
+        leftMissionText:
+          'True social transformation begins with aware, active citizens. Our volunteers work directly with villages, schools, and local bodies to drive education, sanitation, environment, and rights awareness.',
+        aboutBarTitle: 'About Community Outreach',
+        aboutBarText:
+          'Mobilizing local citizens, youth clubs, and institutions for sustainable village cleanliness, green drives, and public welfare access.',
+        visualGradient: 'from-[#087A35] via-[#16A34A] to-[#0B2545]',
+        visualRing: 'ring-emerald-100',
+        visualPrimaryIcon: Users,
+        visualBadgeIcon: Sprout,
+        visualTitle: 'Participatory Grassroots Action',
+        visualSub: 'Villages, Schools & Youth Clubs',
+        initiativesPill: 'Our Key Outreach Initiatives',
+        initiatives: [
+          {
+            title: 'Swachhata & Sanitation Drives',
+            desc: 'Community cleanliness campaigns, waste segregation awareness and hygiene workshops.',
+            badge: 'Ongoing',
+            icon: Sprout,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-50',
+            iconCls: 'text-[#087A35]',
+          },
+          {
+            title: 'Tree Plantation & Green Villages',
+            desc: 'Mass plantation drives and environmental stewardship with schools and youth clubs.',
+            badge: 'Active',
+            icon: Leaf,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-lime-50',
+            iconCls: 'text-[#16A34A]',
+          },
+          {
+            title: 'Education & Enrolment Drives',
+            desc: 'Door-to-door awareness to bring out-of-school children back into classrooms.',
+            badge: 'Regular Drives',
+            icon: BookOpen,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-amber-50',
+            iconCls: 'text-[#D97706]',
+          },
+          {
+            title: 'Welfare Scheme Facilitation',
+            desc: 'Helpdesks guiding rural families on government entitlements, banking and documentation.',
+            badge: 'Helpdesk',
+            icon: FileText,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-purple-50',
+            iconCls: 'text-purple-700',
+          },
+          {
+            title: 'Youth & Volunteer Leadership',
+            desc: 'Mobilizing college youth and local citizens to lead grassroots social initiatives.',
+            badge: 'Community Care',
+            icon: Users,
+            cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/85 to-white hover:border-blue-400',
+            iconBgCls: 'bg-blue-50',
+            iconCls: 'text-[#1D4ED8]',
+          },
+        ],
+        rightCardTitle: 'Benefits & Impact',
+        rightCardHeaderCls: 'from-[#065F2A] via-[#087A35] to-[#0B2545]',
+        rightCardItems: [
+          'Stronger, self-aware local communities.',
+          'Cleaner, greener and healthier neighbourhoods.',
+          'Higher access to public welfare schemes.',
+          'Increased school enrolment in rural areas.',
+          'Active youth participation in nation-building.',
+          'Long-term participatory grassroots impact.',
+        ],
+        inactiveCtas: [
+          {
+            label: 'Join Community Outreach',
+            icon: UserPlus,
+            btnCls: 'from-[#0369A1] via-[#0284C7] to-[#1D4ED8] border-sky-300',
+          },
+          {
+            label: 'Host a Village Drive',
+            icon: Megaphone,
+            btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300',
+          },
+          {
+            label: 'Partner as Institution',
+            icon: HeartHandshake,
+            btnCls: 'from-[#581C87] via-[#7E22CE] to-[#9333EA] border-purple-300',
+          },
+        ],
+        bottomLeftTitle: 'Who Can Participate?',
+        bottomLeftItems: [
+          { label: 'College Youth', icon: GraduationCap, iconCls: 'text-[#1D4ED8]' },
+          { label: 'Local Citizens', icon: Users, iconCls: 'text-[#087A35]' },
+          { label: 'Educators', icon: BookOpen, iconCls: 'text-[#D97706]' },
+          { label: 'Women SHGs', icon: Sparkles, iconCls: 'text-pink-600' },
+          { label: 'Partner Institutions', icon: Building2, iconCls: 'text-purple-700' },
+        ],
+        goalText: 'To unite citizens, youth and communities for sustainable, grassroots social change.',
+      },
+      'emergency-relief': {
+        titleMain: 'Emergency Relief',
+        titleHighlight: 'Program',
+        taglineParts: ['Rapid Disaster Response', 'Medical Aid', 'Shelter & Ration', 'Compassionate Relief'],
+        ribbonIcon: ShieldCheck,
+        leftMissionTitle: 'Our Relief Mission',
+        leftMissionText:
+          'During floods, heatwaves, winter cold snaps, medical crises, or sudden calamities, Grow India deploys rapid-response volunteer teams with food, clean water, shelter essentials, and medical aid.',
+        aboutBarTitle: 'About Emergency Relief',
+        aboutBarText:
+          'Immediate grassroots mobilization delivering food, clean water, first aid, and temporary shelter to disaster-affected families.',
+        visualGradient: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C]',
+        visualRing: 'ring-red-100',
+        visualPrimaryIcon: ShieldCheck,
+        visualBadgeIcon: Ambulance,
+        visualTitle: 'Rapid Crisis Response',
+        visualSub: 'Food, Medical Aid & Shelter Essentials',
+        initiativesPill: 'Our Key Relief Operations',
+        initiatives: [
+          {
+            title: 'Rapid Relief & Ration Dispatch',
+            desc: 'Immediate dry ration, ready-to-eat food and clean drinking water in affected zones.',
+            badge: 'Rapid Response',
+            icon: Ambulance,
+            cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/85 to-white hover:border-rose-400',
+            iconBgCls: 'bg-rose-50',
+            iconCls: 'text-rose-600',
+          },
+          {
+            title: 'Emergency Medical & First Aid',
+            desc: 'First-aid kits, essential medicines and emergency ambulance/hospital coordination.',
+            badge: 'Active',
+            icon: Stethoscope,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#1D4ED8]',
+          },
+          {
+            title: 'Winter Blanket & Shelter Aid',
+            desc: 'Blankets, tarpaulins, warm clothing and temporary shelter kits for exposed families.',
+            badge: 'Seasonal Drive',
+            icon: Home,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-amber-50',
+            iconCls: 'text-[#EA580C]',
+          },
+          {
+            title: 'Flood & Disaster Assistance',
+            desc: 'Coordinated evacuation support, hygiene kits and post-disaster cleanup drives.',
+            badge: '24x7 Desk',
+            icon: ShieldCheck,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-50',
+            iconCls: 'text-[#087A35]',
+          },
+          {
+            title: 'Family Crisis & Rehab Aid',
+            desc: 'Short-term livelihood and education continuity support for calamity-hit households.',
+            badge: 'Community Care',
+            icon: HeartHandshake,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-purple-50',
+            iconCls: 'text-purple-700',
+          },
+        ],
+        rightCardTitle: 'Impact & Assurance',
+        rightCardHeaderCls: 'from-[#991B1B] via-[#DC2626] to-[#B45309]',
+        rightCardItems: [
+          'Fast grassroots mobilization within hours.',
+          'Direct delivery to the most affected families.',
+          'Essential food, water, medicine and shelter.',
+          'Zero-overhead volunteer-driven response.',
+          'Coordination with local administration.',
+          'Post-crisis rehabilitation and care.',
+        ],
+        inactiveCtas: [
+          {
+            label: 'Request Emergency Relief',
+            icon: Ambulance,
+            btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-amber-300',
+          },
+          {
+            label: 'Join Rapid Response Team',
+            icon: ShieldCheck,
+            btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300',
+          },
+          {
+            label: 'Contribute Relief Kit',
+            icon: HeartHandshake,
+            btnCls: 'from-[#581C87] via-[#7E22CE] to-[#9333EA] border-purple-300',
+          },
+        ],
+        bottomLeftTitle: 'Essential Relief Kits Include',
+        bottomLeftItems: [
+          { label: 'Emergency Ration', icon: Utensils, iconCls: 'text-[#EA580C]' },
+          { label: 'Clean Water', icon: Droplets, iconCls: 'text-[#0284C7]' },
+          { label: 'First Aid & Meds', icon: Stethoscope, iconCls: 'text-rose-600' },
+          { label: 'Blankets & Shelter', icon: Home, iconCls: 'text-purple-700' },
+          { label: 'Hygiene Kits', icon: ShieldCheck, iconCls: 'text-[#087A35]' },
+        ],
+        goalText: 'To stand beside every vulnerable family with timely, compassionate relief in moments of crisis.',
+      },
+    };
+
+    const cfg = programConfigs[page];
+    const RibbonIcon = cfg.ribbonIcon;
+    const VisualPrimaryIcon = cfg.visualPrimaryIcon;
+    const VisualBadgeIcon = cfg.visualBadgeIcon;
+
+    const programTabs: Array<{ id: NgoPageId; label: string }> = [
+      { id: 'scholarship', label: 'Scholarship Program' },
+      { id: 'skill-development', label: 'Skill Development' },
+      { id: 'health-camps', label: 'Health Campus' },
+      { id: 'food-support', label: 'Food Support' },
+      { id: 'community-outreach', label: 'Community Outreach' },
+      { id: 'emergency-relief', label: 'Emergency Relief' },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-start lg:items-center">
+              <div className="inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-6 py-2.5 text-lg font-black tracking-tight text-white shadow-md sm:px-8 sm:text-2xl">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white">
+                  <RibbonIcon className="h-5 w-5" />
+                </span>
+                <span>
+                  {cfg.titleMain} <span className="text-[#FACC15]">{cfg.titleHighlight}</span>
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-extrabold text-[#0B2545] sm:text-xs">
+                {cfg.taglineParts.map((part, idx) => (
+                  <React.Fragment key={part}>
+                    {idx > 0 && <span className="text-[#087A35]">|</span>}
+                    <span>{part}</span>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Program Switcher */}
+          <div className="relative z-10 mt-4 flex flex-wrap items-center gap-2">
+            {programTabs.map((pt) => {
+              const isCurrent = pt.id === page;
+              return (
+                <button
+                  key={pt.id}
+                  type="button"
+                  onClick={() => onNavigatePage(pt.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                    isCurrent
+                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-[#087A35]/40 hover:bg-emerald-50 hover:text-[#087A35]'
+                  }`}
+                >
+                  {pt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Main 12-Col Bento Grid */}
+          <div className="mt-6 grid gap-5 lg:grid-cols-12">
+            {/* Left Rail (3 cols): Visual Emblem + Mission Statement */}
+            <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
+              <div className="flex flex-col items-center justify-center rounded-3xl border border-emerald-100 bg-gradient-to-b from-slate-50 via-white to-emerald-50/50 p-5 text-center shadow-xs">
+                <div
+                  className={`relative grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br text-white shadow-lg ring-8 ${cfg.visualGradient} ${cfg.visualRing}`}
+                >
+                  <VisualPrimaryIcon className="h-9 w-9" />
+                  <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#0B2545] text-amber-300 shadow">
+                    <VisualBadgeIcon className="h-4 w-4" />
+                  </span>
+                </div>
+                <p className="mt-3 text-xs font-extrabold text-[#0B2545]">{cfg.visualTitle}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">{cfg.visualSub}</p>
+              </div>
+
+              <div className="flex-1 rounded-3xl border border-indigo-100 bg-gradient-to-b from-sky-50/80 via-white to-purple-50/50 p-5 shadow-xs">
+                <div className="inline-flex items-center gap-2 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                  <span>{cfg.leftMissionTitle}</span>
+                </div>
+                <p className="mt-3 text-sm font-medium leading-6 text-slate-700">{cfg.leftMissionText}</p>
+              </div>
+            </aside>
+
+            {/* Center Panel (6 cols): About Bar + 5 Initiatives + 3 Inactive Action Buttons */}
+            <div className="flex flex-col justify-between gap-4 lg:col-span-6">
+              <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs sm:p-5">
+                {/* About Bar */}
+                <div className="flex flex-col items-start gap-3 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/70 to-emerald-50/50 p-3 sm:flex-row sm:items-center">
+                  <div className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <RibbonIcon className="h-4 w-4 text-amber-300" />
+                    <span>{cfg.aboutBarTitle}</span>
+                  </div>
+                  <p className="text-xs font-bold leading-5 text-[#0B2545]">{cfg.aboutBarText}</p>
+                </div>
+
+                {/* Key Initiatives Divider */}
+                <div className="my-4 flex items-center justify-center gap-3">
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent to-[#087A35]/40 sm:block" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-5 py-1.5 text-xs font-black tracking-wide text-white shadow-sm sm:text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+                    <span>{cfg.initiativesPill}</span>
+                  </span>
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
+                </div>
+
+                {/* 5 Key Initiative Cards */}
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+                  {cfg.initiatives.map((init) => {
+                    const IIcon = init.icon;
+                    return (
+                      <article
+                        key={init.title}
+                        className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${init.cardCls}`}
+                      >
+                        <div className="flex flex-col items-center">
+                          <span
+                            className={`grid h-11 w-11 place-items-center rounded-xl shadow-2xs ${init.iconBgCls} ${init.iconCls}`}
+                          >
+                            <IIcon className="h-6 w-6" />
+                          </span>
+                          <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{init.title}</h3>
+                          <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{init.desc}</p>
+                        </div>
+                        {init.badge && (
+                          <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                            <span>{init.badge}</span>
+                          </span>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+
+                {/* 3 Colorful Action Buttons — Intentionally Inactive (not wired yet) */}
+                <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                  {cfg.inactiveCtas.map((cta) => {
+                    const CIcon = cta.icon;
+                    return (
+                      <button
+                        key={cta.label}
+                        type="button"
+                        aria-disabled="true"
+                        title="Button will be activated soon"
+                        className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-4 py-2.5 text-xs font-black leading-tight text-white shadow-md opacity-95 ${cta.btnCls}`}
+                      >
+                        <CIcon className="h-4 w-4 shrink-0 text-white/95" />
+                        <span>{cta.label}</span>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Rail (3 cols): Why Join / Benefits & Impact */}
+            <aside className="flex flex-col rounded-3xl border border-purple-200 bg-gradient-to-b from-purple-50/75 via-white to-pink-50/40 p-5 shadow-xs lg:col-span-3">
+              <div
+                className={`flex items-center gap-2.5 rounded-2xl bg-gradient-to-r px-4 py-3 text-white shadow-sm ${cfg.rightCardHeaderCls}`}
+              >
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/20 text-white shadow">
+                  <Award className="h-5 w-5" />
+                </span>
+                <p className="text-sm font-black leading-snug">{cfg.rightCardTitle}</p>
+              </div>
+
+              <ul className="mt-4 flex flex-1 flex-col justify-between gap-2.5">
+                {cfg.rightCardItems.map((item) => (
+                  <li key={item} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-700">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          </div>
+
+          {/* Bottom Strip: Services / Participation / Movement */}
+          <div
+            className={`mt-5 grid gap-5 ${cfg.bottomRightItems ? 'lg:grid-cols-12' : 'lg:grid-cols-1'}`}
+          >
+            <div
+              className={`rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs ${
+                cfg.bottomRightItems ? 'lg:col-span-6' : ''
+              }`}
+            >
+              <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                <RibbonIcon className="h-4 w-4 text-amber-300" />
+                <span>{cfg.bottomLeftTitle}</span>
+              </div>
+              <div
+                className={`mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 ${
+                  cfg.bottomLeftItems.length >= 6 ? 'xl:grid-cols-6' : 'xl:grid-cols-5'
+                }`}
+              >
+                {cfg.bottomLeftItems.map((item) => {
+                  const BIcon = item.icon;
+                  return (
+                    <div
+                      key={item.label}
+                      className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-slate-50/70 p-2.5 text-center"
+                    >
+                      <BIcon className={`h-6 w-6 ${item.iconCls}`} />
+                      <span className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{item.label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {cfg.bottomRightTitle && cfg.bottomRightItems && (
+              <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs lg:col-span-6">
+                <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                  <Sparkles className="h-4 w-4 text-emerald-200" />
+                  <span>{cfg.bottomRightTitle}</span>
+                </div>
+                <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  {cfg.bottomRightItems.map((item) => {
+                    const RIcon = item.icon;
+                    return (
+                      <div
+                        key={item.label}
+                        className="flex flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-emerald-50/40 p-2.5 text-center"
+                      >
+                        <RIcon className={`h-6 w-6 ${item.iconCls}`} />
+                        <span className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{item.label}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {cfg.goalText && (
+            <div className="mt-5 flex items-center justify-center rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-6 py-3 text-center text-xs font-bold text-white shadow-md sm:text-sm">
+              <Target className="mr-2.5 h-5 w-5 shrink-0 text-[#FACC15]" />
+              <span>
+                <strong className="text-[#FDE047]">Our Goal:</strong> {cfg.goalText}
+              </span>
+            </div>
+          )}
 
           {/* Bottom Tricolor Accent Wave */}
           <div

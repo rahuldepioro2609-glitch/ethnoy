@@ -427,10 +427,10 @@ export const NgoSiteTemplate: React.FC<{
       subTabs: [
         { label: 'Scholarship Program', icon: GraduationCap, iconColor: 'text-[#1D4ED8]', page: 'scholarship' },
         { label: 'Skill Development', icon: Wrench, iconColor: 'text-[#1E40AF]', page: 'skill-development' },
-        { label: 'Health Camps', icon: Stethoscope, iconColor: 'text-[#DC2626]', page: 'projects' },
-        { label: 'Food Support', icon: Utensils, iconColor: 'text-[#EA580C]', page: 'projects' },
-        { label: 'Community Outreach', icon: Users, iconColor: 'text-[#1D4ED8]', page: 'projects' },
-        { label: 'Emergency Relief', icon: AlertTriangle, iconColor: 'text-[#DC2626]', page: 'projects' },
+        { label: 'Health Camps', icon: Stethoscope, iconColor: 'text-[#DC2626]', page: 'health-camps' },
+        { label: 'Food Support', icon: Utensils, iconColor: 'text-[#EA580C]', page: 'food-support' },
+        { label: 'Community Outreach', icon: Users, iconColor: 'text-[#1D4ED8]', page: 'community-outreach' },
+        { label: 'Emergency Relief', icon: AlertTriangle, iconColor: 'text-[#DC2626]', page: 'emergency-relief' },
       ],
     },
     {
@@ -1057,7 +1057,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && activePage === 'skill-development');
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (
