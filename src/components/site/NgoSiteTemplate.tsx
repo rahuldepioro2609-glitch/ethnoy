@@ -489,31 +489,20 @@ export const NgoSiteTemplate: React.FC<{
     : data.media.banner
       ? mediaUrl(data.media.banner)
       : '/assets/hero-education.jpg';
-  const heroSlides = (() => {
-    const uploaded = [
-      hero?.imageId ? mediaUrl(hero.imageId) : null,
-      data.media.banner ? mediaUrl(data.media.banner) : null,
-    ].filter((src): src is string => Boolean(src));
-    const defaults = [
-      '/assets/hero-education.jpg',
-      '/assets/hero-scholarship.jpg',
-      '/assets/hero-skill.jpg',
-      '/assets/hero-women.jpg',
-      '/assets/hero-health.jpg',
-      '/assets/hero-environment.jpg',
-    ];
-    const unique: string[] = [];
-    for (const src of [...defaults, ...uploaded]) {
-      if (!unique.includes(src)) unique.push(src);
-    }
-    return unique;
-  })();
+  const heroSlides = [
+    '/assets/hero-education.jpg',
+    '/assets/hero-scholarship.jpg',
+    '/assets/hero-skill.jpg',
+    '/assets/hero-women.jpg',
+    '/assets/hero-health.jpg',
+    '/assets/hero-environment.jpg',
+  ];
 
   useEffect(() => {
     if (sliderPaused || heroSlides.length <= 1) return;
     const timer = window.setInterval(() => {
       setActiveSlideIndex((i) => (i + 1) % heroSlides.length);
-    }, 4500);
+    }, 2000);
     return () => window.clearInterval(timer);
   }, [sliderPaused, heroSlides.length]);
   const impactMetrics = Array.isArray(cms?.impactMetrics) ? cms.impactMetrics.filter((m) => m.value?.trim() && m.label?.trim()) : [];
