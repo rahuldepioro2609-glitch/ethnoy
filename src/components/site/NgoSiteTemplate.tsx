@@ -439,9 +439,6 @@ export const NgoSiteTemplate: React.FC<{
       page: 'scholarship',
       subTabs: [
         { label: 'Apply for Scholarship', icon: ClipboardCheck, iconColor: 'text-[#087A35]', page: 'scholarship' },
-        { label: 'Scholarship Test', icon: ListChecks, iconColor: 'text-[#087A35]', page: 'scholarship' },
-        { label: 'Eligibility', icon: CheckCircle2, iconColor: 'text-[#087A35]', page: 'scholarship' },
-        { label: 'Exam Dates', icon: Calendar, iconColor: 'text-[#087A35]', page: 'notices' },
         { label: 'Admit Card', icon: CreditCard, iconColor: 'text-[#087A35]', href: admitCardHref, external: true },
         { label: 'Results', icon: BarChart3, iconColor: 'text-[#087A35]', href: checkResultHref, external: true },
       ],
@@ -451,7 +448,7 @@ export const NgoSiteTemplate: React.FC<{
       label: language === 'hi' ? 'जुड़ें' : 'Get Involved',
       page: 'volunteer',
       subTabs: [
-        { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', href: volunteerPortalHref },
+        { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'volunteer' },
         { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'contact' },
         { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
         { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'volunteer' },

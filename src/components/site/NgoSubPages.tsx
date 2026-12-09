@@ -4841,39 +4841,294 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // VOLUNTEER (Links directly to the SEPARATE Volunteer Portal)
   // =========================================================================
   if (page === 'volunteer') {
+    const workAreas: Array<{
+      title: string;
+      sub?: string;
+      imageUrl?: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconBgCls: string;
+      iconCls: string;
+    }> = [
+      { title: 'Education Support', imageUrl: '/assets/gallery-classroom.jpg', icon: BookOpen, cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/70 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Health & Medical Camps', imageUrl: '/assets/gallery-health.jpg', icon: Stethoscope, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/70 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-rose-600' },
+      { title: 'Disaster Relief', sub: '(Flood, Fire, Cyclone, Earthquake)', imageUrl: '/assets/emergency/flood-relief.jpg', icon: HeartHandshake, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/70 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#0284C7]' },
+      { title: 'Environment & Cleanliness', sub: '(Tree Plantation)', imageUrl: '/assets/gallery-plantation.jpg', icon: Sprout, cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/70 to-white', iconBgCls: 'bg-emerald-100', iconCls: 'text-[#087A35]' },
+      { title: 'Menstrual Hygiene', sub: '(Sanitary Pad Drive)', imageUrl: '/assets/gallery-women.jpg', icon: Heart, cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/70 to-white', iconBgCls: 'bg-pink-100', iconCls: 'text-pink-600' },
+      { title: 'Community Outreach & Awareness', imageUrl: '/assets/emergency/relief-team.jpg', icon: Users, cardCls: 'border-lime-200 bg-gradient-to-b from-lime-50/70 to-white', iconBgCls: 'bg-emerald-100', iconCls: 'text-[#087A35]' },
+      { title: 'Food Support & Nutrition', imageUrl: '/assets/emergency/food-water.jpg', icon: Utensils, cardCls: 'border-orange-200 bg-gradient-to-b from-orange-50/70 to-white', iconBgCls: 'bg-orange-100', iconCls: 'text-[#EA580C]' },
+      { title: 'Elderly Care & Support', imageUrl: '/assets/hero-health.jpg', icon: Users, cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/70 to-white', iconBgCls: 'bg-purple-100', iconCls: 'text-purple-700' },
+      { title: 'Skill Development & Digital Literacy', imageUrl: '/assets/gallery-skills.jpg', icon: GraduationCap, cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/70 to-white', iconBgCls: 'bg-blue-100', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Scout Program', sub: '(Youth Leadership)', imageUrl: '/assets/emergency/scout-program.jpg', icon: Award, cardCls: 'border-indigo-200 bg-gradient-to-b from-indigo-50/70 to-white', iconBgCls: 'bg-purple-100', iconCls: 'text-purple-700' },
+      { title: 'Rural Development & Livelihood', imageUrl: '/assets/emergency/livelihood-recovery.jpg', icon: Home, cardCls: 'border-teal-200 bg-gradient-to-b from-teal-50/70 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#0369A1]' },
+      { title: 'Blood & Organ Donation Awareness', icon: Heart, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/85 to-white', iconBgCls: 'bg-rose-600', iconCls: 'text-white' },
+    ];
+
+    const whoCanVolunteer = [
+      'Students (School / College)',
+      'Working Professionals',
+      'Homemakers',
+      'Retired Citizens',
+      'Any Citizen (18 years & above)',
+    ];
+
+    const registrationSteps: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      bgCls: string;
+    }> = [
+      { label: 'Register Online', icon: Globe, bgCls: 'bg-purple-600' },
+      { label: 'Fill the Volunteer Form', icon: FileText, bgCls: 'bg-orange-500' },
+      { label: 'Upload Documents (If Required)', icon: Upload, bgCls: 'bg-emerald-600' },
+      { label: 'Verification by Team', icon: ShieldCheck, bgCls: 'bg-blue-600' },
+      { label: 'Get Volunteer ID & Join Activities', icon: Award, bgCls: 'bg-rose-600' },
+    ];
+
+    const volunteerBenefits = [
+      'Official Volunteer ID Card',
+      'Participation Certificate',
+      'Work Experience & Skill Development',
+      'Priority in Foundation Programs (Training, Internship, Leadership)',
+      'Recognition & Award Opportunities',
+      'Network with Social Leaders & Experts',
+      'Chance to Lead Community Projects',
+      'Build a Strong Social Impact Profile (Useful for Higher Studies & Career)',
+    ];
+
+    const bottomPillars: Array<{ label: string; icon: React.ComponentType<{ className?: string }> }> = [
+      { label: 'Volunteer', icon: HeartHandshake },
+      { label: 'Serve', icon: Users },
+      { label: 'Learn', icon: BookOpen },
+      { label: 'Lead', icon: Award },
+      { label: 'Create Impact', icon: Sprout },
+    ];
+
     return (
-      <div className="space-y-5">
-        <PageHeroBanner
-          icon={<HeartHandshake className="h-7 w-7" />}
-          title="Volunteer"
-          highlight="With Us"
-          subtitle="Contribute your time, skills, and compassion to education drives, health camps, and rural outreach."
-          badgeText="Dedicated Volunteer Portal"
-        />
-        <div className="grid gap-4 md:grid-cols-3">
-          {[
-            { title: 'Teaching & Mentoring', desc: 'Guide underprivileged students in foundational literacy, math, science, and exam prep.' },
-            { title: 'Community Health & Camps', desc: 'Coordinate awareness drives, nutrition support, and local outreach camps.' },
-            { title: 'Digital & Event Operations', desc: 'Support field coordination, documentation, and social impact reporting.' },
-          ].map((c) => (
-            <div key={c.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-              <HeartHandshake className="h-6 w-6 text-[#15803D]" />
-              <h2 className="mt-2 text-base font-black text-[#1E1B4B]">{c.title}</h2>
-              <p className="mt-1 text-xs leading-5 text-slate-600">{c.desc}</p>
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row: Org Identity + Volunteer Registration Program Ribbon */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 xl:flex-row xl:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
             </div>
-          ))}
-        </div>
-        <FourStepStrip
-          title="Volunteer Onboarding (Separate from Student Login)"
-          steps={[
-            { num: '01', label: 'Open Volunteer Portal', icon: <UserPlus className="h-5 w-5" /> },
-            { num: '02', label: 'Add Skills & Availability', icon: <FileText className="h-5 w-5" /> },
-            { num: '03', label: 'Receive Project Assignments', icon: <Briefcase className="h-5 w-5" /> },
-            { num: '04', label: 'Earn Verified Certificates', icon: <Award className="h-5 w-5" /> },
-          ]}
-          ctaLabel="Open Volunteer Portal"
-          ctaHref={volunteerPortalHref}
-        />
+
+            <div className="flex flex-col items-start xl:items-center">
+              <div className="inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-5 py-2.5 text-base font-black tracking-tight text-white shadow-md sm:px-7 sm:text-xl">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-[#1D4ED8] shadow">
+                  <HeartHandshake className="h-5 w-5" />
+                </span>
+                <span className="leading-tight">
+                  Volunteer Registration <span className="text-[#FACC15]">Program</span>
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] font-extrabold text-[#0B2545] sm:text-xs">
+                <span>Serve Society</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Gain Experience</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Be a Changemaker</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Main 3-Column Layout: Left Hero+Intro | Center Work Areas+Eligibility+Process | Right Benefits+CTA */}
+          <div className="mt-6 grid gap-5 lg:grid-cols-12">
+            {/* Left Rail (3 cols): Volunteer Team Hero + Be a Grow India Volunteer */}
+            <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
+              <div className="overflow-hidden rounded-3xl border border-emerald-200 bg-gradient-to-b from-sky-50 via-white to-emerald-50/70 shadow-xs">
+                <div className="relative h-52 w-full overflow-hidden bg-slate-100">
+                  <img
+                    src="/assets/mission-students.png"
+                    alt="Grow India Volunteers"
+                    className="h-full w-full object-cover object-top"
+                    loading="lazy"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 h-1.5 bg-gradient-to-r from-[#FF8A00] via-white to-[#087A35]" />
+                </div>
+                <div className="p-4">
+                  <div className="inline-flex items-center rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-xs font-black text-white shadow-xs sm:text-sm">
+                    Be a Grow India Volunteer
+                  </div>
+                  <p className="mt-3 text-xs font-medium leading-6 text-slate-700 sm:text-sm">
+                    Join our nation-wide volunteer network to work for education, health, disaster relief, rural
+                    development and community welfare. Contribute your time, skills and passion to create a better and
+                    more inclusive society.
+                  </p>
+                </div>
+              </div>
+            </aside>
+
+            {/* Center Panel (6 cols): About Bar + 12 Work Areas + Who Can Volunteer & Registration Process */}
+            <div className="flex flex-col gap-4 lg:col-span-6">
+              <div className="rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs sm:p-5">
+                <div className="flex flex-col items-start gap-3 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/70 to-emerald-50/50 p-3 sm:flex-row sm:items-center">
+                  <div className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <Users className="h-4 w-4 text-amber-300" />
+                    <span>About the Volunteer Program</span>
+                  </div>
+                  <p className="text-xs font-bold leading-5 text-[#0B2545]">
+                    A structured volunteer platform that connects compassionate individuals with real social projects to
+                    serve communities and drive positive change across India.
+                  </p>
+                </div>
+
+                <div className="my-4 flex items-center justify-center gap-3">
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent to-[#087A35]/40 sm:block" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-5 py-1.5 text-xs font-black tracking-wide text-white shadow-sm sm:text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+                    <span>Volunteer Opportunities (Work Areas)</span>
+                  </span>
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
+                </div>
+
+                {/* 12 Work Area Cards */}
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4">
+                  {workAreas.map((area) => {
+                    const AIcon = area.icon;
+                    return (
+                      <article
+                        key={area.title}
+                        className={`flex flex-col items-center rounded-2xl border p-2 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${area.cardCls}`}
+                      >
+                        {area.imageUrl ? (
+                          <div className="relative h-16 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                            <img
+                              src={area.imageUrl}
+                              alt={area.title}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                            />
+                            <span
+                              className={`absolute -bottom-0.5 right-1 grid h-6 w-6 place-items-center rounded-lg border border-white shadow ${area.iconBgCls} ${area.iconCls}`}
+                            >
+                              <AIcon className="h-3.5 w-3.5" />
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="grid h-16 w-full place-items-center rounded-xl bg-gradient-to-br from-rose-50 to-red-100/70">
+                            <span className={`grid h-11 w-11 place-items-center rounded-full shadow-md ${area.iconBgCls} ${area.iconCls}`}>
+                              <AIcon className="h-6 w-6" />
+                            </span>
+                          </div>
+                        )}
+                        <h3 className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{area.title}</h3>
+                        {area.sub && (
+                          <p className="mt-0.5 text-[10px] font-semibold leading-3.5 text-slate-600">{area.sub}</p>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Bottom Split: Who Can Volunteer? + Registration Process */}
+              <div className="grid gap-4 md:grid-cols-12">
+                <div className="rounded-3xl border border-sky-200 bg-gradient-to-b from-sky-50/70 to-white p-4 shadow-xs md:col-span-5">
+                  <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-3.5 py-1.5 text-xs font-black text-white shadow-xs">
+                    <Users className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Who Can Volunteer?</span>
+                  </div>
+                  <ul className="mt-3 space-y-2">
+                    {whoCanVolunteer.map((item) => (
+                      <li key={item} className="flex items-start gap-2 text-xs font-bold leading-4 text-[#0B2545]">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#087A35]" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="rounded-3xl border border-emerald-200 bg-gradient-to-b from-emerald-50/50 to-white p-4 shadow-xs md:col-span-7">
+                  <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-3.5 py-1.5 text-xs font-black text-white shadow-xs">
+                    <FileText className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Registration Process</span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                    {registrationSteps.map((step, idx) => {
+                      const StIcon = step.icon;
+                      return (
+                        <div
+                          key={step.label}
+                          className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-2 text-center shadow-2xs"
+                        >
+                          <span className={`grid h-9 w-9 place-items-center rounded-xl text-white shadow-xs ${step.bgCls}`}>
+                            <StIcon className="h-4 w-4" />
+                          </span>
+                          <span className="mt-1 text-[9px] font-black uppercase tracking-wider text-slate-400">
+                            Step {idx + 1}
+                          </span>
+                          <p className="mt-0.5 text-[10px] font-extrabold leading-3.5 text-[#0B2545]">{step.label}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right Rail (3 cols): Benefits for Volunteers + Register as a Volunteer Now CTA */}
+            <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
+              <div className="flex-1 rounded-3xl border border-purple-200 bg-gradient-to-b from-purple-50/85 via-white to-indigo-50/50 p-5 shadow-xs">
+                <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#4C1D95] px-4 py-3 text-white shadow-sm">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#FACC15] text-[#581C87] shadow">
+                    <Award className="h-5 w-5" />
+                  </span>
+                  <p className="text-sm font-black text-[#FDE047]">Benefits for Volunteers</p>
+                </div>
+
+                <ul className="mt-4 space-y-2.5">
+                  {volunteerBenefits.map((benefit) => (
+                    <li key={benefit} className="flex items-start gap-2 text-xs font-bold leading-5 text-[#0B2545]">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                      <span>{benefit}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Register as a Volunteer Now CTA -> Opens dedicated Volunteer Portal / Registration page */}
+              <a
+                href={volunteerPortalHref}
+                className="inline-flex w-full items-center justify-center gap-2.5 rounded-full border-2 border-amber-300 bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-5 py-3.5 text-center text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
+              >
+                <UserPlus className="h-5 w-5 shrink-0" />
+                <span>Register as a Volunteer Now</span>
+                <ArrowRight className="h-4 w-4 shrink-0" />
+              </a>
+            </aside>
+          </div>
+
+          {/* Bottom Strip: Volunteer | Serve | Learn | Lead | Create Impact */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 rounded-2xl border border-emerald-100 bg-gradient-to-r from-emerald-50/60 via-white to-sky-50/60 px-4 py-3">
+            {bottomPillars.map((pillar, i) => {
+              const PIcon = pillar.icon;
+              return (
+                <div key={pillar.label} className="flex items-center gap-2">
+                  <PIcon className="h-4 w-4 text-[#087A35]" />
+                  <span className="text-xs font-black text-[#0B2545] sm:text-sm">{pillar.label}</span>
+                  {i < bottomPillars.length - 1 && (
+                    <span className="ml-4 hidden text-emerald-300 sm:inline">|</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
       </div>
     );
   }
