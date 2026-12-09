@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -6,8 +6,11 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
+  ExternalLink,
   FileText,
   GraduationCap,
   Heart,
@@ -17,6 +20,7 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  QrCode,
   Send,
   ShieldCheck,
   Sprout,
@@ -26,10 +30,14 @@ import {
   User,
   Users,
   Utensils,
+  Wallet,
   Wrench,
 } from 'lucide-react';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { buildUpiUri, isValidUtr } from '../../utils/subscription';
 
 const PARTNERSHIP_FORM_FEE_INR = 5000;
+const PARTNERSHIP_FORM_FEE_PAISE = PARTNERSHIP_FORM_FEE_INR * 100;
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa', 'Gujarat',
@@ -70,8 +78,17 @@ export const NgoPartnershipForm: React.FC<{
   siteSlug: string;
   orgName: string;
   logoSrc: string;
+  upiId?: string;
+  upiPayeeName?: string;
   onBack: () => void;
-}> = ({ siteSlug, orgName, logoSrc, onBack }) => {
+}> = ({
+  siteSlug,
+  orgName,
+  logoSrc,
+  upiId = '8816876007@jio',
+  upiPayeeName = 'ELTNOY',
+  onBack,
+}) => {
   const [form, setForm] = useState({
     orgName: '',
     orgType: '',
@@ -100,7 +117,33 @@ export const NgoPartnershipForm: React.FC<{
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  const [applicationRef, setApplicationRef] = useState<string | null>(null);
+  const [utrInput, setUtrInput] = useState('');
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [copiedUpi, setCopiedUpi] = useState(false);
+  const [paymentReceipt, setPaymentReceipt] = useState<{
+    referenceNumber: string;
+    utrNumber: string;
+    status: string;
+  } | null>(null);
+
+  const activeUpiId = upiId || '8816876007@jio';
+  const activePayee = upiPayeeName || 'ELTNOY';
+
+  const paymentUpiUri = useMemo(() => {
+    if (!applicationRef) return '';
+    return buildUpiUri({
+      upiId: activeUpiId,
+      payeeName: activePayee,
+      amountPaise: PARTNERSHIP_FORM_FEE_PAISE,
+      note: `Partner Fee ${applicationRef}`.slice(0, 35),
+    });
+  }, [applicationRef, activeUpiId, activePayee]);
+
+  const paymentQrSvg = useMemo(
+    () => (paymentUpiUri ? generateQrSvgMarkup(paymentUpiUri) : ''),
+    [paymentUpiUri],
+  );
 
   const toggleArea = (area: string) => {
     setForm((prev) => ({
@@ -129,7 +172,7 @@ export const NgoPartnershipForm: React.FC<{
     setBusy(true);
     try {
       const summary = [
-        `Partnership Application (Form Fee: Rs. ${PARTNERSHIP_FORM_FEE_INR} · ELTNOY Payment)`,
+        `Partnership Application (Form Fee: Rs. ${PARTNERSHIP_FORM_FEE_INR} · ELTNOY UPI Payment)`,
         `Organization: ${form.orgName.trim()} (${form.orgType})`,
         `Reg No: ${form.regNumber.trim()} | Reg Date: ${form.regDate} | PAN: ${form.panNumber.trim() || 'N/A'}`,
         `Contact: ${form.contactName.trim()} (${form.designation.trim()}) | Mobile: ${form.mobile.trim()} | Alt: ${form.alternateNumber.trim() || 'N/A'} | WhatsApp: ${form.whatsappNumber.trim() || 'N/A'}`,
@@ -137,16 +180,16 @@ export const NgoPartnershipForm: React.FC<{
         `Work Areas: ${form.workAreas.join(', ')}`,
         `Documents: RegCert=${form.regCertFile || 'Pending'}, PAN=${form.panFile || 'N/A'}, AuthLetter=${form.authLetterFile || 'Pending'}, Logo=${form.orgLogoFile || 'Pending'}`,
         `Proposal: ${form.proposal.trim()}`,
-      ].join('\n');
+      ].join('\n').slice(0, 1990);
 
       const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/contact`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          senderName: `${form.contactName.trim()} (${form.orgName.trim()})`,
-          senderEmail: form.email.trim(),
-          senderPhone: form.mobile.trim(),
-          subject: `Partnership Application — ${form.orgName.trim()} (₹${PARTNERSHIP_FORM_FEE_INR})`,
+          fullName: `${form.contactName.trim()} (${form.orgName.trim()})`.slice(0, 160),
+          email: form.email.trim(),
+          mobile: form.mobile.trim(),
+          subject: `Partnership Application — ${form.orgName.trim()}`.slice(0, 160),
           message: summary,
         }),
       });
@@ -155,11 +198,57 @@ export const NgoPartnershipForm: React.FC<{
         throw new Error(body?.error || 'Could not submit partnership application. Please try again.');
       }
       const refCode = `GI-PART-${Date.now().toString().slice(-6)}`;
-      setSubmittedRef(refCode);
+      setApplicationRef(refCode);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Submission failed. Please try again.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleCopyUpi = () => {
+    void navigator.clipboard?.writeText(activeUpiId);
+    setCopiedUpi(true);
+    window.setTimeout(() => setCopiedUpi(false), 2000);
+  };
+
+  const handleSubmitPaymentUtr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!applicationRef) return;
+    setError(null);
+    const cleanedUtr = utrInput.trim();
+    if (!isValidUtr(cleanedUtr)) {
+      setError('Enter a valid 6–40 character UPI UTR / Transaction Reference Number.');
+      return;
+    }
+    setPaymentBusy(true);
+    try {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          donorName: `${form.orgName.trim()} (${form.contactName.trim()})`.slice(0, 160),
+          mobile: form.mobile.trim(),
+          email: form.email.trim(),
+          amountInr: PARTNERSHIP_FORM_FEE_INR,
+          purpose: `Partnership Application Fee (${applicationRef})`.slice(0, 120),
+          utrNumber: cleanedUtr,
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(body?.error || 'Could not submit payment UTR. Please check and try again.');
+      }
+      setPaymentReceipt({
+        referenceNumber: body?.donation?.referenceNumber || applicationRef,
+        utrNumber: body?.donation?.utrNumber || cleanedUtr,
+        status: body?.donation?.status || 'pending_verification',
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Payment UTR submission failed.');
+    } finally {
+      setPaymentBusy(false);
     }
   };
 
@@ -174,10 +263,6 @@ export const NgoPartnershipForm: React.FC<{
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back to Become a Partner</span>
         </button>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1 text-xs font-black text-[#087A35]">
-          <CreditCard className="h-3.5 w-3.5" />
-          <span>Form Fee: ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} · ELTNOY Payment</span>
-        </span>
       </div>
 
       <section className="mx-auto max-w-4xl overflow-hidden rounded-3xl border-2 border-sky-100 bg-white shadow-xl">
@@ -225,20 +310,24 @@ export const NgoPartnershipForm: React.FC<{
           </div>
         </div>
 
-        {submittedRef ? (
+        {applicationRef && paymentReceipt ? (
+          /* PAYMENT SUBMITTED CONFIRMATION */
           <div className="p-8 text-center">
             <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-[#087A35]">
               <CheckCircle2 className="h-9 w-9" />
             </div>
-            <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Partnership Application Submitted!</h2>
+            <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Partnership Application &amp; Payment UTR Submitted!</h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
-              Reference ID: <strong className="font-mono text-[#087A35]">{submittedRef}</strong> · Form Fee:{' '}
-              <strong className="text-[#0B2545]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} (ELTNOY Payment)</strong>
+              Application Ref: <strong className="font-mono text-[#1D4ED8]">{applicationRef}</strong> · Payment Ref:{' '}
+              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · UTR:{' '}
+              <strong className="font-mono text-[#0B2545]">{paymentReceipt.utrNumber}</strong>
             </p>
-            <p className="mx-auto mt-2 max-w-lg text-xs leading-5 text-slate-500">
-              Our partnership desk has received your organization&apos;s proposal for <strong>{form.orgName}</strong> and will connect with{' '}
-              <strong>{form.contactName}</strong> shortly for document verification and MoU onboarding.
-            </p>
+            <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
+              <Wallet className="mt-0.5 h-5 w-5 shrink-0 text-[#087A35]" />
+              <span>
+                Your ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} payment is queued for ELTNOY Super Admin verification. Once verified, it is credited to the institute wallet and our partnership desk will initiate MoU onboarding for <strong>{form.orgName}</strong>.
+              </span>
+            </div>
             <button
               type="button"
               onClick={onBack}
@@ -247,7 +336,129 @@ export const NgoPartnershipForm: React.FC<{
               <ArrowLeft className="h-4 w-4" /> Return to Become a Partner
             </button>
           </div>
+        ) : applicationRef ? (
+          /* STEP 2: SEPARATE ELTNOY UPI QR PAYMENT SCREEN (₹5,000) */
+          <div className="p-5 sm:p-7">
+            {error && (
+              <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">
+                {error}
+              </div>
+            )}
+
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] p-5 text-white shadow-md">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider">
+                  <QrCode className="h-3.5 w-3.5" /> Step 2 of 2 · ELTNOY UPI Payment
+                </span>
+                <h2 className="mt-2 text-lg font-black sm:text-xl">Complete Partnership Application Fee</h2>
+                <p className="mt-0.5 text-xs text-sky-100">
+                  Application Ref: <strong className="font-mono text-white">{applicationRef}</strong> · Organization:{' '}
+                  <strong>{form.orgName}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 rounded-2xl bg-white px-4 py-2.5 text-slate-900 shadow-md">
+                <img src="/assets/eltnoy-logo.png" alt="ELTNOY Payment" className="h-7 w-auto object-contain" />
+                <div className="border-l border-slate-200 pl-2.5 text-right">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">Form Fee</p>
+                  <p className="text-xl font-black leading-none text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid gap-6 md:grid-cols-12">
+              {/* Left: Scannable UPI QR + UPI Details */}
+              <div className="flex flex-col items-center rounded-2xl border border-sky-200 bg-sky-50/40 p-5 text-center md:col-span-5">
+                <p className="text-xs font-black uppercase tracking-wider text-[#0B2545]">Scan &amp; Pay via Any UPI App</p>
+                <p className="mt-0.5 text-[11px] font-semibold text-slate-500">GPay · PhonePe · Paytm · BHIM</p>
+
+                {paymentQrSvg && (
+                  <div
+                    className="mt-3 rounded-2xl border-2 border-sky-200 bg-white p-3 shadow-sm [&>svg]:h-48 [&>svg]:w-48"
+                    dangerouslySetInnerHTML={{ __html: paymentQrSvg }}
+                  />
+                )}
+
+                <div className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left">
+                  <p className="text-[10px] font-bold uppercase text-slate-400">ELTNOY Official UPI ID</p>
+                  <div className="mt-0.5 flex items-center justify-between gap-2">
+                    <span className="truncate font-mono text-xs font-black text-[#0B2545]">{activeUpiId}</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyUpi}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-100 px-2 py-1 text-[10px] font-extrabold text-[#1D4ED8] hover:bg-sky-200"
+                    >
+                      {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      {copiedUpi ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] font-semibold text-slate-500">
+                    Payee: <strong>{activePayee}</strong> · Amount:{' '}
+                    <strong className="text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong>
+                  </p>
+                </div>
+
+                {paymentUpiUri && (
+                  <a
+                    href={paymentUpiUri}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] px-4 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}
+                  </a>
+                )}
+              </div>
+
+              {/* Right: UTR Verification Form + Wallet Notice */}
+              <form onSubmit={(e) => void handleSubmitPaymentUtr(e)} className="flex flex-col justify-between space-y-4 md:col-span-7">
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs font-semibold text-emerald-950">
+                    <p className="font-black text-[#087A35]">How Verification &amp; Institute Wallet Credit Works</p>
+                    <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5">
+                      <li>Scan the QR code or pay <strong>₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong> to UPI ID <strong className="font-mono">{activeUpiId}</strong>.</li>
+                      <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below and submit.</li>
+                      <li>Once verified by ELTNOY Admin, <strong>₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong> is credited directly to the institute wallet.</li>
+                    </ol>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Organization</p>
+                        <p className="font-extrabold text-[#0B2545]">{form.orgName}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Contact Person</p>
+                        <p className="font-extrabold text-[#1D4ED8]">{form.contactName}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <label className="block text-xs font-extrabold text-[#0B2545]">
+                    UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
+                    <input
+                      required
+                      value={utrInput}
+                      onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
+                      placeholder="e.g. 432198765432"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
+                    />
+                  </label>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={paymentBusy}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-6 py-3 text-sm font-black text-white shadow-md hover:brightness-105 disabled:opacity-60"
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>{paymentBusy ? 'Submitting UTR…' : 'Submit Payment UTR'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
         ) : (
+          /* STEP 1: CLEAN APPLY FOR PARTNERSHIP FORM (NO PRICE ON FORM OR SUBMIT BUTTON) */
           <form onSubmit={(e) => void handleSubmit(e)} className="space-y-6 p-5 sm:p-7">
             {error && (
               <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">
@@ -611,31 +822,6 @@ export const NgoPartnershipForm: React.FC<{
               </div>
             </section>
 
-            {/* Partnership Registration Form Fee — ₹5,000 via ELTNOY Payment */}
-            <section className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-sky-50 via-white to-emerald-50 p-4 shadow-2xs sm:flex-row sm:items-center">
-              <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#0B2545] to-[#087A35] text-white shadow">
-                  <CreditCard className="h-5 w-5" />
-                </span>
-                <div>
-                  <p className="text-xs font-black uppercase tracking-wide text-[#0B2545]">
-                    Partnership Application &amp; Onboarding Fee
-                  </p>
-                  <p className="text-[11px] font-semibold text-slate-600">
-                    Includes MoU Verification, Institutional Onboarding &amp; Official Partner Listing ·{' '}
-                    <strong className="text-[#0B2545]">Powered by ELTNOY Payment</strong>
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-white px-4 py-2 shadow-2xs">
-                <img src="/assets/eltnoy-logo.png" alt="ELTNOY Payment" className="h-6 w-auto object-contain" />
-                <div className="border-l border-slate-200 pl-2.5 text-right">
-                  <p className="text-[10px] font-bold uppercase text-slate-400">Form Fee</p>
-                  <p className="text-lg font-black leading-none text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</p>
-                </div>
-              </div>
-            </section>
-
             {/* 6. Declaration */}
             <section className="relative rounded-2xl border border-emerald-200 bg-white px-4 pb-4 pt-7 shadow-2xs sm:px-5">
               <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
@@ -658,7 +844,7 @@ export const NgoPartnershipForm: React.FC<{
               </label>
             </section>
 
-            {/* Green Submit Partnership Application Button */}
+            {/* Clean Single Green Submit Button */}
             <div className="flex justify-center pt-1">
               <button
                 type="submit"
@@ -666,11 +852,7 @@ export const NgoPartnershipForm: React.FC<{
                 className="inline-flex w-full max-w-xl items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-8 py-3.5 text-base font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105 disabled:opacity-60"
               >
                 <Send className="h-5 w-5" />
-                <span>
-                  {busy
-                    ? 'Submitting Partnership Application…'
-                    : `Submit Partnership Application (₹${PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} · ELTNOY)`}
-                </span>
+                <span>{busy ? 'Submitting Partnership Application…' : 'Submit Partnership Application'}</span>
               </button>
             </div>
           </form>

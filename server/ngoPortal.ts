@@ -51,7 +51,7 @@ import {
   type OtrFieldErrors,
 } from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail } from './registrationPdf.js';
+import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
 
 export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
   { fullName: 'Deevan Singh Dhakad', designation: 'National President / मुख्य संरक्षक', displayOrder: 1 },
@@ -610,6 +610,17 @@ const studentApplicationSchema = z.object({
   programType: z.enum(['scholarship', 'free_education', 'job']),
   subCategory: z.string().trim().max(80).default(''),
   formData: z.record(z.string().max(64), z.union([z.string().max(1000), z.number(), z.boolean(), z.null()])).default({}),
+}).strict();
+
+const volunteerSendOtpSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.').max(254),
+  fullName: z.string().trim().max(160).optional().default('Volunteer'),
+  instituteUsername: z.string().trim().regex(SLUG_RE, 'Valid institute username is required.').optional(),
+}).strict();
+
+const volunteerVerifyOtpSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.').max(254),
+  otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.'),
 }).strict();
 
 const volunteerRegisterSchema = z.object({
@@ -2374,6 +2385,88 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   // 3. VOLUNTEER APIs (separate `volunteer` role on `users` + `auth_sessions`)
   // =========================================================================
 
+  const volunteerEmailOtps = new Map<string, { otpHash: string; expiresAt: number; attempts: number; verified: boolean }>();
+
+  router.post('/ngo/volunteer/send-otp', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = volunteerSendOtpSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter a valid email address.' });
+      return;
+    }
+    const { email, fullName, instituteUsername } = parsed.data;
+    const emailLower = email.toLowerCase();
+    let organizationName = 'Grow India Education and Social Welfare Foundation';
+    if (instituteUsername) {
+      const inst = await resolveLiveInstituteBySlug(database, instituteUsername);
+      if (inst?.instituteName) organizationName = inst.instituteName;
+    }
+    const now = Date.now();
+    for (const [key, rec] of volunteerEmailOtps.entries()) {
+      if (rec.expiresAt <= now) volunteerEmailOtps.delete(key);
+    }
+    const otpCode = String(randomInt(100000, 1_000_000));
+    const otpHash = createHash('sha256').update(`${emailLower}:${otpCode}`).digest('hex');
+    volunteerEmailOtps.set(emailLower, {
+      otpHash,
+      expiresAt: now + 10 * 60 * 1000,
+      attempts: 0,
+      verified: false,
+    });
+
+    const emailResult = await sendVolunteerOtpEmail({
+      email: emailLower,
+      fullName: fullName || 'Volunteer',
+      otpCode,
+      organizationName,
+    }).catch(() => ({ status: 'failed' as const }));
+
+    response.status(201).json({
+      ok: true,
+      email: emailLower,
+      emailDelivery: emailResult.status,
+      expiresInSeconds: 600,
+      message: emailResult.status === 'sent'
+        ? `A 6-digit OTP has been sent to ${emailLower}.`
+        : 'OTP generated. If you do not receive the email within a minute, click Resend OTP.',
+    });
+  }));
+
+  router.post('/ngo/volunteer/verify-otp', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = volunteerVerifyOtpSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter a valid 6-digit OTP.' });
+      return;
+    }
+    const emailLower = parsed.data.email.toLowerCase();
+    const rec = volunteerEmailOtps.get(emailLower);
+    if (!rec) {
+      response.status(404).json({ error: 'No active OTP found for this email. Please click Send OTP first.' });
+      return;
+    }
+    if (rec.expiresAt <= Date.now()) {
+      volunteerEmailOtps.delete(emailLower);
+      response.status(410).json({ error: 'This OTP has expired. Please click Resend OTP.' });
+      return;
+    }
+    if (rec.attempts >= 5) {
+      volunteerEmailOtps.delete(emailLower);
+      response.status(429).json({ error: 'Too many incorrect attempts. Please request a new OTP.' });
+      return;
+    }
+    const expectedHash = createHash('sha256').update(`${emailLower}:${parsed.data.otpCode}`).digest('hex');
+    if (rec.otpHash !== expectedHash) {
+      rec.attempts += 1;
+      response.status(400).json({ error: 'Incorrect 6-digit OTP. Please check your email and try again.' });
+      return;
+    }
+    rec.verified = true;
+    response.json({
+      verified: true,
+      email: emailLower,
+      message: 'Email OTP verified successfully.',
+    });
+  }));
+
   router.post('/ngo/volunteer/register', volunteerAuthLimiter, asyncRoute(async (request, response) => {
     const parsed = volunteerRegisterSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -2382,6 +2475,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const data = parsed.data;
     let instituteId: string | null = null;
+    let organizationName = 'Grow India Education and Social Welfare Foundation';
     if (data.instituteUsername) {
       const inst = await resolveLiveInstituteBySlug(database, data.instituteUsername);
       if (!inst) {
@@ -2389,6 +2483,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
       instituteId = inst.instituteId;
+      if (inst.instituteName) organizationName = inst.instituteName;
     }
     const loginId = data.username.toLowerCase();
     const email = data.email.toLowerCase();
@@ -2440,6 +2535,20 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       client.release();
     }
 
+    volunteerEmailOtps.delete(email);
+    const emailResult = await sendVolunteerRegistrationDetailsEmail({
+      email,
+      fullName: data.fullName,
+      volunteerCode,
+      username: loginId,
+      mobile: data.mobile,
+      state: data.state,
+      district: data.district,
+      workAreas: data.interests,
+      feeInr: 500,
+      organizationName,
+    }).catch(() => ({ status: 'failed' as const }));
+
     setSessionCookie(response, rawToken);
     response.status(201).json({
       volunteer: {
@@ -2451,6 +2560,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         role: 'volunteer',
         instituteId,
       },
+      emailDelivery: emailResult.status,
     });
   }));
 

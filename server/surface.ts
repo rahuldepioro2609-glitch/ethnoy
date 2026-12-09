@@ -1031,6 +1031,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   exam('GET', '/api/ngo/student/notifications'),
   exam('PUT', '/api/ngo/student/notifications/:id/read'),
   // NGO Volunteer endpoints (exam surface, isolated volunteer role checked by ngoPortal guard).
+  entry('POST', '/api/ngo/volunteer/send-otp', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/ngo/volunteer/verify-otp', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/ngo/volunteer/register', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/ngo/volunteer/login', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/ngo/volunteer/logout', 'auth', only('exam', allow('volunteer'))),

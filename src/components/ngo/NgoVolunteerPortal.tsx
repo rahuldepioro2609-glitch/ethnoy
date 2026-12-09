@@ -1,6 +1,6 @@
 // Dedicated Volunteer Portal — completely separate from Student Login & Dashboard.
 // Reuses existing `users` (role = 'volunteer') & `auth_sessions` via `/api/ngo/volunteer/*`.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -8,10 +8,12 @@ import {
   BookOpen,
   Briefcase,
   CalendarDays,
+  Check,
   CheckCircle2,
   ClipboardList,
   Clock,
-  CreditCard,
+  Copy,
+  ExternalLink,
   Eye,
   EyeOff,
   Globe,
@@ -25,19 +27,22 @@ import {
   Mail,
   MapPin,
   Phone,
+  QrCode,
   RefreshCw,
   Send,
   ShieldCheck,
   Sprout,
   Stethoscope,
   Upload,
-  UserPlus,
   UserRound,
   Users,
   Utensils,
+  Wallet,
   Wrench,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { buildUpiUri, isValidUtr } from '../../utils/subscription';
 
 interface VolunteerProfile {
   user_id: string;
@@ -92,9 +97,26 @@ interface VolunteerNotification {
   created_at: string;
 }
 
+interface PendingVolunteerPayment {
+  volunteerCode: string;
+  username: string;
+  fullName: string;
+  email: string;
+  mobile: string;
+  emailDelivery?: string;
+}
+
+interface SubmittedPaymentReceipt {
+  referenceNumber: string;
+  utrNumber: string;
+  amountInr: number;
+  status: string;
+}
+
 type VolunteerTab = 'profile' | 'assignments' | 'certificates' | 'notifications';
 
 const VOLUNTEER_FORM_FEE_INR = 500;
+const VOLUNTEER_FORM_FEE_PAISE = VOLUNTEER_FORM_FEE_INR * 100;
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa', 'Gujarat',
@@ -142,6 +164,15 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Step 2: Separate ELTNOY UPI QR Payment state
+  const [upiId, setUpiId] = useState('8816876007@jio');
+  const [upiPayeeName, setUpiPayeeName] = useState('ELTNOY');
+  const [pendingPayment, setPendingPayment] = useState<PendingVolunteerPayment | null>(null);
+  const [utrInput, setUtrInput] = useState('');
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentReceipt, setPaymentReceipt] = useState<SubmittedPaymentReceipt | null>(null);
+  const [copiedUpi, setCopiedUpi] = useState(false);
+
   // Login form
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -174,6 +205,7 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
     declared: false,
     availability: 'Weekends',
   });
+  const [otpBusy, setOtpBusy] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -197,6 +229,35 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
     preferredLocation: '',
     availability: '',
   });
+
+  // Load live ELTNOY UPI payment settings for this NGO site
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/ngo/${encodeURIComponent(initialSite)}/statistics`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { paymentGateway?: { upiId?: string; upiPayeeName?: string } } | null) => {
+        if (!active || !data?.paymentGateway) return;
+        if (data.paymentGateway.upiId) setUpiId(data.paymentGateway.upiId);
+        if (data.paymentGateway.upiPayeeName) setUpiPayeeName(data.paymentGateway.upiPayeeName);
+      })
+      .catch(() => { /* fallback defaults already set */ });
+    return () => { active = false; };
+  }, [initialSite]);
+
+  const paymentUpiUri = useMemo(() => {
+    if (!pendingPayment) return '';
+    return buildUpiUri({
+      upiId,
+      payeeName: upiPayeeName,
+      amountPaise: VOLUNTEER_FORM_FEE_PAISE,
+      note: `Volunteer Fee ${pendingPayment.volunteerCode}`.slice(0, 35),
+    });
+  }, [pendingPayment, upiId, upiPayeeName]);
+
+  const paymentQrSvg = useMemo(
+    () => (paymentUpiUri ? generateQrSvgMarkup(paymentUpiUri) : ''),
+    [paymentUpiUri],
+  );
 
   const hydrateEdit = (p: VolunteerProfile) => {
     setEdit({
@@ -292,30 +353,72 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
     }));
   };
 
-  const handleSendOtp = () => {
-    if (!reg.email.trim() || !reg.email.includes('@')) {
+  const handleSendOtp = async () => {
+    const email = reg.email.trim();
+    if (!email || !email.includes('@')) {
       setError('Please enter a valid email address before requesting OTP.');
       return;
     }
+    setOtpBusy(true);
     setError(null);
-    setOtpSent(true);
-    setNotice(`Verification OTP dispatched to ${reg.email.trim()}. Enter the 6-digit OTP and click Verify.`);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ message?: string }>('/api/ngo/volunteer/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({
+          email,
+          fullName: reg.fullName.trim() || 'Volunteer',
+          instituteUsername: reg.instituteUsername.trim() || undefined,
+        }),
+      });
+      setOtpSent(true);
+      setOtpVerified(false);
+      setNotice(res.message || `A 6-digit OTP has been sent to ${email}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not send OTP. Please try again.');
+    } finally {
+      setOtpBusy(false);
+    }
   };
 
-  const handleVerifyOtp = () => {
-    if (reg.emailOtp.trim().length < 4) {
-      setError('Please enter the Email OTP to verify.');
+  const handleVerifyOtp = async () => {
+    const email = reg.email.trim();
+    const otpCode = reg.emailOtp.trim();
+    if (!email || !email.includes('@')) {
+      setError('Please enter your email address first.');
       return;
     }
+    if (!/^\d{6}$/.test(otpCode)) {
+      setError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    setOtpBusy(true);
     setError(null);
-    setOtpVerified(true);
-    setNotice('Email OTP verified successfully.');
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ verified: boolean; message?: string }>('/api/ngo/volunteer/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email, otpCode }),
+      });
+      if (res.verified) {
+        setOtpVerified(true);
+        setNotice(res.message || 'Email OTP verified successfully.');
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'OTP verification failed.');
+    } finally {
+      setOtpBusy(false);
+    }
   };
 
   const handleRegister = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
     setNotice(null);
+    if (!otpVerified) {
+      setError('Please verify your Email OTP before submitting volunteer registration.');
+      return;
+    }
     if (reg.workAreas.length === 0) {
       setError('Please select at least one Volunteer Work Area.');
       return;
@@ -352,25 +455,88 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
         interests: reg.workAreas.slice(0, 20),
         preferredLocation: [reg.blockTehsil.trim(), reg.district.trim(), reg.state.trim()].filter(Boolean).join(', '),
         availability: reg.availability.trim(),
-        registrationFeeRupees: VOLUNTEER_FORM_FEE_INR,
-        paymentProvider: 'ELTNOY',
       };
       if (reg.instituteUsername.trim()) {
         payload.instituteUsername = reg.instituteUsername.trim().toLowerCase();
       }
-      await apiRequest('/api/ngo/volunteer/register', {
+      const res = await apiRequest<{
+        volunteer: { volunteerCode: string; username: string; fullName: string; email: string };
+        emailDelivery?: string;
+      }>('/api/ngo/volunteer/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+
+      setPendingPayment({
+        volunteerCode: res.volunteer.volunteerCode,
+        username: res.volunteer.username,
+        fullName: res.volunteer.fullName,
+        email: res.volunteer.email,
+        mobile: reg.mobile.trim(),
+        emailDelivery: res.emailDelivery,
+      });
+      setPaymentReceipt(null);
+      setUtrInput('');
       setNotice(
-        `Volunteer registration submitted! Form fee ₹${VOLUNTEER_FORM_FEE_INR} (ELTNOY Payment) recorded — welcome to the Grow India Volunteer Portal.`,
+        `Registration saved (${res.volunteer.volunteerCode}) and confirmation details emailed to ${res.volunteer.email}. Complete the ₹${VOLUNTEER_FORM_FEE_INR} UPI payment below.`,
       );
-      await loadWorkspace();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Volunteer registration failed.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleCopyUpi = () => {
+    void navigator.clipboard?.writeText(upiId);
+    setCopiedUpi(true);
+    window.setTimeout(() => setCopiedUpi(false), 2000);
+  };
+
+  const handleSubmitPaymentUtr = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!pendingPayment) return;
+    setError(null);
+    const cleanedUtr = utrInput.trim();
+    if (!isValidUtr(cleanedUtr)) {
+      setError('Enter a valid 6–40 character UPI UTR / Transaction Reference Number.');
+      return;
+    }
+    setPaymentBusy(true);
+    try {
+      const targetSite = reg.instituteUsername.trim() || initialSite;
+      const res = await apiRequest<{
+        donation: { referenceNumber: string; utrNumber: string; status: string };
+      }>(`/api/ngo/${encodeURIComponent(targetSite)}/donate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          donorName: `${pendingPayment.fullName} (${pendingPayment.volunteerCode})`,
+          mobile: pendingPayment.mobile,
+          email: pendingPayment.email,
+          amountInr: VOLUNTEER_FORM_FEE_INR,
+          purpose: `Volunteer Registration Fee (${pendingPayment.volunteerCode})`,
+          utrNumber: cleanedUtr,
+        }),
+      });
+      setPaymentReceipt({
+        referenceNumber: res.donation.referenceNumber,
+        utrNumber: res.donation.utrNumber,
+        amountInr: VOLUNTEER_FORM_FEE_INR,
+        status: res.donation.status,
+      });
+      setNotice('Payment UTR submitted! Once verified, ₹500 will be credited to the institute wallet.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not submit payment UTR. Please check and retry.');
+    } finally {
+      setPaymentBusy(false);
+    }
+  };
+
+  const handleEnterDashboard = async () => {
+    setPendingPayment(null);
+    setPaymentReceipt(null);
+    await loadWorkspace();
   };
 
   const handleLogout = async () => {
@@ -379,6 +545,7 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
       await apiRequest('/api/ngo/volunteer/logout', { method: 'POST' });
     } catch { /* ignore */ }
     setProfile(null);
+    setPendingPayment(null);
     setBusy(false);
   };
 
@@ -447,7 +614,7 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
             >
               <ArrowLeft className="h-3.5 w-3.5" /> {initialSite ? 'Back to NGO Site' : 'Home'}
             </button>
-            {profile && (
+            {profile && !pendingPayment && (
               <button
                 type="button"
                 onClick={() => void handleLogout()}
@@ -474,8 +641,155 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
           </div>
         )}
 
-        {!profile ? (
-          /* GROW INDIA VOLUNTEER REGISTRATION FORM (EXACT REFERENCE DESIGN + ₹500 ELTNOY PAYMENT) */
+        {pendingPayment ? (
+          /* STEP 2: SEPARATE ELTNOY UPI QR PAYMENT SCREEN (₹500) */
+          <div className="mx-auto max-w-3xl overflow-hidden rounded-3xl border-2 border-purple-200 bg-white shadow-xl">
+            <div className="border-b border-purple-100 bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#087A35] px-6 py-5 text-white">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider">
+                    <QrCode className="h-3.5 w-3.5" /> Step 2 of 2 · ELTNOY UPI Payment
+                  </span>
+                  <h2 className="mt-2 text-xl font-black sm:text-2xl">Complete Volunteer Registration Fee</h2>
+                  <p className="mt-0.5 text-xs text-purple-100">
+                    Volunteer ID: <strong className="font-mono text-white">{pendingPayment.volunteerCode}</strong> · Details emailed to{' '}
+                    <strong>{pendingPayment.email}</strong>
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5 rounded-2xl bg-white px-4 py-2.5 text-slate-900 shadow-md">
+                  <img src="/assets/eltnoy-logo.png" alt="ELTNOY Payment" className="h-7 w-auto object-contain" />
+                  <div className="border-l border-slate-200 pl-2.5 text-right">
+                    <p className="text-[10px] font-bold uppercase text-slate-400">Payable Fee</p>
+                    <p className="text-xl font-black leading-none text-[#087A35]">₹{VOLUNTEER_FORM_FEE_INR}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {paymentReceipt ? (
+              <div className="p-8 text-center">
+                <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-[#087A35]">
+                  <CheckCircle2 className="h-9 w-9" />
+                </div>
+                <h3 className="mt-4 text-2xl font-black text-[#0B2545]">Payment UTR Submitted for Verification!</h3>
+                <p className="mt-2 text-sm font-medium text-slate-600">
+                  Receipt Ref: <strong className="font-mono text-[#581C87]">{paymentReceipt.referenceNumber}</strong> · UTR:{' '}
+                  <strong className="font-mono text-[#087A35]">{paymentReceipt.utrNumber}</strong>
+                </p>
+                <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
+                  <Wallet className="mt-0.5 h-5 w-5 shrink-0 text-[#087A35]" />
+                  <span>
+                    Your ₹{paymentReceipt.amountInr} payment is queued for ELTNOY Super Admin verification. Once verified, it is automatically credited to the institute wallet and your volunteer profile is marked verified.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleEnterDashboard()}
+                  className="mt-6 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-7 py-3 text-sm font-black text-white shadow-md hover:brightness-105"
+                >
+                  Open Volunteer Dashboard
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-6 p-6 md:grid-cols-12">
+                {/* Left: Scannable UPI QR + UPI Details */}
+                <div className="flex flex-col items-center rounded-2xl border border-purple-200 bg-purple-50/40 p-5 text-center md:col-span-5">
+                  <p className="text-xs font-black uppercase tracking-wider text-[#581C87]">Scan &amp; Pay via Any UPI App</p>
+                  <p className="mt-0.5 text-[11px] font-semibold text-slate-500">GPay · PhonePe · Paytm · BHIM</p>
+
+                  {paymentQrSvg && (
+                    <div
+                      className="mt-3 rounded-2xl border-2 border-purple-200 bg-white p-3 shadow-sm [&>svg]:h-48 [&>svg]:w-48"
+                      dangerouslySetInnerHTML={{ __html: paymentQrSvg }}
+                    />
+                  )}
+
+                  <div className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left">
+                    <p className="text-[10px] font-bold uppercase text-slate-400">ELTNOY Official UPI ID</p>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-xs font-black text-[#0B2545]">{upiId}</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyUpi}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-100 px-2 py-1 text-[10px] font-extrabold text-[#581C87] hover:bg-purple-200"
+                      >
+                        {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedUpi ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[10px] font-semibold text-slate-500">Payee: <strong>{upiPayeeName}</strong> · Amount: <strong className="text-[#087A35]">₹{VOLUNTEER_FORM_FEE_INR}</strong></p>
+                  </div>
+
+                  {paymentUpiUri && (
+                    <a
+                      href={paymentUpiUri}
+                      className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#581C87] px-4 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{VOLUNTEER_FORM_FEE_INR}
+                    </a>
+                  )}
+                </div>
+
+                {/* Right: UTR Verification Form + Wallet Notice */}
+                <form onSubmit={(e) => void handleSubmitPaymentUtr(e)} className="flex flex-col justify-between space-y-4 md:col-span-7">
+                  <div className="space-y-4">
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs font-semibold text-emerald-950">
+                      <p className="font-black text-[#087A35]">How Verification &amp; Institute Wallet Credit Works</p>
+                      <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5">
+                        <li>Scan the QR code or pay <strong>₹{VOLUNTEER_FORM_FEE_INR}</strong> to UPI ID <strong className="font-mono">{upiId}</strong>.</li>
+                        <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below and submit.</li>
+                        <li>Once verified by ELTNOY Admin, <strong>₹{VOLUNTEER_FORM_FEE_INR}</strong> is credited directly to the institute wallet.</li>
+                      </ol>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-slate-400">Volunteer Name</p>
+                          <p className="font-extrabold text-[#0B2545]">{pendingPayment.fullName}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-bold uppercase text-slate-400">Volunteer ID</p>
+                          <p className="font-mono font-extrabold text-[#581C87]">{pendingPayment.volunteerCode}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <label className="block text-xs font-extrabold text-[#0B2545]">
+                      UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
+                      <input
+                        required
+                        value={utrInput}
+                        onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
+                        placeholder="e.g. 432198765432"
+                        className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="space-y-2.5 pt-2">
+                    <button
+                      type="submit"
+                      disabled={paymentBusy}
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-6 py-3 text-sm font-black text-white shadow-md hover:brightness-105 disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>{paymentBusy ? 'Submitting UTR…' : 'Submit Payment UTR'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleEnterDashboard()}
+                      className="w-full rounded-full border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    >
+                      Continue to Volunteer Dashboard (Pay Later)
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+        ) : !profile ? (
+          /* STEP 1: CLEAN GROW INDIA VOLUNTEER REGISTRATION FORM (NO PRICE ON FORM OR SUBMIT BUTTON) */
           <div className="mx-auto max-w-4xl overflow-hidden rounded-3xl border-2 border-purple-200 bg-white shadow-xl">
             {/* Top Mode Switcher */}
             <div className="flex items-center justify-between border-b border-purple-100 bg-purple-50/70 px-5 py-2.5">
@@ -655,10 +969,11 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
                         </div>
                         <button
                           type="button"
-                          onClick={handleSendOtp}
-                          className="shrink-0 bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-3.5 text-xs font-black text-white hover:brightness-110"
+                          disabled={otpBusy}
+                          onClick={() => void handleSendOtp()}
+                          className="shrink-0 bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-3.5 text-xs font-black text-white hover:brightness-110 disabled:opacity-60"
                         >
-                          {otpSent ? 'Resend OTP' : 'Send OTP'}
+                          {otpBusy ? 'Sending…' : otpSent ? 'Resend OTP' : 'Send OTP'}
                         </button>
                       </div>
                     </div>
@@ -671,14 +986,15 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
                             id="vol-otp"
                             value={reg.emailOtp}
                             onChange={(e) => setReg((r) => ({ ...r, emailOtp: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                            placeholder="Enter OTP"
+                            placeholder="Enter 6-digit OTP"
                             className="w-full py-2 pl-9 pr-2 text-sm font-normal focus:outline-hidden"
                           />
                         </div>
                         <button
                           type="button"
-                          onClick={handleVerifyOtp}
-                          className={`shrink-0 px-3.5 text-xs font-black text-white ${otpVerified ? 'bg-[#087A35]' : 'bg-gradient-to-r from-[#581C87] to-[#7E22CE] hover:brightness-110'}`}
+                          disabled={otpBusy || otpVerified}
+                          onClick={() => void handleVerifyOtp()}
+                          className={`shrink-0 px-3.5 text-xs font-black text-white disabled:opacity-75 ${otpVerified ? 'bg-[#087A35]' : 'bg-gradient-to-r from-[#581C87] to-[#7E22CE] hover:brightness-110'}`}
                         >
                           {otpVerified ? 'Verified ✓' : 'Verify'}
                         </button>
@@ -947,31 +1263,6 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
                   </div>
                 </section>
 
-                {/* SECTION 5: Volunteer Registration Form Fee — ₹500 via ELTNOY Payment */}
-                <section className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-purple-50 via-white to-emerald-50 p-4 shadow-2xs sm:flex-row sm:items-center">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#581C87] to-[#087A35] text-white shadow">
-                      <CreditCard className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="text-xs font-black uppercase tracking-wide text-[#581C87]">
-                        Volunteer Registration Form Fee
-                      </p>
-                      <p className="text-[11px] font-semibold text-slate-600">
-                        Includes Official Volunteer ID Card, Verification &amp; Portal Access ·{' '}
-                        <strong className="text-[#0B2545]">Powered by ELTNOY Payment</strong>
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2 shadow-2xs">
-                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY Payment" className="h-6 w-auto object-contain" />
-                    <div className="border-l border-slate-200 pl-2.5 text-right">
-                      <p className="text-[10px] font-bold uppercase text-slate-400">Form Fees</p>
-                      <p className="text-lg font-black leading-none text-[#087A35]">₹{VOLUNTEER_FORM_FEE_INR}</p>
-                    </div>
-                  </div>
-                </section>
-
                 {/* Declaration Checkbox */}
                 <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-purple-100 bg-purple-50/40 px-4 py-3 text-xs font-semibold text-slate-700">
                   <input
@@ -987,7 +1278,7 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
                   </span>
                 </label>
 
-                {/* Green Submit Button */}
+                {/* Clean Single Green Submit Button */}
                 <div className="flex justify-center pt-1">
                   <button
                     type="submit"
@@ -995,7 +1286,7 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
                     className="inline-flex w-full max-w-xl items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-8 py-3.5 text-base font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105 disabled:opacity-60"
                   >
                     <Send className="h-5 w-5" />
-                    <span>{busy ? 'Submitting Registration…' : `Submit Volunteer Registration (₹${VOLUNTEER_FORM_FEE_INR} · ELTNOY)`}</span>
+                    <span>{busy ? 'Submitting Registration…' : 'Submit Volunteer Registration'}</span>
                   </button>
                 </div>
               </form>

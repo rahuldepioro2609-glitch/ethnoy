@@ -5226,6 +5226,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         siteSlug={siteSlug || 'growindia'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        upiId={activeUpiId}
+        upiPayeeName={activeUpiPayee}
         onBack={() => onNavigatePage('become-partner')}
       />
     );

@@ -716,3 +716,198 @@ export async function sendAccountRecoveryEmail(
     return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
   }
 }
+
+export interface VolunteerOtpEmailPayload {
+  email: string;
+  fullName: string;
+  otpCode: string;
+  organizationName: string;
+}
+
+/**
+ * Emails a 6-digit OTP verification code during NGO Volunteer Registration.
+ */
+export async function sendVolunteerOtpEmail(
+  payload: VolunteerOtpEmailPayload,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<EmailPdfResult> {
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const companyName = DEFAULT_COMPANY_NAME;
+  const safeName = (payload.fullName || 'Volunteer').replace(/[<>&]/g, '');
+  const safeOrg = payload.organizationName.replace(/[<>&]/g, '');
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    'Idempotency-Key': `vol-otp-${Date.now()}-${payload.otpCode}`,
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.email],
+    subject: `${safeOrg} — Volunteer Email Verification OTP (${payload.otpCode})`,
+    text: [
+      `Dear ${payload.fullName || 'Volunteer'},`,
+      '',
+      `Your 6-digit Email Verification OTP for ${payload.organizationName} Volunteer Registration is: ${payload.otpCode}`,
+      '',
+      'This OTP is valid for 10 minutes. Do not share it with anyone.',
+      '',
+      `— ${companyName}`,
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#581c87;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${safeOrg}</div>
+        <div style="font-size:12px;color:#e9d5ff;margin-top:2px;">Volunteer Registration Portal · Email OTP Verification</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Use the 6-digit verification code below to verify your email address for Volunteer Registration:</p>
+        <div style="background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;padding:14px 16px;margin:16px 0;text-align:center;">
+          <div style="font-size:11px;text-transform:uppercase;color:#6b21a8;font-weight:700;">Email Verification OTP</div>
+          <div style="font-size:28px;letter-spacing:8px;font-family:monospace;font-weight:900;color:#3b0764;margin-top:6px;">${payload.otpCode}</div>
+        </div>
+        <p style="font-size:12px;color:#475569;">This OTP expires in 10 minutes. Powered by ${companyName}.</p>
+      </div>
+    </div>`,
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) {
+        return { status: 'sent' };
+      }
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}
+
+export interface VolunteerRegistrationDetailsEmailPayload {
+  email: string;
+  fullName: string;
+  volunteerCode: string;
+  username: string;
+  mobile: string;
+  state: string;
+  district: string;
+  workAreas: string[];
+  feeInr: number;
+  organizationName: string;
+}
+
+/**
+ * Emails volunteer registration details (Volunteer ID, username, selected work areas, fee status)
+ * upon successful Volunteer Registration.
+ */
+export async function sendVolunteerRegistrationDetailsEmail(
+  payload: VolunteerRegistrationDetailsEmailPayload,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<EmailPdfResult> {
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const companyName = DEFAULT_COMPANY_NAME;
+  const safeName = payload.fullName.replace(/[<>&]/g, '');
+  const safeOrg = payload.organizationName.replace(/[<>&]/g, '');
+  const safeUsername = payload.username.replace(/[<>&]/g, '');
+  const safeCode = payload.volunteerCode.replace(/[<>&]/g, '');
+  const safeMobile = payload.mobile.replace(/[<>&]/g, '');
+  const locationText = [payload.district, payload.state].filter(Boolean).join(', ') || 'Not specified';
+  const safeLocation = locationText.replace(/[<>&]/g, '');
+  const areasText = payload.workAreas.length > 0 ? payload.workAreas.join(', ') : 'General Volunteering';
+  const safeAreas = areasText.replace(/[<>&]/g, '');
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    'Idempotency-Key': `vol-reg-${safeCode}`,
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.email],
+    subject: `${safeOrg} — Volunteer Registration Details (${safeCode})`,
+    text: [
+      `Dear ${payload.fullName},`,
+      '',
+      `Thank you for registering as a volunteer with ${payload.organizationName}!`,
+      '',
+      `Volunteer ID: ${payload.volunteerCode}`,
+      `Portal Username: ${payload.username}`,
+      `Email: ${payload.email}`,
+      `Mobile: ${payload.mobile}`,
+      `Location: ${locationText}`,
+      `Selected Work Areas: ${areasText}`,
+      `Registration Form Fee: Rs. ${payload.feeInr} (ELTNOY UPI Payment — credited to institute wallet upon verification)`,
+      '',
+      'Please complete the UPI QR payment step and submit your UTR number if you have not already done so.',
+      '',
+      `— ${companyName}`,
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#581c87;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${safeOrg}</div>
+        <div style="font-size:12px;color:#e9d5ff;margin-top:2px;">Volunteer Registration Confirmation · Powered by ${companyName}</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Your volunteer registration has been created successfully. Here are your registration details:</p>
+        <div style="background:#faf5ff;border:1px solid #e9d5ff;border-radius:8px;padding:14px 16px;margin:16px 0;">
+          <div style="font-size:11px;text-transform:uppercase;color:#6b21a8;font-weight:700;">Official Volunteer ID</div>
+          <div style="font-size:22px;font-family:monospace;font-weight:900;color:#3b0764;margin-top:4px;">${safeCode}</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;margin:14px 0;">
+          <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:7px 8px;color:#64748b;font-weight:700;">Portal Username</td><td style="padding:7px 8px;font-family:monospace;font-weight:700;">${safeUsername}</td></tr>
+          <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:7px 8px;color:#64748b;font-weight:700;">Mobile</td><td style="padding:7px 8px;">${safeMobile}</td></tr>
+          <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:7px 8px;color:#64748b;font-weight:700;">Location</td><td style="padding:7px 8px;">${safeLocation}</td></tr>
+          <tr style="border-bottom:1px solid #f1f5f9;"><td style="padding:7px 8px;color:#64748b;font-weight:700;">Work Areas</td><td style="padding:7px 8px;">${safeAreas}</td></tr>
+          <tr><td style="padding:7px 8px;color:#64748b;font-weight:700;">Form Fee</td><td style="padding:7px 8px;font-weight:700;color:#087a35;">Rs. ${payload.feeInr} (ELTNOY UPI · Wallet credit upon verification)</td></tr>
+        </table>
+        <p style="font-size:12px;color:#475569;margin-bottom:0;">Please complete the UPI QR payment step and submit your UTR number to finalize verification.</p>
+      </div>
+    </div>`,
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) {
+        return { status: 'sent' };
+      }
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}
