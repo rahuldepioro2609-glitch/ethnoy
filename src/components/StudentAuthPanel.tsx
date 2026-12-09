@@ -607,7 +607,7 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
       </div>
 
       <PublicDirectApplyModal
-        target={showOtrModal ? { kind: 'program', programType: 'scholarship', title: 'Student One Time Registration (OTR)' } : null}
+        target={showOtrModal ? { kind: 'otr', title: 'Student One Time Registration (OTR)' } : null}
         siteSlug={siteSlug}
         organizationName="ELTNOY Examination Portal"
         studentLoginHref="/login/candidate"

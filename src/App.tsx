@@ -464,7 +464,10 @@ export default function App() {
         category: exam.category,
         mode: exam.mode,
         deadline: exam.regEnd,
-        feeRupees: 0,
+        feeRupees: exam.feePaise ? Math.round(exam.feePaise / 100) : 0,
+        feePaise: exam.feePaise,
+        upiId: exam.upiId,
+        upiPayeeName: exam.upiPayeeName,
       });
     }
   };
@@ -882,7 +885,7 @@ export default function App() {
             if (actionId === 'apply') {
               const openExam = publishedExams.find((exam) => exam.isButtonActive);
               if (openExam) handleOpenExamApply(openExam);
-              else if (!loggedInUser) setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: 'Student One Time Registration (OTR)' });
+              else if (!loggedInUser) setDirectApplyTarget({ kind: 'otr', title: 'Student One Time Registration (OTR)' });
               else document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
             } else if (actionId === 'admit-card') handleOpenAdmitCard();
             else if (actionId === 'results') handleOpenResults();
@@ -902,7 +905,7 @@ export default function App() {
           onOpenExamApply={() => {
             const openExam = publishedExams.find((exam) => exam.isButtonActive);
             if (openExam) handleOpenExamApply(openExam);
-            else if (!loggedInUser) setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: 'Student One Time Registration (OTR)' });
+            else if (!loggedInUser) setDirectApplyTarget({ kind: 'otr', title: 'Student One Time Registration (OTR)' });
             else setSystemAlert('No exam applications are currently open.');
           }}
           onOpenCenterLocator={handleOpenCenterLocator}

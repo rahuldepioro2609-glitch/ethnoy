@@ -46,6 +46,7 @@ import {
   type OtrFieldKey,
   validateOtrClientForm,
 } from '../../utils/otrValidation';
+import { DirectExamApplicationForm } from './DirectExamApplicationForm';
 
 export type DirectApplyTarget =
   | {
@@ -56,6 +57,15 @@ export type DirectApplyTarget =
       mode?: string;
       deadline?: string;
       feeRupees: number;
+      feePaise?: number;
+      upiId?: string;
+      upiPayeeName?: string;
+    }
+  | {
+      kind: 'otr';
+      title: string;
+      subtitle?: string;
+      deadline?: string;
     }
   | {
       kind: 'program';
@@ -143,6 +153,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   organizationAddress,
   organizationRegCode,
   brandingRemoved = false,
+  paymentGateway,
   studentLoginHref,
   onClose,
 }) => {
@@ -191,6 +202,25 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   }, [target]);
 
   if (!target) return null;
+
+  if (target.kind === 'exam') {
+    return (
+      <DirectExamApplicationForm
+        target={target}
+        siteSlug={siteSlug}
+        preview={preview}
+        organizationName={organizationName}
+        organizationLogoUrl={organizationLogoUrl}
+        organizationTagline={organizationTagline}
+        organizationAddress={organizationAddress}
+        organizationRegCode={organizationRegCode}
+        brandingRemoved={brandingRemoved}
+        paymentGateway={paymentGateway}
+        studentLoginHref={studentLoginHref}
+        onClose={onClose}
+      />
+    );
+  }
 
   const clearFieldError = (key: OtrFieldKey) => {
     setFieldErrors((prev) => {
@@ -411,7 +441,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
               }
             : null,
           declarationAccepted: true,
-          examCode: target.kind === 'exam' ? target.examCode : '',
+          examCode: '',
           programTitle: target.title,
         }),
       });
@@ -565,12 +595,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                   Applying For
                 </p>
                 <p className="mt-0.5 text-sm font-black text-[#1E1B4B]">{target.title}</p>
-                {target.kind === 'exam' && (
-                  <p className="mt-0.5 font-mono text-[11px] font-bold text-[#15803D]">
-                    {target.examCode}{target.deadline ? ` · Last Date: ${target.deadline}` : ''}
-                  </p>
-                )}
-                {target.kind === 'program' && target.deadline && (
+                {target.deadline && (
                   <p className="mt-0.5 text-[11px] font-bold text-[#15803D]">
                     Last Date: {target.deadline}
                   </p>

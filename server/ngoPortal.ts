@@ -838,12 +838,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     });
   }));
 
-  router.post('/public/sites/:username/apply-exam', donateLimiter, asyncRoute(async (request, response) => {
-    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
-    if (!institute) {
-      response.status(404).json({ error: 'Organization website not found.' });
-      return;
-    }
+  async function handleDirectExamApply(
+    request: Request,
+    response: Response,
+    institute: { instituteId: string; instituteName: string; slug: string } | null,
+  ): Promise<void> {
     const parsed = publicDirectExamApplySchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid application details.' });
@@ -853,21 +852,59 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const examCode = input.examCode.toUpperCase();
     const emailLower = input.email.toLowerCase();
 
-    const instExamRes = await database.query(
-      `SELECT id, exam_code, title, fee_paise, lifecycle_status
-         FROM institute_exams
-        WHERE institute_id = $1 AND upper(exam_code) = $2
-          AND lifecycle_status IN ('published', 'registration_open')
-        LIMIT 1`,
-      [institute.instituteId, examCode],
-    );
-    const instExam = instExamRes.rows[0];
-    if (!instExam) {
-      response.status(404).json({ error: 'This examination form is not currently accepting applications.' });
-      return;
+    let examInstituteId: string | null = institute ? institute.instituteId : null;
+    let examName = examCode;
+    let baseFeePaise = 0;
+
+    if (institute) {
+      const instExamRes = await database.query(
+        `SELECT id, exam_code, title, fee_paise, lifecycle_status
+           FROM institute_exams
+          WHERE institute_id = $1 AND upper(exam_code) = $2
+            AND lifecycle_status IN ('published', 'registration_open')
+          LIMIT 1`,
+        [institute.instituteId, examCode],
+      );
+      const instExam = instExamRes.rows[0];
+      if (!instExam) {
+        response.status(404).json({ error: 'This examination form is not currently accepting applications.' });
+        return;
+      }
+      examName = String(instExam.title ?? examCode);
+      baseFeePaise = Math.max(0, Number(instExam.fee_paise ?? 0));
+    } else {
+      const instExamRes = await database.query(
+        `SELECT id, institute_id, exam_code, title, fee_paise, lifecycle_status
+           FROM institute_exams
+          WHERE upper(exam_code) = $1
+            AND lifecycle_status IN ('published', 'registration_open')
+          LIMIT 1`,
+        [examCode],
+      );
+      const instExam = instExamRes.rows[0];
+      if (instExam) {
+        examInstituteId = instExam.institute_id ? String(instExam.institute_id) : null;
+        examName = String(instExam.title ?? examCode);
+        baseFeePaise = Math.max(0, Number(instExam.fee_paise ?? 0));
+      } else {
+        const publicExamRes = await database.query(
+          `SELECT code, name
+             FROM exams
+            WHERE upper(code) = $1 AND is_published = true
+            LIMIT 1`,
+          [examCode],
+        );
+        const publicExam = publicExamRes.rows[0];
+        if (!publicExam) {
+          response.status(404).json({ error: 'This examination form is not currently accepting applications.' });
+          return;
+        }
+        examInstituteId = null;
+        examName = String(publicExam.name ?? examCode);
+        baseFeePaise = 0;
+      }
     }
 
-    const baseFeePaise = Math.max(0, Number(instExam.fee_paise ?? 0));
     const feeBreakdown = calculateFormFeeWithPlatformFee(baseFeePaise);
     const rawUtr = (input.utrNumber ?? '').trim();
     const requiresUpiPayment = feeBreakdown.totalPayablePaise > 0;
@@ -925,7 +962,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
 
-      if (requiresUpiPayment && feeBreakdown.baseFeePaise > 0) {
+      if (examInstituteId && requiresUpiPayment && feeBreakdown.baseFeePaise > 0) {
         const normalizedUtr = normalizeUtr(rawUtr);
         const paymentRef = `APP-UPI-${normalizedUtr}`;
         const walletRes = await client.query(
@@ -936,7 +973,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
            RETURNING id`,
           [
             randomUUID(),
-            institute.instituteId,
+            examInstituteId,
             feeBreakdown.baseFeePaise,
             `Direct form fee (${examCode} · ${String(inserted.application_number)} · UTR ${normalizedUtr})`,
             paymentRef,
@@ -957,7 +994,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
              ON CONFLICT (payment_reference) DO NOTHING`,
             [
               randomUUID(),
-              institute.instituteId,
+              examInstituteId,
               String(inserted.id),
               String(inserted.application_number),
               examCode,
@@ -982,7 +1019,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       client.release();
     }
 
-    const examName = String(instExam.title ?? examCode);
     const feeLabel = requiresUpiPayment
       ? `${formatInrFromPaise(feeBreakdown.totalPayablePaise)} (UTR ${normalizeUtr(rawUtr)})`
       : 'Free / ₹0';
@@ -1026,6 +1062,19 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       },
       message: 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
     });
+  }
+
+  router.post('/public/apply-exam', donateLimiter, asyncRoute(async (request, response) => {
+    await handleDirectExamApply(request, response, null);
+  }));
+
+  router.post('/public/sites/:username/apply-exam', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    await handleDirectExamApply(request, response, institute);
   }));
 
   router.post('/public/sites/:username/apply-form', donateLimiter, asyncRoute(async (request, response) => {

@@ -330,6 +330,9 @@ const InstitutionalSiteView: React.FC<{
                     mode: exam.mode,
                     deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
                     feeRupees: exam.feeRupees,
+                    feePaise: exam.feeRupees * 100,
+                    upiId: data.paymentGateway?.upiId,
+                    upiPayeeName: data.paymentGateway?.upiPayeeName,
                   })}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#5B21B6] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#4C1D95]"
                 >
@@ -616,6 +619,9 @@ const InstitutionalSiteView: React.FC<{
                     mode: singleOpenExam.mode,
                     deadline: singleOpenExam.applicationCloses ? dateText(singleOpenExam.applicationCloses) : undefined,
                     feeRupees: singleOpenExam.feeRupees,
+                    feePaise: singleOpenExam.feeRupees * 100,
+                    upiId: data.paymentGateway?.upiId,
+                    upiPayeeName: data.paymentGateway?.upiPayeeName,
                   })}
                   className="inline-flex items-center gap-2 rounded-full bg-[#6D28D9] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#5B21B6]"
                 >
@@ -635,8 +641,7 @@ const InstitutionalSiteView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setDirectApplyTarget({
-                    kind: 'program',
-                    programType: 'scholarship',
+                    kind: 'otr',
                     title: `${name} Registration`,
                   })}
                   className="inline-flex items-center gap-2 rounded-full bg-[#6D28D9] px-6 py-3 text-sm font-semibold text-white shadow-md transition hover:bg-[#5B21B6]"
@@ -742,6 +747,9 @@ const InstitutionalSiteView: React.FC<{
                     mode: singleOpenExam.mode,
                     deadline: singleOpenExam.applicationCloses ? dateText(singleOpenExam.applicationCloses) : undefined,
                     feeRupees: singleOpenExam.feeRupees,
+                    feePaise: singleOpenExam.feeRupees * 100,
+                    upiId: data.paymentGateway?.upiId,
+                    upiPayeeName: data.paymentGateway?.upiPayeeName,
                   })}
                   className="group flex w-full items-center justify-between gap-3 px-5 py-4.5 text-left transition hover:bg-[#F8F7FC] lg:first:rounded-l-2xl"
                 >
@@ -777,8 +785,7 @@ const InstitutionalSiteView: React.FC<{
                 <button
                   type="button"
                   onClick={() => setDirectApplyTarget({
-                    kind: 'program',
-                    programType: 'scholarship',
+                    kind: 'otr',
                     title: `${name} Registration`,
                   })}
                   className="group flex w-full items-center justify-between gap-3 px-5 py-4.5 text-left transition hover:bg-[#F8F7FC] lg:first:rounded-l-2xl"

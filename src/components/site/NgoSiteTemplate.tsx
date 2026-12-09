@@ -246,6 +246,9 @@ export const NgoSiteTemplate: React.FC<{
       mode: exam.mode,
       deadline: exam.applicationCloses ? dateText(exam.applicationCloses) : undefined,
       feeRupees: exam.feeRupees,
+      feePaise: exam.feeRupees * 100,
+      upiId: paymentGateway.upiId,
+      upiPayeeName: paymentGateway.upiPayeeName,
     },
   }));
   const liveListingRows: NgoTableRow[] = data.listings.map((l) => ({
@@ -509,8 +512,7 @@ export const NgoSiteTemplate: React.FC<{
                     onClick={() => {
                       setLoginMenuOpen(false);
                       setDirectApplyTarget({
-                        kind: 'program',
-                        programType: 'scholarship',
+                        kind: 'otr',
                         title: `${name} — Student One Time Registration (OTR)`,
                       });
                     }}
@@ -574,7 +576,7 @@ export const NgoSiteTemplate: React.FC<{
                 type="button"
                 onClick={() => {
                   setMobileNavOpen(false);
-                  setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: `${name} — Student One Time Registration (OTR)` });
+                  setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` });
                 }}
                 className="rounded-full bg-[#1B140F] px-3.5 py-1.5 text-xs font-bold text-[#F5E6D3]"
               >
@@ -1034,7 +1036,7 @@ export const NgoSiteTemplate: React.FC<{
                             <p className="text-xs font-semibold text-[#5A4B3E]">Complete your One Time Registration (OTR) to apply for upcoming scholarships &amp; exams.</p>
                             <button
                               type="button"
-                              onClick={() => setDirectApplyTarget({ kind: 'program', programType: 'scholarship', title: `${name} — Student One Time Registration (OTR)` })}
+                              onClick={() => setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` })}
                               className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#C2521A] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#A54010]"
                             >
                               <UserPlus className="h-3.5 w-3.5" /> Start OTR Registration
