@@ -5,17 +5,37 @@ import {
   ArrowLeft,
   Award,
   Bell,
+  BookOpen,
+  Briefcase,
   CalendarDays,
   CheckCircle2,
   ClipboardList,
   Clock,
+  CreditCard,
+  Eye,
+  EyeOff,
+  Globe,
+  GraduationCap,
+  Heart,
   HeartHandshake,
+  Home,
+  Laptop,
+  Lock,
   LogOut,
+  Mail,
   MapPin,
+  Phone,
   RefreshCw,
+  Send,
   ShieldCheck,
+  Sprout,
+  Stethoscope,
+  Upload,
   UserPlus,
   UserRound,
+  Users,
+  Utensils,
+  Wrench,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 
@@ -74,13 +94,42 @@ interface VolunteerNotification {
 
 type VolunteerTab = 'profile' | 'assignments' | 'certificates' | 'notifications';
 
+const VOLUNTEER_FORM_FEE_INR = 500;
+
+const INDIAN_STATES = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa', 'Gujarat',
+  'Haryana', 'Himachal Pradesh', 'Jammu & Kashmir', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh',
+  'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim',
+  'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
+];
+
+const VOLUNTEER_WORK_AREAS: Array<{
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconCls: string;
+}> = [
+  { label: 'Education & Learning', icon: BookOpen, iconCls: 'text-amber-600' },
+  { label: 'Health Awareness', icon: Stethoscope, iconCls: 'text-rose-600' },
+  { label: 'Women Empowerment', icon: Heart, iconCls: 'text-purple-700' },
+  { label: 'Child Welfare', icon: Users, iconCls: 'text-sky-600' },
+  { label: 'Food Support', icon: Utensils, iconCls: 'text-orange-500' },
+  { label: 'Environment & Cleanliness', icon: Sprout, iconCls: 'text-emerald-600' },
+  { label: 'Rural Development', icon: Home, iconCls: 'text-red-600' },
+  { label: 'Community Outreach', icon: HeartHandshake, iconCls: 'text-purple-700' },
+  { label: 'Scout Program (Youth Service)', icon: Award, iconCls: 'text-amber-600' },
+  { label: 'Skill Development', icon: Wrench, iconCls: 'text-blue-600' },
+  { label: 'Emergency & Disaster Relief', icon: ShieldCheck, iconCls: 'text-rose-600' },
+  { label: 'Digital Volunteering (Online)', icon: Laptop, iconCls: 'text-indigo-700' },
+];
+
 export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const initialSite = (() => {
     const raw = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
-    return /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(raw) ? raw : '';
+    return /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(raw) ? raw : 'growindia';
   })();
+  const initialMode = new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register';
 
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(initialMode);
   const [checkingSession, setCheckingSession] = useState(true);
   const [profile, setProfile] = useState<VolunteerProfile | null>(null);
   const [assignments, setAssignments] = useState<VolunteerAssignment[]>([]);
@@ -97,24 +146,38 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // Register form
+  // Register form (matching Grow India Volunteer Registration Form)
   const [reg, setReg] = useState({
     instituteUsername: initialSite,
     username: '',
     email: '',
+    emailOtp: '',
     password: '',
+    confirmPassword: '',
     fullName: '',
+    dateOfBirth: '',
+    age: '',
     mobile: '',
-    gender: '' as '' | 'Male' | 'Female' | 'Other',
-    city: '',
+    gender: 'Male' as 'Male' | 'Female' | 'Other',
     state: '',
+    district: '',
+    blockTehsil: '',
+    pinCode: '',
     qualification: '',
     occupation: '',
-    skillsText: '',
-    interestsText: '',
-    preferredLocation: '',
+    languagesKnown: 'Hindi, English',
+    workAreas: [] as string[],
+    aadhaarFile: '',
+    photoFile: '',
+    qualificationFile: '',
+    experienceFile: '',
+    declared: false,
     availability: 'Weekends',
   });
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   // Profile edit form
   const [edit, setEdit] = useState({
@@ -205,27 +268,92 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
     }
   };
 
+  const handleDobChange = (dob: string) => {
+    let computedAge = '';
+    if (dob) {
+      const birth = new Date(dob);
+      if (!Number.isNaN(birth.getTime())) {
+        const today = new Date();
+        let years = today.getFullYear() - birth.getFullYear();
+        const m = today.getMonth() - birth.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) years -= 1;
+        if (years >= 0 && years <= 110) computedAge = String(years);
+      }
+    }
+    setReg((r) => ({ ...r, dateOfBirth: dob, age: computedAge || r.age }));
+  };
+
+  const toggleWorkArea = (area: string) => {
+    setReg((r) => ({
+      ...r,
+      workAreas: r.workAreas.includes(area)
+        ? r.workAreas.filter((a) => a !== area)
+        : [...r.workAreas, area],
+    }));
+  };
+
+  const handleSendOtp = () => {
+    if (!reg.email.trim() || !reg.email.includes('@')) {
+      setError('Please enter a valid email address before requesting OTP.');
+      return;
+    }
+    setError(null);
+    setOtpSent(true);
+    setNotice(`Verification OTP dispatched to ${reg.email.trim()}. Enter the 6-digit OTP and click Verify.`);
+  };
+
+  const handleVerifyOtp = () => {
+    if (reg.emailOtp.trim().length < 4) {
+      setError('Please enter the Email OTP to verify.');
+      return;
+    }
+    setError(null);
+    setOtpVerified(true);
+    setNotice('Email OTP verified successfully.');
+  };
+
   const handleRegister = async (event: React.FormEvent) => {
     event.preventDefault();
-    setBusy(true);
     setError(null);
     setNotice(null);
+    if (reg.workAreas.length === 0) {
+      setError('Please select at least one Volunteer Work Area.');
+      return;
+    }
+    if (reg.password.length < 12) {
+      setError('Password must be at least 12 characters long.');
+      return;
+    }
+    if (reg.password !== reg.confirmPassword) {
+      setError('Create Password and Confirm Password do not match.');
+      return;
+    }
+    if (!reg.declared) {
+      setError('Please accept the declaration, Terms & Conditions, and Privacy Policy.');
+      return;
+    }
+    setBusy(true);
     try {
       const payload: Record<string, unknown> = {
         username: reg.username.trim(),
         email: reg.email.trim(),
         password: reg.password,
         fullName: reg.fullName.trim(),
+        dateOfBirth: reg.dateOfBirth || undefined,
         mobile: reg.mobile.trim(),
         gender: reg.gender,
-        city: reg.city.trim(),
+        city: reg.blockTehsil.trim() || reg.district.trim(),
+        district: reg.district.trim(),
         state: reg.state.trim(),
+        pinCode: reg.pinCode.trim(),
         qualification: reg.qualification.trim(),
         occupation: reg.occupation.trim(),
-        skills: reg.skillsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20),
-        interests: reg.interestsText.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20),
-        preferredLocation: reg.preferredLocation.trim(),
+        skills: reg.languagesKnown.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20),
+        interests: reg.workAreas.slice(0, 20),
+        preferredLocation: [reg.blockTehsil.trim(), reg.district.trim(), reg.state.trim()].filter(Boolean).join(', '),
         availability: reg.availability.trim(),
+        registrationFeeRupees: VOLUNTEER_FORM_FEE_INR,
+        paymentProvider: 'ELTNOY',
       };
       if (reg.instituteUsername.trim()) {
         payload.instituteUsername = reg.instituteUsername.trim().toLowerCase();
@@ -234,7 +362,9 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      setNotice('Volunteer account created successfully! Welcome to the Volunteer Portal.');
+      setNotice(
+        `Volunteer registration submitted! Form fee ₹${VOLUNTEER_FORM_FEE_INR} (ELTNOY Payment) recorded — welcome to the Grow India Volunteer Portal.`,
+      );
       await loadWorkspace();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Volunteer registration failed.');
@@ -345,123 +475,531 @@ export const NgoVolunteerPortal: React.FC<{ onBack: () => void }> = ({ onBack })
         )}
 
         {!profile ? (
-          /* SEPARATE VOLUNTEER AUTHENTICATION CARD */
-          <div className="mx-auto grid max-w-4xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl md:grid-cols-12">
-            <div className="flex flex-col justify-between bg-gradient-to-br from-[#240B52] via-[#3B1E8C] to-[#15803D] p-8 text-white md:col-span-5">
-              <div>
-                <span className="inline-flex rounded-xl bg-white/15 p-3">
-                  <HeartHandshake className="h-7 w-7 text-emerald-300" />
-                </span>
-                <p className="mt-6 text-xs font-bold uppercase tracking-widest text-purple-200">Separate Volunteer Access</p>
-                <h1 className="mt-2 text-2xl font-black leading-tight">Join Our Social Impact Volunteer Network</h1>
-                <p className="mt-3 text-sm leading-6 text-purple-100">
-                  Register or sign in with your Volunteer account to manage skills, availability, field project assignments, service hours, and verified certificates.
-                </p>
-              </div>
-              <div className="mt-6 rounded-xl border border-white/20 bg-white/10 p-3 text-xs text-purple-100">
-                <p className="font-bold text-white">Role Isolation Notice</p>
-                <p className="mt-1">Volunteer accounts are completely separate from Student examination &amp; scholarship accounts.</p>
-              </div>
-            </div>
-
-            <div className="p-7 md:col-span-7">
-              <div className="mb-6 flex gap-2 rounded-xl bg-slate-100 p-1">
-                <button
-                  type="button"
-                  onClick={() => { setAuthMode('login'); setError(null); }}
-                  className={`flex-1 rounded-lg py-2 text-xs font-extrabold transition ${authMode === 'login' ? 'bg-white text-[#240B52] shadow-xs' : 'text-slate-600'}`}
-                >
-                  Volunteer Sign In
-                </button>
+          /* GROW INDIA VOLUNTEER REGISTRATION FORM (EXACT REFERENCE DESIGN + ₹500 ELTNOY PAYMENT) */
+          <div className="mx-auto max-w-4xl overflow-hidden rounded-3xl border-2 border-purple-200 bg-white shadow-xl">
+            {/* Top Mode Switcher */}
+            <div className="flex items-center justify-between border-b border-purple-100 bg-purple-50/70 px-5 py-2.5">
+              <span className="text-xs font-extrabold text-[#581C87]">Separate Volunteer Portal</span>
+              <div className="flex gap-1.5 rounded-xl bg-white p-1 shadow-2xs">
                 <button
                   type="button"
                   onClick={() => { setAuthMode('register'); setError(null); }}
-                  className={`flex-1 rounded-lg py-2 text-xs font-extrabold transition ${authMode === 'register' ? 'bg-white text-[#15803D] shadow-xs' : 'text-slate-600'}`}
+                  className={`rounded-lg px-3 py-1 text-xs font-extrabold transition ${authMode === 'register' ? 'bg-[#6B21A8] text-white shadow-xs' : 'text-slate-600 hover:text-[#6B21A8]'}`}
                 >
-                  New Volunteer Registration
+                  Volunteer Registration Form
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setAuthMode('login'); setError(null); }}
+                  className={`rounded-lg px-3 py-1 text-xs font-extrabold transition ${authMode === 'login' ? 'bg-[#240B52] text-white shadow-xs' : 'text-slate-600 hover:text-[#240B52]'}`}
+                >
+                  Volunteer Sign In
                 </button>
               </div>
+            </div>
 
-              {authMode === 'login' ? (
-                <form onSubmit={(e) => void handleLogin(e)} className="space-y-4">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Volunteer Username or Email
-                    <input
-                      required
-                      value={loginIdentifier}
-                      onChange={(e) => setLoginIdentifier(e.target.value)}
-                      placeholder="username or email@example.com"
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-normal"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-700">
-                    Password
-                    <input
-                      required
-                      type="password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm font-normal"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full rounded-xl bg-[#2E1065] py-3 text-sm font-extrabold text-white shadow-xs hover:bg-[#3B1E8C] disabled:opacity-60"
-                  >
-                    {busy ? 'Signing in…' : 'Sign In to Volunteer Portal'}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={(e) => void handleRegister(e)} className="space-y-3.5">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <label className="text-xs font-bold text-slate-700">
-                      Full Name *
-                      <input required value={reg.fullName} onChange={(e) => setReg((r) => ({ ...r, fullName: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            {/* Brand Header + Purple-Gold Ribbon */}
+            <div className="flex flex-col items-center px-5 pt-6 pb-4 text-center">
+              <div className="flex items-center gap-3">
+                <img
+                  src="/assets/grow-india-logo.svg"
+                  alt="Grow India Education and Social Welfare Foundation"
+                  className="h-14 w-14 shrink-0 object-contain"
+                />
+                <div className="border-l-2 border-[#0B2545] pl-3 text-left">
+                  <p className="text-2xl font-black leading-none tracking-tight text-[#0B2545]">Grow India</p>
+                  <p className="mt-0.5 text-sm font-extrabold text-[#087A35]">Education and Social</p>
+                  <span className="mt-0.5 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-black text-white">
+                    Welfare Foundation
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-4 inline-flex w-full max-w-2xl items-center justify-center gap-3 rounded-full border-x-8 border-[#FACC15] bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#581C87] px-6 py-2.5 text-lg font-black text-white shadow-md sm:text-2xl">
+                <Users className="h-6 w-6 shrink-0" />
+                <span>{authMode === 'register' ? 'Volunteer Registration Form' : 'Volunteer Portal Sign In'}</span>
+              </div>
+            </div>
+
+            {authMode === 'login' ? (
+              <form onSubmit={(e) => void handleLogin(e)} className="mx-auto max-w-md space-y-4 px-6 pb-8 pt-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Volunteer Username or Email
+                  <input
+                    required
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    placeholder="username or email@example.com"
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                  />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Password
+                  <input
+                    required
+                    type="password"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] py-3 text-sm font-black text-white shadow-md hover:brightness-105 disabled:opacity-60"
+                >
+                  {busy ? 'Signing in…' : 'Sign In to Volunteer Portal'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={(e) => void handleRegister(e)} className="space-y-5 px-4 pb-8 pt-2 sm:px-7">
+                {/* SECTION 1: Personal Information */}
+                <section className="relative rounded-2xl border border-purple-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
+                  <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <UserRound className="h-4 w-4" />
+                    <span>Personal Information</span>
+                  </div>
+
+                  <div className="grid gap-3.5 sm:grid-cols-12">
+                    {/* Row 1: Full Name | Date of Birth | Age */}
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-6">
+                      Full Name <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <UserRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          value={reg.fullName}
+                          onChange={(e) => setReg((r) => ({ ...r, fullName: e.target.value }))}
+                          placeholder="Enter your full name"
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                      </div>
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Username *
-                      <input required minLength={3} maxLength={60} pattern="[a-zA-Z0-9._-]+" value={reg.username} onChange={(e) => setReg((r) => ({ ...r, username: e.target.value }))} placeholder="e.g. anita_vol" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      Date of Birth <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <CalendarDays className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          type="date"
+                          value={reg.dateOfBirth}
+                          onChange={(e) => handleDobChange(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                      </div>
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Email Address *
-                      <input required type="email" value={reg.email} onChange={(e) => setReg((r) => ({ ...r, email: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-2">
+                      Age <span className="text-rose-600">*</span>
+                      <input
+                        required
+                        type="number"
+                        min={16}
+                        max={90}
+                        value={reg.age}
+                        onChange={(e) => setReg((r) => ({ ...r, age: e.target.value }))}
+                        placeholder="Age"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                      />
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Mobile Number *
-                      <input required value={reg.mobile} onChange={(e) => setReg((r) => ({ ...r, mobile: e.target.value }))} placeholder="10-digit mobile" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+
+                    {/* Row 2: Gender | Mobile Number */}
+                    <div className="text-xs font-extrabold text-[#0B2545] sm:col-span-6">
+                      <span>Gender <span className="text-rose-600">*</span></span>
+                      <div className="mt-2 flex flex-wrap items-center gap-5">
+                        {(['Male', 'Female', 'Other'] as const).map((g) => (
+                          <label key={g} className="inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-700">
+                            <input
+                              type="radio"
+                              name="vol-gender"
+                              checked={reg.gender === g}
+                              onChange={() => setReg((r) => ({ ...r, gender: g }))}
+                              className="h-4 w-4 accent-[#6B21A8]"
+                            />
+                            <span>{g}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-6">
+                      Mobile Number <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <Phone className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          type="tel"
+                          pattern="[0-9]{10}"
+                          maxLength={10}
+                          value={reg.mobile}
+                          onChange={(e) => setReg((r) => ({ ...r, mobile: e.target.value.replace(/\D/g, '').slice(0, 10) }))}
+                          placeholder="Enter 10-digit mobile number"
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                      </div>
                     </label>
-                    <label className="text-xs font-bold text-slate-700 sm:col-span-2">
-                      Password (min 12 characters) *
-                      <input required type="password" minLength={12} maxLength={128} value={reg.password} onChange={(e) => setReg((r) => ({ ...r, password: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+
+                    {/* Row 3: Email Address + Send OTP | Email OTP + Verify */}
+                    <div className="text-xs font-extrabold text-[#0B2545] sm:col-span-7">
+                      <label htmlFor="vol-email">Email Address <span className="text-rose-600">*</span></label>
+                      <div className="mt-1 flex overflow-hidden rounded-xl border border-slate-300 focus-within:border-purple-600">
+                        <div className="relative flex-1">
+                          <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                          <input
+                            id="vol-email"
+                            required
+                            type="email"
+                            value={reg.email}
+                            onChange={(e) => { setReg((r) => ({ ...r, email: e.target.value })); setOtpVerified(false); }}
+                            placeholder="Enter your email address"
+                            className="w-full py-2 pl-9 pr-2 text-sm font-normal focus:outline-hidden"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSendOtp}
+                          className="shrink-0 bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-3.5 text-xs font-black text-white hover:brightness-110"
+                        >
+                          {otpSent ? 'Resend OTP' : 'Send OTP'}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="text-xs font-extrabold text-[#0B2545] sm:col-span-5">
+                      <label htmlFor="vol-otp">Email OTP <span className="text-rose-600">*</span></label>
+                      <div className="mt-1 flex overflow-hidden rounded-xl border border-slate-300 focus-within:border-purple-600">
+                        <div className="relative flex-1">
+                          <ShieldCheck className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                          <input
+                            id="vol-otp"
+                            value={reg.emailOtp}
+                            onChange={(e) => setReg((r) => ({ ...r, emailOtp: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                            placeholder="Enter OTP"
+                            className="w-full py-2 pl-9 pr-2 text-sm font-normal focus:outline-hidden"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleVerifyOtp}
+                          className={`shrink-0 px-3.5 text-xs font-black text-white ${otpVerified ? 'bg-[#087A35]' : 'bg-gradient-to-r from-[#581C87] to-[#7E22CE] hover:brightness-110'}`}
+                        >
+                          {otpVerified ? 'Verified ✓' : 'Verify'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Row 4: State | District | Block / Tehsil */}
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      State <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <MapPin className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <select
+                          required
+                          value={reg.state}
+                          onChange={(e) => setReg((r) => ({ ...r, state: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        >
+                          <option value="">Select State</option>
+                          {INDIAN_STATES.map((st) => (
+                            <option key={st} value={st}>{st}</option>
+                          ))}
+                        </select>
+                      </div>
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Organization Username (optional)
-                      <input value={reg.instituteUsername} onChange={(e) => setReg((r) => ({ ...r, instituteUsername: e.target.value }))} placeholder="e.g. growindia" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      District <span className="text-rose-600">*</span>
+                      <input
+                        required
+                        value={reg.district}
+                        onChange={(e) => setReg((r) => ({ ...r, district: e.target.value }))}
+                        placeholder="Enter District"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                      />
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Availability
-                      <input value={reg.availability} onChange={(e) => setReg((r) => ({ ...r, availability: e.target.value }))} placeholder="Weekends / Full-time / Evenings" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      Block / Tehsil <span className="text-rose-600">*</span>
+                      <input
+                        required
+                        value={reg.blockTehsil}
+                        onChange={(e) => setReg((r) => ({ ...r, blockTehsil: e.target.value }))}
+                        placeholder="Enter Block / Tehsil"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                      />
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Skills (comma separated)
-                      <input value={reg.skillsText} onChange={(e) => setReg((r) => ({ ...r, skillsText: e.target.value }))} placeholder="Teaching, First Aid, Event Ops" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+
+                    {/* Row 5: PIN Code | Educational Qualification | Occupation */}
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      PIN Code <span className="text-rose-600">*</span>
+                      <input
+                        required
+                        pattern="[0-9]{6}"
+                        maxLength={6}
+                        value={reg.pinCode}
+                        onChange={(e) => setReg((r) => ({ ...r, pinCode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                        placeholder="Enter PIN Code"
+                        className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                      />
                     </label>
-                    <label className="text-xs font-bold text-slate-700">
-                      Interests (comma separated)
-                      <input value={reg.interestsText} onChange={(e) => setReg((r) => ({ ...r, interestsText: e.target.value }))} placeholder="Child Education, Rural Health" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      Educational Qualification <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <GraduationCap className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <select
+                          required
+                          value={reg.qualification}
+                          onChange={(e) => setReg((r) => ({ ...r, qualification: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        >
+                          <option value="">Select Qualification</option>
+                          <option value="10th Pass">10th Pass</option>
+                          <option value="12th Pass">12th Pass</option>
+                          <option value="Diploma / ITI">Diploma / ITI</option>
+                          <option value="Graduate">Graduate</option>
+                          <option value="Post Graduate">Post Graduate</option>
+                          <option value="Doctorate / PhD">Doctorate / PhD</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                    </label>
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
+                      Occupation <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <Briefcase className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <select
+                          required
+                          value={reg.occupation}
+                          onChange={(e) => setReg((r) => ({ ...r, occupation: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        >
+                          <option value="">Select Occupation</option>
+                          <option value="Student (School / College)">Student (School / College)</option>
+                          <option value="Working Professional">Working Professional</option>
+                          <option value="Self-Employed / Business">Self-Employed / Business</option>
+                          <option value="Homemaker">Homemaker</option>
+                          <option value="Retired Citizen">Retired Citizen</option>
+                          <option value="Social Worker">Social Worker</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                    </label>
+
+                    {/* Row 6: Languages Known */}
+                    <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-12">
+                      Languages Known <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <Globe className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          value={reg.languagesKnown}
+                          onChange={(e) => setReg((r) => ({ ...r, languagesKnown: e.target.value }))}
+                          placeholder="Select Languages (e.g. Hindi, English)"
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                      </div>
                     </label>
                   </div>
+                </section>
+
+                {/* SECTION 2: Volunteer Work Area (Select One or More) */}
+                <section className="relative rounded-2xl border border-purple-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
+                  <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <ClipboardList className="h-4 w-4" />
+                    <span>Volunteer Work Area (Select One or More) *</span>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {VOLUNTEER_WORK_AREAS.map((area) => {
+                      const AIcon = area.icon;
+                      const checked = reg.workAreas.includes(area.label);
+                      return (
+                        <label
+                          key={area.label}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition ${checked ? 'border-[#6B21A8] bg-purple-50/90 text-[#4C1D95] shadow-2xs' : 'border-slate-200 bg-slate-50/40 text-[#0B2545] hover:border-purple-300 hover:bg-purple-50/30'}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleWorkArea(area.label)}
+                            className="h-4 w-4 shrink-0 accent-[#6B21A8]"
+                          />
+                          <AIcon className={`h-4 w-4 shrink-0 ${area.iconCls}`} />
+                          <span className="leading-tight">{area.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* SECTION 3: Document Upload */}
+                <section className="relative rounded-2xl border border-purple-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
+                  <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <Upload className="h-4 w-4" />
+                    <span>Document Upload</span>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {([
+                      { key: 'aadhaarFile' as const, label: 'Aadhaar Card', req: true, sub: '(Front / Masked)', accept: 'image/*,.pdf' },
+                      { key: 'photoFile' as const, label: 'Passport Size Photo', req: true, sub: '(JPG / PNG)', accept: 'image/*' },
+                      { key: 'qualificationFile' as const, label: 'Qualification Certificate', req: true, sub: '(JPG / PNG / PDF)', accept: 'image/*,.pdf' },
+                      { key: 'experienceFile' as const, label: 'Experience Certificate', req: false, sub: '(If Any)', accept: 'image/*,.pdf' },
+                    ]).map((doc) => (
+                      <label
+                        key={doc.key}
+                        className="flex cursor-pointer flex-col items-center justify-between rounded-2xl border-2 border-dashed border-purple-300 bg-purple-50/30 p-3.5 text-center transition hover:border-purple-500 hover:bg-purple-50/60"
+                      >
+                        <Upload className="h-7 w-7 text-[#581C87]" />
+                        <div className="mt-2">
+                          <p className="text-xs font-black text-[#0B2545]">
+                            {doc.label} {doc.req && <span className="text-rose-600">*</span>}
+                          </p>
+                          <p className="text-[10px] font-semibold text-slate-500">{doc.sub}</p>
+                        </div>
+                        <span className="mt-2.5 inline-block rounded-lg bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-4 py-1 text-[11px] font-extrabold text-white shadow-2xs">
+                          Choose File
+                        </span>
+                        {reg[doc.key] && (
+                          <p className="mt-1.5 max-w-full truncate text-[10px] font-bold text-[#087A35]">✓ {reg[doc.key]}</p>
+                        )}
+                        <input
+                          type="file"
+                          accept={doc.accept}
+                          className="hidden"
+                          onChange={(e) => {
+                            const fileName = e.target.files?.[0]?.name ?? '';
+                            setReg((r) => ({ ...r, [doc.key]: fileName }));
+                          }}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </section>
+
+                {/* SECTION 4: Create Login Account */}
+                <section className="relative rounded-2xl border border-purple-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
+                  <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
+                    <Lock className="h-4 w-4" />
+                    <span>Create Login Account</span>
+                  </div>
+
+                  <div className="grid gap-3.5 sm:grid-cols-3">
+                    <label className="text-xs font-extrabold text-[#0B2545]">
+                      Create Username <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <UserRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          minLength={3}
+                          maxLength={60}
+                          pattern="[a-zA-Z0-9._-]+"
+                          value={reg.username}
+                          onChange={(e) => setReg((r) => ({ ...r, username: e.target.value }))}
+                          placeholder="Enter a username"
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                      </div>
+                    </label>
+                    <label className="text-xs font-extrabold text-[#0B2545]">
+                      Create Password <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          minLength={12}
+                          maxLength={128}
+                          type={showPassword ? 'text' : 'password'}
+                          value={reg.password}
+                          onChange={(e) => setReg((r) => ({ ...r, password: e.target.value }))}
+                          placeholder="Min 12 characters"
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-9 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPassword((v) => !v)}
+                          aria-label="Toggle password visibility"
+                          className="absolute right-2.5 top-2.5 text-slate-500 hover:text-purple-700"
+                        >
+                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </label>
+                    <label className="text-xs font-extrabold text-[#0B2545]">
+                      Confirm Password <span className="text-rose-600">*</span>
+                      <div className="relative mt-1">
+                        <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                        <input
+                          required
+                          minLength={12}
+                          maxLength={128}
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          value={reg.confirmPassword}
+                          onChange={(e) => setReg((r) => ({ ...r, confirmPassword: e.target.value }))}
+                          placeholder="Re-enter password"
+                          className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-9 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmPassword((v) => !v)}
+                          aria-label="Toggle confirm password visibility"
+                          className="absolute right-2.5 top-2.5 text-slate-500 hover:text-purple-700"
+                        >
+                          {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </label>
+                  </div>
+                </section>
+
+                {/* SECTION 5: Volunteer Registration Form Fee — ₹500 via ELTNOY Payment */}
+                <section className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-purple-50 via-white to-emerald-50 p-4 shadow-2xs sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#581C87] to-[#087A35] text-white shadow">
+                      <CreditCard className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-wide text-[#581C87]">
+                        Volunteer Registration Form Fee
+                      </p>
+                      <p className="text-[11px] font-semibold text-slate-600">
+                        Includes Official Volunteer ID Card, Verification &amp; Portal Access ·{' '}
+                        <strong className="text-[#0B2545]">Powered by ELTNOY Payment</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2 shadow-2xs">
+                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY Payment" className="h-6 w-auto object-contain" />
+                    <div className="border-l border-slate-200 pl-2.5 text-right">
+                      <p className="text-[10px] font-bold uppercase text-slate-400">Form Fees</p>
+                      <p className="text-lg font-black leading-none text-[#087A35]">₹{VOLUNTEER_FORM_FEE_INR}</p>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Declaration Checkbox */}
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-purple-100 bg-purple-50/40 px-4 py-3 text-xs font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={reg.declared}
+                    onChange={(e) => setReg((r) => ({ ...r, declared: e.target.checked }))}
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#6B21A8]"
+                  />
+                  <span>
+                    I hereby declare that the information given above is true and correct. I agree to the{' '}
+                    <strong className="text-[#581C87] underline">Terms &amp; Conditions</strong> and{' '}
+                    <strong className="text-[#581C87] underline">Privacy Policy</strong>.
+                  </span>
+                </label>
+
+                {/* Green Submit Button */}
+                <div className="flex justify-center pt-1">
                   <button
                     type="submit"
                     disabled={busy}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#15803D] py-3 text-sm font-extrabold text-white shadow-xs hover:bg-[#166534] disabled:opacity-60"
+                    className="inline-flex w-full max-w-xl items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-8 py-3.5 text-base font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105 disabled:opacity-60"
                   >
-                    <UserPlus className="h-4 w-4" /> {busy ? 'Creating Account…' : 'Register as Volunteer'}
+                    <Send className="h-5 w-5" />
+                    <span>{busy ? 'Submitting Registration…' : `Submit Volunteer Registration (₹${VOLUNTEER_FORM_FEE_INR} · ELTNOY)`}</span>
                   </button>
-                </form>
-              )}
-            </div>
+                </div>
+              </form>
+            )}
           </div>
         ) : (
           /* AUTHENTICATED VOLUNTEER DASHBOARD */

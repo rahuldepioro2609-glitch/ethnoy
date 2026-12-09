@@ -84,6 +84,7 @@ export type NgoPageId =
   | 'free-education'
   | 'scholarship'
   | 'become-member'
+  | 'become-partner'
   | 'volunteer'
   | 'apply-job'
   | 'donate'
@@ -4900,6 +4901,324 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // =========================================================================
   // VOLUNTEER (Links directly to the SEPARATE Volunteer Portal)
   // =========================================================================
+  // =========================================================================
+  // BECOME A PARTNER (Exact Reference Design)
+  // =========================================================================
+  if (page === 'become-partner') {
+    const whoCanPartner: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+    }> = [
+      { label: 'NGOs', icon: Sprout, cardCls: 'border-emerald-200 bg-emerald-50/70', iconCls: 'text-[#087A35]' },
+      { label: 'Schools & Colleges', icon: GraduationCap, cardCls: 'border-sky-200 bg-sky-50/70', iconCls: 'text-[#1D4ED8]' },
+      { label: 'Hospitals & Clinics', icon: Building2, cardCls: 'border-rose-200 bg-rose-50/70', iconCls: 'text-rose-600' },
+      { label: 'Companies / CSR Teams', icon: Briefcase, cardCls: 'border-indigo-200 bg-indigo-50/70', iconCls: 'text-[#1E3A8A]' },
+      { label: 'Community Leaders', icon: Users, cardCls: 'border-lime-200 bg-lime-50/70', iconCls: 'text-[#087A35]' },
+      { label: 'Donors & Institutions', icon: HeartHandshake, cardCls: 'border-amber-200 bg-amber-50/70', iconCls: 'text-[#EA580C]' },
+    ];
+
+    const partnershipOpportunities: Array<{
+      title: string;
+      desc: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+    }> = [
+      { title: 'CSR Partnership', desc: 'Drive meaningful social impact through your CSR initiatives.', icon: Building2, cardCls: 'border-amber-200 bg-amber-50/75', iconCls: 'text-[#EA580C]' },
+      { title: 'Education Partnership', desc: 'Support quality education, learning resources and student development.', icon: GraduationCap, cardCls: 'border-sky-200 bg-sky-50/75', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Health Partnership', desc: 'Collaborate for healthcare access, awareness and preventive care.', icon: Heart, cardCls: 'border-emerald-200 bg-emerald-50/75', iconCls: 'text-[#087A35]' },
+      { title: 'Skill Development Partnership', desc: 'Enable youth and communities with job-oriented skills and training.', icon: Users, cardCls: 'border-purple-200 bg-purple-50/75', iconCls: 'text-[#4C1D95]' },
+      { title: 'Community Outreach Partnership', desc: 'Work together for grassroots engagement and community well-being.', icon: HeartHandshake, cardCls: 'border-lime-200 bg-lime-50/75', iconCls: 'text-[#087A35]' },
+      { title: 'Emergency Relief Partnership', desc: 'Join hands for rapid support during natural disasters and humanitarian needs.', icon: ShieldCheck, cardCls: 'border-rose-200 bg-rose-50/75', iconCls: 'text-[#DC2626]' },
+      { title: 'Digital / Technology Partnership', desc: 'Leverage technology for education, healthcare, community programs and greater outreach.', icon: Globe, cardCls: 'border-blue-200 bg-blue-50/75', iconCls: 'text-[#1D4ED8]' },
+    ];
+
+    const partnershipProcess: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+    }> = [
+      { label: 'Submit Interest', icon: FileText, cardCls: 'border-sky-200 bg-sky-50/70', iconCls: 'text-[#1D4ED8]' },
+      { label: 'Discussion Meeting', icon: Users, cardCls: 'border-amber-200 bg-amber-50/70', iconCls: 'text-[#EA580C]' },
+      { label: 'Document Review', icon: ShieldCheck, cardCls: 'border-emerald-200 bg-emerald-50/70', iconCls: 'text-[#087A35]' },
+      { label: 'Collaboration Planning', icon: Target, cardCls: 'border-indigo-200 bg-indigo-50/70', iconCls: 'text-[#4338CA]' },
+      { label: 'Approval', icon: CheckCircle2, cardCls: 'border-lime-200 bg-lime-50/70', iconCls: 'text-[#15803D]' },
+      { label: 'Launch Partnership', icon: Sparkles, cardCls: 'border-orange-200 bg-orange-50/70', iconCls: 'text-[#EA580C]' },
+    ];
+
+    const collaborationAreas: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconCls: string;
+    }> = [
+      { label: 'Scholarships', icon: GraduationCap, cardCls: 'bg-sky-50 border-sky-200', iconCls: 'text-[#1D4ED8]' },
+      { label: 'Medical Camps', icon: Stethoscope, cardCls: 'bg-rose-50 border-rose-200', iconCls: 'text-rose-600' },
+      { label: 'Food Support', icon: Utensils, cardCls: 'bg-amber-50 border-amber-200', iconCls: 'text-[#EA580C]' },
+      { label: 'Women Empowerment', icon: Heart, cardCls: 'bg-pink-50 border-pink-200', iconCls: 'text-pink-600' },
+      { label: 'Child Welfare', icon: Users, cardCls: 'bg-orange-50 border-orange-200', iconCls: 'text-[#EA580C]' },
+      { label: 'Rural Development', icon: Home, cardCls: 'bg-emerald-50 border-emerald-200', iconCls: 'text-[#087A35]' },
+      { label: 'Sanitary Pad Distribution', icon: ShieldCheck, cardCls: 'bg-rose-50 border-rose-200', iconCls: 'text-rose-600' },
+      { label: 'Volunteer Programs', icon: HeartHandshake, cardCls: 'bg-blue-50 border-blue-200', iconCls: 'text-[#1D4ED8]' },
+      { label: 'Disaster Relief', icon: Droplets, cardCls: 'bg-cyan-50 border-cyan-200', iconCls: 'text-[#0284C7]' },
+      { label: 'Skill Training', icon: Award, cardCls: 'bg-amber-50 border-amber-200', iconCls: 'text-[#D97706]' },
+    ];
+
+    const whyPartnerPoints: Array<{
+      lead: string;
+      rest: string;
+      icon: React.ComponentType<{ className?: string }>;
+    }> = [
+      { lead: 'Wider social impact', rest: 'across education, health, livelihood and community development.', icon: Users },
+      { lead: 'Strong community reach,', rest: 'including rural and underserved areas.', icon: MapPin },
+      { lead: 'Transparent and accountable collaboration', rest: 'with regular updates and impact reporting.', icon: ShieldCheck },
+      { lead: 'Branding visibility', rest: 'through joint initiatives, events and communication.', icon: Globe },
+      { lead: 'Meaningful CSR outcomes', rest: 'aligned with social impact and SDG goals.', icon: Activity },
+      { lead: 'Opportunities for volunteer engagement', rest: 'for your teams and networks.', icon: HeartHandshake },
+      { lead: 'Long-term, sustainable community change', rest: 'beyond short-term interventions.', icon: Sprout },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          {/* Top Banner Header: Left Photo | Center Brand + Become a Partner | Right Photo */}
+          <div className="grid items-center gap-4 border-b border-slate-100 pb-6 lg:grid-cols-12">
+            <div className="hidden overflow-hidden rounded-2xl border border-emerald-100 shadow-sm lg:col-span-3 lg:block">
+              <img
+                src="/assets/mission-students.jpg"
+                alt="Grow India Education & Community Impact"
+                className="h-32 w-full object-cover object-top"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+
+            <div className="flex flex-col items-center text-center lg:col-span-6">
+              <div className="flex items-center gap-3">
+                <img
+                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                  alt={name}
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+                />
+                <div className="text-left">
+                  <p className="text-xl font-black leading-tight text-[#0B2545] sm:text-2xl">{name}</p>
+                  <p className="text-[11px] font-extrabold text-slate-700">Education and Social Welfare Foundation</p>
+                </div>
+              </div>
+
+              <div className="mt-3 flex items-center justify-center gap-3">
+                <span className="hidden h-1 w-10 rounded-full bg-gradient-to-r from-transparent to-[#FF8A00] sm:block" />
+                <h1 className="text-3xl font-black tracking-tight text-[#0B2545] sm:text-4xl">
+                  Become a <span className="text-[#087A35]">Partner</span>
+                </h1>
+                <span className="hidden h-1 w-10 rounded-full bg-gradient-to-l from-transparent to-[#FF8A00] sm:block" />
+              </div>
+              <p className="mt-1.5 text-xs font-extrabold text-[#0B2545] sm:text-sm">
+                Collaborate for Social Impact, Education and Community Development
+              </p>
+            </div>
+
+            <div className="hidden overflow-hidden rounded-2xl border border-emerald-100 shadow-sm lg:col-span-3 lg:block">
+              <img
+                src="/assets/gallery-plantation.jpg"
+                alt="Sustainable Growth & Partnership"
+                className="h-32 w-full object-cover"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+          </div>
+
+          {/* Main 12-Col Bento Grid */}
+          <div className="mt-6 grid gap-5 lg:grid-cols-12">
+            {/* Left Rail (3 cols): About Partnership + Who Can Partner? */}
+            <aside className="flex flex-col gap-5 lg:col-span-3">
+              <div className="overflow-hidden rounded-3xl border border-emerald-200/80 bg-white shadow-xs">
+                <div className="flex items-center gap-2 bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-4 py-2.5 text-sm font-black text-white">
+                  <HeartHandshake className="h-4 w-4 text-amber-300" />
+                  <span>About Partnership</span>
+                </div>
+                <div className="p-4">
+                  <div className="overflow-hidden rounded-2xl border border-emerald-100 bg-slate-100 shadow-2xs">
+                    <img
+                      src="/assets/emergency/relief-team.jpg"
+                      alt="Grow India Partnership Collaboration"
+                      className="h-32 w-full object-cover"
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                  <p className="mt-3 border-l-2 border-[#FF8A00] pl-3 text-xs font-medium leading-5 text-slate-700">
+                    Organizations, institutions, CSR teams, donors, training partners, healthcare partners, and
+                    community groups can collaborate with <strong className="text-[#0B2545]">Grow India Education and Social Welfare Foundation</strong> to create lasting social impact.
+                  </p>
+                </div>
+              </div>
+
+              <div className="overflow-hidden rounded-3xl border border-emerald-200/80 bg-white shadow-xs">
+                <div className="flex items-center gap-2 bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-2.5 text-sm font-black text-white">
+                  <Users className="h-4 w-4 text-emerald-100" />
+                  <span>Who Can Partner?</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 p-3.5 sm:grid-cols-3 lg:grid-cols-2">
+                  {whoCanPartner.map((item) => {
+                    const WIcon = item.icon;
+                    return (
+                      <div
+                        key={item.label}
+                        className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-center shadow-2xs ${item.cardCls}`}
+                      >
+                        <WIcon className={`h-6 w-6 ${item.iconCls}`} />
+                        <p className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{item.label}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </aside>
+
+            {/* Center Panel (6 cols): Partnership Opportunities + Process + Collaboration Areas */}
+            <div className="flex flex-col gap-5 lg:col-span-6">
+              {/* Partnership Opportunities (7 Cards: 4 + 3) */}
+              <div className="overflow-hidden rounded-3xl border border-emerald-200/80 bg-white shadow-xs">
+                <div className="flex items-center gap-2 bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-4 py-2.5 text-sm font-black text-white">
+                  <Users className="h-4 w-4 text-amber-300" />
+                  <span>Partnership Opportunities</span>
+                </div>
+                <div className="space-y-3 p-4">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {partnershipOpportunities.slice(0, 4).map((opp) => {
+                      const OIcon = opp.icon;
+                      return (
+                        <article key={opp.title} className={`flex flex-col items-center rounded-2xl border p-3 text-center shadow-2xs ${opp.cardCls}`}>
+                          <OIcon className={`h-7 w-7 ${opp.iconCls}`} />
+                          <h3 className="mt-2 text-xs font-black leading-snug text-[#0B2545]">{opp.title}</h3>
+                          <p className="mt-1 text-[11px] leading-4 text-slate-600">{opp.desc}</p>
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {partnershipOpportunities.slice(4).map((opp) => {
+                      const OIcon = opp.icon;
+                      return (
+                        <article key={opp.title} className={`flex flex-col items-center rounded-2xl border p-3 text-center shadow-2xs ${opp.cardCls}`}>
+                          <OIcon className={`h-7 w-7 ${opp.iconCls}`} />
+                          <h3 className="mt-2 text-xs font-black leading-snug text-[#0B2545]">{opp.title}</h3>
+                          <p className="mt-1 text-[11px] leading-4 text-slate-600">{opp.desc}</p>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Our Partnership Process (6 Steps) */}
+              <div className="overflow-hidden rounded-3xl border border-emerald-200/80 bg-white shadow-xs">
+                <div className="flex items-center gap-2 bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-4 py-2.5 text-sm font-black text-white">
+                  <CheckCircle2 className="h-4 w-4 text-amber-300" />
+                  <span>Our Partnership Process</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 p-4 sm:grid-cols-3 xl:grid-cols-6">
+                  {partnershipProcess.map((step, idx) => {
+                    const PIcon = step.icon;
+                    return (
+                      <div key={step.label} className={`relative flex flex-col items-center rounded-2xl border p-2.5 text-center shadow-2xs ${step.cardCls}`}>
+                        <PIcon className={`h-6 w-6 ${step.iconCls}`} />
+                        <span className="mt-1 text-[9px] font-black uppercase text-slate-400">Step {idx + 1}</span>
+                        <p className="mt-0.5 text-[11px] font-black leading-tight text-[#0B2545]">{step.label}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Collaboration Areas (10 Compact Tiles) */}
+              <div className="overflow-hidden rounded-3xl border border-emerald-200/80 bg-white shadow-xs">
+                <div className="flex items-center gap-2 bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-4 py-2.5 text-sm font-black text-white">
+                  <Target className="h-4 w-4 text-amber-300" />
+                  <span>Collaboration Areas</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 p-3.5 sm:grid-cols-5">
+                  {collaborationAreas.map((area) => {
+                    const AIcon = area.icon;
+                    return (
+                      <div key={area.label} className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center shadow-2xs ${area.cardCls}`}>
+                        <AIcon className={`h-5 w-5 ${area.iconCls}`} />
+                        <p className="mt-1 text-[10px] font-black leading-tight text-[#0B2545]">{area.label}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Rail (3 cols): Why Partner With Us? */}
+            <aside className="flex flex-col lg:col-span-3">
+              <div className="flex-1 overflow-hidden rounded-3xl border border-emerald-200/80 bg-gradient-to-b from-emerald-50/40 via-white to-sky-50/40 shadow-xs">
+                <div className="flex items-center gap-2 bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-2.5 text-sm font-black text-white">
+                  <Award className="h-4 w-4 text-[#FACC15]" />
+                  <span>Why Partner With Us?</span>
+                </div>
+                <ul className="divide-y divide-slate-100 p-4">
+                  {whyPartnerPoints.map((pt) => {
+                    const WIcon = pt.icon;
+                    return (
+                      <li key={pt.lead} className="flex items-start gap-2.5 py-2.5 first:pt-0 last:pb-0">
+                        <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-100 text-[#087A35]">
+                          <WIcon className="h-4 w-4" />
+                        </span>
+                        <p className="text-xs leading-5 text-slate-700">
+                          <strong className="font-extrabold text-[#0B2545]">{pt.lead}</strong> {pt.rest}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </aside>
+          </div>
+
+          {/* 3 Bottom Action Buttons (Intentionally Inactive) */}
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            {[
+              { label: 'Apply for Partnership', icon: HeartHandshake, cls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
+              { label: 'CSR Partnership Request', icon: Users, cls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
+              { label: 'Institutional Collaboration', icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
+            ].map((btn) => {
+              const BIcon = btn.icon;
+              return (
+                <button
+                  key={btn.label}
+                  type="button"
+                  aria-disabled="true"
+                  title="Button will be activated soon"
+                  className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-3 text-sm font-black text-white shadow-md opacity-95 ${btn.cls}`}
+                >
+                  <BIcon className="h-4 w-4 shrink-0" />
+                  <span>{btn.label}</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Bottom Tagline Banner */}
+          <div className="mt-5 flex items-center justify-center gap-3 rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-6 py-3 text-center text-xs font-extrabold text-white shadow-md sm:text-base">
+            <Sprout className="h-5 w-5 shrink-0 text-[#FACC15]" />
+            <span>
+              Together we can build <span className="italic text-[#FDE047]">stronger communities</span> and create{' '}
+              <span className="italic text-[#86EFAC]">lasting change.</span>
+            </span>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   if (page === 'volunteer') {
     const workAreas: Array<{
       title: string;

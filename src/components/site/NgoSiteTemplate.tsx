@@ -154,6 +154,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   const key = `${id} ${href}`.toLowerCase();
   if (key.includes('free-education') || key.includes('free_education')) return 'free-education';
   if (key.includes('scholarship')) return 'scholarship';
+  if (key.includes('partner') || key.includes('collaborat')) return 'become-partner';
   if (key.includes('member')) return 'become-member';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
@@ -449,7 +450,7 @@ export const NgoSiteTemplate: React.FC<{
       page: 'volunteer',
       subTabs: [
         { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'volunteer' },
-        { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'contact' },
+        { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'become-partner' },
         { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
         { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'volunteer' },
         { label: 'Recruitment', icon: Search, iconColor: 'text-[#D97706]', page: 'apply-job' },
@@ -1058,7 +1059,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && activePage === 'become-partner');
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (
@@ -1162,7 +1163,7 @@ export const NgoSiteTemplate: React.FC<{
             <div className="flex items-center gap-2.5 lg:ml-auto">
               <button
                 type="button"
-                onClick={() => navigatePage('contact')}
+                onClick={() => navigatePage('become-partner')}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-[#1E40AF] bg-white px-4 py-1.5 text-xs font-extrabold text-[#1E40AF] shadow-xs transition hover:bg-[#EFF6FF]"
               >
                 <HeartHandshake className="h-3.5 w-3.5" />
