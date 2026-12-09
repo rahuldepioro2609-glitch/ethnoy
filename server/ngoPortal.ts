@@ -391,9 +391,6 @@ function validateOtrRegistrationBody(
   }
 
   const captchaToken = str('captchaToken').trim();
-  if (!captchaToken) {
-    fieldErrors.captchaToken = 'Please complete the CAPTCHA verification.';
-  }
 
   const errorKeys = Object.keys(fieldErrors);
   if (errorKeys.length > 0 || !photoCheck.ok || !signatureCheck.ok) {
@@ -713,7 +710,6 @@ export interface NgoPortalRouterOptions {
 
 export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): express.Router {
   const database = options.database ?? pool;
-  const verifyCaptchaFn: CaptchaVerifier = options.verifyCaptcha ?? ((params) => verifyCaptchaToken(params));
   const getCaptchaConfigFn = options.getCaptchaConfig ?? (() => getPublicCaptchaConfig());
   const router = express.Router();
 
@@ -1109,21 +1105,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const d = validated.data;
-
-    // Mandatory server-side CAPTCHA verification before any DB or file writes.
-    const captchaResult = await verifyCaptchaFn({
-      token: d.captchaToken,
-      remoteIp: request.ip,
-    });
-    if (!captchaResult.ok) {
-      response.status(captchaResult.status).json({
-        error: captchaResult.error || 'CAPTCHA verification failed. Please verify again.',
-        code: captchaResult.code,
-        fieldErrors: { captchaToken: captchaResult.error || 'CAPTCHA verification failed. Please verify again.' },
-        captchaReset: true,
-      });
-      return;
-    }
 
     const emailLower = d.email;
     const mobileClean = d.mobile;

@@ -32,8 +32,7 @@ export type OtrFieldKey =
   | 'referralCode'
   | 'photo'
   | 'signature'
-  | 'declarationAccepted'
-  | 'captchaToken';
+  | 'declarationAccepted';
 
 export type OtrFieldErrors = Partial<Record<OtrFieldKey, string>>;
 
@@ -119,7 +118,6 @@ export interface OtrClientFormInput {
   hasSignature: boolean;
   signatureError?: string | null;
   declarationAccepted: boolean;
-  captchaToken: string;
 }
 
 export function validateOtrClientForm(input: OtrClientFormInput): OtrFieldErrors {
@@ -219,10 +217,6 @@ export function validateOtrClientForm(input: OtrClientFormInput): OtrFieldErrors
     errors.declarationAccepted = 'You must accept the declaration before registering.';
   }
 
-  if (!input.captchaToken.trim()) {
-    errors.captchaToken = 'Please complete the CAPTCHA verification.';
-  }
-
   return errors;
 }
 
@@ -250,5 +244,4 @@ export const OTR_FIELD_ORDER: readonly OtrFieldKey[] = [
   'photo',
   'signature',
   'declarationAccepted',
-  'captchaToken',
 ] as const;

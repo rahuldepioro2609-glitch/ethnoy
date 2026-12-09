@@ -46,7 +46,6 @@ import {
   type OtrFieldKey,
   validateOtrClientForm,
 } from '../../utils/otrValidation';
-import { CaptchaWidget } from './CaptchaWidget';
 
 export type DirectApplyTarget =
   | {
@@ -170,9 +169,6 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   const [photoAsset, setPhotoAsset] = useState<UploadedImageAsset | null>(null);
   const [signatureAsset, setSignatureAsset] = useState<UploadedImageAsset | null>(null);
   const [declarationAccepted, setDeclarationAccepted] = useState(false);
-  const [captchaToken, setCaptchaToken] = useState('');
-  const [captchaResetKey, setCaptchaResetKey] = useState(0);
-  const [captchaAvailable, setCaptchaAvailable] = useState(true);
 
   const [fieldErrors, setFieldErrors] = useState<OtrFieldErrors>({});
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -316,8 +312,6 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
     if (photoInputRef.current) photoInputRef.current.value = '';
     if (signatureInputRef.current) signatureInputRef.current.value = '';
     setDeclarationAccepted(false);
-    setCaptchaToken('');
-    setCaptchaResetKey((k) => k + 1);
     setFieldErrors({});
     setBannerError(null);
   };
@@ -358,7 +352,6 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
       hasSignature: Boolean(signatureAsset),
       signatureError: fieldErrors.signature,
       declarationAccepted,
-      captchaToken,
     });
 
     const errorCount = Object.keys(clientErrors).length;
@@ -415,7 +408,6 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
               }
             : null,
           declarationAccepted: true,
-          captchaToken,
           examCode: target.kind === 'exam' ? target.examCode : '',
           programTitle: target.title,
         }),
@@ -425,14 +417,9 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
         registration?: OtrReceipt;
         error?: string;
         fieldErrors?: OtrFieldErrors;
-        captchaReset?: boolean;
       };
 
       if (!res.ok || !body.registration) {
-        if (body.captchaReset || res.status >= 400) {
-          setCaptchaToken('');
-          setCaptchaResetKey((k) => k + 1);
-        }
         if (body.fieldErrors && Object.keys(body.fieldErrors).length > 0) {
           setFieldErrors(body.fieldErrors);
           scrollToFirstError(body.fieldErrors);
@@ -443,8 +430,6 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
 
       setReceipt(body.registration);
     } catch (caught) {
-      setCaptchaToken('');
-      setCaptchaResetKey((k) => k + 1);
       setBannerError(caught instanceof Error ? caught.message : 'Network error. Please check your connection and try again.');
     } finally {
       setBusy(false);
@@ -1370,26 +1355,11 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                   {renderFieldError('declarationAccepted')}
                 </div>
 
-                {/* Real CAPTCHA Verification Box */}
-                <CaptchaWidget
-                  resetKey={captchaResetKey}
-                  verified={Boolean(captchaToken)}
-                  error={fieldErrors.captchaToken}
-                  onVerify={(token) => {
-                    setCaptchaToken(token);
-                    clearFieldError('captchaToken');
-                  }}
-                  onExpire={() => {
-                    setCaptchaToken('');
-                  }}
-                  onAvailabilityChange={(available) => setCaptchaAvailable(available)}
-                />
-
                 {/* Register Now & Reset buttons */}
                 <div className="flex flex-wrap items-center justify-center gap-4 pt-2">
                   <button
                     type="submit"
-                    disabled={busy || !captchaAvailable}
+                    disabled={busy}
                     className="inline-flex min-w-52 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5B21B6] via-[#4C1D95] to-[#15803D] px-7 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {busy ? (

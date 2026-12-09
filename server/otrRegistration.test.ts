@@ -145,13 +145,13 @@ test('OTR client validator enforces every mandatory field and keeps optional fie
     email: '', aadhaarNumber: '', fatherName: '', motherName: '', category: '',
     classOrCourse: '', institutionName: '', state: '', district: '', city: '',
     address: '', pinCode: '', password: '', confirmPassword: '', referralCode: '',
-    hasPhoto: false, hasSignature: false, declarationAccepted: false, captchaToken: '',
+    hasPhoto: false, hasSignature: false, declarationAccepted: false,
   });
   for (const key of [
     'fullName', 'gender', 'dateOfBirth', 'mobile', 'email', 'aadhaarNumber',
     'fatherName', 'motherName', 'category', 'classOrCourse', 'institutionName',
     'state', 'district', 'city', 'address', 'pinCode', 'password',
-    'confirmPassword', 'photo', 'signature', 'declarationAccepted', 'captchaToken',
+    'confirmPassword', 'photo', 'signature', 'declarationAccepted',
   ] as const) {
     assert(emptyErrors[key], `Missing client error for ${key}`);
   }
@@ -168,7 +168,6 @@ test('OTR client validator enforces every mandatory field and keeps optional fie
     address: '14 Main Road, Civil Lines', pinCode: '474006',
     password: pwd, confirmPassword: pwd, referralCode: '',
     hasPhoto: true, hasSignature: true, declarationAccepted: true,
-    captchaToken: 'captcha-tok-valid-001',
   });
   assert.deepEqual(validErrors, {});
 });
@@ -254,7 +253,7 @@ test('POST /public/sites/:username/otr-register enforces all 12 strict validatio
     const r1 = await postOtr({});
     assert.equal(r1.status, 400);
     const e1 = r1.json.fieldErrors as Record<string, string>;
-    assert(e1.fullName && e1.mobile && e1.email && e1.aadhaarNumber && e1.photo && e1.signature && e1.declarationAccepted && e1.captchaToken);
+    assert(e1.fullName && e1.mobile && e1.email && e1.aadhaarNumber && e1.photo && e1.signature && e1.declarationAccepted);
 
     // 2. One mandatory field missing
     const r2 = await postOtr(makePayload({ fatherName: '' }));
@@ -299,31 +298,13 @@ test('POST /public/sites/:username/otr-register enforces all 12 strict validatio
     // 8. Declaration unchecked
     assert.equal((await postOtr(makePayload({ declarationAccepted: false }))).status, 400);
 
-    // 9. CAPTCHA missing
-    assert.equal((await postOtr(makePayload({ captchaToken: '' }))).status, 400);
-
-    // 10a & 10b. CAPTCHA invalid and expired
-    captchaMode = 'invalid';
-    const r10a = await postOtr(makePayload({ captchaToken: 'captcha-tok-bad-002' }));
-    assert.equal(r10a.status, 400);
-    assert.equal(r10a.json.code, 'CAPTCHA_INVALID');
-    assert.equal(r10a.json.captchaReset, true);
-
-    captchaMode = 'expired';
-    const r10b = await postOtr(makePayload({ captchaToken: 'captcha-tok-exp-002' }));
-    assert.equal(r10b.status, 400);
-    assert.equal(r10b.json.code, 'CAPTCHA_EXPIRED');
-    assert.equal(r10b.json.captchaReset, true);
-
-    // 12. Direct API partial request rejected before any DB insert
-    captchaMode = 'ok';
-    const r12 = await postOtr({ fullName: 'Partial', email: 'partial@example.test', captchaToken: 'captcha-tok-part-001' });
+    // 9. Direct API partial request rejected before any DB insert
+    const r12 = await postOtr({ fullName: 'Partial', email: 'partial@example.test' });
     assert.equal(r12.status, 400);
     assert.equal(users.length, 0);
 
-    // 11. All valid inputs succeed (201)
-    const usedToken = 'captcha-tok-once-001';
-    const r11 = await postOtr(makePayload({ captchaToken: usedToken }));
+    // 10. All valid inputs succeed without CAPTCHA (201)
+    const r11 = await postOtr(makePayload({ captchaToken: '' }));
     assert.equal(r11.status, 201);
     assert.equal(users.length, 1);
     assert.equal(profiles.length, 1);
@@ -336,14 +317,9 @@ test('POST /public/sites/:username/otr-register enforces all 12 strict validatio
       assert(st.size > 0);
     }
 
-    // 10c. Reusing consumed CAPTCHA token rejected
-    const r10c = await postOtr(makePayload({ email: 'student.two@example.test', mobile: '6'.repeat(10), captchaToken: usedToken }));
-    assert.equal(r10c.status, 400);
-    assert.equal(r10c.json.code, 'CAPTCHA_REUSED');
-
     // Duplicate email & duplicate mobile rejected (409)
-    assert.equal((await postOtr(makePayload({ mobile: '7'.repeat(10), captchaToken: 'captcha-tok-dup-e-001' }))).status, 409);
-    assert.equal((await postOtr(makePayload({ email: 'student.three@example.test', captchaToken: 'captcha-tok-dup-m-001' }))).status, 409);
+    assert.equal((await postOtr(makePayload({ mobile: '7'.repeat(10) }))).status, 409);
+    assert.equal((await postOtr(makePayload({ email: 'student.three@example.test' }))).status, 409);
   } finally {
     await rm(storageDir, { recursive: true, force: true });
   }
