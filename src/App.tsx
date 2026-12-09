@@ -159,6 +159,19 @@ export default function App() {
   const [portalHint, setPortalHint] = useState<PortalHint | null>(() => readPortalHintFromBrowser());
 
   const navigate = (path: string) => {
+    const cleanPath = path.split(/[?#]/, 1)[0] || '/';
+    if (surfaceHostnames) {
+      const targetSurface = cleanPath === '/'
+        ? (loggedInUser?.accountRole === 'candidate' ? 'exam' : 'marketing')
+        : requiredSurfaceForPath(cleanPath);
+      if (targetSurface && targetSurface !== 'admin') {
+        const targetUrl = urlForSurface(`${window.location.origin}${path}`, targetSurface, surfaceHostnames);
+        if (targetUrl) {
+          window.location.assign(targetUrl);
+          return;
+        }
+      }
+    }
     window.history.pushState({}, '', path);
     setPathname(path);
     window.scrollTo({ top: 0 });
@@ -664,7 +677,14 @@ export default function App() {
     );
   }
 
+  const awaitingSurfaceRedirect = Boolean(
+    requiredSurface
+    && requiredSurface !== 'marketing'
+    && (navigationPlan?.action === 'redirect' || (!surfaceHostnames && !surfaceRoutingFailed)),
+  );
+
   if (pathname.startsWith('/login')) {
+    if (awaitingSurfaceRedirect) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
     if (authLoading) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure session…</main>;
     if (loggedInUser) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening your dashboard…</main>;
     // Block opening Student or Institute sign-in when another portal session is already active in this browser.
@@ -715,6 +735,7 @@ export default function App() {
   }
 
   if (pathname.startsWith('/dashboard/')) {
+    if (awaitingSurfaceRedirect) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening secure portal…</main>;
     if (authLoading) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Checking secure session…</main>;
     if (!loggedInUser || !dashboardRole || loggedInUser.accountRole !== dashboardRole) {
       return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Redirecting to sign in…</main>;
