@@ -756,10 +756,11 @@ export const NgoSiteTemplate: React.FC<{
       </div>
 
       {/* =====================================================================
-          SECTION 2: MAIN HEADER & ORGANIZATION LOGO + EMBLEMS + ACTION BUTTONS
+          SECTION 2: MAIN HEADER — BRAND + RESPECTIVE LOGOS + MARQUEE & ACTIONS
           ===================================================================== */}
       <header className="sticky top-0 z-40 border-b border-emerald-100 bg-white shadow-xs">
-        <div className="relative z-30 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+        {/* Row A: Organization Logo (left) + Trust Emblems with Respective Logos & ELTNOY (right) */}
+        <div className="relative z-30 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
           {/* Organization Logo & Brand */}
           <button type="button" onClick={() => navigatePage('home')} className="flex min-w-0 items-center gap-3 text-left">
             {data.media.logo ? (
@@ -778,109 +779,196 @@ export const NgoSiteTemplate: React.FC<{
             </div>
           </button>
 
-          {/* Government of India / NITI Aayog / MSME / NITI DARPAN Trust Emblems */}
-          <div className="hidden items-center divide-x divide-slate-200 rounded-xl border border-slate-100 bg-[#F8FBF9] px-2 py-1.5 lg:flex">
-            {[
-              { code: 'GoI', title: 'Government of India', color: 'text-[#102B55]' },
-              { code: 'NITI', title: 'NITI Aayog', color: 'text-[#D97706]' },
-              { code: 'MSME', title: 'Ministry of MSME', color: 'text-[#1E3A8A]' },
-              { code: 'DARPAN', title: 'NITI DARPAN', color: 'text-[#EA580C]' },
-            ].map((emblem) => (
-              <div key={emblem.code} className="px-3 text-center">
-                <p className={`text-[11px] font-black tracking-tight ${emblem.color}`}>{emblem.code}</p>
-                <p className="text-[9px] font-semibold text-slate-600">{emblem.title}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Right Action Buttons: Register Now (Orange) + Login Portal (Forest Green) + Donate Now */}
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` })}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
-            >
-              <UserPlus className="h-3.5 w-3.5" /> Register Now
-            </button>
-
-            <div className="relative z-[60]" ref={loginMenuRef}>
-              <button
-                type="button"
-                onClick={() => {
-                  setOpenNavDropdown(null);
-                  setLoginMenuOpen((v) => !v);
-                }}
-                aria-expanded={loginMenuOpen}
-                aria-haspopup="menu"
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#087A35] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
-              >
-                <LogIn className="h-3.5 w-3.5" /> Login Portal <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
-              </button>
-              {loginMenuOpen && (
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full z-[70] mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-2xl"
-                >
-                  <a
-                    role="menuitem"
-                    href={studentLoginHref}
-                    {...applyTargetProps}
-                    onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-start gap-2.5 px-4 py-2.5 transition hover:bg-[#F5F9F6]"
-                  >
-                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
-                    <span>
-                      <span className="block text-xs font-extrabold">Student / Member Login</span>
-                      <span className="block text-[11px] text-slate-500">Dashboard, admit cards &amp; results</span>
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setLoginMenuOpen(false);
-                      setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` });
-                    }}
-                    className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
-                  >
-                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8A00]" />
-                    <span>
-                      <span className="block text-xs font-extrabold">New Registration (OTR)</span>
-                      <span className="block text-[11px] text-slate-500">One-time registration for all forms</span>
-                    </span>
-                  </button>
-                  <a
-                    role="menuitem"
-                    href={volunteerPortalHref}
-                    onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-emerald-50/70"
-                  >
-                    <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
-                    <span>
-                      <span className="block text-xs font-extrabold">Volunteer Portal Login</span>
-                      <span className="block text-[11px] text-slate-500">Assignments &amp; volunteer certificates</span>
-                    </span>
-                  </a>
-                </div>
-              )}
+          {/* Government of India / NITI Aayog / MSME / NITI DARPAN / ELTNOY Trust Emblems with Logos above names */}
+          <div className="hidden items-center divide-x divide-slate-200 rounded-2xl border border-slate-200/80 bg-[#F8FBF9] px-2 py-1.5 shadow-2xs lg:flex">
+            {/* Government of India */}
+            <div className="flex flex-col items-center px-3 text-center">
+              <svg viewBox="0 0 36 36" className="h-7 w-7" aria-hidden="true">
+                <circle cx="18" cy="18" r="16" fill="#F1F5F9" stroke="#102B55" strokeWidth="1.5" />
+                <path d="M18 7c-2.5 0-4.2 1.8-4.2 4.2 0 1.4.6 2.6 1.5 3.4l-.8 5.4h7l-.8-5.4c.9-.8 1.5-2 1.5-3.4C22.2 8.8 20.5 7 18 7z" fill="#102B55" />
+                <rect x="12" y="21" width="12" height="2.2" rx="1" fill="#FF8A00" />
+                <circle cx="18" cy="26.5" r="2.4" fill="none" stroke="#087A35" strokeWidth="1.4" />
+              </svg>
+              <p className="mt-1 whitespace-nowrap text-[9px] font-bold text-slate-700">Government of India</p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => navigatePage('donate')}
-              className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#FF8A00] bg-[#FFF7ED] px-3.5 py-2 text-xs font-extrabold text-[#C2410C] transition hover:bg-[#FF8A00] hover:text-white sm:inline-flex"
-            >
-              <Heart className="h-3.5 w-3.5" /> Donate Now
-            </button>
+            {/* NITI Aayog */}
+            <div className="flex flex-col items-center px-3 text-center">
+              <svg viewBox="0 0 36 36" className="h-7 w-7" aria-hidden="true">
+                <circle cx="18" cy="18" r="16" fill="#FFFBEB" stroke="#D97706" strokeWidth="1.5" />
+                <circle cx="18" cy="14" r="5" fill="none" stroke="#D97706" strokeWidth="1.8" />
+                <circle cx="18" cy="14" r="1.8" fill="#B45309" />
+                <path d="M10 24c2.4-2.8 5.1-4 8-4s5.6 1.2 8 4" fill="none" stroke="#087A35" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+              <p className="mt-1 whitespace-nowrap text-[9px] font-bold text-slate-700">NITI Aayog</p>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen((v) => !v)}
-              aria-label="Toggle menu"
-              className="inline-flex rounded-xl border border-emerald-200 bg-[#F5F9F6] p-2 text-[#087A35] lg:hidden"
-            >
-              {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+            {/* Ministry of MSME */}
+            <div className="flex flex-col items-center px-3 text-center">
+              <svg viewBox="0 0 42 36" className="h-7 w-9" aria-hidden="true">
+                <rect x="2" y="5" width="38" height="26" rx="6" fill="#EEF2FF" stroke="#1E3A8A" strokeWidth="1.5" />
+                <text x="21" y="19" textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#1E3A8A" fontFamily="sans-serif">MSME</text>
+                <rect x="8" y="23" width="26" height="2.5" rx="1.2" fill="#FF8A00" />
+              </svg>
+              <p className="mt-1 whitespace-nowrap text-[9px] font-bold text-slate-700">Ministry of MSME</p>
+            </div>
+
+            {/* NITI DARPAN */}
+            <div className="flex flex-col items-center px-3 text-center">
+              <svg viewBox="0 0 36 36" className="h-7 w-7" aria-hidden="true">
+                <circle cx="18" cy="18" r="15.5" fill="#EA580C" />
+                <circle cx="18" cy="18" r="12.5" fill="none" stroke="#FFEDD5" strokeWidth="1.2" />
+                <text x="18" y="23" textAnchor="middle" fontSize="14" fontWeight="900" fill="#FFFFFF" fontFamily="sans-serif">N</text>
+              </svg>
+              <p className="mt-1 whitespace-nowrap text-[9px] font-bold text-slate-700">NITI DARPAN</p>
+            </div>
+
+            {/* ELTNOY */}
+            <div className="flex flex-col items-center px-3 text-center">
+              <img src="/assets/eltnoy-logo.png" alt="ELTNOY logo" className="h-7 w-auto max-w-[64px] object-contain" />
+              <p className="mt-1 whitespace-nowrap text-[9px] font-extrabold text-[#102B55]">ELTNOY</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Row B: Latest Updates Right-to-Left Linkable Marquee (left) + Register/Login/Donate Buttons (right) */}
+        <div className="relative z-30 border-t border-emerald-100/80 bg-[#F7FBF8]">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2">
+            {/* Left: Latest Updates Vector Badge + Right-to-Left Linkable Marquee */}
+            <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-xl border border-emerald-200/80 bg-white py-1 pl-1.5 pr-3 shadow-2xs">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#087A35] to-[#16A34A] px-2.5 py-1 text-[11px] font-extrabold text-white shadow-2xs">
+                <Megaphone className="h-3.5 w-3.5 text-amber-300" />
+                <span>{language === 'hi' ? 'ताज़ा अपडेट' : 'Latest Updates'}</span>
+              </span>
+              <div className="min-w-0 flex-1 overflow-hidden">
+                <div className="portal-news-track flex w-max items-center gap-6 whitespace-nowrap">
+                  {[...displayUpdates, ...displayUpdates].map((item, idx) => {
+                    const hasExternal = Boolean(item.linkUrl && /^https?:\/\//i.test(item.linkUrl));
+                    const inner = (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#102B55] transition hover:text-[#087A35]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#FF8A00]" />
+                        <span>{item.title}</span>
+                        {item.badgeText && (
+                          <span className="rounded bg-[#EF4444] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                            {item.badgeText}
+                          </span>
+                        )}
+                      </span>
+                    );
+                    return hasExternal ? (
+                      <a
+                        key={`${item.id}-hz-${idx}`}
+                        href={item.linkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center hover:underline"
+                      >
+                        {inner}
+                      </a>
+                    ) : (
+                      <button
+                        key={`${item.id}-hz-${idx}`}
+                        type="button"
+                        onClick={() => navigatePage('notices')}
+                        className="inline-flex items-center hover:underline"
+                      >
+                        {inner}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Action Buttons: Register Now (Orange) + Login Portal (Forest Green) + Donate Now */}
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` })}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
+              >
+                <UserPlus className="h-3.5 w-3.5" /> Register Now
+              </button>
+
+              <div className="relative z-[60]" ref={loginMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenNavDropdown(null);
+                    setLoginMenuOpen((v) => !v);
+                  }}
+                  aria-expanded={loginMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#087A35] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
+                >
+                  <LogIn className="h-3.5 w-3.5" /> Login Portal <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {loginMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full z-[70] mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-2xl"
+                  >
+                    <a
+                      role="menuitem"
+                      href={studentLoginHref}
+                      {...applyTargetProps}
+                      onClick={() => setLoginMenuOpen(false)}
+                      className="flex items-start gap-2.5 px-4 py-2.5 transition hover:bg-[#F5F9F6]"
+                    >
+                      <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                      <span>
+                        <span className="block text-xs font-extrabold">Student / Member Login</span>
+                        <span className="block text-[11px] text-slate-500">Dashboard, admit cards &amp; results</span>
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setLoginMenuOpen(false);
+                        setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` });
+                      }}
+                      className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
+                    >
+                      <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8A00]" />
+                      <span>
+                        <span className="block text-xs font-extrabold">New Registration (OTR)</span>
+                        <span className="block text-[11px] text-slate-500">One-time registration for all forms</span>
+                      </span>
+                    </button>
+                    <a
+                      role="menuitem"
+                      href={volunteerPortalHref}
+                      onClick={() => setLoginMenuOpen(false)}
+                      className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-emerald-50/70"
+                    >
+                      <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                      <span>
+                        <span className="block text-xs font-extrabold">Volunteer Portal Login</span>
+                        <span className="block text-[11px] text-slate-500">Assignments &amp; volunteer certificates</span>
+                      </span>
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigatePage('donate')}
+                className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#FF8A00] bg-[#FFF7ED] px-3 py-1.5 text-xs font-extrabold text-[#C2410C] transition hover:bg-[#FF8A00] hover:text-white sm:inline-flex"
+              >
+                <Heart className="h-3.5 w-3.5" /> Donate Now
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen((v) => !v)}
+                aria-label="Toggle menu"
+                className="inline-flex rounded-xl border border-emerald-200 bg-[#F5F9F6] p-2 text-[#087A35] lg:hidden"
+              >
+                {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1450,7 +1538,7 @@ export const NgoSiteTemplate: React.FC<{
                 </div>
               </div>
 
-              {/* Section 12: Latest Updates */}
+              {/* Section 12: Latest Updates (Bottom-to-Top Marquee, Pause on Hover, Linkable to Notice Dashboard) */}
               <div className="flex flex-col justify-between rounded-3xl border border-emerald-100 bg-white p-5 shadow-xs lg:col-span-4">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 text-lg font-black text-[#102B55]">
@@ -1465,34 +1553,55 @@ export const NgoSiteTemplate: React.FC<{
                   </button>
                 </div>
 
-                <ul className="mt-4 divide-y divide-slate-100">
-                  {displayUpdates.slice(0, 4).map((item) => {
-                    const dm = formatDayMonth(item.publishedDate);
-                    return (
-                      <li key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-                        <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-emerald-100 bg-[#F5F9F6] text-center">
-                          <span className="text-sm font-black leading-none text-[#102B55]">{dm.day}</span>
-                          <span className="text-[10px] font-bold uppercase text-[#087A35]">{dm.month}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => navigatePage('notices')}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <p className="text-xs font-extrabold leading-snug text-[#102B55] hover:text-[#087A35]">
-                            {item.title}{' '}
-                            {item.badgeText && (
-                              <span className="ml-1 inline-block rounded bg-[#EF4444] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
-                                {item.badgeText}
-                              </span>
-                            )}
-                          </p>
-                        </button>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                      </li>
-                    );
-                  })}
-                </ul>
+                <div className="relative mt-4 h-56 overflow-hidden">
+                  <ul className="ngo-vertical-marquee divide-y divide-slate-100">
+                    {[...displayUpdates, ...displayUpdates].map((item, idx) => {
+                      const dm = formatDayMonth(item.publishedDate);
+                      const hasExternal = Boolean(item.linkUrl && /^https?:\/\//i.test(item.linkUrl));
+                      const content = (
+                        <>
+                          <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-emerald-100 bg-[#F5F9F6] text-center">
+                            <span className="text-sm font-black leading-none text-[#102B55]">{dm.day}</span>
+                            <span className="text-[10px] font-bold uppercase text-[#087A35]">{dm.month}</span>
+                          </div>
+                          <div className="min-w-0 flex-1 text-left">
+                            <p className="text-xs font-extrabold leading-snug text-[#102B55] group-hover:text-[#087A35] group-hover:underline">
+                              {item.title}{' '}
+                              {item.badgeText && (
+                                <span className="ml-1 inline-block rounded bg-[#EF4444] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                                  {item.badgeText}
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#087A35]" />
+                        </>
+                      );
+                      return (
+                        <li key={`${item.id}-vt-${idx}`} className="py-2.5">
+                          {hasExternal ? (
+                            <a
+                              href={item.linkUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="group flex w-full items-center gap-3"
+                            >
+                              {content}
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => navigatePage('notices')}
+                              className="group flex w-full items-center gap-3 text-left"
+                            >
+                              {content}
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               </div>
             </section>
 

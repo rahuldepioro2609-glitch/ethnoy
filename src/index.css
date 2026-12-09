@@ -184,8 +184,27 @@
   animation-play-state: paused;
 }
 
+@keyframes ngo-vertical-marquee {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-50%);
+  }
+}
+
+.ngo-vertical-marquee {
+  animation: ngo-vertical-marquee 18s linear infinite;
+}
+
+.ngo-vertical-marquee:hover,
+.ngo-vertical-marquee:focus-within {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .portal-news-track {
+  .portal-news-track,
+  .ngo-vertical-marquee {
     animation: none;
   }
 }
