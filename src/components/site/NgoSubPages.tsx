@@ -57,6 +57,7 @@ export type NgoPageId =
   | 'vision-mission'
   | 'director-message'
   | 'legal-status'
+  | 'board-members'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -1628,6 +1629,173 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </div>
           </div>
         )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // BOARD MEMBERS (About Us — Sub-page #6)
+  // =========================================================================
+  if (page === 'board-members') {
+    const cardThemes = [
+      { card: 'border-amber-300 bg-amber-50/60', ring: 'border-amber-600/70', pill: 'bg-[#FF8A00] text-white' },
+      { card: 'border-sky-300 bg-sky-50/60', ring: 'border-[#0284C7]', pill: 'bg-[#0284C7] text-white' },
+      { card: 'border-emerald-300 bg-emerald-50/60', ring: 'border-[#087A35]', pill: 'bg-[#087A35] text-white' },
+      { card: 'border-purple-300 bg-purple-50/60', ring: 'border-purple-700', pill: 'bg-purple-700 text-white' },
+      { card: 'border-blue-300 bg-blue-50/60', ring: 'border-[#1E40AF]', pill: 'bg-[#1E40AF] text-white' },
+    ];
+
+    const defaultRoleSummaries = [
+      'Overall leadership, strategic planning and institutional development.',
+      'Policy direction, program oversight and organizational governance.',
+      'Program implementation, partnerships and field coordination.',
+      'Project management, community outreach and compliance support.',
+      'Project leadership, resource planning and social impact delivery.',
+    ];
+
+    const boardList = staffMembers.length > 0
+      ? staffMembers.map((m, idx) => ({
+          id: m.id,
+          name: m.name,
+          role: m.role || 'Board Member',
+          photo: m.imageId ? mediaUrl(m.imageId) : (m.photoUrl?.trim() || ''),
+          summary: m.bio?.trim() || defaultRoleSummaries[idx % defaultRoleSummaries.length],
+        }))
+      : [
+          {
+            id: 'bm-1',
+            name: 'Deevan Singh Dhakad',
+            role: 'National President',
+            photo: '/assets/team-deevan.jpg',
+            summary: defaultRoleSummaries[0],
+          },
+          {
+            id: 'bm-2',
+            name: 'Dharmendra Dhakad',
+            role: 'Director · MP',
+            photo: '/assets/team-dharmendra.jpg',
+            summary: defaultRoleSummaries[1],
+          },
+          {
+            id: 'bm-3',
+            name: 'Mahendra Singh Dhakad',
+            role: 'Deputy Director · MP',
+            photo: '/assets/team-mahendra.jpg',
+            summary: defaultRoleSummaries[2],
+          },
+          {
+            id: 'bm-4',
+            name: 'Ankit Dhakad',
+            role: 'Project Manager · MP',
+            photo: '/assets/team-ankit.jpg',
+            summary: defaultRoleSummaries[3],
+          },
+          {
+            id: 'bm-5',
+            name: 'Mrs. Roshni Jaiswal',
+            role: 'Project Head · MP',
+            photo: data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png',
+            summary: defaultRoleSummaries[4],
+          },
+        ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-md sm:p-8">
+          {/* Top Header: Branding + Our Board Members Pill */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-2.5 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1E40AF] px-6 py-2.5 text-base font-black text-white shadow-md sm:text-lg">
+              <Users className="h-5 w-5 text-emerald-300" />
+              <span>Our Board Members</span>
+            </div>
+          </div>
+
+          {/* Centered Intro Line */}
+          <div className="mx-auto mt-6 flex max-w-4xl items-center justify-center gap-4 text-center">
+            <span className="hidden h-0.5 w-14 shrink-0 rounded-full bg-[#087A35] sm:block" />
+            <p className="text-xs font-semibold leading-6 text-slate-700 sm:text-sm">
+              Our Board Members are committed professionals and social leaders who provide strategic guidance, ensure transparency and drive the mission of{' '}
+              <strong className="text-[#0B2545]">{name}</strong>.
+            </p>
+            <span className="hidden h-0.5 w-14 shrink-0 rounded-full bg-[#087A35] sm:block" />
+          </div>
+
+          {/* 5 Pastel Board Member Cards with Real Photos */}
+          <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {boardList.map((member, idx) => {
+              const theme = cardThemes[idx % cardThemes.length];
+              return (
+                <article
+                  key={member.id}
+                  className={`flex flex-col items-center rounded-3xl border-2 p-5 text-center shadow-xs transition hover:-translate-y-1 hover:shadow-md ${theme.card}`}
+                >
+                  <div className={`h-24 w-24 overflow-hidden rounded-full border-[3px] bg-white p-0.5 shadow-sm ${theme.ring}`}>
+                    {member.photo ? (
+                      <img
+                        src={member.photo}
+                        alt={member.name}
+                        className="h-full w-full rounded-full object-cover object-top"
+                      />
+                    ) : (
+                      <div className="grid h-full w-full place-items-center rounded-full bg-slate-100 text-lg font-black text-[#0B2545]">
+                        {member.name.slice(0, 2).toUpperCase()}
+                      </div>
+                    )}
+                  </div>
+
+                  <h2 className="mt-4 text-base font-black leading-snug text-[#0B2545]">{member.name}</h2>
+                  <span className={`mt-2 inline-block rounded-full px-3.5 py-1 text-[11px] font-extrabold shadow-2xs ${theme.pill}`}>
+                    {member.role}
+                  </span>
+                  <p className="mt-3 line-clamp-4 text-xs leading-5 text-slate-600">{member.summary}</p>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Bottom Governance & Accountability Strip */}
+          <div className="mt-7 flex flex-col overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/70 shadow-xs lg:flex-row lg:items-center">
+            <div className="flex shrink-0 items-center gap-2.5 bg-gradient-to-r from-[#0B2545] to-[#1E40AF] px-5 py-3.5 text-white">
+              <ShieldCheck className="h-5 w-5 text-emerald-300" />
+              <span className="text-sm font-black leading-tight">Governance &amp; Accountability</span>
+            </div>
+            <div className="grid flex-1 grid-cols-2 divide-y divide-emerald-200/70 px-3 py-2 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              {[
+                { label: 'Experienced & Diverse Leadership', icon: Users },
+                { label: 'Transparent Decision-Making', icon: ShieldCheck },
+                { label: 'Policy & Compliance Focus', icon: Award },
+                { label: 'Mission-Driven Social Impact', icon: Target },
+              ].map((item) => {
+                const GIcon = item.icon;
+                return (
+                  <div key={item.label} className="flex items-center gap-2 px-3 py-2 text-left">
+                    <GIcon className="h-5 w-5 shrink-0 text-[#087A35]" />
+                    <span className="text-[11px] font-extrabold leading-tight text-[#0B2545]">{item.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
       </div>
     );
   }
