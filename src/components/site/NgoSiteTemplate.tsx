@@ -160,6 +160,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('story')) return 'our-story';
   if (key.includes('vision')) return 'vision-mission';
   if (key.includes('director') || key.includes('founder')) return 'director-message';
+  if (key.includes('legal')) return 'legal-status';
   if (key.includes('about')) return 'about';
   if (key.includes('project') || key.includes('program')) return 'projects';
   if (key.includes('impact')) return 'impact';
@@ -401,7 +402,7 @@ export const NgoSiteTemplate: React.FC<{
         { label: 'Our Story', icon: BookOpen, iconColor: 'text-[#087A35]', page: 'our-story' },
         { label: 'Vision & Mission', icon: Target, iconColor: 'text-[#087A35]', page: 'vision-mission' },
         { label: "Director's Message", icon: User, iconColor: 'text-[#087A35]', page: 'director-message' },
-        { label: 'Legal Status', icon: Gavel, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: 'Legal Status', icon: Gavel, iconColor: 'text-[#087A35]', page: 'legal-status' },
         { label: 'Board Members', icon: Users, iconColor: 'text-[#087A35]', page: 'about' },
         { label: 'Team & Leadership', icon: Network, iconColor: 'text-[#087A35]', page: 'home', scrollToId: 'ngo-team' },
       ],
@@ -1056,7 +1057,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (

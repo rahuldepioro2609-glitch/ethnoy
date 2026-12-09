@@ -56,6 +56,7 @@ export type NgoPageId =
   | 'our-story'
   | 'vision-mission'
   | 'director-message'
+  | 'legal-status'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -1376,6 +1377,257 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
           />
         </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // LEGAL STATUS (About Us — Sub-page #5)
+  // =========================================================================
+  if (page === 'legal-status') {
+    const legalDocs: Array<{
+      id: string;
+      badge: string;
+      title: string;
+      desc: string;
+      statusLabel: 'Registered' | 'Approved';
+      image: string | null;
+      rowCls: string;
+      badgeBg: string;
+    }> = [
+      {
+        id: 'legal-coi',
+        badge: 'COI',
+        title: 'COI – Certificate of Incorporation',
+        desc: 'Registered under the Companies Act, 2013 (Section 8 – Non-Profit Company).',
+        statusLabel: 'Registered',
+        image: '/assets/cert-coi.jpg',
+        rowCls: 'border-amber-300 bg-amber-50/75',
+        badgeBg: 'bg-amber-600 text-white',
+      },
+      {
+        id: 'legal-msme',
+        badge: 'MSME',
+        title: 'MSME – Udyam Registration',
+        desc: 'Registered with the Ministry of Micro, Small and Medium Enterprises (Government of India).',
+        statusLabel: 'Registered',
+        image: null,
+        rowCls: 'border-sky-300 bg-sky-50/75',
+        badgeBg: 'bg-[#1E3A8A] text-white',
+      },
+      {
+        id: 'legal-niti',
+        badge: 'DARPAN',
+        title: 'NITI Aayog',
+        desc: 'Registered with NITI Aayog, Government of India (Unique ID for NGOs/Voluntary Organizations).',
+        statusLabel: 'Registered',
+        image: '/assets/cert-niti-aayog.jpg',
+        rowCls: 'border-rose-300 bg-rose-50/75',
+        badgeBg: 'bg-rose-700 text-white',
+      },
+      {
+        id: 'legal-12a',
+        badge: '12A',
+        title: '12A – Income Tax Exemption',
+        desc: 'Approved under Section 12A of the Income Tax Act, 1961 (Exemption from Income Tax on charitable income).',
+        statusLabel: 'Approved',
+        image: '/assets/cert-10a.jpg',
+        rowCls: 'border-emerald-300 bg-emerald-50/75',
+        badgeBg: 'bg-[#087A35] text-white',
+      },
+      {
+        id: 'legal-80g',
+        badge: '80G',
+        title: '80G – Donation Tax Benefit',
+        desc: 'Approved under Section 80G of the Income Tax Act, 1961 (Donors are eligible for tax deduction on donations).',
+        statusLabel: 'Approved',
+        image: '/assets/cert-80g.jpg',
+        rowCls: 'border-blue-300 bg-blue-50/75',
+        badgeBg: 'bg-blue-700 text-white',
+      },
+    ];
+
+    const activeHoveredLegal = legalDocs.find((d) => d.id === hoveredCertId && d.image) ?? null;
+    const activeZoomLegal = legalDocs.find((d) => d.id === zoomCertId && d.image) ?? null;
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-md sm:p-8">
+          {/* Top Header Row: Org Branding + Legal Status Pill */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="inline-flex items-center gap-2.5 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1E40AF] px-6 py-2.5 text-base font-black text-white shadow-md sm:text-lg">
+              <FileText className="h-5 w-5 text-emerald-300" />
+              <span>Legal Status</span>
+            </div>
+          </div>
+
+          {/* Main Body: Left Overview + Compliance Pillars | Right 5 Registration Rows */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            {/* Left Column: Our Legal Status Card */}
+            <div className="flex flex-col justify-between rounded-3xl border border-sky-100 bg-gradient-to-b from-sky-50/80 to-white p-5 shadow-2xs lg:col-span-4">
+              <div className="space-y-3.5">
+                <h2 className="border-l-4 border-[#087A35] pl-3 text-xl font-black text-[#0B2545]">
+                  Our Legal Status
+                </h2>
+                <p className="text-sm leading-7 text-slate-700">
+                  <strong>{name}</strong> is a legally registered non-profit organization working in the field of education, healthcare, skill development and social welfare, and is recognised under relevant Government of India provisions.
+                </p>
+              </div>
+
+              {/* Stacked Governance Pillars (Registration, Compliance, Transparency, Social Impact) */}
+              <div className="mt-6 space-y-2">
+                {[
+                  { label: 'REGISTRATION', cls: 'from-[#1E40AF] to-[#0B2545]' },
+                  { label: 'COMPLIANCE', cls: 'from-[#1D4ED8] to-[#1E3A8A]' },
+                  { label: 'TRANSPARENCY', cls: 'from-[#0369A1] to-[#0B2545]' },
+                  { label: 'SOCIAL IMPACT', cls: 'from-[#087A35] to-[#065F46]' },
+                ].map((pillar) => (
+                  <div
+                    key={pillar.label}
+                    className={`flex items-center justify-between rounded-xl border-l-4 border-[#FF8A00] bg-gradient-to-r px-4 py-2 text-xs font-black tracking-wider text-white shadow-xs ${pillar.cls}`}
+                  >
+                    <span>{pillar.label}</span>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Right Column: 5 Official Registration Rows (Hover / Click on Registered/Approved button to enlarge) */}
+            <div
+              className="space-y-3 lg:col-span-8"
+              onMouseLeave={() => setHoveredCertId(null)}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#0B2545]">
+                  Official Registrations &amp; Approvals
+                </p>
+                <span className="text-[11px] font-bold text-[#087A35]">
+                  Hover or tap Registered / Approved to view document
+                </span>
+              </div>
+
+              <div className="space-y-2.5">
+                {legalDocs.map((doc) => {
+                  const hasImage = Boolean(doc.image);
+                  const isHovered = hasImage && hoveredCertId === doc.id;
+                  return (
+                    <div
+                      key={doc.id}
+                      className={`flex flex-col justify-between gap-3 rounded-2xl border-2 px-4 py-3.5 transition sm:flex-row sm:items-center ${doc.rowCls} ${isHovered ? 'shadow-md ring-2 ring-[#087A35]/30' : 'shadow-2xs'}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
+                        <span className={`grid h-11 w-16 shrink-0 place-items-center rounded-xl text-xs font-black tracking-tight shadow-xs ${doc.badgeBg}`}>
+                          {doc.badge}
+                        </span>
+                        <div className="min-w-0 border-l border-slate-300/80 pl-3.5">
+                          <h3 className="text-sm font-black leading-snug text-[#0B2545] sm:text-base">{doc.title}</h3>
+                          <p className="mt-0.5 text-xs leading-5 text-slate-600">{doc.desc}</p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onMouseEnter={() => setHoveredCertId(hasImage ? doc.id : null)}
+                        onMouseLeave={() => setHoveredCertId(null)}
+                        onFocus={() => setHoveredCertId(hasImage ? doc.id : null)}
+                        onBlur={() => setHoveredCertId(null)}
+                        onClick={() => { if (hasImage) setZoomCertId(doc.id); }}
+                        className={`inline-flex shrink-0 items-center gap-2 self-start rounded-full border border-emerald-300 bg-emerald-100/90 px-4 py-2 text-xs font-black text-[#0B2545] shadow-2xs transition sm:self-center ${hasImage ? 'cursor-pointer hover:scale-105 hover:bg-[#087A35] hover:text-white' : 'cursor-default opacity-85'}`}
+                      >
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[#087A35]" />
+                        <span>{doc.statusLabel}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Bottom Compliance Banner */}
+              <div className="mt-3 flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-[#0B2545] via-[#1E3A8A] to-[#0B2545] px-5 py-3.5 text-white shadow-md">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/15 text-emerald-300">
+                  <ShieldCheck className="h-6 w-6" />
+                </span>
+                <p className="text-xs font-bold leading-5 sm:text-sm">
+                  We are a Government-recognised, compliant and transparent organization committed to social development through education and welfare initiatives.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+
+        {/* Enlarged Certificate Preview Popover on Mouse Hover over Registered / Approved Button */}
+        {activeHoveredLegal?.image && (
+          <div
+            className="pointer-events-none fixed left-1/2 top-1/2 z-50 hidden max-w-[90vw] -translate-x-1/2 -translate-y-1/2 rounded-3xl border-2 border-[#087A35]/30 bg-white p-3.5 shadow-2xl ring-4 ring-black/15 lg:block"
+            role="tooltip"
+          >
+            <div className="mb-2 flex items-center justify-between gap-4 px-1">
+              <div>
+                <p className="text-sm font-black text-[#0B2545]">{activeHoveredLegal.title}</p>
+                <p className="text-[11px] font-semibold text-[#087A35]">Verified Official Document · Click button for full screen</p>
+              </div>
+              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${activeHoveredLegal.badgeBg}`}>{activeHoveredLegal.badge}</span>
+            </div>
+            <img
+              src={activeHoveredLegal.image}
+              alt={`${activeHoveredLegal.title} Certificate`}
+              className="mx-auto max-h-[75vh] w-auto max-w-[78vw] rounded-2xl border border-slate-200 bg-white object-contain shadow-sm"
+            />
+          </div>
+        )}
+
+        {/* Full-Screen Certificate Modal (Click / Mobile Tap) */}
+        {activeZoomLegal?.image && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${activeZoomLegal.title} Certificate`}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 backdrop-blur-xs"
+            onClick={() => setZoomCertId(null)}
+          >
+            <div className="relative w-full max-w-3xl rounded-3xl bg-white p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-[#0B2545]">{activeZoomLegal.title}</h3>
+                  <p className="text-xs font-semibold text-[#087A35]">{name}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setZoomCertId(null)}
+                  aria-label="Close certificate"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <img
+                src={activeZoomLegal.image}
+                alt={`${activeZoomLegal.title} Certificate`}
+                className="mx-auto max-h-[78vh] w-auto max-w-full rounded-2xl border border-slate-200 object-contain"
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }

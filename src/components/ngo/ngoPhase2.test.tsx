@@ -85,6 +85,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'our-story',
     'vision-mission',
     'director-message',
+    'legal-status',
     'projects',
     'impact',
     'free-education',
