@@ -118,6 +118,10 @@ services:
       # Verification emails leave only through the TLS passthrough proxy (service resend_egress).
       RESEND_EGRESS_ADDRESS: resend-egress:8443
       AUTH_OTP_HMAC_KEY_FILE: /run/secrets/auth_otp_hmac_key
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      RECAPTCHA_SITE_KEY: ${RECAPTCHA_SITE_KEY:-}
+      RECAPTCHA_SECRET_KEY: ${RECAPTCHA_SECRET_KEY:-}
     command:
       - sh
       - -ec

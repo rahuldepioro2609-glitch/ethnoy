@@ -1,6 +1,7 @@
 // Server-side CAPTCHA verification supporting Cloudflare Turnstile (preferred) and Google reCAPTCHA v2.
 // Never exposes secret keys to the client, never logs secrets or raw tokens, and prevents token reuse.
 import { createHash } from 'node:crypto';
+import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 
 export type CaptchaProvider = 'turnstile' | 'recaptcha';
 
@@ -34,6 +35,7 @@ interface CaptchaEnv {
   TURNSTILE_SECRET_KEY?: string;
   RECAPTCHA_SITE_KEY?: string;
   RECAPTCHA_SECRET_KEY?: string;
+  RESEND_EGRESS_ADDRESS?: string;
 }
 
 const TOKEN_REPLAY_TTL_MS = 10 * 60 * 1000; // 10 minutes
@@ -145,27 +147,48 @@ export async function verifyCaptchaToken(options: {
     formBody.set('remoteip', options.remoteIp.trim());
   }
 
+  const activeEnv = options.env ?? process.env;
+  const egress = !options.fetchImpl ? parseEgressAddress(activeEnv.RESEND_EGRESS_ADDRESS ?? '') : null;
   const fetchFn = options.fetchImpl ?? fetch;
   let payload: { success?: boolean; 'error-codes'?: string[] } | null = null;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const res = await fetchFn(verifyUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: formBody.toString(),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        return {
-          ok: false,
-          status: 503,
-          code: 'CAPTCHA_UNAVAILABLE',
-          error: 'CAPTCHA verification service is temporarily unavailable. Please try again.',
-        };
+      if (egress) {
+        const res = await postThroughEgressWithResponse(
+          egress,
+          new URL(verifyUrl),
+          { 'Content-Type': 'application/x-www-form-urlencoded' },
+          formBody.toString(),
+          controller.signal,
+        );
+        if (res.status < 200 || res.status > 299) {
+          return {
+            ok: false,
+            status: 503,
+            code: 'CAPTCHA_UNAVAILABLE',
+            error: 'CAPTCHA verification service is temporarily unavailable. Please try again.',
+          };
+        }
+        payload = JSON.parse(res.body) as { success?: boolean; 'error-codes'?: string[] };
+      } else {
+        const res = await fetchFn(verifyUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formBody.toString(),
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          return {
+            ok: false,
+            status: 503,
+            code: 'CAPTCHA_UNAVAILABLE',
+            error: 'CAPTCHA verification service is temporarily unavailable. Please try again.',
+          };
+        }
+        payload = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
       }
-      payload = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
     } finally {
       clearTimeout(timer);
     }

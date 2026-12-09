@@ -90,7 +90,12 @@ test('egress proxy configuration: TLS passthrough to api.resend.com only, on the
   const map = /map \$ssl_preread_server_name \$egress_upstream \{([^}]*)\}/.exec(active);
   assert.ok(map, 'SNI allowlist map');
   const entries = map[1].trim().split('\n').map((line) => line.replace(/;$/, '').trim().split(/\s+/));
-  assert.deepEqual(entries, [['api.resend.com', 'api.resend.com:443'], ['default', '127.0.0.1:1']]);
+  assert.deepEqual(entries, [
+    ['api.resend.com', 'api.resend.com:443'],
+    ['challenges.cloudflare.com', 'challenges.cloudflare.com:443'],
+    ['www.google.com', 'www.google.com:443'],
+    ['default', '127.0.0.1:1'],
+  ]);
   assert.match(active, /proxy_pass \$egress_upstream;/);
   const compose = readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8');
   assert.match(compose, /RESEND_EGRESS_ADDRESS: resend-egress:8443\n/);
