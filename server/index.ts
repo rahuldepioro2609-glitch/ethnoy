@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
@@ -96,7 +96,7 @@ import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js'
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendRegistrationPdfEmail } from './registrationPdf.js';
+import { generateRegistrationConfirmationPdf, sendPasswordResetOtpEmail, sendRegistrationPdfEmail } from './registrationPdf.js';
 import {
   createInstitutionSubmissionRouter,
   createSubmissionCycle,
@@ -2474,8 +2474,8 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (request, response) =>
   let signInMobile: string | null = null;
   if (role === 'candidate' && (mobileInput !== undefined || emailInput !== undefined)) {
     const MOBILE_FAILURE = mobileRequired
-      ? { error: 'Invalid mobile number or password. If you signed up earlier with a Student ID, use "Existing account?".', code: 'INVALID_MOBILE_CREDENTIALS' }
-      : { error: 'Invalid email, mobile number or password. If you signed up earlier with a Student ID, use "Existing account?".', code: 'INVALID_SIGN_IN_CREDENTIALS' };
+      ? { error: 'Invalid mobile number or password.', code: 'INVALID_MOBILE_CREDENTIALS' }
+      : { error: 'Invalid Registration Number, email, mobile number, or password.', code: 'INVALID_SIGN_IN_CREDENTIALS' };
     let match: Record<string, any> | undefined;
     try {
       if (mobileInput !== undefined) {
@@ -2483,17 +2483,35 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (request, response) =>
         if (signInMobile) {
           const derived = await pool.query(`SELECT ${USER_COLUMNS} FROM users WHERE login_id = $1 AND role = 'candidate'`, [studentLoginIdForMobile(verificationServices().otpKey!, signInMobile)]);
           const viaContact = await authVerificationStore().findCandidateIdsByVerifiedMobile(signInMobile, 3);
-          const ids = new Set<string>([...derived.rows.map((row) => String(row.id)), ...viaContact]);
+          const viaNgoProfile = await pool.query(
+            `SELECT user_id FROM ngo_student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 2`,
+            [signInMobile],
+          ).catch(() => ({ rows: [] as Array<{ user_id: string }> }));
+          const ids = new Set<string>([
+            ...derived.rows.map((row) => String(row.id)),
+            ...viaContact,
+            ...viaNgoProfile.rows.map((row) => String(row.user_id)),
+          ]);
           if (ids.size === 1) {
             match = derived.rows[0] ?? (await pool.query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1 AND role = 'candidate'`, [[...ids][0]])).rows[0];
           }
         }
       } else {
-        // Email sign-in exists only while the switch is off: the account's VERIFIED email, exactly one.
+        // Email sign-in exists only while the switch is off: verified email or unique candidate contact_email.
         const signInEmail = mobileRequired ? null : normaliseEmail(emailInput);
-        const ids = signInEmail ? await authVerificationStore().findCandidateIdsByVerifiedEmail(signInEmail, 2) : [];
-        if (ids.length === 1) {
-          match = (await pool.query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1 AND role = 'candidate'`, [ids[0]])).rows[0];
+        if (signInEmail) {
+          const verifiedIds = await authVerificationStore().findCandidateIdsByVerifiedEmail(signInEmail, 2);
+          if (verifiedIds.length === 1) {
+            match = (await pool.query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1 AND role = 'candidate'`, [verifiedIds[0]])).rows[0];
+          } else if (verifiedIds.length === 0) {
+            const byContact = await pool.query(
+              `SELECT ${USER_COLUMNS} FROM users WHERE role = 'candidate' AND lower(contact_email) = lower($1) LIMIT 2`,
+              [signInEmail],
+            );
+            if (byContact.rows.length === 1) {
+              match = byContact.rows[0];
+            }
+          }
         }
       }
     } catch (error) {
@@ -2674,6 +2692,205 @@ app.post('/api/auth/logout', requireAuth, asyncRoute(async (request, response) =
     path: '/',
   });
   response.status(204).end();
+}));
+
+// Student Forgot Password (Email OTP -> set new password, exam surface only).
+const PASSWORD_RESET_TTL_MS = 10 * 60 * 1000;
+const PASSWORD_RESET_MAX_ATTEMPTS = 5;
+const passwordResetChallenges = new Map<string, {
+  userId: string;
+  email: string;
+  otpHash: string;
+  expiresAt: number;
+  attempts: number;
+}>();
+
+function pruneExpiredPasswordResetChallenges(): void {
+  const now = Date.now();
+  for (const [key, entry] of passwordResetChallenges.entries()) {
+    if (entry.expiresAt <= now) passwordResetChallenges.delete(key);
+  }
+}
+
+function hashResetOtp(resetId: string, otpCode: string): string {
+  return createHash('sha256').update(`${resetId}:${otpCode}`).digest('hex');
+}
+
+function maskEmailAddress(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***';
+  const visible = local.length <= 2 ? local[0] : local.slice(0, 2);
+  return `${visible}***@${domain}`;
+}
+
+app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (request, response) => {
+  const parsed = z.object({
+    identifier: z.string().trim().min(3, 'Enter your Registration Number, email, or mobile number.').max(254),
+  }).safeParse(request.body);
+  if (!parsed.success) {
+    sendValidationError(response, parsed.error);
+    return;
+  }
+  pruneExpiredPasswordResetChallenges();
+  const raw = parsed.data.identifier.trim();
+  const cols = 'id, login_id, display_name, contact_email, account_status';
+  let candidate: Record<string, any> | undefined;
+
+  if (raw.includes('@')) {
+    const normEmail = normaliseEmail(raw);
+    if (normEmail) {
+      const verifiedIds = await authVerificationStore().findCandidateIdsByVerifiedEmail(normEmail, 2).catch(() => [] as string[]);
+      const byContact = await pool.query(
+        `SELECT ${cols} FROM users WHERE role = 'candidate' AND lower(contact_email) = lower($1) LIMIT 2`,
+        [normEmail],
+      );
+      const ids = new Set<string>([...verifiedIds, ...byContact.rows.map((r) => String(r.id))]);
+      if (ids.size === 1) {
+        candidate = byContact.rows.find((r) => String(r.id) === [...ids][0])
+          ?? (await pool.query(`SELECT ${cols} FROM users WHERE id = $1 AND role = 'candidate'`, [[...ids][0]])).rows[0];
+      }
+    }
+  } else {
+    const normMobile = normaliseMobile(raw);
+    if (normMobile && !/[a-z]/i.test(raw)) {
+      const otpKey = verificationServices().otpKey;
+      const derived = otpKey
+        ? await pool.query(`SELECT ${cols} FROM users WHERE login_id = $1 AND role = 'candidate'`, [studentLoginIdForMobile(otpKey, normMobile)])
+        : { rows: [] as Record<string, any>[] };
+      const viaContact = await authVerificationStore().findCandidateIdsByVerifiedMobile(normMobile, 3).catch(() => [] as string[]);
+      const viaNgoProfile = await pool.query(
+        `SELECT user_id FROM ngo_student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 2`,
+        [normMobile],
+      ).catch(() => ({ rows: [] as Array<{ user_id: string }> }));
+      const ids = new Set<string>([
+        ...derived.rows.map((r) => String(r.id)),
+        ...viaContact,
+        ...viaNgoProfile.rows.map((r) => String(r.user_id)),
+      ]);
+      if (ids.size === 1) {
+        candidate = derived.rows[0] ?? (await pool.query(`SELECT ${cols} FROM users WHERE id = $1 AND role = 'candidate'`, [[...ids][0]])).rows[0];
+      }
+    } else {
+      const byLogin = await pool.query(
+        `SELECT ${cols} FROM users WHERE role = 'candidate' AND upper(login_id) = upper($1) LIMIT 2`,
+        [raw],
+      );
+      if (byLogin.rows.length === 1) {
+        candidate = byLogin.rows[0];
+      }
+    }
+  }
+
+  if (!candidate || candidate.account_status !== 'approved') {
+    response.status(404).json({ error: 'No active student account matched that Registration Number, email, or mobile number.' });
+    return;
+  }
+
+  let targetEmail = typeof candidate.contact_email === 'string' && candidate.contact_email.includes('@')
+    ? candidate.contact_email.trim().toLowerCase()
+    : null;
+  if (!targetEmail) {
+    targetEmail = await authVerificationStore().findVerifiedContact(String(candidate.id), 'email').catch(() => null);
+  }
+  if (!targetEmail) {
+    response.status(400).json({ error: 'No email address is linked to this student account. Please contact support for assistance.' });
+    return;
+  }
+
+  const resetId = randomUUID();
+  const otpCode = String(randomInt(100000, 1_000_000));
+  passwordResetChallenges.set(resetId, {
+    userId: String(candidate.id),
+    email: targetEmail,
+    otpHash: hashResetOtp(resetId, otpCode),
+    expiresAt: Date.now() + PASSWORD_RESET_TTL_MS,
+    attempts: 0,
+  });
+
+  const emailResult = await sendPasswordResetOtpEmail({
+    email: targetEmail,
+    studentName: String(candidate.display_name || 'Student'),
+    otpCode,
+    registrationNumber: typeof candidate.login_id === 'string' ? candidate.login_id : undefined,
+  });
+  if (emailResult.status !== 'sent') {
+    passwordResetChallenges.delete(resetId);
+    response.status(503).json({
+      error: 'Password reset email could not be sent right now. Please try again later.',
+      code: 'EMAIL_DELIVERY_FAILED',
+    });
+    return;
+  }
+
+  const maskedEmail = maskEmailAddress(targetEmail);
+  response.json({
+    resetId,
+    maskedEmail,
+    expiresInSeconds: Math.floor(PASSWORD_RESET_TTL_MS / 1000),
+    message: `A 6-digit password reset OTP has been sent to ${maskedEmail}.`,
+  });
+}));
+
+app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (request, response) => {
+  const parsed = z.object({
+    resetId: z.string().uuid(),
+    otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.'),
+    newPassword: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  }).safeParse(request.body);
+  if (!parsed.success) {
+    sendValidationError(response, parsed.error);
+    return;
+  }
+  pruneExpiredPasswordResetChallenges();
+  const { resetId, otpCode, newPassword } = parsed.data;
+  const challenge = passwordResetChallenges.get(resetId);
+  if (!challenge || challenge.expiresAt <= Date.now()) {
+    passwordResetChallenges.delete(resetId);
+    response.status(400).json({ error: 'This password reset code has expired. Please request a new OTP.' });
+    return;
+  }
+  if (challenge.attempts >= PASSWORD_RESET_MAX_ATTEMPTS) {
+    passwordResetChallenges.delete(resetId);
+    response.status(429).json({ error: 'Too many incorrect OTP attempts. Please request a new OTP.' });
+    return;
+  }
+  if (hashResetOtp(resetId, otpCode) !== challenge.otpHash) {
+    challenge.attempts += 1;
+    response.status(400).json({ error: 'Incorrect OTP code. Please check your email and try again.' });
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash(newPassword, 12);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const updated = await client.query(
+      `UPDATE users SET password_hash = $2 WHERE id = $1 AND role = 'candidate' RETURNING id`,
+      [challenge.userId, passwordHash],
+    );
+    if (!updated.rows[0]) {
+      await client.query('ROLLBACK');
+      passwordResetChallenges.delete(resetId);
+      response.status(404).json({ error: 'Student account not found.' });
+      return;
+    }
+    await client.query(
+      'UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+      [challenge.userId],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  passwordResetChallenges.delete(resetId);
+  response.json({
+    ok: true,
+    message: 'Password updated successfully. You can now sign in with your new password.',
+  });
 }));
 
 const feedbackSchema = z.object({
