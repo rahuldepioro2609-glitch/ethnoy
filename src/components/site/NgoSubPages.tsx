@@ -201,6 +201,33 @@ const PageHeroBanner: React.FC<{
   </section>
 );
 
+const pickCardPhoto = (title: string, fallback = '/assets/gallery-classroom.jpg'): string => {
+  const t = title.toLowerCase();
+  if (t.includes('flood')) return '/assets/emergency/flood-relief.jpg';
+  if (t.includes('earthquake')) return '/assets/emergency/earthquake-relief.jpg';
+  if (t.includes('cyclone')) return '/assets/emergency/cyclone-relief.jpg';
+  if (t.includes('fire')) return '/assets/emergency/fire-relief.jpg';
+  if (t.includes('landslide')) return '/assets/emergency/landslide-relief.jpg';
+  if (t.includes('disaster') || t.includes('emergency')) return '/assets/emergency/disaster-response.jpg';
+  if (t.includes('meal') || t.includes('food') || t.includes('nutrition')) return '/assets/emergency/food-water.jpg';
+  if (t.includes('sanitary') || t.includes('menstrual') || t.includes('hygiene')) return '/assets/gallery-women.jpg';
+  if (t.includes('women') || t.includes('girl') || t.includes('self-help') || t.includes('entrepreneur')) return '/assets/hero-women.jpg';
+  if (t.includes('sewing') || t.includes('fashion') || t.includes('livelihood') || t.includes('agriculture') || t.includes('rural')) return '/assets/emergency/livelihood-recovery.jpg';
+  if (t.includes('water') || t.includes('sanitation') || t.includes('environment') || t.includes('plantation') || t.includes('tree')) return '/assets/gallery-plantation.jpg';
+  if (t.includes('infrastructure') || t.includes('shelter') || t.includes('housing')) return '/assets/emergency/temporary-shelter.jpg';
+  if (t.includes('medical') || t.includes('camp') || t.includes('blood') || t.includes('organ') || t.includes('preventive')) return '/assets/gallery-health.jpg';
+  if (t.includes('health') || t.includes('elderly') || t.includes('senior') || t.includes('maternal')) return '/assets/hero-health.jpg';
+  if (t.includes('scholarship') || t.includes('higher education')) return '/assets/hero-scholarship.jpg';
+  if (t.includes('computer') || t.includes('digital') || t.includes('skill') || t.includes('vocational') || t.includes('technical')) return '/assets/gallery-skills.jpg';
+  if (t.includes('book') || t.includes('ews') || t.includes('study') || t.includes('coaching')) return '/assets/gallery-books.jpg';
+  if (t.includes('child') || t.includes('student') || t.includes('youth') || t.includes('divyang')) return '/assets/mission-students.jpg';
+  if (t.includes('school') || t.includes('education') || t.includes('english') || t.includes('literacy')) return '/assets/gallery-classroom.jpg';
+  if (t.includes('clothes') || t.includes('blanket') || t.includes('kit')) return '/assets/emergency/clothes-kits.jpg';
+  if (t.includes('scout')) return '/assets/emergency/scout-program.jpg';
+  if (t.includes('community') || t.includes('outreach') || t.includes('social') || t.includes('welfare')) return '/assets/emergency/relief-team.jpg';
+  return fallback;
+};
+
 const FourStepStrip: React.FC<{
   title: string;
   steps: Array<{ num: string; label: string; icon: React.ReactNode }>;
@@ -626,7 +653,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         code: 'ELTNOY',
         subtitle: 'Partnered Initiative',
         badge: 'ELTNOY',
-        logoSrc: '/assets/eltnoy-logo.png',
+        logoSrc: '/assets/grow-india-logo.svg',
         image: null,
         cardCls: 'border-violet-300 bg-violet-50/80',
         badgeBg: 'bg-violet-700 text-white',
@@ -644,7 +671,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="space-y-5 lg:col-span-8">
               <div className="flex flex-wrap items-center gap-3">
                 <img
-                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                   alt={name}
                   className="h-14 w-14 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                 />
@@ -954,7 +981,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="space-y-4 lg:col-span-4">
               <div className="flex items-center gap-3">
                 <img
-                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                   alt={name}
                   className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                 />
@@ -1175,7 +1202,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <img
-                    src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                    src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                     alt={name}
                     className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                   />
@@ -1296,7 +1323,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -1480,7 +1507,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -1716,7 +1743,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             id: 'bm-5',
             name: 'Mrs. Roshni Jaiswal',
             role: 'Project Head · MP',
-            photo: data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png',
+            photo: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg',
             summary: defaultRoleSummaries[4],
           },
         ];
@@ -1728,7 +1755,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -1943,7 +1970,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -2060,13 +2087,22 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                         key={proj.title}
                         type="button"
                         onClick={() => onNavigatePage(proj.targetPage)}
-                        className={`group flex flex-col items-center justify-between rounded-2xl border-2 p-4 text-center shadow-2xs transition duration-200 hover:-translate-y-1 hover:shadow-md ${proj.cardCls}`}
+                        className={`group flex flex-col items-center justify-between rounded-2xl border-2 p-3 text-center shadow-2xs transition duration-200 hover:-translate-y-1 hover:shadow-md ${proj.cardCls}`}
                       >
-                        <div className="flex flex-col items-center">
-                          <span className={`grid h-12 w-12 place-items-center rounded-2xl bg-white shadow-xs transition group-hover:scale-110 ${proj.iconCls}`}>
-                            <PIcon className="h-6 w-6" />
-                          </span>
-                          <h2 className="mt-3 text-xs font-black leading-snug text-[#0B2545]">{proj.title}</h2>
+                        <div className="flex w-full flex-col items-center">
+                          <div className="relative h-20 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                            <img
+                              src={pickCardPhoto(proj.title, '/assets/gallery-classroom.jpg')}
+                              alt={proj.title}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                            <span className={`absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-lg bg-white/95 shadow ${proj.iconCls}`}>
+                              <PIcon className="h-4 w-4" />
+                            </span>
+                          </div>
+                          <h2 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{proj.title}</h2>
                           <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{proj.desc}</p>
                         </div>
                         <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-2xs transition group-hover:bg-[#06622A]">
@@ -2611,7 +2647,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -2679,61 +2715,33 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 <p className="text-sm font-medium leading-6 text-slate-700">{cfg.missionStatement}</p>
               </div>
 
-              {/* Mission-specific Visual Anchor */}
+              {/* Mission-specific Visual Photo Anchor */}
               <div className="my-5">
-                {cfg.visualType === 'child' ? (
-                  <div className="overflow-hidden rounded-2xl border-2 border-white bg-white shadow-md ring-2 ring-[#FF8A00]/25">
-                    <img
-                      src="/assets/mission-students.png"
-                      alt="Children smiling — Grow India Child Welfare Mission"
-                      className="h-44 w-full object-cover object-top"
-                    />
-                  </div>
-                ) : cfg.visualType === 'health' ? (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-rose-100 bg-white/90 p-5 text-center shadow-inner">
-                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-lg ring-8 ring-rose-100">
-                      <Activity className="h-11 w-11" />
-                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#0B2545] text-sky-300 shadow">
-                        <Stethoscope className="h-4 w-4" />
-                      </span>
+                {(() => {
+                  const visualMap: Record<string, { src: string; alt: string; title: string; sub: string }> = {
+                    child: { src: '/assets/mission-students.jpg', alt: 'Grow India Child Welfare Mission', title: 'Happy, Safe & Educated Children', sub: 'Nutrition, Care & School Support' },
+                    health: { src: '/assets/hero-health.jpg', alt: 'Grow India Health Mission', title: 'Preventive & Accessible Care', sub: 'Rural & Urban Community Health Drives' },
+                    women: { src: '/assets/hero-women.jpg', alt: 'Grow India Women Empowerment Mission', title: 'Dignity, Skill & Leadership', sub: 'Financial & Social Independence' },
+                    rural: { src: '/assets/emergency/livelihood-recovery.jpg', alt: 'Grow India Rural Development Mission', title: 'Sustainable & Self-Reliant Villages', sub: 'Agriculture, Livelihood & Infrastructure' },
+                    social: { src: '/assets/emergency/relief-team.jpg', alt: 'Grow India Social Welfare Mission', title: 'Community-Driven Upliftment', sub: 'Inclusive Support for Every Family' },
+                  };
+                  const vis = visualMap[cfg.visualType] || visualMap.social;
+                  return (
+                    <div className="overflow-hidden rounded-2xl border-2 border-white bg-white shadow-md ring-1 ring-emerald-200/70">
+                      <img
+                        src={vis.src}
+                        alt={vis.alt}
+                        className="h-44 w-full object-cover object-top"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <div className="bg-white/95 px-3 py-2 text-center">
+                        <p className="text-xs font-extrabold text-[#0B2545]">{vis.title}</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500">{vis.sub}</p>
+                      </div>
                     </div>
-                    <p className="mt-3 text-xs font-extrabold text-[#0B2545]">Preventive &amp; Accessible Care</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">Rural &amp; Urban Community Health Drives</p>
-                  </div>
-                ) : cfg.visualType === 'women' ? (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-purple-100 bg-white/90 p-5 text-center shadow-inner">
-                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#6B21A8] to-[#9333EA] text-white shadow-lg ring-8 ring-purple-100">
-                      <Sparkles className="h-11 w-11" />
-                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#FF8A00] text-white shadow">
-                        <Award className="h-4 w-4" />
-                      </span>
-                    </div>
-                    <p className="mt-3 text-xs font-extrabold text-[#581C87]">Dignity, Skill &amp; Leadership</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">Financial &amp; Social Independence</p>
-                  </div>
-                ) : cfg.visualType === 'rural' ? (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-200 bg-gradient-to-b from-amber-50/70 via-white to-emerald-50/80 p-5 text-center shadow-inner">
-                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#087A35] via-[#16A34A] to-[#0B2545] text-white shadow-lg ring-8 ring-emerald-100">
-                      <Home className="h-11 w-11" />
-                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#FF8A00] text-white shadow">
-                        <Sprout className="h-4 w-4" />
-                      </span>
-                    </div>
-                    <p className="mt-3 text-xs font-extrabold text-[#0B2545]">Sustainable &amp; Self-Reliant Villages</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">Solar, Agriculture &amp; Rural Connectivity</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-white/90 p-5 text-center shadow-inner">
-                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#0B2545] via-[#1D4ED8] to-[#087A35] text-white shadow-lg ring-8 ring-emerald-100">
-                      <HeartHandshake className="h-11 w-11" />
-                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#FF8A00] text-white shadow">
-                        <Users className="h-4 w-4" />
-                      </span>
-                    </div>
-                    <p className="mt-3 text-xs font-extrabold text-[#0B2545]">Community-Driven Upliftment</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">Inclusive Support for Every Family</p>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Left-Rail Quick CTAs */}
@@ -2791,16 +2799,25 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                         key={proj.title}
                         type="button"
                         onClick={() => onNavigatePage(proj.targetPage)}
-                        className={`group flex flex-col items-center justify-between rounded-2xl border p-4 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${proj.cardCls}`}
+                        className={`group flex flex-col items-center justify-between rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${proj.cardCls}`}
                       >
-                        <div className="flex flex-col items-center">
-                          <span
-                            className={`grid h-13 w-13 place-items-center rounded-2xl shadow-2xs transition group-hover:scale-105 ${proj.iconBgCls} ${proj.iconCls}`}
-                          >
-                            <PIcon className="h-7 w-7" />
-                          </span>
-                          <h3 className="mt-3 text-sm font-black leading-snug text-[#0B2545]">{proj.title}</h3>
-                          <p className="mt-2 text-xs leading-5 text-slate-600">{proj.desc}</p>
+                        <div className="flex w-full flex-col items-center">
+                          <div className="relative h-20 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                            <img
+                              src={pickCardPhoto(proj.title, '/assets/gallery-health.jpg')}
+                              alt={proj.title}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                            <span
+                              className={`absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-lg border border-white shadow ${proj.iconBgCls} ${proj.iconCls}`}
+                            >
+                              <PIcon className="h-4 w-4" />
+                            </span>
+                          </div>
+                          <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545] sm:text-sm">{proj.title}</h3>
+                          <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{proj.desc}</p>
                         </div>
                         <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-2xs">
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -2967,7 +2984,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -3000,9 +3017,11 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
               <div className="overflow-hidden rounded-3xl border-2 border-white bg-gradient-to-b from-amber-50 via-white to-emerald-50 shadow-md ring-1 ring-emerald-200/80">
                 <img
-                  src="/assets/mission-students.png"
+                  src="/assets/hero-skill.jpg"
                   alt="Youth learner — Grow India Skill Development Program"
                   className="h-44 w-full object-cover object-top"
+                  loading="lazy"
+                  decoding="async"
                 />
               </div>
 
@@ -3035,16 +3054,25 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   return (
                     <article
                       key={prog.title}
-                      className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${prog.cardCls}`}
+                      className={`flex flex-col items-center justify-between rounded-2xl border p-2.5 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${prog.cardCls}`}
                     >
-                      <div className="flex flex-col items-center">
-                        <span
-                          className={`grid h-11 w-11 place-items-center rounded-xl shadow-2xs ${prog.iconBgCls} ${prog.iconCls}`}
-                        >
-                          <PIcon className="h-6 w-6" />
-                        </span>
-                        <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{prog.title}</h3>
-                        <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{prog.desc}</p>
+                      <div className="flex w-full flex-col items-center">
+                        <div className="relative h-20 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                          <img
+                            src={pickCardPhoto(prog.title, '/assets/gallery-skills.jpg')}
+                            alt={prog.title}
+                            className="h-full w-full object-cover"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                          <span
+                            className={`absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-lg border border-white shadow ${prog.iconBgCls} ${prog.iconCls}`}
+                          >
+                            <PIcon className="h-4 w-4" />
+                          </span>
+                        </div>
+                        <h3 className="mt-2 text-xs font-black leading-snug text-[#0B2545]">{prog.title}</h3>
+                        <p className="mt-1 text-[11px] leading-4 text-slate-600">{prog.desc}</p>
                       </div>
                       <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
                         <CheckCircle2 className="h-3 w-3" />
@@ -3569,7 +3597,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -3626,17 +3654,31 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="mt-6 grid gap-5 lg:grid-cols-12">
             {/* Left Rail (3 cols): Visual Emblem + Mission Statement */}
             <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
-              <div className="flex flex-col items-center justify-center rounded-3xl border border-emerald-100 bg-gradient-to-b from-slate-50 via-white to-emerald-50/50 p-5 text-center shadow-xs">
-                <div
-                  className={`relative grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br text-white shadow-lg ring-8 ${cfg.visualGradient} ${cfg.visualRing}`}
-                >
-                  <VisualPrimaryIcon className="h-9 w-9" />
-                  <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#0B2545] text-amber-300 shadow">
-                    <VisualBadgeIcon className="h-4 w-4" />
+              <div className="overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-b from-slate-50 via-white to-emerald-50/50 shadow-xs">
+                <div className="relative h-44 w-full overflow-hidden bg-slate-100">
+                  <img
+                    src={
+                      page === 'health-camps'
+                        ? '/assets/hero-health.jpg'
+                        : page === 'food-support'
+                          ? '/assets/emergency/food-water.jpg'
+                          : '/assets/emergency/relief-team.jpg'
+                    }
+                    alt={cfg.visualTitle}
+                    className="h-full w-full object-cover object-top"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <span
+                    className={`absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br text-white shadow-md ${cfg.visualGradient}`}
+                  >
+                    <VisualPrimaryIcon className="h-5 w-5" />
                   </span>
                 </div>
-                <p className="mt-3 text-xs font-extrabold text-[#0B2545]">{cfg.visualTitle}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">{cfg.visualSub}</p>
+                <div className="px-4 py-3 text-center">
+                  <p className="text-xs font-extrabold text-[#0B2545]">{cfg.visualTitle}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">{cfg.visualSub}</p>
+                </div>
               </div>
 
               <div className="flex-1 rounded-3xl border border-indigo-100 bg-gradient-to-b from-sky-50/80 via-white to-purple-50/50 p-5 shadow-xs">
@@ -3680,16 +3722,25 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                     return (
                       <article
                         key={init.title}
-                        className={`flex flex-col items-center justify-between rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${init.cardCls}`}
+                        className={`flex flex-col items-center justify-between rounded-2xl border p-2.5 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${init.cardCls}`}
                       >
-                        <div className="flex flex-col items-center">
-                          <span
-                            className={`grid h-11 w-11 place-items-center rounded-xl shadow-2xs ${init.iconBgCls} ${init.iconCls}`}
-                          >
-                            <IIcon className="h-6 w-6" />
-                          </span>
-                          <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{init.title}</h3>
-                          <p className="mt-1.5 text-[11px] leading-4 text-slate-600">{init.desc}</p>
+                        <div className="flex w-full flex-col items-center">
+                          <div className="relative h-20 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                            <img
+                              src={pickCardPhoto(init.title, '/assets/gallery-health.jpg')}
+                              alt={init.title}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                            <span
+                              className={`absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-lg border border-white shadow ${init.iconBgCls} ${init.iconCls}`}
+                            >
+                              <IIcon className="h-4 w-4" />
+                            </span>
+                          </div>
+                          <h3 className="mt-2 text-xs font-black leading-snug text-[#0B2545]">{init.title}</h3>
+                          <p className="mt-1 text-[11px] leading-4 text-slate-600">{init.desc}</p>
                         </div>
                         {init.badge && (
                           <span className="mt-3 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-2.5 py-0.5 text-[10px] font-extrabold text-white shadow-2xs">
@@ -3925,7 +3976,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 xl:flex-row xl:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -4506,7 +4557,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -4543,7 +4594,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
               <div className="overflow-hidden rounded-3xl border-2 border-white bg-gradient-to-b from-amber-50 via-white to-emerald-50 shadow-md ring-1 ring-emerald-200/80">
                 <img
-                  src="/assets/mission-students.png"
+                  src="/assets/mission-students.jpg"
                   alt="Smiling students — Grow India Scholarship Program"
                   className="h-52 w-full object-cover object-top"
                 />
@@ -4594,14 +4645,23 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                         key={scheme.title}
                         type="button"
                         onClick={scrollToPortal}
-                        className={`group flex flex-col items-center rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${scheme.cardCls}`}
+                        className={`group flex flex-col items-center rounded-2xl border p-2.5 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${scheme.cardCls}`}
                       >
-                        <span
-                          className={`grid h-11 w-11 place-items-center rounded-xl shadow-2xs transition group-hover:scale-105 ${scheme.iconBgCls} ${scheme.iconCls}`}
-                        >
-                          <SIcon className="h-6 w-6" />
-                        </span>
-                        <h3 className="mt-2.5 text-xs font-black leading-snug text-[#0B2545]">{scheme.title}</h3>
+                        <div className="relative h-20 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                          <img
+                            src={pickCardPhoto(scheme.title, '/assets/hero-scholarship.jpg')}
+                            alt={scheme.title}
+                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                          <span
+                            className={`absolute bottom-1 right-1 grid h-7 w-7 place-items-center rounded-lg border border-white shadow ${scheme.iconBgCls} ${scheme.iconCls}`}
+                          >
+                            <SIcon className="h-4 w-4" />
+                          </span>
+                        </div>
+                        <h3 className="mt-2 text-xs font-black leading-snug text-[#0B2545]">{scheme.title}</h3>
                         <p className="mt-1 text-[11px] leading-4 text-slate-600">{scheme.desc}</p>
                       </button>
                     );
@@ -4915,7 +4975,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 xl:flex-row xl:items-center">
             <div className="flex items-center gap-3">
               <img
-                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -4953,7 +5013,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <div className="overflow-hidden rounded-3xl border border-emerald-200 bg-gradient-to-b from-sky-50 via-white to-emerald-50/70 shadow-xs">
                 <div className="relative h-52 w-full overflow-hidden bg-slate-100">
                   <img
-                    src="/assets/mission-students.png"
+                    src="/assets/mission-students.jpg"
                     alt="Grow India Volunteers"
                     className="h-full w-full object-cover object-top"
                     loading="lazy"

@@ -88,7 +88,7 @@ const DEFAULT_TEAM_MEMBERS: HomepageTeamMember[] = [
     id: 't-5',
     fullName: 'Mrs. Roshni Jaiswal',
     designation: 'Project Head · Madhya Pradesh',
-    photoUrl: '/assets/eltnoy-logo.png',
+    photoUrl: '/assets/grow-india-logo.svg',
     bio: 'I invite you to join us in this journey of service, community support, awareness, and social development. Together, let us build a society where people support one another, opportunities are accessible, and every individual is treated with dignity and respect.',
   },
 ];
@@ -99,7 +99,7 @@ const DEFAULT_STORIES: HomepageStory[] = [
     title: 'From a Small Village to a Bright Future',
     summary: 'How a merit scholarship and free mentoring transformed a rural student’s academic journey into a college dream.',
     studentName: 'Ananya Kumari',
-    imageUrl: '/assets/mission-students.png',
+    imageUrl: '/assets/mission-students.jpg',
   },
   {
     id: 'story-2',
@@ -567,7 +567,7 @@ export const NgoSiteTemplate: React.FC<{
   // Active Team, Stories, and Latest Updates (Website Builder Team -> real DB feed -> Grow India leadership defaults)
   const resolvedDefaultTeam: HomepageTeamMember[] = DEFAULT_TEAM_MEMBERS.map((m) =>
     m.id === 't-5'
-      ? { ...m, photoUrl: data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png' }
+      ? { ...m, photoUrl: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg' }
       : m,
   );
   const hasCustomFeedTeam = feedTeam.length > 0 && !feedTeam.every((m) => LEGACY_PLACEHOLDER_TEAM_NAMES.has(m.fullName));
@@ -838,13 +838,17 @@ export const NgoSiteTemplate: React.FC<{
         <div className="relative z-30 mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5">
           {/* Organization Logo & Brand */}
           <button type="button" onClick={() => navigatePage('home')} className="flex min-w-0 items-center gap-3 text-left">
-            {data.media.logo ? (
-              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-13 w-13 shrink-0 rounded-xl border border-emerald-100 bg-white object-contain p-1" />
-            ) : (
-              <span className="grid h-13 w-13 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#087A35] via-[#21B34B] to-[#FF8A00] text-lg font-black text-white shadow-sm">
-                <Leaf className="h-7 w-7" />
-              </span>
-            )}
+            <img
+              src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+              alt={`${name} logo`}
+              onError={(e) => {
+                const img = e.currentTarget as HTMLImageElement;
+                if (!img.src.endsWith('/assets/grow-india-logo.svg')) {
+                  img.src = '/assets/grow-india-logo.svg';
+                }
+              }}
+              className="h-13 w-13 shrink-0 rounded-xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+            />
             <div className="min-w-0">
               <p className="truncate text-lg font-black leading-tight tracking-tight text-[#087A35] sm:text-2xl">{title}</p>
               <p className="truncate text-[10px] font-extrabold uppercase tracking-wider text-[#102B55] sm:text-[11px]">
@@ -1579,7 +1583,7 @@ export const NgoSiteTemplate: React.FC<{
                   className="group relative mt-4 overflow-hidden rounded-2xl text-left shadow-sm"
                 >
                   <img
-                    src={currentStory.imageUrl || '/assets/mission-students.png'}
+                    src={currentStory.imageUrl || '/assets/mission-students.jpg'}
                     alt={currentStory.title}
                     className="h-56 w-full object-cover transition duration-300 group-hover:scale-105"
                   />
@@ -2280,7 +2284,7 @@ export const NgoSiteTemplate: React.FC<{
         <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={() => setStoryModal(null)}>
           <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="relative">
-              <img src={storyModal.imageUrl || '/assets/mission-students.png'} alt={storyModal.title} className="h-56 w-full object-cover" />
+              <img src={storyModal.imageUrl || '/assets/mission-students.jpg'} alt={storyModal.title} className="h-56 w-full object-cover" />
               <button type="button" onClick={() => setStoryModal(null)} aria-label="Close story" className="absolute right-3 top-3 rounded-full bg-black/60 p-1.5 text-white">
                 <X className="h-5 w-5" />
               </button>

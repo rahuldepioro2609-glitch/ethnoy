@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="gi-ring" x1="16" y1="16" x2="104" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="50%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#16A34A"/>
+    </linearGradient>
+    <linearGradient id="gi-leaf-l" x1="16" y1="78" x2="60" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#16A34A"/>
+      <stop offset="100%" stop-color="#087A35"/>
+    </linearGradient>
+    <linearGradient id="gi-leaf-r" x1="60" y1="108" x2="104" y2="78" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#087A35"/>
+      <stop offset="100%" stop-color="#22C55E"/>
+    </linearGradient>
+  </defs>
+  <circle cx="60" cy="56" r="44" fill="#FFFFFF"/>
+  <circle cx="60" cy="56" r="41" stroke="url(#gi-ring)" stroke-width="5.5" stroke-dasharray="212 46" stroke-linecap="round" transform="rotate(-142 60 56)"/>
+  <!-- Center figure (Saffron/Orange) -->
+  <circle cx="60" cy="34" r="6.5" fill="#F97316"/>
+  <path d="M44 43c4.5 7 10 11 16 11s11.5-4 16-11c1.2 4.8-2 12-9.5 16.5L64 78h-8l-2.5-18.5C46 55 42.8 47.8 44 43z" fill="#F59E0B"/>
+  <!-- Left figure (Navy/Sky Blue) -->
+  <circle cx="38" cy="46" r="5" fill="#0284C7"/>
+  <path d="M27 54c4 5.5 8.5 8.5 14 9.5l3 14.5h-7.5l-3-11C28.5 64.5 26 59 27 54z" fill="#1D4ED8"/>
+  <!-- Right figure (Green) -->
+  <circle cx="82" cy="46" r="5" fill="#16A34A"/>
+  <path d="M93 54c-4 5.5-8.5 8.5-14 9.5l-3 14.5h7.5l3-11c5-2.5 7.5-8 6.5-13z" fill="#087A35"/>
+  <!-- Open green leaves base -->
+  <path d="M60 105C44 98 28 89 19 76c16 2 30 9 41 21z" fill="url(#gi-leaf-l)"/>
+  <path d="M60 105c16-7 32-16 41-29-16 2-30 9-41 21z" fill="url(#gi-leaf-r)"/>
+  <path d="M60 105C51 94 42 86 32 82c10 0 20 5 28 13z" fill="#86EFAC" opacity="0.65"/>
+  <path d="M60 105c9-11 18-19 28-23-10 0-20 5-28 13z" fill="#86EFAC" opacity="0.65"/>
+</svg>
