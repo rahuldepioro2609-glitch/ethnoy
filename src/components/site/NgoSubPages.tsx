@@ -3192,10 +3192,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   if (
     page === 'health-camps' ||
     page === 'food-support' ||
-    page === 'community-outreach' ||
-    page === 'emergency-relief'
+    page === 'community-outreach'
   ) {
-    type DedicatedProgramId = 'health-camps' | 'food-support' | 'community-outreach' | 'emergency-relief';
+    type DedicatedProgramId = 'health-camps' | 'food-support' | 'community-outreach';
     interface DedicatedProgramConfig {
       titleMain: string;
       titleHighlight: string;
@@ -3542,108 +3541,6 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           { label: 'Register Outreach Event', icon: Megaphone, iconCls: 'text-[#1D4ED8]' },
         ],
       },
-      'emergency-relief': {
-        titleMain: 'Emergency Relief',
-        titleHighlight: 'Program',
-        taglineParts: ['Rapid Disaster Response', 'Medical Aid', 'Shelter & Ration', 'Compassionate Relief'],
-        ribbonIcon: ShieldCheck,
-        leftMissionTitle: 'Our Relief Mission',
-        leftMissionText:
-          'During floods, heatwaves, winter cold snaps, medical crises, or sudden calamities, Grow India deploys rapid-response volunteer teams with food, clean water, shelter essentials, and medical aid.',
-        aboutBarTitle: 'About Emergency Relief',
-        aboutBarText:
-          'Immediate grassroots mobilization delivering food, clean water, first aid, and temporary shelter to disaster-affected families.',
-        visualGradient: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C]',
-        visualRing: 'ring-red-100',
-        visualPrimaryIcon: ShieldCheck,
-        visualBadgeIcon: Ambulance,
-        visualTitle: 'Rapid Crisis Response',
-        visualSub: 'Food, Medical Aid & Shelter Essentials',
-        initiativesPill: 'Our Key Relief Operations',
-        initiatives: [
-          {
-            title: 'Rapid Relief & Ration Dispatch',
-            desc: 'Immediate dry ration, ready-to-eat food and clean drinking water in affected zones.',
-            badge: 'Rapid Response',
-            icon: Ambulance,
-            cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/85 to-white hover:border-rose-400',
-            iconBgCls: 'bg-rose-50',
-            iconCls: 'text-rose-600',
-          },
-          {
-            title: 'Emergency Medical & First Aid',
-            desc: 'First-aid kits, essential medicines and emergency ambulance/hospital coordination.',
-            badge: 'Active',
-            icon: Stethoscope,
-            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
-            iconBgCls: 'bg-sky-100/80',
-            iconCls: 'text-[#1D4ED8]',
-          },
-          {
-            title: 'Winter Blanket & Shelter Aid',
-            desc: 'Blankets, tarpaulins, warm clothing and temporary shelter kits for exposed families.',
-            badge: 'Seasonal Drive',
-            icon: Home,
-            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
-            iconBgCls: 'bg-amber-50',
-            iconCls: 'text-[#EA580C]',
-          },
-          {
-            title: 'Flood & Disaster Assistance',
-            desc: 'Coordinated evacuation support, hygiene kits and post-disaster cleanup drives.',
-            badge: '24x7 Desk',
-            icon: ShieldCheck,
-            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
-            iconBgCls: 'bg-emerald-50',
-            iconCls: 'text-[#087A35]',
-          },
-          {
-            title: 'Family Crisis & Rehab Aid',
-            desc: 'Short-term livelihood and education continuity support for calamity-hit households.',
-            badge: 'Community Care',
-            icon: HeartHandshake,
-            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
-            iconBgCls: 'bg-purple-50',
-            iconCls: 'text-purple-700',
-          },
-        ],
-        rightCardTitle: 'Impact & Assurance',
-        rightCardHeaderCls: 'from-[#991B1B] via-[#DC2626] to-[#B45309]',
-        rightCardItems: [
-          'Fast grassroots mobilization within hours.',
-          'Direct delivery to the most affected families.',
-          'Essential food, water, medicine and shelter.',
-          'Zero-overhead volunteer-driven response.',
-          'Coordination with local administration.',
-          'Post-crisis rehabilitation and care.',
-        ],
-        inactiveCtas: [
-          {
-            label: 'Request Emergency Relief',
-            icon: Ambulance,
-            btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-amber-300',
-          },
-          {
-            label: 'Join Rapid Response Team',
-            icon: ShieldCheck,
-            btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300',
-          },
-          {
-            label: 'Contribute Relief Kit',
-            icon: HeartHandshake,
-            btnCls: 'from-[#581C87] via-[#7E22CE] to-[#9333EA] border-purple-300',
-          },
-        ],
-        bottomLeftTitle: 'Essential Relief Kits Include',
-        bottomLeftItems: [
-          { label: 'Emergency Ration', icon: Utensils, iconCls: 'text-[#EA580C]' },
-          { label: 'Clean Water', icon: Droplets, iconCls: 'text-[#0284C7]' },
-          { label: 'First Aid & Meds', icon: Stethoscope, iconCls: 'text-rose-600' },
-          { label: 'Blankets & Shelter', icon: Home, iconCls: 'text-purple-700' },
-          { label: 'Hygiene Kits', icon: ShieldCheck, iconCls: 'text-[#087A35]' },
-        ],
-        goalText: 'To stand beside every vulnerable family with timely, compassionate relief in moments of crisis.',
-      },
     };
 
     const cfg = programConfigs[page];
@@ -3920,6 +3817,358 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               </span>
             </div>
           )}
+
+          {/* Bottom Tricolor Accent Wave */}
+          <div
+            aria-hidden="true"
+            className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // EMERGENCY RELIEF & DISASTER RESPONSE MISSION (+ Scout Program)
+  // NOTE: All action CTA buttons are intentionally inactive until final portal links are connected.
+  // =========================================================================
+  if (page === 'emergency-relief') {
+    const emergencyServices: Array<{
+      title: string;
+      icon: React.ComponentType<{ className?: string }>;
+      cardCls: string;
+      iconBgCls: string;
+      iconCls: string;
+    }> = [
+      { title: 'Flood Relief', icon: Droplets, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/90 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#0284C7]' },
+      { title: 'Earthquake Relief', icon: Home, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/90 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-[#DC2626]' },
+      { title: 'Cyclone Relief', icon: Globe, cardCls: 'border-indigo-200 bg-gradient-to-b from-indigo-50/90 to-white', iconBgCls: 'bg-indigo-100', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Fire Relief', icon: Sparkles, cardCls: 'border-orange-200 bg-gradient-to-b from-orange-50/90 to-white', iconBgCls: 'bg-orange-100', iconCls: 'text-[#EA580C]' },
+      { title: 'Landslide Relief', icon: MapPin, cardCls: 'border-cyan-200 bg-gradient-to-b from-cyan-50/90 to-white', iconBgCls: 'bg-cyan-100', iconCls: 'text-[#0369A1]' },
+      { title: 'Disaster Response', icon: ShieldCheck, cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/90 to-white', iconBgCls: 'bg-blue-100', iconCls: 'text-[#0B2545]' },
+      { title: 'Relief Camp Setup', icon: Building2, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Food & Water Support', icon: Utensils, cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white', iconBgCls: 'bg-amber-100', iconCls: 'text-[#EA580C]' },
+      { title: 'Medical & Health Aid', icon: Stethoscope, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/85 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-rose-600' },
+      { title: 'Clothes & Essential Kits', icon: HeartHandshake, cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white', iconBgCls: 'bg-pink-100', iconCls: 'text-pink-600' },
+      { title: 'Temporary Shelter & Rehabilitation', icon: Home, cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white', iconBgCls: 'bg-emerald-100', iconCls: 'text-[#087A35]' },
+      { title: 'Livelihood & Recovery Support', icon: Sprout, cardCls: 'border-lime-200 bg-gradient-to-b from-lime-50/85 to-white', iconBgCls: 'bg-lime-100', iconCls: 'text-[#16A34A]' },
+    ];
+
+    const scoutPoints = [
+      'Disaster Preparedness & First Aid Training',
+      'Relief & Rescue Support During Emergencies',
+      'Community Service & Social Awareness',
+      'Leadership, Survival & Teamwork Skills',
+      'Youth Volunteer Network Across India',
+    ];
+
+    const takeActionButtons: Array<{
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      btnCls: string;
+    }> = [
+      { label: 'Donate for Relief Work', icon: HeartHandshake, btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#991B1B] border-red-300' },
+      { label: 'Volunteer with Us', icon: Users, btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
+      { label: 'Request Emergency Help', icon: FileText, btnCls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
+      { label: 'Contribute Relief Material', icon: Ambulance, btnCls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
+    ];
+
+    const specialCampaigns: Array<{
+      title: string;
+      sub?: string;
+      icon: React.ComponentType<{ className?: string }>;
+      iconCls: string;
+      cardCls: string;
+    }> = [
+      { title: 'Flood Victim Help & Donation', icon: Home, iconCls: 'text-[#0284C7]', cardCls: 'border-sky-200 bg-sky-50/60' },
+      { title: 'Emergency Medical Support', icon: Activity, iconCls: 'text-rose-600', cardCls: 'border-rose-200 bg-rose-50/60' },
+      { title: 'Relief Kit Distribution', sub: '(Food, Clothes, Hygiene)', icon: ShieldCheck, iconCls: 'text-[#EA580C]', cardCls: 'border-amber-200 bg-amber-50/60' },
+      { title: 'Rehabilitation & Home Rebuild Support', icon: Building2, iconCls: 'text-purple-700', cardCls: 'border-purple-200 bg-purple-50/60' },
+      { title: 'Education Restart Support', sub: '(for Affected Children)', icon: BookOpen, iconCls: 'text-[#1E3A8A]', cardCls: 'border-indigo-200 bg-indigo-50/60' },
+      { title: 'Cattle & Livestock Aid', sub: '(for Rural Families)', icon: Sprout, iconCls: 'text-[#B45309]', cardCls: 'border-yellow-200 bg-yellow-50/60' },
+      { title: 'Winter Relief', sub: 'Blanket & Warm Clothes Distribution', icon: Heart, iconCls: 'text-[#1D4ED8]', cardCls: 'border-blue-200 bg-blue-50/60' },
+    ];
+
+    const communityBenefits: Array<{
+      title: string;
+      sub?: string;
+      icon: React.ComponentType<{ className?: string }>;
+      iconCls: string;
+    }> = [
+      { title: 'Saves Lives in Emergencies', icon: Heart, iconCls: 'text-rose-600' },
+      { title: 'Provides Basic Needs', sub: '(Food, Water, Shelter)', icon: Sprout, iconCls: 'text-[#087A35]' },
+      { title: 'Ensures Health & Safety', icon: ShieldCheck, iconCls: 'text-[#16A34A]' },
+      { title: 'Restores Education', icon: BookOpen, iconCls: 'text-[#DC2626]' },
+      { title: 'Supports Livelihood & Long-Term Recovery', icon: HeartHandshake, iconCls: 'text-[#087A35]' },
+      { title: 'Builds Disaster-Ready & Resilient Communities', icon: Users, iconCls: 'text-[#16A34A]' },
+    ];
+
+    const programTabs: Array<{ id: NgoPageId; label: string }> = [
+      { id: 'scholarship', label: 'Scholarship Program' },
+      { id: 'skill-development', label: 'Skill Development' },
+      { id: 'health-camps', label: 'Health Campus' },
+      { id: 'food-support', label: 'Food Support' },
+      { id: 'community-outreach', label: 'Community Outreach' },
+      { id: 'emergency-relief', label: 'Emergency Relief' },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row: Org Identity + Emergency Relief Ribbon + Quick Relief Stack */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 xl:flex-row xl:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-start xl:items-center">
+              <div className="inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#0B2545] px-5 py-2.5 text-base font-black tracking-tight text-white shadow-md sm:px-7 sm:text-xl">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-rose-600 text-white shadow">
+                  <ShieldCheck className="h-5 w-5" />
+                </span>
+                <span className="leading-tight">
+                  Emergency Relief &amp; <span className="text-[#FACC15]">Disaster Response Mission</span>
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] font-extrabold text-[#0B2545] sm:text-xs">
+                <span>Rapid Response</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Relief Support</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Humanitarian Aid</span>
+                <span className="text-[#087A35]">|</span>
+                <span>Community Recovery</span>
+              </div>
+            </div>
+
+            <div className="hidden border-l-2 border-[#0B2545]/20 pl-4 text-left text-xs font-black leading-5 text-[#0B2545] xl:block">
+              <p>Quick Relief</p>
+              <p>Rebuild Lives</p>
+              <p className="text-[#087A35]">Stronger Communities</p>
+            </div>
+          </div>
+
+          {/* Quick Program Switcher */}
+          <div className="relative z-10 mt-4 flex flex-wrap items-center gap-2">
+            {programTabs.map((pt) => {
+              const isCurrent = pt.id === page;
+              return (
+                <button
+                  key={pt.id}
+                  type="button"
+                  onClick={() => onNavigatePage(pt.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                    isCurrent
+                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-[#087A35]/40 hover:bg-emerald-50 hover:text-[#087A35]'
+                  }`}
+                >
+                  {pt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Row 1 (12 cols): Left Relief Team + Mission | Center 12 Services | Right Scout Program */}
+          <div className="mt-6 grid gap-5 lg:grid-cols-12">
+            {/* Left Rail (3 cols): Grow India Relief Team + Our Mission */}
+            <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
+              <div className="flex flex-col items-center justify-center rounded-3xl border border-orange-200 bg-gradient-to-b from-orange-50 via-white to-sky-50/70 p-5 text-center shadow-xs">
+                <div className="relative grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br from-[#EA580C] via-[#DC2626] to-[#0B2545] text-white shadow-lg ring-8 ring-orange-100">
+                  <Ambulance className="h-9 w-9" />
+                  <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#087A35] text-white shadow">
+                    <ShieldCheck className="h-4 w-4" />
+                  </span>
+                </div>
+                <span className="mt-3 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-black text-white shadow-2xs">
+                  Grow India Relief Team
+                </span>
+                <p className="mt-1.5 text-[11px] font-semibold text-slate-600">
+                  On-Ground Rescue, Medical &amp; Humanitarian Aid
+                </p>
+              </div>
+
+              <div className="flex-1 rounded-3xl border border-indigo-100 bg-gradient-to-b from-sky-50/80 via-white to-purple-50/50 p-5 shadow-xs">
+                <div className="inline-flex items-center rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1.5 text-sm font-black text-white shadow-xs">
+                  Our Mission
+                </div>
+                <p className="mt-3 text-sm font-medium leading-6 text-slate-700">
+                  To provide immediate relief, protection and long-term rehabilitation to individuals and communities
+                  affected by natural disasters, emergencies and humanitarian crises.
+                </p>
+              </div>
+            </aside>
+
+            {/* Center Panel (6 cols): About Bar + 12 Emergency Relief Services (6x2 Grid) */}
+            <div className="flex flex-col rounded-3xl border border-emerald-200/80 bg-white p-4 shadow-xs sm:p-5 lg:col-span-6">
+              <div className="flex flex-col items-start gap-3 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/70 to-emerald-50/50 p-3 sm:flex-row sm:items-center">
+                <div className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm sm:text-sm">
+                  <HeartHandshake className="h-4 w-4 text-amber-300" />
+                  <span>About the Emergency Relief Mission</span>
+                </div>
+                <p className="text-xs font-bold leading-5 text-[#0B2545]">
+                  A dedicated humanitarian initiative to respond to natural disasters, emergencies and crisis situations
+                  with timely relief, recovery and rehabilitation support.
+                </p>
+              </div>
+
+              <div className="my-4 flex items-center justify-center gap-3">
+                <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent to-[#087A35]/40 sm:block" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-5 py-1.5 text-xs font-black tracking-wide text-white shadow-sm sm:text-sm">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+                  <span>Our Emergency Relief Services</span>
+                </span>
+                <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
+              </div>
+
+              {/* 12 Emergency Relief Service Cards (2 rows x 6 cols) */}
+              <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+                {emergencyServices.map((svc) => {
+                  const SIcon = svc.icon;
+                  return (
+                    <article
+                      key={svc.title}
+                      className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${svc.cardCls}`}
+                    >
+                      <span
+                        className={`grid h-10 w-10 place-items-center rounded-xl shadow-2xs ${svc.iconBgCls} ${svc.iconCls}`}
+                      >
+                        <SIcon className="h-5 w-5" />
+                      </span>
+                      <h3 className="mt-2 text-[11px] font-black leading-tight text-[#0B2545]">{svc.title}</h3>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Right Rail (3 cols): Scout Program (Youth for Service & Disaster Readiness) */}
+            <aside className="flex flex-col justify-between rounded-3xl border border-purple-200 bg-gradient-to-b from-purple-50/85 via-white to-indigo-50/50 p-5 shadow-xs lg:col-span-3">
+              <div>
+                <div className="flex items-center gap-2.5 rounded-2xl bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#4C1D95] px-4 py-3 text-white shadow-sm">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#FACC15] text-[#581C87] shadow">
+                    <Award className="h-5 w-5" />
+                  </span>
+                  <div className="leading-tight">
+                    <p className="text-sm font-black text-[#FDE047]">Scout Program</p>
+                    <p className="text-[11px] font-bold text-purple-100">Youth for Service &amp; Disaster Readiness</p>
+                  </div>
+                </div>
+
+                <ul className="mt-4 space-y-2.5">
+                  {scoutPoints.map((pt) => (
+                    <li key={pt} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-700">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                      <span>{pt}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Inactive Scout CTA button */}
+              <button
+                type="button"
+                aria-disabled="true"
+                title="Button will be activated soon"
+                className="mt-5 inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 border-purple-300 bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#6B21A8] px-4 py-2.5 text-xs font-black text-white shadow-md opacity-95"
+              >
+                <Users className="h-4 w-4 text-[#FDE047]" />
+                <span>Join the Scout Program</span>
+                <ArrowRight className="h-3.5 w-3.5 opacity-80" />
+              </button>
+            </aside>
+          </div>
+
+          {/* Row 2: Take Action Now (4 Colorful Inactive Buttons) */}
+          <div className="mt-5 flex flex-col items-stretch gap-3 rounded-3xl border border-slate-200/80 bg-slate-50/70 p-4 lg:flex-row lg:items-center">
+            <div className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-5 py-2.5 text-xs font-black text-white shadow-sm sm:text-sm">
+              <Megaphone className="h-4 w-4 text-amber-300" />
+              <span>Take Action Now</span>
+            </div>
+            <div className="grid flex-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+              {takeActionButtons.map((btn) => {
+                const BIcon = btn.icon;
+                return (
+                  <button
+                    key={btn.label}
+                    type="button"
+                    aria-disabled="true"
+                    title="Button will be activated soon"
+                    className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-4 py-2.5 text-xs font-black text-white shadow-md opacity-95 ${btn.btnCls}`}
+                  >
+                    <BIcon className="h-4 w-4 shrink-0" />
+                    <span>{btn.label}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Row 3: Special Donation Campaigns (7 Cards) */}
+          <div className="mt-5 rounded-3xl border border-purple-200/80 bg-white p-4 shadow-xs">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+              <div className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#4C1D95] px-4 py-3 text-xs font-black text-white shadow-sm sm:text-sm">
+                <HeartHandshake className="h-5 w-5 text-[#FDE047]" />
+                <span>Special Donation Campaigns</span>
+              </div>
+              <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+                {specialCampaigns.map((camp) => {
+                  const CIcon = camp.icon;
+                  return (
+                    <div
+                      key={camp.title}
+                      className={`flex flex-col items-center justify-center rounded-2xl border p-2.5 text-center ${camp.cardCls}`}
+                    >
+                      <CIcon className={`h-5 w-5 ${camp.iconCls}`} />
+                      <span className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{camp.title}</span>
+                      {camp.sub && <span className="mt-0.5 text-[10px] font-medium leading-tight text-slate-600">{camp.sub}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Row 4: Benefit to Community (6 Items) */}
+          <div className="mt-5 rounded-3xl border border-emerald-200/80 bg-gradient-to-r from-white via-emerald-50/35 to-white p-4 shadow-xs">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+              <div className="inline-flex shrink-0 items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-5 py-2.5 text-xs font-black text-white shadow-sm sm:text-sm">
+                <Users className="h-4 w-4 text-emerald-200" />
+                <span>Benefit to Community</span>
+              </div>
+              <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                {communityBenefits.map((ben) => {
+                  const BIcon = ben.icon;
+                  return (
+                    <div
+                      key={ben.title}
+                      className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-white/95 p-2.5 text-center shadow-2xs"
+                    >
+                      <BIcon className={`h-5 w-5 ${ben.iconCls}`} />
+                      <span className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{ben.title}</span>
+                      {ben.sub && <span className="mt-0.5 text-[10px] font-medium leading-tight text-slate-500">{ben.sub}</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
 
           {/* Bottom Tricolor Accent Wave */}
           <div
