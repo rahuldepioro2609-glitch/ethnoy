@@ -586,3 +586,133 @@ export async function sendPasswordResetOtpEmail(
     return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
   }
 }
+
+export interface AccountRecoveryEmailPayload {
+  email: string;
+  studentName: string;
+  registrationNumbers: string[];
+  applications: Array<{
+    applicationNumber: string;
+    label: string;
+    status: string;
+  }>;
+}
+
+/**
+ * Emails the student's OTR Registration Number(s) and submitted Application Number(s)
+ * for the Student Portal "Forgot Application / OTR Number" flow.
+ */
+export async function sendAccountRecoveryEmail(
+  payload: AccountRecoveryEmailPayload,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<EmailPdfResult> {
+  const from = env.RESEND_FROM_EMAIL?.trim();
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const companyName = DEFAULT_COMPANY_NAME;
+  const safeName = payload.studentName.replace(/[<>&]/g, '');
+  const regList = payload.registrationNumbers.filter(Boolean);
+  const appList = payload.applications.filter((item) => Boolean(item.applicationNumber));
+
+  const textLines: string[] = [
+    `Dear ${payload.studentName},`,
+    '',
+    'Here are the registration and application details linked to your Student Portal account:',
+    '',
+  ];
+  if (regList.length > 0) {
+    textLines.push(`OTR / Registration Number(s): ${regList.join(', ')}`);
+  }
+  if (appList.length > 0) {
+    textLines.push('', 'Submitted Application Number(s):');
+    for (const app of appList) {
+      textLines.push(`- ${app.applicationNumber} (${app.label} — ${app.status})`);
+    }
+  }
+  textLines.push(
+    '',
+    'You can use your Registration Number, Email, or Mobile Number with your password to sign in on the Student Portal.',
+    '',
+    `— ${companyName}`,
+  );
+
+  const regHtml = regList.length > 0
+    ? `<div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:8px;padding:14px 16px;margin:16px 0;">
+        <div style="font-size:11px;text-transform:uppercase;color:#5b21b6;font-weight:700;">OTR / Registration Number${regList.length > 1 ? 's' : ''}</div>
+        <div style="font-size:20px;font-family:monospace;font-weight:900;color:#1e1b4b;margin-top:6px;">${regList.map((r) => r.replace(/[<>&]/g, '')).join('<br/>')}</div>
+      </div>`
+    : '';
+
+  const appHtml = appList.length > 0
+    ? `<div style="margin:16px 0;">
+        <div style="font-size:12px;text-transform:uppercase;color:#475569;font-weight:700;margin-bottom:8px;">Submitted Application Number${appList.length > 1 ? 's' : ''}</div>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead>
+            <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+              <th style="text-align:left;padding:8px 10px;color:#334155;">Application No.</th>
+              <th style="text-align:left;padding:8px 10px;color:#334155;">Program / Exam</th>
+              <th style="text-align:left;padding:8px 10px;color:#334155;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${appList.map((app) => `<tr style="border-bottom:1px solid #f1f5f9;">
+              <td style="padding:8px 10px;font-family:monospace;font-weight:700;color:#1e1b4b;">${app.applicationNumber.replace(/[<>&]/g, '')}</td>
+              <td style="padding:8px 10px;color:#334155;">${app.label.replace(/[<>&]/g, '')}</td>
+              <td style="padding:8px 10px;color:#475569;text-transform:capitalize;">${app.status.replace(/[<>&]/g, '')}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`
+    : '';
+
+  const headers = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+    'Idempotency-Key': `acct-rec-${Date.now()}-${payload.email.replace(/[^A-Za-z0-9]/g, '').slice(0, 16)}`,
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.email],
+    subject: `${companyName} — Your Application & OTR Registration Details`,
+    text: textLines.join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#29195c;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${companyName}</div>
+        <div style="font-size:12px;color:#d8ccf8;margin-top:2px;">Student Portal · Application &amp; OTR Recovery</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Here are the registration and application details linked to your Student Portal account:</p>
+        ${regHtml}
+        ${appHtml}
+        <p style="font-size:12px;color:#475569;margin-bottom:0;">Use your Registration Number, Email, or Mobile Number with your password to sign in on the Student Portal.</p>
+      </div>
+    </div>`,
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) {
+        return { status: 'sent' };
+      }
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}

@@ -96,7 +96,7 @@ import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js'
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendPasswordResetOtpEmail, sendRegistrationPdfEmail } from './registrationPdf.js';
+import { generateRegistrationConfirmationPdf, sendAccountRecoveryEmail, sendPasswordResetOtpEmail, sendRegistrationPdfEmail } from './registrationPdf.js';
 import {
   createInstitutionSubmissionRouter,
   createSubmissionCycle,
@@ -2484,7 +2484,7 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (request, response) =>
           const derived = await pool.query(`SELECT ${USER_COLUMNS} FROM users WHERE login_id = $1 AND role = 'candidate'`, [studentLoginIdForMobile(verificationServices().otpKey!, signInMobile)]);
           const viaContact = await authVerificationStore().findCandidateIdsByVerifiedMobile(signInMobile, 3);
           const viaNgoProfile = await pool.query(
-            `SELECT user_id FROM ngo_student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 2`,
+            `SELECT user_id FROM student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 2`,
             [signInMobile],
           ).catch(() => ({ rows: [] as Array<{ user_id: string }> }));
           const ids = new Set<string>([
@@ -2759,7 +2759,7 @@ app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (reques
         : { rows: [] as Record<string, any>[] };
       const viaContact = await authVerificationStore().findCandidateIdsByVerifiedMobile(normMobile, 3).catch(() => [] as string[]);
       const viaNgoProfile = await pool.query(
-        `SELECT user_id FROM ngo_student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 2`,
+        `SELECT user_id FROM student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 2`,
         [normMobile],
       ).catch(() => ({ rows: [] as Array<{ user_id: string }> }));
       const ids = new Set<string>([
@@ -2890,6 +2890,197 @@ app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (requ
   response.json({
     ok: true,
     message: 'Password updated successfully. You can now sign in with your new password.',
+  });
+}));
+
+app.post('/api/auth/recover-application', authLimiter, asyncRoute(async (request, response) => {
+  const parsed = z.object({
+    contact: z.string().trim().min(3, 'Enter your registered email address or 10-digit mobile number.').max(254),
+  }).safeParse(request.body);
+  if (!parsed.success) {
+    sendValidationError(response, parsed.error);
+    return;
+  }
+  const raw = parsed.data.contact.trim();
+  const isEmail = raw.includes('@');
+  const normEmail = isEmail ? normaliseEmail(raw) : null;
+  const normMobile = !isEmail ? normaliseMobile(raw) : null;
+  if (!normEmail && !normMobile) {
+    response.status(400).json({ error: 'Enter a valid registered email address or 10-digit mobile number.' });
+    return;
+  }
+
+  const userCols = 'id, login_id, display_name, contact_email, account_status';
+  const matchedUsers = new Map<string, Record<string, any>>();
+  let targetEmail: string | null = normEmail;
+  let studentName = 'Student';
+
+  if (normEmail) {
+    const verifiedIds = await authVerificationStore().findCandidateIdsByVerifiedEmail(normEmail, 5).catch(() => [] as string[]);
+    const byContact = await pool.query(
+      `SELECT ${userCols} FROM users WHERE role = 'candidate' AND lower(contact_email) = lower($1) LIMIT 5`,
+      [normEmail],
+    );
+    for (const row of byContact.rows) matchedUsers.set(String(row.id), row);
+    for (const id of verifiedIds) {
+      if (!matchedUsers.has(id)) {
+        const r = await pool.query(`SELECT ${userCols} FROM users WHERE id = $1 AND role = 'candidate'`, [id]);
+        if (r.rows[0]) matchedUsers.set(id, r.rows[0]);
+      }
+    }
+  } else if (normMobile) {
+    const otpKey = verificationServices().otpKey;
+    if (otpKey) {
+      const derived = await pool.query(
+        `SELECT ${userCols} FROM users WHERE login_id = $1 AND role = 'candidate'`,
+        [studentLoginIdForMobile(otpKey, normMobile)],
+      );
+      for (const row of derived.rows) matchedUsers.set(String(row.id), row);
+    }
+    const viaContact = await authVerificationStore().findCandidateIdsByVerifiedMobile(normMobile, 5).catch(() => [] as string[]);
+    const viaProfile = await pool.query(
+      `SELECT user_id FROM student_profiles WHERE regexp_replace(COALESCE(mobile, ''), '[^0-9]', '', 'g') = $1 LIMIT 5`,
+      [normMobile],
+    ).catch(() => ({ rows: [] as Array<{ user_id: string }> }));
+    for (const id of new Set<string>([...viaContact, ...viaProfile.rows.map((r) => String(r.user_id))])) {
+      if (!matchedUsers.has(id)) {
+        const r = await pool.query(`SELECT ${userCols} FROM users WHERE id = $1 AND role = 'candidate'`, [id]);
+        if (r.rows[0]) matchedUsers.set(id, r.rows[0]);
+      }
+    }
+  }
+
+  const registrationNumbers = new Set<string>();
+  const userIds: string[] = [];
+  for (const u of matchedUsers.values()) {
+    if (u.account_status !== 'approved') continue;
+    userIds.push(String(u.id));
+    if (typeof u.login_id === 'string' && u.login_id.trim()) registrationNumbers.add(u.login_id.trim());
+    if (studentName === 'Student' && typeof u.display_name === 'string' && u.display_name.trim()) {
+      studentName = u.display_name.trim();
+    }
+    if (!targetEmail && typeof u.contact_email === 'string' && u.contact_email.includes('@')) {
+      targetEmail = u.contact_email.trim().toLowerCase();
+    }
+  }
+  if (!targetEmail && userIds.length > 0) {
+    for (const uid of userIds) {
+      const verifiedEmail = await authVerificationStore().findVerifiedContact(uid, 'email').catch(() => null);
+      if (verifiedEmail) {
+        targetEmail = verifiedEmail.toLowerCase();
+        break;
+      }
+    }
+  }
+
+  const appMap = new Map<string, { applicationNumber: string; label: string; status: string }>();
+  if (userIds.length > 0) {
+    const examApps = await pool.query(
+      `SELECT application_number, exam_code, status FROM applications WHERE user_id = ANY($1::uuid[]) ORDER BY created_at DESC LIMIT 20`,
+      [userIds],
+    ).catch(() => ({ rows: [] as Record<string, any>[] }));
+    for (const a of examApps.rows) {
+      appMap.set(String(a.application_number), {
+        applicationNumber: String(a.application_number),
+        label: String(a.exam_code || 'Exam Application'),
+        status: String(a.status || 'submitted'),
+      });
+    }
+    const ngoApps = await pool.query(
+      `SELECT application_code, program_type, sub_category, status FROM ngo_program_applications WHERE user_id = ANY($1::uuid[]) ORDER BY created_at DESC LIMIT 20`,
+      [userIds],
+    ).catch(() => ({ rows: [] as Record<string, any>[] }));
+    for (const a of ngoApps.rows) {
+      appMap.set(String(a.application_code), {
+        applicationNumber: String(a.application_code),
+        label: String(a.sub_category || a.program_type || 'Program Application'),
+        status: String(a.status || 'submitted'),
+      });
+    }
+  }
+
+  if (normEmail) {
+    const directExamApps = await pool.query(
+      `SELECT application_number, exam_code, candidate_name, status FROM applications WHERE lower(email) = lower($1) ORDER BY created_at DESC LIMIT 20`,
+      [normEmail],
+    ).catch(() => ({ rows: [] as Record<string, any>[] }));
+    for (const a of directExamApps.rows) {
+      if (studentName === 'Student' && a.candidate_name) studentName = String(a.candidate_name);
+      appMap.set(String(a.application_number), {
+        applicationNumber: String(a.application_number),
+        label: String(a.exam_code || 'Exam Application'),
+        status: String(a.status || 'submitted'),
+      });
+    }
+    const directNgoApps = await pool.query(
+      `SELECT application_code, program_type, sub_category, applicant_name, status FROM ngo_program_applications WHERE lower(applicant_email) = lower($1) ORDER BY created_at DESC LIMIT 20`,
+      [normEmail],
+    ).catch(() => ({ rows: [] as Record<string, any>[] }));
+    for (const a of directNgoApps.rows) {
+      if (studentName === 'Student' && a.applicant_name) studentName = String(a.applicant_name);
+      appMap.set(String(a.application_code), {
+        applicationNumber: String(a.application_code),
+        label: String(a.sub_category || a.program_type || 'Program Application'),
+        status: String(a.status || 'submitted'),
+      });
+    }
+  } else if (normMobile) {
+    const directExamApps = await pool.query(
+      `SELECT application_number, exam_code, candidate_name, email, status FROM applications WHERE regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $1 ORDER BY created_at DESC LIMIT 20`,
+      [normMobile],
+    ).catch(() => ({ rows: [] as Record<string, any>[] }));
+    for (const a of directExamApps.rows) {
+      if (studentName === 'Student' && a.candidate_name) studentName = String(a.candidate_name);
+      if (!targetEmail && typeof a.email === 'string' && a.email.includes('@')) targetEmail = a.email.trim().toLowerCase();
+      appMap.set(String(a.application_number), {
+        applicationNumber: String(a.application_number),
+        label: String(a.exam_code || 'Exam Application'),
+        status: String(a.status || 'submitted'),
+      });
+    }
+    const directNgoApps = await pool.query(
+      `SELECT application_code, program_type, sub_category, applicant_name, applicant_email, status FROM ngo_program_applications WHERE regexp_replace(COALESCE(applicant_mobile, ''), '[^0-9]', '', 'g') = $1 ORDER BY created_at DESC LIMIT 20`,
+      [normMobile],
+    ).catch(() => ({ rows: [] as Record<string, any>[] }));
+    for (const a of directNgoApps.rows) {
+      if (studentName === 'Student' && a.applicant_name) studentName = String(a.applicant_name);
+      if (!targetEmail && typeof a.applicant_email === 'string' && a.applicant_email.includes('@')) targetEmail = a.applicant_email.trim().toLowerCase();
+      appMap.set(String(a.application_code), {
+        applicationNumber: String(a.application_code),
+        label: String(a.sub_category || a.program_type || 'Program Application'),
+        status: String(a.status || 'submitted'),
+      });
+    }
+  }
+
+  if (registrationNumbers.size === 0 && appMap.size === 0) {
+    response.status(404).json({ error: 'No student Registration Number or Application Number was found for that email or mobile number.' });
+    return;
+  }
+  if (!targetEmail) {
+    response.status(400).json({ error: 'No email address is linked to this student record. Please contact support for assistance.' });
+    return;
+  }
+
+  const emailResult = await sendAccountRecoveryEmail({
+    email: targetEmail,
+    studentName,
+    registrationNumbers: [...registrationNumbers],
+    applications: [...appMap.values()],
+  });
+  if (emailResult.status !== 'sent') {
+    response.status(503).json({
+      error: 'Recovery email could not be sent right now. Please try again later.',
+      code: 'EMAIL_DELIVERY_FAILED',
+    });
+    return;
+  }
+
+  const maskedEmail = maskEmailAddress(targetEmail);
+  response.json({
+    ok: true,
+    maskedEmail,
+    message: `Your OTR Registration Number and Application Number(s) have been sent to ${maskedEmail}.`,
   });
 }));
 

@@ -1,8 +1,8 @@
-// AUTH-1: Unified Student sign-in + connected Forgot Password (Email OTP) flow.
+// AUTH-1: Unified Student sign-in + connected Recovery Hub (Forgot Password + Forgot Application / OTR No.).
 // Single clean login screen accepting OTR Registration Number, Email, or 10-digit Mobile Number + Password.
 // "New student? Create an account" opens the unified Student OTR modal (PublicDirectApplyModal).
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Eye, EyeOff, KeyRound, LogIn, Mail, Smartphone } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ChevronRight, Eye, EyeOff, FileSearch, KeyRound, LogIn, Mail, Smartphone } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from '../api';
 import { useLanguage } from '../utils/languageContext';
 import { PublicDirectApplyModal } from './site/PublicDirectApplyModal';
@@ -17,7 +17,7 @@ import {
   type VerificationChallengeView,
 } from '../utils/authVerification';
 
-type Mode = 'sign-in' | 'forgot-request' | 'forgot-confirm';
+type Mode = 'sign-in' | 'forgot-choose' | 'forgot-request' | 'forgot-confirm' | 'forgot-application';
 
 interface StudentAuthPanelProps {
   providers: ProviderStatus | null;
@@ -52,6 +52,9 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
 
+  // Forgot Application / OTR No. state
+  const [recoveryContact, setRecoveryContact] = useState('');
+
   const [error, setError] = useState<string | null>(initialError);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,6 +76,12 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
     setMode(next);
     setError(null);
     if (next !== 'sign-in') setNotice(null);
+    if (next === 'forgot-application' && !recoveryContact && identifier.trim()) {
+      const val = identifier.trim();
+      if (val.includes('@') || /^\d{10}$/.test(val.replace(/[^0-9]/g, ''))) {
+        setRecoveryContact(val);
+      }
+    }
     if (next === 'sign-in') {
       setPassword('');
       setOtpCode('');
@@ -199,11 +208,124 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
     }
   };
 
-  if (mode === 'forgot-request') {
+  const handleRecoverApplication = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy) return;
+    const contact = recoveryContact.trim();
+    if (contact.length < 3) {
+      setError(t('Enter your registered email address or 10-digit mobile number.'));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const data = await apiRequest<{ ok: boolean; maskedEmail: string; message?: string }>('/api/auth/recover-application', {
+        method: 'POST',
+        body: JSON.stringify({ contact }),
+      });
+      setNotice(data.message || t(`Your OTR Registration Number and Application Number(s) have been sent to ${data.maskedEmail}.`));
+      setMode('sign-in');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : t('Could not recover your Registration / Application Number. Please try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (mode === 'forgot-choose') {
     return (
       <>
         <button type="button" onClick={() => switchMode('sign-in')} className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800">
           <ArrowLeft className="h-3.5 w-3.5" /> {t('Back to student sign-in')}
+        </button>
+        <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Account recovery')}</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {t('Select what you need help recovering to continue signing in.')}
+        </p>
+
+        <div className="mt-6 space-y-3">
+          <button
+            type="button"
+            onClick={() => switchMode('forgot-request')}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50/50"
+          >
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
+                <KeyRound className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-slate-900">{t('Forgot Password')}</div>
+                <p className="mt-0.5 text-xs text-slate-500">{t('Reset your password using a 6-digit OTP sent to your registered email.')}</p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => switchMode('forgot-application')}
+            className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50/50"
+          >
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
+                <FileSearch className="h-4 w-4" />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-slate-900">{t('Forgot Application / OTR Number')}</div>
+                <p className="mt-0.5 text-xs text-slate-500">{t('Get your OTR Registration Number and submitted Application Numbers on your registered email.')}</p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  if (mode === 'forgot-application') {
+    return (
+      <>
+        <button type="button" onClick={() => switchMode('forgot-choose')} className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800">
+          <ArrowLeft className="h-3.5 w-3.5" /> {t('All recovery options')}
+        </button>
+        <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Forgot Application / OTR No.')}</h2>
+        <p className="mt-1 text-sm text-slate-500">
+          {t('Enter your registered email address or 10-digit mobile number. We will email your OTR Registration Number and submitted Application Numbers.')}
+        </p>
+
+        <form className="mt-6 space-y-4" onSubmit={handleRecoverApplication}>
+          {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
+          <div>
+            <label htmlFor="recover-contact" className="mb-1.5 block text-sm font-semibold text-slate-700">
+              {t('Registered Email or Mobile Number')}
+            </label>
+            <input
+              id="recover-contact"
+              type="text"
+              autoComplete="email"
+              value={recoveryContact}
+              onChange={(e) => setRecoveryContact(e.target.value)}
+              required
+              maxLength={254}
+              placeholder={t('name@email.com or 10-digit mobile')}
+              className={inputClass}
+            />
+          </div>
+          <button type="submit" disabled={busy} className={`flex w-full items-center justify-center gap-2 rounded-lg ${buttonClass} px-4 py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60`}>
+            <Mail className="h-4 w-4" />
+            {t(busy ? 'Sending details…' : 'Send Application & OTR No. to Email')}
+          </button>
+        </form>
+      </>
+    );
+  }
+
+  if (mode === 'forgot-request') {
+    return (
+      <>
+        <button type="button" onClick={() => switchMode('forgot-choose')} className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800">
+          <ArrowLeft className="h-3.5 w-3.5" /> {t('All recovery options')}
         </button>
         <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Reset your password')}</h2>
         <p className="mt-1 text-sm text-slate-500">
@@ -361,16 +483,7 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
           />
         </div>
         <div>
-          <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="student-password" className="block text-sm font-semibold text-slate-700">{t('Password')}</label>
-            <button
-              type="button"
-              onClick={() => switchMode('forgot-request')}
-              className="text-xs font-semibold text-brand-800 hover:underline"
-            >
-              {t('Forgot password?')}
-            </button>
-          </div>
+          <label htmlFor="student-password" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Password')}</label>
           <div className="relative">
             <input
               id="student-password"
@@ -413,10 +526,20 @@ export const StudentAuthPanel: React.FC<StudentAuthPanelProps> = ({ providers, i
         </>
       )}
 
-      <div className="mt-6 text-center text-sm font-bold">
-        <button type="button" onClick={() => setShowOtrModal(true)} className="w-full text-brand-800 hover:underline">
-          {t('New student? Create an account')}
+      <div className="mt-5 space-y-3 text-center">
+        <button
+          type="button"
+          onClick={() => switchMode('forgot-choose')}
+          className="inline-flex items-center justify-center gap-1.5 text-sm font-semibold text-slate-600 transition hover:text-brand-800 hover:underline"
+        >
+          <KeyRound className="h-3.5 w-3.5" />
+          {t('Forgot Password or Application No.?')}
         </button>
+        <div className="border-t border-slate-100 pt-3 text-sm font-bold">
+          <button type="button" onClick={() => setShowOtrModal(true)} className="w-full text-brand-800 hover:underline">
+            {t('New student? Create an account')}
+          </button>
+        </div>
       </div>
 
       <PublicDirectApplyModal

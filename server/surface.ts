@@ -578,6 +578,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/auth/register', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/auth/password-reset/start', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/auth/password-reset/confirm', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/auth/recover-application', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/center/register', 'auth', only('institution', allow('anonymous'))),
   entry('POST', '/api/center/resubmit', 'auth', only('institution', allow('anonymous'))),
 
