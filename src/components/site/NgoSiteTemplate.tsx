@@ -157,6 +157,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('member')) return 'become-member';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
+  if (key.includes('story')) return 'our-story';
   if (key.includes('about')) return 'about';
   if (key.includes('project') || key.includes('program')) return 'projects';
   if (key.includes('impact')) return 'impact';
@@ -395,7 +396,7 @@ export const NgoSiteTemplate: React.FC<{
       page: 'about',
       subTabs: [
         { label: 'Our Organisation', icon: Building2, iconColor: 'text-[#087A35]', page: 'about' },
-        { label: 'Our Story', icon: BookOpen, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: 'Our Story', icon: BookOpen, iconColor: 'text-[#087A35]', page: 'our-story' },
         { label: 'Vision & Mission', icon: Target, iconColor: 'text-[#087A35]', page: 'about' },
         { label: "Founder's Message", icon: User, iconColor: 'text-[#087A35]', page: 'about' },
         { label: 'Legal Status', icon: Gavel, iconColor: 'text-[#087A35]', page: 'about' },
@@ -1053,7 +1054,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page;
+                const isActive = activePage === item.page || (item.id === 'about' && activePage === 'our-story');
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (

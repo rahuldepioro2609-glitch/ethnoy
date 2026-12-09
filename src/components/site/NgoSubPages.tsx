@@ -22,6 +22,7 @@ import {
   HelpCircle,
   Image as ImageIcon,
   Leaf,
+  Lightbulb,
   Mail,
   MapPin,
   Megaphone,
@@ -33,6 +34,8 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Sprout,
+  Stethoscope,
   Target,
   Upload,
   UserPlus,
@@ -50,6 +53,7 @@ import { generateQrSvgMarkup } from '../../utils/qrCode';
 export type NgoPageId =
   | 'home'
   | 'about'
+  | 'our-story'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -869,6 +873,220 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </div>
           </section>
         )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // OUR STORY (About Us — Sub-page #2)
+  // =========================================================================
+  if (page === 'our-story') {
+    const storyMilestones = [
+      {
+        title: 'The Beginning',
+        desc: 'A small step to support needy students.',
+        icon: Lightbulb,
+        circleBg: 'bg-gradient-to-br from-[#FF9F1C] to-[#EA580C]',
+        ringCls: 'ring-orange-200',
+      },
+      {
+        title: 'Expanding Our Work',
+        desc: 'Started education, health and awareness programs.',
+        icon: Users,
+        circleBg: 'bg-gradient-to-br from-[#22C55E] to-[#087A35]',
+        ringCls: 'ring-emerald-200',
+      },
+      {
+        title: 'Community Support',
+        desc: 'Organized health camps, skill training and social welfare drives.',
+        icon: Stethoscope,
+        circleBg: 'bg-gradient-to-br from-[#0EA5E9] to-[#0369A1]',
+        ringCls: 'ring-sky-200',
+      },
+      {
+        title: 'Growing Impact',
+        desc: 'Reached more communities and changed many lives.',
+        icon: Sprout,
+        circleBg: 'bg-gradient-to-br from-[#8B5CF6] to-[#6D28D9]',
+        ringCls: 'ring-purple-200',
+      },
+      {
+        title: 'Towards a Bigger Goal',
+        desc: 'Continuously working for an inclusive, healthy and educated India.',
+        icon: Users,
+        circleBg: 'bg-gradient-to-br from-[#EC4899] to-[#BE185D]',
+        ringCls: 'ring-pink-200',
+      },
+    ];
+
+    return (
+      <div className="space-y-6">
+        {/* Top Story Showcase: Branding & Story | Photo Collage | Inspiration, Vision & Commitment */}
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-md sm:p-8">
+          <div className="grid items-center gap-6 lg:grid-cols-12">
+            {/* Left Column: Branding + Our Story Copy */}
+            <div className="space-y-4 lg:col-span-4">
+              <div className="flex items-center gap-3">
+                <img
+                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                  alt={name}
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+                />
+                <div className="min-w-0">
+                  <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                  <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                    Education &amp; Social Welfare Foundation
+                  </span>
+                </div>
+              </div>
+
+              <div className="inline-flex items-center gap-2 rounded-full border-l-4 border-[#FF8A00] bg-[#0B2545] px-5 py-2 text-base font-black text-white shadow-sm">
+                <span>Our Story</span>
+                <Leaf className="h-4 w-4 text-emerald-300" />
+              </div>
+
+              <p className="border-l-4 border-[#087A35] pl-4 text-sm leading-7 text-slate-700">
+                <strong>{name}</strong> began with a simple yet powerful belief — that education, health and equal opportunity can change lives and build a stronger India. What started as a small initiative to support underprivileged children has today grown into a multi-dimensional social foundation working for education, healthcare, women empowerment and community development across various regions of India.
+              </p>
+            </div>
+
+            {/* Center Column: Hero Collage + 3 Overlapping Circular Field Photos */}
+            <div className="lg:col-span-4">
+              <div className="relative overflow-hidden rounded-3xl border-4 border-emerald-100 bg-gradient-to-b from-emerald-50 to-orange-50 shadow-md">
+                <div className="h-2 w-full bg-gradient-to-r from-[#FF8A00] via-[#087A35] to-[#0284C7]" />
+                <img
+                  src="/assets/gallery-books.jpg"
+                  alt="Smiling students supported by Grow India"
+                  className="h-60 w-full object-cover sm:h-68"
+                />
+                <div className="flex items-center justify-center gap-3 bg-gradient-to-t from-[#087A35]/15 via-white to-white px-3 py-3">
+                  {[
+                    { src: '/assets/gallery-health.jpg', alt: 'Free Medical Camp' },
+                    { src: '/assets/gallery-plantation.jpg', alt: 'Tree Plantation Drive' },
+                    { src: '/assets/gallery-classroom.jpg', alt: 'Classroom Learning' },
+                  ].map((thumb) => (
+                    <div
+                      key={thumb.src}
+                      className="-mt-10 h-20 w-20 shrink-0 overflow-hidden rounded-full border-4 border-white bg-white shadow-lg ring-2 ring-[#087A35]/20 sm:h-22 sm:w-22"
+                    >
+                      <img src={thumb.src} alt={thumb.alt} className="h-full w-full object-cover" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Our Inspiration, Our Vision, Our Commitment */}
+            <div className="space-y-3.5 lg:col-span-4">
+              <div className="flex items-center gap-3.5 rounded-3xl border border-emerald-200 bg-emerald-50/75 p-4 shadow-2xs">
+                <span className="grid h-13 w-13 shrink-0 place-items-center rounded-full bg-[#087A35] text-white shadow-sm">
+                  <Target className="h-6 w-6" />
+                </span>
+                <div className="border-l border-emerald-200 pl-3.5">
+                  <h2 className="text-base font-black text-[#0B2545]">Our Inspiration</h2>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-700">
+                    The hope and potential we see in every child, every woman, and every community we serve.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3.5 rounded-3xl border border-sky-200 bg-sky-50/75 p-4 shadow-2xs">
+                <span className="grid h-13 w-13 shrink-0 place-items-center rounded-full bg-[#0284C7] text-white shadow-sm">
+                  <Eye className="h-6 w-6" />
+                </span>
+                <div className="border-l border-sky-200 pl-3.5">
+                  <h2 className="text-base font-black text-[#0B2545]">Our Vision</h2>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-700">
+                    An educated, healthy, empowered and self-reliant India.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3.5 rounded-3xl border border-orange-200 bg-orange-50/75 p-4 shadow-2xs">
+                <span className="grid h-13 w-13 shrink-0 place-items-center rounded-full bg-[#FF8A00] text-white shadow-sm">
+                  <HeartHandshake className="h-6 w-6" />
+                </span>
+                <div className="border-l border-orange-200 pl-3.5">
+                  <h2 className="text-base font-black text-[#0B2545]">Our Commitment</h2>
+                  <p className="mt-0.5 text-xs leading-5 text-slate-700">
+                    To work with dedication, transparency and social responsibility for the welfare of society.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Bottom Section: The Journey of Grow India 5-Step Timeline */}
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-b from-white via-[#F9FCF9] to-[#FFF7ED]/60 p-6 shadow-md sm:p-8">
+          <div className="flex items-center justify-center gap-2.5 text-center">
+            <Leaf className="h-5 w-5 -scale-x-100 text-[#087A35]" />
+            <h2 className="rounded-full border-2 border-[#FF8A00]/60 bg-white px-6 py-1.5 text-lg font-black text-[#0B2545] shadow-xs sm:text-xl">
+              The Journey of Grow India
+            </h2>
+            <Leaf className="h-5 w-5 text-[#087A35]" />
+          </div>
+
+          <div className="relative mt-8">
+            {/* Desktop Gradient Connector Line */}
+            <div
+              aria-hidden="true"
+              className="absolute left-[10%] right-[10%] top-7 hidden h-1.5 rounded-full bg-gradient-to-r from-[#FF8A00] via-[#087A35] via-50% to-[#DB2777] lg:block"
+            />
+
+            <div className="relative z-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
+              {storyMilestones.map((step, idx) => {
+                const StepIcon = step.icon;
+                return (
+                  <div
+                    key={step.title}
+                    className="flex flex-col items-center rounded-2xl border border-emerald-100/80 bg-white/95 p-4 text-center shadow-xs transition hover:-translate-y-0.5 hover:shadow-md lg:border-transparent lg:bg-transparent lg:p-2 lg:shadow-none"
+                  >
+                    <span
+                      className={`grid h-14 w-14 place-items-center rounded-full border-4 border-white text-white shadow-md ring-4 ${step.circleBg} ${step.ringCls}`}
+                    >
+                      <StepIcon className="h-6 w-6" />
+                    </span>
+                    <span className="mt-2 text-[10px] font-black uppercase tracking-wider text-slate-400">
+                      Step 0{idx + 1}
+                    </span>
+                    <h3 className="mt-0.5 text-sm font-black leading-snug text-[#0B2545]">{step.title}</h3>
+                    <p className="mt-1 text-xs leading-5 text-slate-600">{step.desc}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Action Links + Tricolor Accent Bar */}
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigatePage('about')}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#0B2545]/20 bg-white px-5 py-2 text-xs font-extrabold text-[#0B2545] shadow-2xs transition hover:border-[#087A35] hover:text-[#087A35]"
+            >
+              <Building2 className="h-3.5 w-3.5" /> Our Organisation
+            </button>
+            <a
+              href={volunteerPortalHref}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
+            >
+              <HeartHandshake className="h-3.5 w-3.5" /> Join Our Journey
+            </a>
+            <button
+              type="button"
+              onClick={() => onNavigatePage('donate')}
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#FF8A00] to-[#EA580C] px-5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
+            >
+              <Heart className="h-3.5 w-3.5" /> Support Our Mission <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="mt-6 h-2 w-full rounded-full bg-gradient-to-r from-[#FF8A00] via-white to-[#087A35]"
+          />
+        </section>
       </div>
     );
   }

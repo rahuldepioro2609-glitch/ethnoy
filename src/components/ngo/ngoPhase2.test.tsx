@@ -82,6 +82,7 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, Student Login CTAs, 
 test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway cleanly', () => {
   const innerPages: Array<Exclude<NgoPageId, 'home'>> = [
     'about',
+    'our-story',
     'projects',
     'impact',
     'free-education',
