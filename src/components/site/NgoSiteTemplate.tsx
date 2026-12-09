@@ -900,15 +900,15 @@ export const NgoSiteTemplate: React.FC<{
               </div>
             </div>
 
-            {/* Right Action Buttons: Register Now (Orange) + Login Portal (Forest Green) + Donate Now */}
+            {/* Right Action Buttons: Staff Login (Orange) + Member Login (Forest Green) + Donate Now */}
             <div className="ml-auto flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` })}
+              <a
+                href="/login/center"
+                {...applyTargetProps}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
               >
-                <UserPlus className="h-3.5 w-3.5" /> Register Now
-              </button>
+                <Briefcase className="h-3.5 w-3.5" /> {language === 'hi' ? 'स्टाफ लॉगिन' : 'Staff Login'}
+              </a>
 
               <div className="relative z-[60]" ref={loginMenuRef}>
                 <button
@@ -921,7 +921,7 @@ export const NgoSiteTemplate: React.FC<{
                   aria-haspopup="menu"
                   className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#087A35] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
                 >
-                  <LogIn className="h-3.5 w-3.5" /> Login Portal <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
+                  <LogIn className="h-3.5 w-3.5" /> {language === 'hi' ? 'सदस्य लॉगिन' : 'Member Login'} <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
                 {loginMenuOpen && (
                   <div
