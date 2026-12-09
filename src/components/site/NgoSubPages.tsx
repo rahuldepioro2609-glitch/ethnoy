@@ -3,15 +3,19 @@
 // (defaulting to ELTNOY Purple #351078 / #5126A5 and Green #15945B) with UDGI-inspired layout.
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  Ambulance,
   ArrowLeft,
   ArrowRight,
   Award,
   BarChart3,
   BookOpen,
+  Brain,
   Briefcase,
   Building2,
   CheckCircle2,
   CreditCard,
+  Droplets,
   ExternalLink,
   Eye,
   FileText,
@@ -20,6 +24,7 @@ import {
   Heart,
   HeartHandshake,
   HelpCircle,
+  Home,
   Image as ImageIcon,
   Laptop,
   Leaf,
@@ -38,9 +43,11 @@ import {
   Sprout,
   Stethoscope,
   Target,
+  TrendingUp,
   Upload,
   UserPlus,
   Users,
+  Utensils,
   Wallet,
   X,
 } from 'lucide-react';
@@ -60,6 +67,10 @@ export type NgoPageId =
   | 'legal-status'
   | 'board-members'
   | 'our-mission'
+  | 'health-mission'
+  | 'women-empowerment'
+  | 'child-welfare'
+  | 'social-welfare'
   | 'projects'
   | 'impact'
   | 'free-education'
@@ -2122,6 +2133,611 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                     </div>
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Tricolor Accent Wave */}
+          <div
+            aria-hidden="true"
+            className="mt-7 h-2 w-full rounded-full bg-gradient-to-r from-[#0B2545] via-[#FF8A00] to-[#087A35]"
+          />
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // DEDICATED MISSION PAGES (Health, Women Empowerment, Child Welfare, Social Welfare)
+  // =========================================================================
+  if (
+    page === 'health-mission' ||
+    page === 'women-empowerment' ||
+    page === 'child-welfare' ||
+    page === 'social-welfare'
+  ) {
+    type DedicatedMissionId = 'health-mission' | 'women-empowerment' | 'child-welfare' | 'social-welfare';
+    interface DedicatedMissionConfig {
+      title: string;
+      tagline: string[];
+      ribbonCls: string;
+      ribbonIcon: React.ComponentType<{ className?: string }>;
+      ribbonIconCls: string;
+      leftHeading: string;
+      leftHeadingCls: string;
+      leftBgCls: string;
+      missionStatement: string;
+      focusLabel: string;
+      focusIcon: React.ComponentType<{ className?: string }>;
+      focusSummary: string;
+      projectsPillLabel: string;
+      projects: Array<{
+        title: string;
+        desc: string;
+        icon: React.ComponentType<{ className?: string }>;
+        cardCls: string;
+        iconBgCls: string;
+        iconCls: string;
+        targetPage: NgoPageId;
+      }>;
+      goalsLabel: string;
+      goalsIcon: React.ComponentType<{ className?: string }>;
+      goals: Array<{
+        title: string;
+        icon: React.ComponentType<{ className?: string }>;
+        iconCls: string;
+      }>;
+      visualType: 'health' | 'women' | 'child' | 'social';
+      primaryCtaLabel: string;
+      primaryCtaPage: NgoPageId;
+    }
+
+    const missionConfigs: Record<DedicatedMissionId, DedicatedMissionConfig> = {
+      'health-mission': {
+        title: 'Health Mission',
+        tagline: ['A Healthy Community for a Stronger and Empowered India'],
+        ribbonCls: 'from-[#0B2545] via-[#1D4ED8] to-[#0B2545]',
+        ribbonIcon: Activity,
+        ribbonIconCls: 'text-rose-300',
+        leftHeading: 'Our Health Mission',
+        leftHeadingCls: 'bg-gradient-to-r from-[#0B2545] to-[#1D4ED8]',
+        leftBgCls: 'border-sky-200/80 from-sky-50/90 via-white to-rose-50/40',
+        missionStatement:
+          'To ensure accessible, affordable and quality healthcare services for every individual, especially for children, women and underprivileged communities.',
+        focusLabel: 'Our Health Mission Focus',
+        focusIcon: Stethoscope,
+        focusSummary: 'Preventive care, early detection, basic treatment, health awareness and community well-being.',
+        projectsPillLabel: 'Launched Projects (Health)',
+        projects: [
+          {
+            title: 'Mobile Health Camp',
+            desc: 'Free health check-up, basic treatment and medicine distribution in rural & urban areas.',
+            icon: Ambulance,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-rose-50',
+            iconCls: 'text-rose-600',
+            targetPage: 'volunteer',
+          },
+          {
+            title: 'Health Screening Program',
+            desc: 'Regular screening for anaemia, diabetes, BP and common diseases.',
+            icon: Stethoscope,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#0B2545]',
+            targetPage: 'impact',
+          },
+          {
+            title: 'Mother & Child Health',
+            desc: 'Nutrition, vaccination, prenatal care and child wellness support.',
+            icon: Heart,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-pink-50',
+            iconCls: 'text-pink-600',
+            targetPage: 'child-welfare',
+          },
+          {
+            title: 'Mental Health Awareness',
+            desc: 'Counselling, awareness sessions and emotional well-being support for students and youth.',
+            icon: Brain,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-purple-100/80',
+            iconCls: 'text-purple-700',
+            targetPage: 'contact',
+          },
+          {
+            title: 'Blood Donation & Health Support',
+            desc: 'Blood donation drives, emergency support and healthcare assistance for the needy.',
+            icon: Droplets,
+            cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/85 to-white hover:border-blue-400',
+            iconBgCls: 'bg-red-50',
+            iconCls: 'text-red-600',
+            targetPage: 'volunteer',
+          },
+        ],
+        goalsLabel: 'Our Health Goals',
+        goalsIcon: Target,
+        goals: [
+          { title: 'Improve Community Health', icon: Users, iconCls: 'text-[#087A35]' },
+          { title: 'Promote Preventive Healthcare', icon: ShieldCheck, iconCls: 'text-[#087A35]' },
+          { title: 'Ensure Women & Child Wellness', icon: Sprout, iconCls: 'text-[#16A34A]' },
+          { title: 'Spread Health Awareness', icon: Activity, iconCls: 'text-[#1D4ED8]' },
+          { title: 'Support the Needy with Care', icon: HeartHandshake, iconCls: 'text-[#087A35]' },
+        ],
+        visualType: 'health',
+        primaryCtaLabel: 'Support Health Camps',
+        primaryCtaPage: 'donate',
+      },
+      'women-empowerment': {
+        title: 'Women Empowerment Mission',
+        tagline: ['Empowered Women', 'Stronger Families', 'Inclusive Society', 'Progressive India'],
+        ribbonCls: 'from-[#581C87] via-[#7E22CE] to-[#4C1D95]',
+        ribbonIcon: Sparkles,
+        ribbonIconCls: 'text-fuchsia-200',
+        leftHeading: 'Our Women Empowerment Mission',
+        leftHeadingCls: 'bg-gradient-to-r from-[#581C87] to-[#7E22CE]',
+        leftBgCls: 'border-purple-200/80 from-purple-50/85 via-white to-pink-50/40',
+        missionStatement:
+          'To enable, support and empower women through education, skills, health, financial independence and equal opportunities for a dignified and self-reliant life.',
+        focusLabel: 'Our Focus Areas',
+        focusIcon: Target,
+        focusSummary: 'Education, Skill, Health, Safety and Leadership for Women’s Complete Empowerment.',
+        projectsPillLabel: 'Launched Projects (Women Empowerment)',
+        projects: [
+          {
+            title: 'Women Education Support',
+            desc: 'Scholarship, admission guidance and continued education for girls and women.',
+            icon: GraduationCap,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-purple-50',
+            iconCls: 'text-purple-800',
+            targetPage: 'scholarship',
+          },
+          {
+            title: 'Skill Development for Women',
+            desc: 'Vocational, digital and job-oriented training to build financial independence.',
+            icon: Laptop,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-sky-100/80',
+            iconCls: 'text-[#0B2545]',
+            targetPage: 'free-education',
+          },
+          {
+            title: 'Women Entrepreneurship Support',
+            desc: 'Training, mentoring and small business support for self-employment.',
+            icon: Wallet,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-100/80',
+            iconCls: 'text-[#087A35]',
+            targetPage: 'projects',
+          },
+          {
+            title: 'Women Health & Wellness Program',
+            desc: 'Awareness, screening, menstrual health and preventive healthcare support.',
+            icon: Heart,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-rose-50',
+            iconCls: 'text-rose-600',
+            targetPage: 'health-mission',
+          },
+          {
+            title: 'Safety & Legal Awareness',
+            desc: 'Awareness on women’s rights, legal support and safety & protection initiatives.',
+            icon: ShieldCheck,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-purple-100/80',
+            iconCls: 'text-purple-700',
+            targetPage: 'contact',
+          },
+        ],
+        goalsLabel: 'Our Impact Goals',
+        goalsIcon: TrendingUp,
+        goals: [
+          { title: 'More Educated Women', icon: GraduationCap, iconCls: 'text-[#087A35]' },
+          { title: 'More Self-Reliant Women', icon: Users, iconCls: 'text-[#087A35]' },
+          { title: 'More Women Entrepreneurs', icon: Wallet, iconCls: 'text-[#16A34A]' },
+          { title: 'Healthier Women & Families', icon: Heart, iconCls: 'text-rose-600' },
+          { title: 'Greater Women Leadership in Society', icon: Award, iconCls: 'text-[#087A35]' },
+        ],
+        visualType: 'women',
+        primaryCtaLabel: 'Support Women Programs',
+        primaryCtaPage: 'donate',
+      },
+      'child-welfare': {
+        title: 'Child Welfare Mission',
+        tagline: ['For the Protection, Education, Health and Holistic Development of Every Child'],
+        ribbonCls: 'from-[#0B2545] via-[#1E40AF] to-[#0B2545]',
+        ribbonIcon: Users,
+        ribbonIconCls: 'text-amber-300',
+        leftHeading: 'Our Child Welfare Mission',
+        leftHeadingCls: 'bg-gradient-to-r from-[#0B2545] to-[#1D4ED8]',
+        leftBgCls: 'border-sky-200/80 from-sky-50/90 via-white to-amber-50/40',
+        missionStatement:
+          'To ensure the overall well-being, protection, education, health and bright future of every child, especially those from vulnerable and underprivileged communities.',
+        focusLabel: 'Our Focus Areas',
+        focusIcon: Target,
+        focusSummary: 'Education | Protection | Health | Nutrition | Development | Rights & Inclusion',
+        projectsPillLabel: 'Launched Projects (Child Welfare)',
+        projects: [
+          {
+            title: 'Child Education Support',
+            desc: 'Scholarship, school admission guidance and learning support for needy children.',
+            icon: GraduationCap,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-blue-50',
+            iconCls: 'text-[#1D4ED8]',
+            targetPage: 'scholarship',
+          },
+          {
+            title: 'Child Health & Nutrition',
+            desc: 'Health check-ups, vaccination, nutrition support and awareness for child wellness.',
+            icon: Heart,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-rose-50',
+            iconCls: 'text-rose-600',
+            targetPage: 'health-mission',
+          },
+          {
+            title: 'Child Protection & Safety',
+            desc: 'Awareness, counselling and support against abuse, exploitation and child labour.',
+            icon: ShieldCheck,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-100/80',
+            iconCls: 'text-[#087A35]',
+            targetPage: 'contact',
+          },
+          {
+            title: 'Early Childhood Development',
+            desc: 'Learning, life skills and personality development programs for holistic growth.',
+            icon: BookOpen,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-purple-50',
+            iconCls: 'text-purple-700',
+            targetPage: 'free-education',
+          },
+          {
+            title: 'Inclusive & Equal Opportunity',
+            desc: 'Support for differently-abled, orphaned and marginalized children for equal growth.',
+            icon: Users,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-orange-50',
+            iconCls: 'text-[#EA580C]',
+            targetPage: 'social-welfare',
+          },
+        ],
+        goalsLabel: 'Our Impact Goals',
+        goalsIcon: TrendingUp,
+        goals: [
+          { title: 'More Educated Children', icon: GraduationCap, iconCls: 'text-[#1D4ED8]' },
+          { title: 'Healthier & Nutritionally Secure Children', icon: Heart, iconCls: 'text-rose-600' },
+          { title: 'Safer & Protected Children', icon: ShieldCheck, iconCls: 'text-[#087A35]' },
+          { title: 'Inclusive Opportunities for Every Child', icon: Users, iconCls: 'text-[#1E40AF]' },
+          { title: 'Holistic Development & Bright Future', icon: Sprout, iconCls: 'text-[#16A34A]' },
+        ],
+        visualType: 'child',
+        primaryCtaLabel: 'Support a Child',
+        primaryCtaPage: 'donate',
+      },
+      'social-welfare': {
+        title: 'Social Welfare Mission',
+        tagline: ['Serving Society', 'Supporting the Needy', 'Building an Inclusive India'],
+        ribbonCls: 'from-[#0B2545] via-[#1E3A8A] to-[#0B2545]',
+        ribbonIcon: HeartHandshake,
+        ribbonIconCls: 'text-emerald-300',
+        leftHeading: 'Our Social Welfare Mission',
+        leftHeadingCls: 'bg-gradient-to-r from-[#0B2545] to-[#1D4ED8]',
+        leftBgCls: 'border-sky-200/80 from-sky-50/90 via-white to-emerald-50/40',
+        missionStatement:
+          'To work for the welfare, empowerment and inclusive development of the underprivileged sections of society through need-based, sustainable and community-driven initiatives.',
+        focusLabel: 'Our Focus Areas',
+        focusIcon: Target,
+        focusSummary: 'To create equal opportunities, social support and a better quality of life for all.',
+        projectsPillLabel: 'Launched Projects (Social Welfare)',
+        projects: [
+          {
+            title: 'Food & Nutrition Support',
+            desc: 'Food distribution, nutrition support and community meals for the needy.',
+            icon: Utensils,
+            cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white hover:border-amber-400',
+            iconBgCls: 'bg-orange-50',
+            iconCls: 'text-[#EA580C]',
+            targetPage: 'donate',
+          },
+          {
+            title: 'Shelter & Basic Support',
+            desc: 'Support for homeless, destitute and crisis-affected individuals and families.',
+            icon: Home,
+            cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white hover:border-sky-400',
+            iconBgCls: 'bg-blue-50',
+            iconCls: 'text-[#0B2545]',
+            targetPage: 'volunteer',
+          },
+          {
+            title: 'Livelihood & Self-Reliance',
+            desc: 'Skill training, employment support and income generation for economically weaker families.',
+            icon: Sprout,
+            cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white hover:border-emerald-400',
+            iconBgCls: 'bg-emerald-100/80',
+            iconCls: 'text-[#087A35]',
+            targetPage: 'projects',
+          },
+          {
+            title: 'Support for Divyangjan',
+            desc: 'Educational, assistive and livelihood support for persons with disabilities.',
+            icon: HeartHandshake,
+            cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white hover:border-pink-400',
+            iconBgCls: 'bg-rose-50',
+            iconCls: 'text-rose-600',
+            targetPage: 'contact',
+          },
+          {
+            title: 'Community Development',
+            desc: 'Cleanliness, awareness, basic infrastructure and overall development of rural and urban communities.',
+            icon: Users,
+            cardCls: 'border-purple-200 bg-gradient-to-b from-purple-50/85 to-white hover:border-purple-400',
+            iconBgCls: 'bg-purple-100/80',
+            iconCls: 'text-purple-700',
+            targetPage: 'impact',
+          },
+        ],
+        goalsLabel: 'Our Impact Goals',
+        goalsIcon: TrendingUp,
+        goals: [
+          { title: 'Stronger Communities', icon: Users, iconCls: 'text-[#087A35]' },
+          { title: 'Support to Vulnerable Groups', icon: Heart, iconCls: 'text-rose-600' },
+          { title: 'Inclusive & Sustainable Growth', icon: Sprout, iconCls: 'text-[#16A34A]' },
+          { title: 'Better Quality of Life', icon: Sparkles, iconCls: 'text-[#1D4ED8]' },
+          { title: 'Social Justice & Equal Opportunity', icon: HeartHandshake, iconCls: 'text-[#EA580C]' },
+        ],
+        visualType: 'social',
+        primaryCtaLabel: 'Support Social Welfare',
+        primaryCtaPage: 'donate',
+      },
+    };
+
+    const cfg = missionConfigs[page];
+    const RibbonIcon = cfg.ribbonIcon;
+    const FocusIcon = cfg.focusIcon;
+    const GoalsIcon = cfg.goalsIcon;
+
+    const missionTabs: Array<{ id: NgoPageId; label: string }> = [
+      { id: 'our-mission', label: 'Education Mission' },
+      { id: 'health-mission', label: 'Health Mission' },
+      { id: 'women-empowerment', label: 'Women Empowerment' },
+      { id: 'child-welfare', label: 'Child Welfare' },
+      { id: 'social-welfare', label: 'Social Welfare' },
+    ];
+
+    return (
+      <div className="space-y-6">
+        <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
+          {/* Decorative Top-Right Tricolor Corner Accent */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 h-32 w-56 rotate-12 rounded-full bg-gradient-to-r from-[#FF8A00]/20 via-[#087A35]/15 to-transparent blur-xl"
+          />
+
+          {/* Top Header Row: Org Identity + Centered Mission Ribbon & Tagline */}
+          <div className="relative z-10 flex flex-col items-start justify-between gap-4 border-b border-slate-100 pb-5 lg:flex-row lg:items-center">
+            <div className="flex items-center gap-3">
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                alt={name}
+                className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+              />
+              <div>
+                <h1 className="text-lg font-black leading-tight text-[#0B2545] sm:text-xl">{name}</h1>
+                <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-extrabold text-white">
+                  Education &amp; Social Welfare Foundation
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-start lg:items-center">
+              <div
+                className={`inline-flex items-center gap-3 rounded-full border-r-4 border-[#FF8A00] bg-gradient-to-r px-6 py-2.5 text-lg font-black tracking-tight text-white shadow-md sm:px-7 sm:text-xl ${cfg.ribbonCls}`}
+              >
+                <span className={`grid h-8 w-8 place-items-center rounded-full bg-white/15 ${cfg.ribbonIconCls}`}>
+                  <RibbonIcon className="h-5 w-5" />
+                </span>
+                <span>{cfg.title}</span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-extrabold text-[#0B2545] sm:text-xs">
+                {cfg.tagline.map((part, idx) => (
+                  <React.Fragment key={part}>
+                    {idx > 0 && <span className="text-[#087A35]">|</span>}
+                    <span>{part}</span>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Quick Mission Switcher Bar */}
+          <div className="relative z-10 mt-4 flex flex-wrap items-center gap-2">
+            {missionTabs.map((mt) => {
+              const isCurrent = mt.id === page;
+              return (
+                <button
+                  key={mt.id}
+                  type="button"
+                  onClick={() => onNavigatePage(mt.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                    isCurrent
+                      ? 'bg-[#0B2545] text-white shadow-sm'
+                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:border-[#087A35]/40 hover:bg-emerald-50 hover:text-[#087A35]'
+                  }`}
+                >
+                  {mt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Main 12-Col Bento Grid */}
+          <div className="mt-6 grid gap-6 lg:grid-cols-12">
+            {/* Left Rail: Mission Statement + Bespoke Visual Emblem + Direct CTAs */}
+            <aside
+              className={`flex flex-col justify-between rounded-3xl border bg-gradient-to-b p-5 shadow-xs lg:col-span-3 ${cfg.leftBgCls}`}
+            >
+              <div className="space-y-4">
+                <div
+                  className={`inline-flex items-center gap-2 rounded-full border-r-4 border-[#FF8A00] px-4 py-1.5 text-sm font-black text-white shadow-xs ${cfg.leftHeadingCls}`}
+                >
+                  <span>{cfg.leftHeading}</span>
+                </div>
+                <p className="text-sm font-medium leading-6 text-slate-700">{cfg.missionStatement}</p>
+              </div>
+
+              {/* Mission-specific Visual Anchor */}
+              <div className="my-5">
+                {cfg.visualType === 'child' ? (
+                  <div className="overflow-hidden rounded-2xl border-2 border-white bg-white shadow-md ring-2 ring-[#FF8A00]/25">
+                    <img
+                      src="/assets/mission-students.png"
+                      alt="Children smiling — Grow India Child Welfare Mission"
+                      className="h-44 w-full object-cover object-top"
+                    />
+                  </div>
+                ) : cfg.visualType === 'health' ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-rose-100 bg-white/90 p-5 text-center shadow-inner">
+                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-rose-500 to-red-600 text-white shadow-lg ring-8 ring-rose-100">
+                      <Activity className="h-11 w-11" />
+                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#0B2545] text-sky-300 shadow">
+                        <Stethoscope className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 text-xs font-extrabold text-[#0B2545]">Preventive &amp; Accessible Care</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Rural &amp; Urban Community Health Drives</p>
+                  </div>
+                ) : cfg.visualType === 'women' ? (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-purple-100 bg-white/90 p-5 text-center shadow-inner">
+                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#6B21A8] to-[#9333EA] text-white shadow-lg ring-8 ring-purple-100">
+                      <Sparkles className="h-11 w-11" />
+                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#FF8A00] text-white shadow">
+                        <Award className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 text-xs font-extrabold text-[#581C87]">Dignity, Skill &amp; Leadership</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Financial &amp; Social Independence</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center rounded-2xl border border-emerald-100 bg-white/90 p-5 text-center shadow-inner">
+                    <div className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#0B2545] via-[#1D4ED8] to-[#087A35] text-white shadow-lg ring-8 ring-emerald-100">
+                      <HeartHandshake className="h-11 w-11" />
+                      <span className="absolute -bottom-1 -right-1 grid h-9 w-9 place-items-center rounded-full border-2 border-white bg-[#FF8A00] text-white shadow">
+                        <Users className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <p className="mt-3 text-xs font-extrabold text-[#0B2545]">Community-Driven Upliftment</p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Inclusive Support for Every Family</p>
+                  </div>
+                )}
+              </div>
+
+              {/* Left-Rail Quick CTAs */}
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigatePage(cfg.primaryCtaPage)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087A35] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#065F2A]"
+                >
+                  <span>{cfg.primaryCtaLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <a
+                  href={volunteerPortalHref}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0B2545]/20 bg-white px-4 py-2 text-xs font-extrabold text-[#0B2545] transition hover:bg-slate-50"
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-[#087A35]" />
+                  <span>Join as Volunteer</span>
+                </a>
+              </div>
+            </aside>
+
+            {/* Right Main Panel (9 cols): Focus Banner + 5 Launched Projects + Impact Goals */}
+            <div className="flex flex-col justify-between gap-5 lg:col-span-9">
+              {/* Top Panel: Focus Header + Launched Projects */}
+              <div className="rounded-3xl border border-emerald-200/80 bg-white p-5 shadow-xs">
+                {/* Focus Header Bar */}
+                <div className="flex flex-col items-start gap-3 rounded-2xl bg-gradient-to-r from-sky-50 via-blue-50/70 to-emerald-50/50 p-3 sm:flex-row sm:items-center">
+                  <div className="inline-flex shrink-0 items-center gap-2.5 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-5 py-2 text-sm font-black text-white shadow-sm sm:text-base">
+                    <span className="grid h-7 w-7 place-items-center rounded-full bg-white/15">
+                      <FocusIcon className="h-4 w-4 text-emerald-300" />
+                    </span>
+                    <span>{cfg.focusLabel}</span>
+                  </div>
+                  <div className="hidden h-7 w-px bg-[#0B2545]/20 sm:block" />
+                  <p className="text-xs font-bold leading-5 text-[#0B2545] sm:text-sm">{cfg.focusSummary}</p>
+                </div>
+
+                {/* Centered Green Launched Projects Pill */}
+                <div className="my-5 flex items-center justify-center gap-3">
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-r from-transparent to-[#087A35]/40 sm:block" />
+                  <span className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-5 py-1.5 text-xs font-black tracking-wide text-white shadow-sm sm:text-sm">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+                    <span>{cfg.projectsPillLabel}</span>
+                  </span>
+                  <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
+                </div>
+
+                {/* 5 Launched Project Cards */}
+                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                  {cfg.projects.map((proj) => {
+                    const PIcon = proj.icon;
+                    return (
+                      <button
+                        key={proj.title}
+                        type="button"
+                        onClick={() => onNavigatePage(proj.targetPage)}
+                        className={`group flex flex-col items-center justify-between rounded-2xl border p-4 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${proj.cardCls}`}
+                      >
+                        <div className="flex flex-col items-center">
+                          <span
+                            className={`grid h-13 w-13 place-items-center rounded-2xl shadow-2xs transition group-hover:scale-105 ${proj.iconBgCls} ${proj.iconCls}`}
+                          >
+                            <PIcon className="h-7 w-7" />
+                          </span>
+                          <h3 className="mt-3 text-sm font-black leading-snug text-[#0B2545]">{proj.title}</h3>
+                          <p className="mt-2 text-xs leading-5 text-slate-600">{proj.desc}</p>
+                        </div>
+                        <span className="mt-4 inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-2xs">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Launched</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Bottom Bar: Our Impact / Health Goals (5 Items) */}
+              <div className="rounded-3xl border border-emerald-200/80 bg-gradient-to-r from-white via-emerald-50/35 to-white p-4 shadow-xs">
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+                  <div className="inline-flex shrink-0 items-center gap-2.5 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-5 py-2.5 text-sm font-black text-white shadow-sm">
+                    <span className="grid h-7 w-7 place-items-center rounded-full bg-white/15">
+                      <GoalsIcon className="h-4 w-4 text-emerald-300" />
+                    </span>
+                    <span>{cfg.goalsLabel}</span>
+                  </div>
+
+                  <div className="grid flex-1 grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                    {cfg.goals.map((goal) => {
+                      const GIcon = goal.icon;
+                      return (
+                        <div
+                          key={goal.title}
+                          className="flex flex-col items-center justify-center rounded-2xl border border-slate-100 bg-white/90 px-2.5 py-3 text-center shadow-2xs transition hover:border-emerald-200 hover:shadow-xs"
+                        >
+                          <GIcon className={`h-6 w-6 ${goal.iconCls}`} />
+                          <span className="mt-2 text-[11px] font-black leading-tight text-[#0B2545]">
+                            {goal.title}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
