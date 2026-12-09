@@ -39,6 +39,7 @@ COPY --from=build /app/src/utils/institutionDocuments.ts ./src/utils/institution
 COPY --from=build /app/src/utils/instituteProfile.ts ./src/utils/instituteProfile.ts
 COPY --from=build /app/src/utils/instituteSettings.ts ./src/utils/instituteSettings.ts
 COPY --from=build /app/src/utils/instituteWebsite.ts ./src/utils/instituteWebsite.ts
+COPY --from=build /app/src/utils/otrValidation.ts ./src/utils/otrValidation.ts
 COPY --from=build /app/src/utils/websiteBuilder.ts ./src/utils/websiteBuilder.ts
 COPY --from=build /app/src/utils/questionImport.ts ./src/utils/questionImport.ts
 COPY --from=build /app/src/utils/recordTypes.ts ./src/utils/recordTypes.ts
