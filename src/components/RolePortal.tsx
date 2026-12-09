@@ -76,9 +76,9 @@ import { ExamManagementPanel } from './workspace/ExamManagementPanel';
 import { MyInstituteSection } from './workspace/profile/MyInstituteSection';
 import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
 import { WebsitePublishRequestSection } from './workspace/website/WebsitePublishRequestSection';
-import { NgoStudentPortal } from './ngo/NgoStudentPortal';
+import { StudentProfilePanel } from './StudentProfilePanel';
 import { NgoAdminPortal } from './ngo/NgoAdminPortal';
-import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination, type NgoStudentProgramType, type NgoStudentTab } from '../utils/candidateRedirect';
+import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination } from '../utils/candidateRedirect';
 import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
 import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
 import { WebsiteQueue } from './admin/WebsiteQueue';
@@ -815,8 +815,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
   const [adminSectionSearch, setAdminSectionSearch] = useState('');
   const [activeCandidateSection, setActiveCandidateSection] = useState('dashboard');
-  const [ngoInitialTab, setNgoInitialTab] = useState<NgoStudentTab | undefined>(undefined);
-  const [ngoInitialProgram, setNgoInitialProgram] = useState<NgoStudentProgramType | undefined>(undefined);
   const [isCandidateMenuOpen, setIsCandidateMenuOpen] = useState(false);
   const [candidateExamSearch, setCandidateExamSearch] = useState('');
   const [candidateExamCategory, setCandidateExamCategory] = useState('all');
@@ -1253,7 +1251,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const candidateNavItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'profile', label: 'My Profile', icon: UserRound },
-    { id: 'ngo-programs', label: 'NGO Programs & Profile', icon: HeartHandshake },
     { id: 'browse-exams', label: 'Browse Examinations', icon: Search },
     { id: 'apply-exam', label: 'Apply for Examination', icon: PlusCircle },
     { id: 'applications', label: 'My Applications', icon: FileText },
@@ -1270,8 +1267,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   ];
   const candidateSectionDescriptions: Record<string, string> = {
     dashboard: 'Your applications, upcoming exam dates, admit cards and published results at a glance.',
-    profile: 'Your student account details and verified sign-in options.',
-    'ngo-programs': 'Complete your NGO student profile, upload private documents, and apply for scholarships, free education, or jobs.',
+    profile: 'Manage your student account, personal & academic details, and exam documents.',
     'browse-exams': 'Search published examinations and check eligibility, dates, mode and fee details.',
     'apply-exam': 'Start an application for an examination whose registration window is open.',
     applications: 'Track the status of applications linked to your student account.',
@@ -1906,9 +1902,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       return;
     }
     if (destination.section === 'ngo-programs') {
-      setNgoInitialTab(destination.ngoInitialTab);
-      setNgoInitialProgram(destination.ngoInitialProgram);
-      openCandidateSection('ngo-programs');
+      openCandidateSection(destination.ngoInitialTab === 'profile' ? 'profile' : 'browse-exams');
       return;
     }
     openCandidateSection('apply-exam');
@@ -2971,10 +2965,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                     <div className="flex items-center gap-3"><div className="grid h-12 w-12 place-items-center rounded-xl bg-blue-100 text-blue-800"><UserRound className="h-6 w-6" /></div><div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Student account</h2><p className="text-sm text-slate-500">Authenticated account details</p></div></div>
                     <dl className="mt-5 divide-y divide-slate-100 text-sm"><div className="py-3"><dt className="text-slate-500">Name</dt><dd className="mt-1 font-bold text-slate-900">{user.name}</dd></div><div className="py-3"><dt className="text-slate-500">Student login ID</dt><dd className="mt-1 font-mono font-bold text-slate-900">{user.id}</dd></div><div className="py-3"><dt className="text-slate-500">Applications linked</dt><dd className="mt-1 font-bold text-slate-900">{candidateSectionState('portal') === 'success' ? list('applications').length : 'Loading…'}</dd></div></dl>
-                    <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-900">Personal details for each application are stored with that application. Editing identity details or uploading profile documents is not available in this account yet.</p>
                   </article>
                   <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Application identity details</h2>{candidateSectionStatus('portal', 'Application details') ?? (list('applications').length ? <div className="mt-4 space-y-3">{list('applications').slice(0, 4).map((application) => <div key={String(application.application_number)} className="rounded-lg bg-slate-50 p-4"><p className="font-bold text-slate-900">{String(application.candidate_name)}</p><p className="mt-1 text-xs text-slate-500">{String(application.exam_code)} · {String(application.application_number)}</p></div>)}</div> : <p className="mt-4 text-sm text-slate-500">Your application identity details will appear after you apply.</p>)}</article>
                 </div>
+                <StudentProfilePanel />
               </section>
             )}
 
@@ -3059,9 +3053,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </section>
             )}
 
-            {user.role === 'candidate' && activeCandidateSection === 'ngo-programs' && (
-              <NgoStudentPortal initialTab={ngoInitialTab} initialProgramType={ngoInitialProgram} />
-            )}
 
             {user.role === 'candidate' && activeCandidateSection === 'settings' && (
               <section className="space-y-5"><StudentEmailContactPanel /><StudentGoogleLinkCard /><section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="font-extrabold text-eltnoy-navy-800">Session</h2><p className="mt-1 text-sm text-slate-600">Sign out of this student account on this device.</p><button type="button" onClick={() => void onLogout()} className="mt-4 inline-flex items-center gap-2 rounded-lg border border-rose-300 px-4 py-2.5 text-sm font-bold text-rose-700 hover:bg-rose-50"><LogOut className="h-4 w-4" />Sign out</button></section></section>
