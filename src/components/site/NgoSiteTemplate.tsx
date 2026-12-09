@@ -1100,7 +1100,16 @@ export const NgoSiteTemplate: React.FC<{
               })}
             </nav>
 
-            <div className="flex items-center gap-2 lg:ml-auto">
+            <div className="flex items-center gap-2.5 lg:ml-auto">
+              <button
+                type="button"
+                onClick={() => navigatePage('contact')}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-[#1E40AF] bg-white px-4 py-1.5 text-xs font-extrabold text-[#1E40AF] shadow-xs transition hover:bg-[#EFF6FF]"
+              >
+                <HeartHandshake className="h-3.5 w-3.5" />
+                <span>{language === 'hi' ? 'हमारे साथ जुड़ें' : 'Collaborate With Us'}</span>
+              </button>
+
               {searchOpen ? (
                 <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
                   <input
