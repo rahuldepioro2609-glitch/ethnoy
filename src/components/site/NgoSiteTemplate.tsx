@@ -1,22 +1,120 @@
 // Dedicated NGO / Social Welfare Foundation Website Template (ET-002 / siteTemplate === 'ngo').
-// Modern institutional non-profit design inspired by UDGI Foundation (udgifoundation.org/donate)
-// with default ELTNOY brand palette (Primary #351078, Secondary #5126A5, Accent Green #15945B)
-// dynamically customizable via Website Management -> Theme & Photos (--ngo-primary, --ngo-secondary, --ngo-accent).
+// Complete GROW INDIA — Education and Social Welfare Foundation 17-section responsive homepage
+// powered by live PostgreSQL CMS feeds (/api/ngo/:username/homepage-feed & /statistics),
+// Razorpay + UPI QR donation checkout, and all preserved ELTNOY institutional portals.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, Award, BarChart3, BookOpen, Briefcase, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
-  ExternalLink, Eye, FileText, GraduationCap, Heart, HeartHandshake, Home, Image as ImageIcon,
-  Leaf, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, Phone, Quote, ShieldCheck, Sparkles, Sprout,
-  Target, UserPlus, Users, Wrench, X,
+  AlertTriangle, ArrowRight, Award, BarChart3, BookOpen, Briefcase, Calendar, CheckCircle2, ChevronDown,
+  ChevronLeft, ChevronRight, ClipboardCheck, CreditCard, Download, ExternalLink, Eye, FileText, Gavel,
+  Globe, GraduationCap, Headphones, Heart, HeartHandshake, Home, Image as ImageIcon, Leaf, LifeBuoy,
+  ListChecks, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, MessageSquare, Network, Phone, Play,
+  Search, Sparkles, Sprout, Star, Stethoscope, Target, Trophy, User, UserPlus, Users, Utensils, Video,
+  Wrench, X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
 import { resolveWebsiteTheme } from '../../utils/websiteBuilder';
-import { NgoSubPages, type NgoPageId, type NgoPaymentGatewayConfig, type NgoVerifiedStats } from './NgoSubPages';
+import {
+  NgoSubPages,
+  type NgoPageId,
+  type NgoPaymentGatewayConfig,
+  type NgoRazorpayConfig,
+  type NgoVerifiedStats,
+} from './NgoSubPages';
 import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
 
+interface HomepageTeamMember {
+  id: string;
+  fullName: string;
+  designation: string;
+  photoUrl?: string;
+  bio?: string;
+}
+
+interface HomepageStory {
+  id: string;
+  title: string;
+  summary: string;
+  studentName?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+}
+
+interface HomepageUpdate {
+  id: string;
+  title: string;
+  category: string;
+  summary?: string;
+  badgeText?: string;
+  linkUrl?: string;
+  publishedDate: string;
+}
+
+const DEFAULT_TEAM_MEMBERS: HomepageTeamMember[] = [
+  { id: 't-1', fullName: 'Rahul Sharma', designation: 'President' },
+  { id: 't-2', fullName: 'Priya Verma', designation: 'Vice President' },
+  { id: 't-3', fullName: 'Amit Gupta', designation: 'Secretary' },
+  { id: 't-4', fullName: 'Neha Singh', designation: 'Joint Secretary' },
+  { id: 't-5', fullName: 'Vikas Kumar', designation: 'Treasurer' },
+  { id: 't-6', fullName: 'Pooja Yadav', designation: 'Member' },
+  { id: 't-7', fullName: 'Sandeep Roy', designation: 'Member' },
+  { id: 't-8', fullName: 'Kavita Mehta', designation: 'Member' },
+  { id: 't-9', fullName: 'Arjun Patel', designation: 'Member' },
+  { id: 't-10', fullName: 'Ritu Sinha', designation: 'Member' },
+];
+
+const DEFAULT_STORIES: HomepageStory[] = [
+  {
+    id: 'story-1',
+    title: 'From a Small Village to a Bright Future',
+    summary: 'How a merit scholarship and free mentoring transformed a rural student’s academic journey into a college dream.',
+    studentName: 'Ananya Kumari',
+    imageUrl: '/assets/mission-students.png',
+  },
+  {
+    id: 'story-2',
+    title: 'Empowering Young Women Through Digital Skills',
+    summary: 'Over 400 rural youth completed vocational and computer literacy training under our Skill Development drive.',
+    studentName: 'Meera Devi',
+    imageUrl: '/assets/eltnoy-hero-campus.jpg',
+  },
+];
+
+const DEFAULT_UPDATES: HomepageUpdate[] = [
+  { id: 'u-1', title: 'Job Vacancy – Block Coordinator & District Coordinator', category: 'Recruitment', badgeText: 'New', publishedDate: '2026-12-09' },
+  { id: 'u-2', title: 'Pratibha Pariksha – Feb 2027 Registrations Open', category: 'Scholarship', badgeText: 'New', publishedDate: '2026-12-07' },
+  { id: 'u-3', title: 'Scholarship Test – Apply Now (Last Date: 31 Dec 2026)', category: 'Scholarship', badgeText: '', publishedDate: '2026-12-05' },
+];
+
+const GROW_INDIA_FOCUS_CARDS = [
+  { label: 'Education & Learning', bg: 'bg-[#E9F7F1]', circle: 'bg-[#087A35]', icon: 'edu' },
+  { label: 'Health & Wellness', bg: 'bg-[#FDEFEF]', circle: 'bg-[#E11D48]', icon: 'health' },
+  { label: 'Women Empowerment', bg: 'bg-[#FDF0FA]', circle: 'bg-[#C026D3]', icon: 'women' },
+  { label: 'Child Welfare', bg: 'bg-[#EAF8EE]', circle: 'bg-[#16A34A]', icon: 'child' },
+  { label: 'Skill Development', bg: 'bg-[#ECF4FE]', circle: 'bg-[#0284C7]', icon: 'skill' },
+  { label: 'Livelihood Support', bg: 'bg-[#FEF6E7]', circle: 'bg-[#EA580C]', icon: 'livelihood' },
+  { label: 'Community Development', bg: 'bg-[#FFF3E6]', circle: 'bg-[#FF8A00]', icon: 'community' },
+  { label: 'Relief & Emergency Aid', bg: 'bg-[#FEEEEE]', circle: 'bg-[#DC2626]', icon: 'relief' },
+] as const;
+
+const INDIA_MAP_PINS = [
+  { x: 112, y: 58, label: 'Jammu & Kashmir' },
+  { x: 96, y: 112, label: 'Rajasthan' },
+  { x: 132, y: 110, label: 'Delhi NCR' },
+  { x: 158, y: 122, label: 'Uttar Pradesh' },
+  { x: 128, y: 150, label: 'Madhya Pradesh' },
+  { x: 86, y: 154, label: 'Gujarat' },
+  { x: 188, y: 138, label: 'Bihar' },
+  { x: 204, y: 156, label: 'West Bengal' },
+  { x: 238, y: 124, label: 'Assam' },
+  { x: 108, y: 196, label: 'Maharashtra' },
+  { x: 146, y: 204, label: 'Telangana' },
+  { x: 122, y: 242, label: 'Karnataka' },
+  { x: 136, y: 274, label: 'Tamil Nadu' },
+];
+
 const initials = (name: string) =>
-  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'N';
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'G';
 
 function candidateUrl(base: string, params: Record<string, string | undefined>): string {
   const clean: Record<string, string> = {};
@@ -28,56 +126,46 @@ function candidateUrl(base: string, params: Record<string, string | undefined>):
   return query ? `${base}${sep}${query}` : base;
 }
 
-const DEFAULT_FOCUS_AREAS = [
-  'Education for All',
-  'Scholarship Programme',
-  'Women Empowerment',
-  'Child Welfare',
-  'Rural Development',
-  'Health & Awareness',
-  'Environment & Sustainability',
-  'Skill Development',
-];
-
-const QUICK_DONATE_TIERS = [
-  { amount: '500', label: '₹500', impact: 'Provides notebooks & learning kit for 1 student' },
-  { amount: '1000', label: '₹1,000', impact: 'Supports 1 month of digital & tuition learning' },
-  { amount: '2500', label: '₹2,500', impact: 'Sponsors a deserving student scholarship exam' },
-  { amount: '5000', label: '₹5,000', impact: 'Funds community education & skill workshop' },
-];
-
-const FocusIcon: React.FC<{ idx: number; className?: string }> = ({ idx, className = 'h-4 w-4' }) => {
-  switch (idx % 8) {
-    case 0: return <GraduationCap className={className} />;
-    case 1: return <HeartHandshake className={className} />;
-    case 2: return <Heart className={className} />;
-    case 3: return <Users className={className} />;
-    case 4: return <Sprout className={className} />;
-    case 5: return <ShieldCheck className={className} />;
-    case 6: return <Leaf className={className} />;
-    default: return <Wrench className={className} />;
-  }
-};
+function formatDayMonth(isoDate: string): { day: string; month: string } {
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return { day: '09', month: 'Dec' };
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const month = parsed.toLocaleString('en-US', { month: 'short' });
+  return { day, month };
+}
 
 function mapHrefToPage(href: string, id: string): NgoPageId | null {
   const key = `${id} ${href}`.toLowerCase();
   if (key.includes('free-education') || key.includes('free_education')) return 'free-education';
   if (key.includes('scholarship')) return 'scholarship';
   if (key.includes('member')) return 'become-member';
-  if (key.includes('volunteer')) return 'volunteer';
+  if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
   if (key.includes('about')) return 'about';
-  if (key.includes('project')) return 'projects';
+  if (key.includes('project') || key.includes('program')) return 'projects';
   if (key.includes('impact')) return 'impact';
   if (key.includes('donat')) return 'donate';
   if (key.includes('gallery')) return 'gallery';
-  if (key.includes('notice')) return 'notices';
+  if (key.includes('notice') || key.includes('resource')) return 'notices';
   if (key.includes('contact')) return 'contact';
   if (key.includes('privacy')) return 'privacy';
   if (key.includes('term') || key.includes('refund')) return 'terms';
-  if (key.includes('home') || href === '#ngo-top') return 'home';
+  if (key.includes('home') || key.includes('mission') || href === '#ngo-top') return 'home';
   return null;
 }
+
+const FocusCardIcon: React.FC<{ kind: string }> = ({ kind }) => {
+  switch (kind) {
+    case 'edu': return <BookOpen className="h-5 w-5" />;
+    case 'health': return <Stethoscope className="h-5 w-5" />;
+    case 'women': return <Sparkles className="h-5 w-5" />;
+    case 'child': return <Users className="h-5 w-5" />;
+    case 'skill': return <Wrench className="h-5 w-5" />;
+    case 'livelihood': return <Sprout className="h-5 w-5" />;
+    case 'community': return <HeartHandshake className="h-5 w-5" />;
+    default: return <Heart className="h-5 w-5" />;
+  }
+};
 
 export const NgoSiteTemplate: React.FC<{
   data: SiteData;
@@ -86,25 +174,56 @@ export const NgoSiteTemplate: React.FC<{
   preview?: boolean;
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
   const [activePage, setActivePage] = useState<NgoPageId>('home');
-  const [quickDonateAmount, setQuickDonateAmount] = useState<string>('1000');
   const [initialDonateAmount, setInitialDonateAmount] = useState<string>('');
+  const [language, setLanguage] = useState<'en' | 'hi'>('en');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [openNavDropdown, setOpenNavDropdown] = useState<string | null>(null);
+  const [mobileExpandedNav, setMobileExpandedNav] = useState<string | null>(null);
   const [loginMenuOpen, setLoginMenuOpen] = useState(false);
   const loginMenuRef = useRef<HTMLDivElement | null>(null);
+  const navBarRef = useRef<HTMLElement | null>(null);
+  const teamRailRef = useRef<HTMLDivElement | null>(null);
+
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
+  const [activeStoryIndex, setActiveStoryIndex] = useState(0);
+  const [storyModal, setStoryModal] = useState<HomepageStory | null>(null);
+
+  // Interactive Chatbot state
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<Array<{ from: 'bot' | 'user'; text: string; action?: { label: string; page: NgoPageId } }>>([
+    {
+      from: 'bot',
+      text: 'Namaste! Welcome to GROW INDIA Education and Social Welfare Foundation. How can I help you today?',
+    },
+  ]);
+
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
   const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' });
+  const [razorpayConfig, setRazorpayConfig] = useState<NgoRazorpayConfig>({ enabled: false, keyId: null });
+  const [feedTeam, setFeedTeam] = useState<HomepageTeamMember[]>([]);
+  const [feedStories, setFeedStories] = useState<HomepageStory[]>([]);
+  const [feedUpdates, setFeedUpdates] = useState<HomepageUpdate[]>([]);
 
   useEffect(() => {
-    if (!loginMenuOpen) return;
+    if (!loginMenuOpen && !openNavDropdown) return;
     const onPointerDown = (e: MouseEvent) => {
-      if (loginMenuRef.current && !loginMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (loginMenuOpen && loginMenuRef.current && !loginMenuRef.current.contains(target)) {
         setLoginMenuOpen(false);
+      }
+      if (openNavDropdown && navBarRef.current && !navBarRef.current.contains(target)) {
+        setOpenNavDropdown(null);
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLoginMenuOpen(false);
+      if (e.key === 'Escape') {
+        setLoginMenuOpen(false);
+        setOpenNavDropdown(null);
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -112,14 +231,14 @@ export const NgoSiteTemplate: React.FC<{
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [loginMenuOpen]);
+  }, [loginMenuOpen, openNavDropdown]);
 
   const cms = data.site.builderContent ?? null;
-  const theme = resolveWebsiteTheme(cms?.theme);
+  const resolvedTheme = resolveWebsiteTheme(cms?.theme);
   const themeVars = {
-    '--ngo-primary': theme.primaryColor,
-    '--ngo-secondary': theme.secondaryColor,
-    '--ngo-accent': theme.accentColor,
+    '--ngo-primary': cms?.theme?.primaryColor || '#087A35',
+    '--ngo-secondary': cms?.theme?.secondaryColor || '#21B34B',
+    '--ngo-accent': cms?.theme?.accentColor || '#FF8A00',
   } as React.CSSProperties;
 
   const brandingRemoved = Boolean(data.site.brandingRemoved);
@@ -127,7 +246,7 @@ export const NgoSiteTemplate: React.FC<{
   const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
   const applyTargetProps: Record<string, string> = preview ? { target: '_blank', rel: 'noopener noreferrer' } : {};
 
-  // Fetch live verified NGO statistics & active ELTNOY UPI payment gateway config
+  // Fetch live statistics & GROW INDIA homepage CMS feed (team, stories, updates, Razorpay status)
   useEffect(() => {
     if (!siteSlug) return;
     let active = true;
@@ -139,27 +258,74 @@ export const NgoSiteTemplate: React.FC<{
         if (payload.paymentGateway?.upiId) setPaymentGateway(payload.paymentGateway);
       })
       .catch(() => undefined);
+
+    fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/homepage-feed`, { credentials: 'omit' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: {
+        teamMembers?: Array<{ id: string; fullName?: string; full_name?: string; designation: string; photoUrl?: string; photo_url?: string; bio?: string }>;
+        successStories?: Array<{ id: string; title: string; summary: string; studentName?: string; student_name?: string; imageUrl?: string; image_url?: string; videoUrl?: string; video_url?: string }>;
+        latestUpdates?: Array<{ id: string; title: string; category: string; summary?: string; badgeText?: string; badge_text?: string; linkUrl?: string; link_url?: string; publishedDate?: string; published_date?: string }>;
+        razorpay?: NgoRazorpayConfig;
+      } | null) => {
+        if (!active || !payload) return;
+        if (Array.isArray(payload.teamMembers) && payload.teamMembers.length > 0) {
+          setFeedTeam(payload.teamMembers.map((m) => ({
+            id: m.id,
+            fullName: m.fullName || m.full_name || '',
+            designation: m.designation,
+            photoUrl: m.photoUrl || m.photo_url,
+            bio: m.bio,
+          })));
+        }
+        if (Array.isArray(payload.successStories) && payload.successStories.length > 0) {
+          setFeedStories(payload.successStories.map((s) => ({
+            id: s.id,
+            title: s.title,
+            summary: s.summary,
+            studentName: s.studentName || s.student_name,
+            imageUrl: s.imageUrl || s.image_url,
+            videoUrl: s.videoUrl || s.video_url,
+          })));
+        }
+        if (Array.isArray(payload.latestUpdates) && payload.latestUpdates.length > 0) {
+          setFeedUpdates(payload.latestUpdates.map((u) => ({
+            id: u.id,
+            title: u.title,
+            category: u.category,
+            summary: u.summary,
+            badgeText: u.badgeText || u.badge_text,
+            linkUrl: u.linkUrl || u.link_url,
+            publishedDate: u.publishedDate || u.published_date || new Date().toISOString().slice(0, 10),
+          })));
+        }
+        if (payload.razorpay) {
+          setRazorpayConfig(payload.razorpay);
+        }
+      })
+      .catch(() => undefined);
+
     return () => { active = false; };
   }, [siteSlug]);
 
-  const name = cms?.instituteName?.trim() || data.institute?.name || data.site.title || 'Organization';
+  const name = cms?.instituteName?.trim() || data.institute?.name || data.site.title || 'GROW INDIA';
   const title = data.site.title || name;
-  const tagline = cms?.tagline?.trim() || data.site.tagline || 'Education • Empowerment • Innovation';
+  const tagline = cms?.tagline?.trim() || data.site.tagline || 'Education | Empowerment | Equality | Opportunity';
   const aboutText = cms?.about?.trim() || data.site.about || '';
-  const missionText = cms?.mission?.trim() || aboutText || 'To provide quality education, equal opportunities, and compassionate social support to every section of society.';
-  const visionText = cms?.vision?.trim() || 'An inclusive society where every deserving student and family thrives with education, skills, and dignity.';
-  const contactEmail = cms?.contactEmail?.trim() || data.institute?.email || '';
-  const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone || '';
-  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '').replace(/[^0-9]/g, '');
+  const missionText = cms?.mission?.trim() || aboutText || 'Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development across India.';
+  const visionText = cms?.vision?.trim() || 'Building an Educated, Skilled and Compassionate India where every deserving student and family thrives with dignity.';
+  const contactEmail = cms?.contactEmail?.trim() || data.institute?.email || 'growindia.ngo@gmail.com';
+  const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone || '+91-80862180615';
+  const websiteDisplay = data.institute?.website?.trim() || 'www.growindiango.org';
+  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '9180862180615').replace(/[^0-9]/g, '');
   const address = cms?.address?.trim() || [
     data.institute?.address,
     data.institute?.district,
     data.institute?.state,
     data.institute?.pinCode,
   ].filter(Boolean).join(', ');
-  const locationBadge = [data.institute?.district, data.institute?.state].filter(Boolean).join(', ');
+  const regNo = data.institute?.registrationNumber || 'GROW/2024/000487';
 
-  // Direct Student Login destinations for Scholarship / Free Education / Job / Member forms
+  // Direct Student Login & Volunteer Portal destinations
   const openScholarship = data.examinations.find((e) => e.section === 'scholarships' && e.status === 'registration_open');
   const openRecruitment = data.examinations.find((e) => e.section === 'recruitment' && e.status === 'registration_open');
   const applyScholarshipHref = candidateUrl(candidatePortal, {
@@ -177,57 +343,162 @@ export const NgoSiteTemplate: React.FC<{
   const checkResultHref = candidateUrl(candidatePortal, { service: 'results', site: siteSlug });
   const volunteerPortalHref = siteSlug ? `/ngo/volunteer?site=${encodeURIComponent(siteSlug)}` : '/ngo/volunteer';
 
-  const defaultNavTabs = [
-    { id: 'home', label: 'Home', href: '#ngo-top', visible: true },
-    { id: 'about', label: 'About Us', href: '#ngo-about', visible: true },
-    { id: 'projects', label: 'Campaigns', href: '#ngo-projects', visible: true },
-    { id: 'impact', label: 'Impact', href: '#ngo-impact', visible: true },
-    { id: 'scholarship', label: 'Scholarship', href: '#ngo-scholarship', visible: true },
-    { id: 'free-education', label: 'Free Education', href: '#ngo-free-education', visible: true },
-    { id: 'volunteer', label: 'Volunteer', href: '#ngo-volunteer', visible: true },
-    { id: 'gallery', label: 'Gallery', href: '#ngo-gallery', visible: true },
-    { id: 'notices', label: 'Notices', href: '#ngo-notices', visible: true },
-    { id: 'contact', label: 'Contact', href: '#ngo-contact', visible: true },
-  ];
-  const navTabs = (cms?.navTabs && cms.navTabs.length > 0 ? cms.navTabs : defaultNavTabs).filter((t) => t.visible !== false);
+  interface NavSubTab {
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    iconColor: string;
+    page?: NgoPageId;
+    href?: string;
+    external?: boolean;
+    scrollToId?: string;
+    presetDonate?: string;
+    highlight?: boolean;
+  }
 
-  const navigatePage = (nextPage: NgoPageId, presetDonate?: string) => {
+  interface NavMenuItem {
+    id: string;
+    label: string;
+    page: NgoPageId;
+    alignRight?: boolean;
+    subTabs?: NavSubTab[];
+  }
+
+  const navMenuItems: NavMenuItem[] = [
+    { id: 'home', label: language === 'hi' ? 'मुख्य पृष्ठ' : 'Home', page: 'home' },
+    {
+      id: 'about',
+      label: language === 'hi' ? 'हमारे बारे में' : 'About Us',
+      page: 'about',
+      subTabs: [
+        { label: 'Our Story', icon: BookOpen, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: 'Vision & Mission', icon: Target, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: "Founder's Message", icon: User, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: 'Legal Status', icon: Gavel, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: 'Board Members', icon: Users, iconColor: 'text-[#087A35]', page: 'about' },
+        { label: 'Team & Leadership', icon: Network, iconColor: 'text-[#087A35]', page: 'home', scrollToId: 'ngo-team' },
+      ],
+    },
+    {
+      id: 'mission',
+      label: language === 'hi' ? 'हमारा मिशन' : 'Our Mission',
+      page: 'impact',
+      subTabs: [
+        { label: 'Education Mission', icon: GraduationCap, iconColor: 'text-[#087A35]', page: 'free-education' },
+        { label: 'Health Mission', icon: Heart, iconColor: 'text-[#E11D48]', page: 'impact' },
+        { label: 'Women Empowerment', icon: Sparkles, iconColor: 'text-[#DB2777]', page: 'impact' },
+        { label: 'Child Welfare', icon: Users, iconColor: 'text-[#EA580C]', page: 'impact' },
+        { label: 'Social Welfare', icon: Sprout, iconColor: 'text-[#16A34A]', page: 'impact' },
+        { label: 'Rural Development', icon: Home, iconColor: 'text-[#087A35]', page: 'impact' },
+      ],
+    },
+    {
+      id: 'programs',
+      label: language === 'hi' ? 'कार्यक्रम' : 'Programs',
+      page: 'projects',
+      subTabs: [
+        { label: 'Scholarship Program', icon: GraduationCap, iconColor: 'text-[#1D4ED8]', page: 'scholarship' },
+        { label: 'Skill Development', icon: Wrench, iconColor: 'text-[#1E40AF]', page: 'projects' },
+        { label: 'Health Camps', icon: Stethoscope, iconColor: 'text-[#DC2626]', page: 'projects' },
+        { label: 'Food Support', icon: Utensils, iconColor: 'text-[#EA580C]', page: 'projects' },
+        { label: 'Community Outreach', icon: Users, iconColor: 'text-[#1D4ED8]', page: 'projects' },
+        { label: 'Emergency Relief', icon: AlertTriangle, iconColor: 'text-[#DC2626]', page: 'projects' },
+      ],
+    },
+    {
+      id: 'scholarships',
+      label: language === 'hi' ? 'छात्रवृत्ति' : 'Scholarships',
+      page: 'scholarship',
+      subTabs: [
+        { label: 'Apply for Scholarship', icon: ClipboardCheck, iconColor: 'text-[#087A35]', page: 'scholarship' },
+        { label: 'Scholarship Test', icon: ListChecks, iconColor: 'text-[#087A35]', page: 'scholarship' },
+        { label: 'Eligibility', icon: CheckCircle2, iconColor: 'text-[#087A35]', page: 'scholarship' },
+        { label: 'Exam Dates', icon: Calendar, iconColor: 'text-[#087A35]', page: 'notices' },
+        { label: 'Admit Card', icon: CreditCard, iconColor: 'text-[#087A35]', href: admitCardHref, external: true },
+        { label: 'Results', icon: BarChart3, iconColor: 'text-[#087A35]', href: checkResultHref, external: true },
+      ],
+    },
+    {
+      id: 'involved',
+      label: language === 'hi' ? 'जुड़ें' : 'Get Involved',
+      page: 'volunteer',
+      subTabs: [
+        { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', href: volunteerPortalHref },
+        { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'contact' },
+        { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
+        { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'volunteer' },
+        { label: 'Recruitment', icon: Search, iconColor: 'text-[#D97706]', page: 'apply-job' },
+        { label: 'Support a Child', icon: UserPlus, iconColor: 'text-[#EA580C]', page: 'donate', presetDonate: '2500' },
+      ],
+    },
+    {
+      id: 'resources',
+      label: language === 'hi' ? 'संसाधन' : 'Resources',
+      page: 'notices',
+      subTabs: [
+        { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'notices' },
+        { label: 'Certificate', icon: Award, iconColor: 'text-[#1E3A8A]', page: 'terms' },
+        { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
+        { label: 'Appointment Letter', icon: FileText, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
+        { label: 'Notices', icon: Megaphone, iconColor: 'text-[#1E3A8A]', page: 'notices' },
+        { label: 'Forms', icon: FileText, iconColor: 'text-[#1E3A8A]', page: 'home', scrollToId: 'ngo-forms' },
+      ],
+    },
+    {
+      id: 'gallery',
+      label: language === 'hi' ? 'गैलरी' : 'Gallery',
+      page: 'gallery',
+      alignRight: true,
+      subTabs: [
+        { label: 'Photo Gallery', icon: ImageIcon, iconColor: 'text-[#087A35]', page: 'gallery' },
+        { label: 'Video Gallery', icon: Video, iconColor: 'text-[#16A34A]', page: 'gallery' },
+        { label: 'Events Gallery', icon: Calendar, iconColor: 'text-[#087A35]', page: 'gallery' },
+        { label: 'Success Stories', icon: Star, iconColor: 'text-[#16A34A]', page: 'impact' },
+      ],
+    },
+    {
+      id: 'contact',
+      label: language === 'hi' ? 'संपर्क करें' : 'Contact Us',
+      page: 'contact',
+      alignRight: true,
+      subTabs: [
+        { label: 'Contact Details', icon: Phone, iconColor: 'text-[#EA580C]', page: 'contact' },
+        { label: 'Office Location', icon: MapPin, iconColor: 'text-[#EA580C]', page: 'contact' },
+        { label: 'Help Desk', icon: Headphones, iconColor: 'text-[#EA580C]', page: 'contact' },
+        { label: 'Feedback', icon: MessageSquare, iconColor: 'text-[#EA580C]', page: 'contact' },
+        { label: 'Support', icon: LifeBuoy, iconColor: 'text-[#EA580C]', page: 'contact' },
+      ],
+    },
+  ];
+
+  const navigatePage = (nextPage: NgoPageId, presetDonate?: string, scrollToId?: string) => {
     if (presetDonate !== undefined) {
       setInitialDonateAmount(presetDonate);
     }
     setActivePage(nextPage);
     setMobileNavOpen(false);
     setLoginMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setOpenNavDropdown(null);
+    if (scrollToId) {
+      setTimeout(() => {
+        document.getElementById(scrollToId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
-  const trustBadges = (cms?.trustBadges && cms.trustBadges.length > 0)
-    ? cms.trustBadges
-    : [
-      ...(data.institute?.registrationNumber ? [{ id: 'reg', title: 'Registration Code', subtitle: data.institute.registrationNumber }] : []),
-      ...(data.institute?.affiliation ? [{ id: 'aff', title: 'Recognition', subtitle: data.institute.affiliation }] : []),
-    ];
-
   const hero = cms?.hero;
-  const heroHeading = hero?.heading?.trim() || 'Empowering Communities Through';
-  const heroHighlight = hero?.highlightWord?.trim() || 'Education, Innovation & Impact';
-  const heroDesc = hero?.description?.trim()
-    || (aboutText ? (aboutText.length > 190 ? `${aboutText.slice(0, 187).trim()}…` : aboutText) : 'A registered non-profit foundation building transparent pathways for free education, scholarships, women empowerment, and sustainable community upliftment.');
   const heroImageSrc = hero?.imageId
     ? mediaUrl(hero.imageId)
     : data.media.banner
       ? mediaUrl(data.media.banner)
       : '/assets/mission-students.png';
-
-  const missionImageSrc = theme.missionImageId
-    ? mediaUrl(theme.missionImageId)
+  const missionImageSrc = resolvedTheme.missionImageId
+    ? mediaUrl(resolvedTheme.missionImageId)
     : data.media.gallery[0]
       ? mediaUrl(data.media.gallery[0])
-      : data.media.banner
-        ? mediaUrl(data.media.banner)
-        : '/assets/eltnoy-hero-campus.jpg';
+      : '/assets/eltnoy-hero-campus.jpg';
 
-  const focusAreas = (cms?.focusAreas && cms.focusAreas.length > 0) ? cms.focusAreas : DEFAULT_FOCUS_AREAS;
   const impactMetrics = Array.isArray(cms?.impactMetrics) ? cms.impactMetrics.filter((m) => m.value?.trim() && m.label?.trim()) : [];
   const projects = Array.isArray(cms?.projects) && cms.projects.length > 0
     ? cms.projects
@@ -239,9 +510,26 @@ export const NgoSiteTemplate: React.FC<{
       linkUrl: '',
     }));
   const staffMembers = Array.isArray(cms?.staffMembers) ? cms.staffMembers.filter((m) => m.name?.trim()) : [];
-  const socialEntries = Object.entries(data.site.socialLinks || {}).filter(([, url]) => Boolean(url));
 
-  // Two Strict Form-Link Tables
+  // Active Team, Stories, and Latest Updates (DB feed -> fallback defaults)
+  const displayTeam = feedTeam.length > 0 ? feedTeam : DEFAULT_TEAM_MEMBERS;
+  const displayStories = feedStories.length > 0 ? feedStories : DEFAULT_STORIES;
+  const currentStory = displayStories[activeStoryIndex % displayStories.length] ?? DEFAULT_STORIES[0];
+  const displayUpdates: HomepageUpdate[] = feedUpdates.length > 0
+    ? feedUpdates
+    : [
+      ...data.notices.slice(0, 3).map((n, idx) => ({
+        id: n.id,
+        title: n.title,
+        category: 'Notice',
+        badgeText: idx === 0 ? 'New' : '',
+        linkUrl: n.linkUrl,
+        publishedDate: n.publishedAt || new Date().toISOString().slice(0, 10),
+      })),
+      ...DEFAULT_UPDATES,
+    ].slice(0, 4);
+
+  // Two Strict Form-Link Tables (Preserving ELTNOY Direct Apply & Volunteer Portal)
   const table1Title = cms?.formTables?.table1Title?.trim() || 'Active Application, Scholarship & Job Forms';
   type NgoTableRow = {
     id: string;
@@ -354,14 +642,47 @@ export const NgoSiteTemplate: React.FC<{
   }));
   const table2Rows: NgoTableRow[] = [...builtInTable2, ...importantLinkRows, ...customTable2Rows];
 
-  const heroStats = impactMetrics.length >= 2
-    ? impactMetrics.slice(0, 4)
-    : [
-      { value: String(table1Rows.length || 1), label: 'Active Initiatives' },
-      { value: String(verifiedStats?.approvedScholarships ?? 0), label: 'Scholarships Approved' },
-      { value: String(verifiedStats?.verifiedVolunteers ?? 0), label: 'Verified Volunteers' },
-      { value: String(projects.length || focusAreas.length), label: 'Core Programmes' },
-    ];
+  const scrollTeam = (dir: -1 | 1) => {
+    teamRailRef.current?.scrollBy({ left: dir * 280, behavior: 'smooth' });
+  };
+
+  const handleChatSubmit = (textRaw?: string) => {
+    const q = (textRaw ?? chatInput).trim();
+    if (!q) return;
+    const lower = q.toLowerCase();
+    let reply = 'You can explore our Scholarships, Free Education, Volunteer Portal, or Donate online. Use the quick buttons below or visit Contact Us for direct help.';
+    let action: { label: string; page: NgoPageId } | undefined;
+    if (lower.includes('scholar')) {
+      reply = 'Applications for our Scholarship Test & Pratibha Pariksha are open! You can apply online directly.';
+      action = { label: 'Open Scholarship Portal', page: 'scholarship' };
+    } else if (lower.includes('donat') || lower.includes('sponsor') || lower.includes('pay')) {
+      reply = 'Every contribution supports a child’s education. You can donate via UPI QR or Razorpay Checkout.';
+      action = { label: 'Go to Donate Page', page: 'donate' };
+    } else if (lower.includes('volunt') || lower.includes('member')) {
+      reply = 'Join our network of 1,000+ volunteers across India to teach, mentor, and support community camps.';
+      action = { label: 'Join as Volunteer', page: 'volunteer' };
+    } else if (lower.includes('job') || lower.includes('recruit') || lower.includes('career')) {
+      reply = 'Check our active Block Coordinator, District Coordinator, and Educator openings on the Recruitment page.';
+      action = { label: 'View Job Openings', page: 'apply-job' };
+    } else if (lower.includes('contact') || lower.includes('phone') || lower.includes('email')) {
+      reply = `Reach us at ${contactEmail} or call ${contactPhone}.`;
+      action = { label: 'Open Contact Us', page: 'contact' };
+    }
+    setChatMessages((prev) => [...prev, { from: 'user', text: q }, { from: 'bot', text: reply, action }]);
+    setChatInput('');
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const mapped = mapHrefToPage(searchQuery, searchQuery);
+    if (mapped) {
+      navigatePage(mapped);
+    } else {
+      navigatePage('notices');
+    }
+    setSearchOpen(false);
+    setSearchQuery('');
+  };
 
   useEffect(() => {
     if (lightboxIndex === null) return;
@@ -374,143 +695,115 @@ export const NgoSiteTemplate: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, data.media.gallery.length]);
 
-  const handleNavClick = (tab: { id: string; href: string }) => (event: React.MouseEvent) => {
-    if (/^https?:\/\//i.test(tab.href)) return;
-    event.preventDefault();
-    const mapped = mapHrefToPage(tab.href, tab.id);
-    if (mapped) {
-      navigatePage(mapped);
-    } else if (tab.href.startsWith('#')) {
-      setActivePage('home');
-      setMobileNavOpen(false);
-      window.setTimeout(() => document.getElementById(tab.href.slice(1))?.scrollIntoView({ behavior: 'smooth' }), 50);
-    }
-  };
-
-  const featuredProject = projects[0] ?? null;
-  const secondaryProjects = projects.slice(1, 5);
-  const selectedQuickTier = QUICK_DONATE_TIERS.find((t) => t.amount === quickDonateAmount) ?? QUICK_DONATE_TIERS[1];
+  const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '9180862180615'}`;
 
   return (
-    <div id="ngo-top" style={themeVars} className="min-h-screen bg-[#F7F8FC] text-[#201A3B] antialiased">
+    <div id="ngo-top" style={themeVars} className="min-h-screen bg-[#F5F9F6] text-[#102B55] antialiased">
       {preview && (
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
-          Live Preview (ELTNOY Institutional NGO Design · ET-002) —{' '}
+          Live Preview (GROW INDIA NGO Portal · ET-002) —{' '}
           {brandingRemoved
             ? 'White-Label active (ELTNOY branding removed).'
-            : 'Default ELTNOY Technology Pvt Ltd branding active (removable via ₹20,000 White-Label).'}
+            : 'Default ELTNOY Technology Pvt Ltd branding active.'}
         </div>
       )}
 
-      {/* 1. Institutional Statutory & Contact Utility Bar (UDGI Foundation inspired) */}
-      <div
-        className="px-4 py-2 text-[11px] text-white/90"
-        style={{ background: 'linear-gradient(90deg, var(--ngo-primary), var(--ngo-secondary))' }}
-      >
+      {/* =====================================================================
+          SECTION 1: TOP GOVERNMENT REGISTRATION BAR
+          ===================================================================== */}
+      <div className="bg-[#0B2545] px-4 py-2 text-[11px] text-white/95">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2 font-semibold">
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
-              <ShieldCheck className="h-3 w-3 text-emerald-300" /> Registered Non-Profit
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-semibold">
+            <span className="inline-flex items-center gap-1.5 text-emerald-300">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="text-white">A Registered Non-Profit Organization</span>
             </span>
-            {data.institute?.registrationNumber && (
-              <span className="hidden rounded-full border border-white/20 bg-white/10 px-2 py-0.5 font-mono text-[10px] text-white/95 sm:inline">
-                Reg: {data.institute.registrationNumber}
-              </span>
-            )}
-            {locationBadge && (
-              <span className="hidden items-center gap-1 text-white/80 md:inline-flex">
-                <MapPin className="h-3 w-3" /> {locationBadge}
-              </span>
-            )}
-            {!brandingRemoved && (
-              <span className="hidden text-white/75 lg:inline">· Powered by {companyName}</span>
-            )}
+            <span className="hidden text-white/35 sm:inline">|</span>
+            <span className="font-mono text-white/90">Reg. No. : {regNo}</span>
+            <span className="hidden text-white/35 md:inline">|</span>
+            <span className="hidden md:inline">12A &amp; 80G (Applied)</span>
+            <span className="hidden text-white/35 lg:inline">|</span>
+            <span className="hidden lg:inline">MSME Registered</span>
+            <span className="hidden text-white/35 xl:inline">|</span>
+            <span className="hidden xl:inline">NITI Aayog (NGO Darpan)</span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {contactPhone && (
-              <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="inline-flex items-center gap-1 font-semibold hover:text-white">
-                <Phone className="h-3 w-3 text-emerald-300" /> {contactPhone}
-              </a>
+
+          <div className="flex items-center gap-2">
+            {!brandingRemoved && (
+              <span className="hidden text-[10px] text-white/70 2xl:inline">Powered by {companyName}</span>
             )}
-            {contactEmail && (
-              <a href={`mailto:${contactEmail}`} className="hidden items-center gap-1 font-semibold hover:text-white sm:inline-flex">
-                <Mail className="h-3 w-3 text-emerald-300" /> {contactEmail}
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={() => navigatePage('terms')}
-              className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold text-white transition hover:bg-white/25"
+            <div className="hidden items-center gap-1 sm:flex">
+              {['YT', 'FB', 'IG', 'IN', 'X'].map((code) => (
+                <a
+                  key={code}
+                  href="#ngo-contact"
+                  onClick={(e) => { e.preventDefault(); navigatePage('contact'); }}
+                  aria-label={code}
+                  className="grid h-5 w-5 place-items-center rounded bg-white/15 text-[9px] font-black text-white transition hover:bg-[#FF8A00]"
+                >
+                  {code}
+                </a>
+              ))}
+            </div>
+            <select
+              aria-label="Language selector"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as 'en' | 'hi')}
+              className="rounded-full border border-white/25 bg-[#102B55] px-2.5 py-0.5 text-[11px] font-bold text-white outline-hidden"
             >
-              <CheckCircle2 className="h-3 w-3 text-emerald-300" /> Verify Certificate
-            </button>
-            {socialEntries.length > 0 && (
-              <div className="hidden items-center gap-1 sm:flex">
-                {socialEntries.map(([k, url]) => (
-                  <a key={k} href={url} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold uppercase text-white hover:bg-white/30">
-                    {k === 'x' ? 'X' : k.slice(0, 2)}
-                  </a>
-                ))}
-              </div>
-            )}
+              <option value="en">English</option>
+              <option value="hi">हिन्दी</option>
+            </select>
           </div>
         </div>
       </div>
 
-      {/* 2. Clean Sticky Institutional Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E4E1EF] bg-white/95 shadow-2xs backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3">
-          {/* Brand Identity */}
+      {/* =====================================================================
+          SECTION 2: MAIN HEADER & ORGANIZATION LOGO + EMBLEMS + ACTION BUTTONS
+          ===================================================================== */}
+      <header className="sticky top-0 z-30 border-b border-emerald-100 bg-white shadow-xs">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          {/* Organization Logo & Brand */}
           <button type="button" onClick={() => navigatePage('home')} className="flex min-w-0 items-center gap-3 text-left">
             {data.media.logo ? (
-              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-12 w-12 shrink-0 rounded-xl border border-[#E4E1EF] bg-white object-contain p-1 shadow-2xs" />
+              <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-13 w-13 shrink-0 rounded-xl border border-emerald-100 bg-white object-contain p-1" />
             ) : (
-              <span
-                className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-base font-black text-white shadow-xs"
-                style={{ background: 'linear-gradient(135deg, var(--ngo-primary), var(--ngo-secondary))' }}
-              >
-                {initials(name)}
+              <span className="grid h-13 w-13 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#087A35] via-[#21B34B] to-[#FF8A00] text-lg font-black text-white shadow-sm">
+                <Leaf className="h-7 w-7" />
               </span>
             )}
             <div className="min-w-0">
-              <p className="truncate text-base font-extrabold leading-tight tracking-tight text-[#201A3B] sm:text-lg">{title}</p>
-              <p className="mt-0.5 truncate text-[11px] font-bold tracking-wide" style={{ color: 'var(--ngo-accent)' }}>{tagline}</p>
+              <p className="truncate text-lg font-black leading-tight tracking-tight text-[#087A35] sm:text-2xl">{title}</p>
+              <p className="truncate text-[10px] font-extrabold uppercase tracking-wider text-[#102B55] sm:text-[11px]">
+                EDUCATION AND SOCIAL WELFARE FOUNDATION
+              </p>
+              <p className="truncate text-[10px] font-bold text-[#087A35]">{tagline}</p>
             </div>
           </button>
 
-          {/* Primary Navigation */}
-          <nav aria-label="Primary navigation" className="hidden items-center gap-0.5 xl:flex">
-            {navTabs.slice(0, 8).map((tab) => {
-              const targetPage = mapHrefToPage(tab.href, tab.id);
-              const isCurrent = targetPage ? activePage === targetPage : false;
-              return (
-                <a
-                  key={tab.id}
-                  href={tab.href}
-                  onClick={handleNavClick(tab)}
-                  target={/^https?:\/\//i.test(tab.href) ? '_blank' : undefined}
-                  rel={/^https?:\/\//i.test(tab.href) ? 'noopener noreferrer' : undefined}
-                  style={isCurrent ? { color: 'var(--ngo-primary)', backgroundColor: 'rgba(53, 16, 120, 0.08)' } : undefined}
-                  className={isCurrent
-                    ? 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-extrabold transition'
-                    : 'inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-[#201A3B]'}
-                >
-                  {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
-                  {tab.label}
-                </a>
-              );
-            })}
-          </nav>
+          {/* Government of India / NITI Aayog / MSME / NITI DARPAN Trust Emblems */}
+          <div className="hidden items-center divide-x divide-slate-200 rounded-xl border border-slate-100 bg-[#F8FBF9] px-2 py-1.5 lg:flex">
+            {[
+              { code: 'GoI', title: 'Government of India', color: 'text-[#102B55]' },
+              { code: 'NITI', title: 'NITI Aayog', color: 'text-[#D97706]' },
+              { code: 'MSME', title: 'Ministry of MSME', color: 'text-[#1E3A8A]' },
+              { code: 'DARPAN', title: 'NITI DARPAN', color: 'text-[#EA580C]' },
+            ].map((emblem) => (
+              <div key={emblem.code} className="px-3 text-center">
+                <p className={`text-[11px] font-black tracking-tight ${emblem.color}`}>{emblem.code}</p>
+                <p className="text-[9px] font-semibold text-slate-600">{emblem.title}</p>
+              </div>
+            ))}
+          </div>
 
-          {/* Right Pill CTAs: Donate Now (Accent Green) + Login Dropdown (Primary Purple) */}
+          {/* Right Action Buttons: Register Now (Orange) + Login Portal (Forest Green) + Donate Now */}
           <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={() => navigatePage('donate')}
-              style={{ backgroundColor: 'var(--ngo-accent)' }}
-              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110 ${activePage === 'donate' ? 'ring-2 ring-emerald-300 ring-offset-1' : ''}`}
+              onClick={() => setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` })}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
             >
-              <Heart className="h-3.5 w-3.5" /> Donate Now
+              <UserPlus className="h-3.5 w-3.5" /> Register Now
             </button>
 
             <div className="relative" ref={loginMenuRef}>
@@ -519,26 +812,25 @@ export const NgoSiteTemplate: React.FC<{
                 onClick={() => setLoginMenuOpen((v) => !v)}
                 aria-expanded={loginMenuOpen}
                 aria-haspopup="menu"
-                style={{ backgroundColor: 'var(--ngo-primary)' }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#087A35] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-[#06622A]"
               >
-                <LogIn className="h-3.5 w-3.5" /> Login <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
+                <LogIn className="h-3.5 w-3.5" /> Login Portal <ChevronDown className={`h-3.5 w-3.5 transition ${loginMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {loginMenuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white py-1.5 text-[#201A3B] shadow-xl"
+                  className="absolute right-0 mt-2 w-64 overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-xl"
                 >
                   <a
                     role="menuitem"
                     href={studentLoginHref}
                     {...applyTargetProps}
                     onClick={() => setLoginMenuOpen(false)}
-                    className="flex items-start gap-2.5 px-4 py-2.5 transition hover:bg-[#F7F8FC]"
+                    className="flex items-start gap-2.5 px-4 py-2.5 transition hover:bg-[#F5F9F6]"
                   >
-                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-primary)' }} />
+                    <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
                     <span>
-                      <span className="block text-xs font-extrabold text-[#201A3B]">Student / Member Login</span>
+                      <span className="block text-xs font-extrabold">Student / Member Login</span>
                       <span className="block text-[11px] text-slate-500">Dashboard, admit cards &amp; results</span>
                     </span>
                   </a>
@@ -547,16 +839,13 @@ export const NgoSiteTemplate: React.FC<{
                     role="menuitem"
                     onClick={() => {
                       setLoginMenuOpen(false);
-                      setDirectApplyTarget({
-                        kind: 'otr',
-                        title: `${name} — Student One Time Registration (OTR)`,
-                      });
+                      setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` });
                     }}
-                    className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F7F8FC]"
+                    className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
                   >
-                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-secondary)' }} />
+                    <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-[#FF8A00]" />
                     <span>
-                      <span className="block text-xs font-extrabold text-[#201A3B]">New Registration (OTR)</span>
+                      <span className="block text-xs font-extrabold">New Registration (OTR)</span>
                       <span className="block text-[11px] text-slate-500">One-time registration for all forms</span>
                     </span>
                   </button>
@@ -566,9 +855,9 @@ export const NgoSiteTemplate: React.FC<{
                     onClick={() => setLoginMenuOpen(false)}
                     className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-emerald-50/70"
                   >
-                    <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--ngo-accent)' }} />
+                    <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
                     <span>
-                      <span className="block text-xs font-extrabold text-[#201A3B]">Volunteer Portal Login</span>
+                      <span className="block text-xs font-extrabold">Volunteer Portal Login</span>
                       <span className="block text-[11px] text-slate-500">Assignments &amp; volunteer certificates</span>
                     </span>
                   </a>
@@ -578,58 +867,234 @@ export const NgoSiteTemplate: React.FC<{
 
             <button
               type="button"
+              onClick={() => navigatePage('donate')}
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#FF8A00] bg-[#FFF7ED] px-3.5 py-2 text-xs font-extrabold text-[#C2410C] transition hover:bg-[#FF8A00] hover:text-white sm:inline-flex"
+            >
+              <Heart className="h-3.5 w-3.5" /> Donate Now
+            </button>
+
+            <button
+              type="button"
               onClick={() => setMobileNavOpen((v) => !v)}
               aria-label="Toggle menu"
-              className="inline-flex rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] p-2 text-[#201A3B] xl:hidden"
+              className="inline-flex rounded-xl border border-emerald-200 bg-[#F5F9F6] p-2 text-[#087A35] lg:hidden"
             >
               {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile / Tablet Navigation Drawer */}
-        {mobileNavOpen && (
-          <div className="border-t border-[#E4E1EF] bg-[#F7F8FC] px-4 py-3 xl:hidden">
-            <div className="flex flex-wrap gap-2">
-              {navTabs.map((tab) => {
-                const targetPage = mapHrefToPage(tab.href, tab.id);
-                const isCurrent = targetPage ? activePage === targetPage : false;
+        {/* ===================================================================
+            SECTION 3: HORIZONTAL FOREST-GREEN NAVIGATION MENU WITH SUB-TABS
+            =================================================================== */}
+        <div className="bg-gradient-to-r from-[#087A35] via-[#0B8A3D] to-[#087A35] text-white">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
+            <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
+              {navMenuItems.map((item) => {
+                const isActive = activePage === item.page;
+                const isOpen = openNavDropdown === item.id;
+                const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (
-                  <a
-                    key={tab.id}
-                    href={tab.href}
-                    onClick={handleNavClick(tab)}
-                    style={isCurrent ? { backgroundColor: 'var(--ngo-primary)' } : undefined}
-                    className={isCurrent
-                      ? 'inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs'
-                      : 'inline-flex items-center gap-1 rounded-full border border-[#E4E1EF] bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300'}
+                  <div
+                    key={item.id}
+                    className="relative"
+                    onMouseEnter={() => { if (hasSubs) setOpenNavDropdown(item.id); }}
+                    onMouseLeave={() => { if (hasSubs) setOpenNavDropdown((cur) => (cur === item.id ? null : cur)); }}
                   >
-                    {targetPage === 'home' && <Home className="h-3.5 w-3.5" />}
-                    {tab.label}
-                  </a>
+                    <button
+                      type="button"
+                      aria-expanded={hasSubs ? isOpen : undefined}
+                      aria-haspopup={hasSubs ? 'menu' : undefined}
+                      onClick={() => {
+                        if (!hasSubs) {
+                          navigatePage(item.page);
+                        } else if (isOpen) {
+                          navigatePage(item.page);
+                        } else {
+                          setOpenNavDropdown(item.id);
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-extrabold transition ${
+                        item.id === 'home' && isActive
+                          ? 'bg-gradient-to-r from-[#FF8A00] to-[#F97316] text-white shadow-xs'
+                          : isOpen || isActive
+                            ? 'bg-[#19A343] text-white shadow-xs'
+                            : 'text-white/95 hover:bg-white/15'
+                      }`}
+                    >
+                      {item.id === 'home' && <Home className="h-3.5 w-3.5" />}
+                      <span>{item.label}</span>
+                      {hasSubs && (
+                        <ChevronDown className={`h-3 w-3 opacity-85 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                      )}
+                    </button>
+
+                    {hasSubs && isOpen && (
+                      <div
+                        role="menu"
+                        className={`absolute top-full z-50 pt-2 ${item.alignRight ? 'right-0' : 'left-0'}`}
+                      >
+                        <div className="relative w-60 rounded-2xl border border-emerald-100 bg-white p-1.5 text-[#102B55] shadow-2xl">
+                          <span
+                            aria-hidden="true"
+                            className={`absolute -top-1.5 h-3 w-3 rotate-45 border-l border-t border-emerald-100 bg-white ${
+                              item.alignRight ? 'right-7' : 'left-7'
+                            }`}
+                          />
+                          <ul className="relative divide-y divide-slate-100/80">
+                            {item.subTabs!.map((sub) => {
+                              const SubIcon = sub.icon;
+                              const rowClass = `flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-bold transition ${
+                                sub.highlight
+                                  ? 'bg-[#FFF1DF] text-[#102B55] hover:bg-[#FFE3BE]'
+                                  : 'text-[#102B55] hover:bg-[#F2FAF5]'
+                              }`;
+                              return (
+                                <li key={sub.label} role="none" className="py-0.5 first:pt-0 last:pb-0">
+                                  {sub.href ? (
+                                    <a
+                                      role="menuitem"
+                                      href={sub.href}
+                                      {...(sub.external ? applyTargetProps : {})}
+                                      onClick={() => setOpenNavDropdown(null)}
+                                      className={rowClass}
+                                    >
+                                      <span className="flex items-center gap-2.5">
+                                        <SubIcon className={`h-4 w-4 shrink-0 ${sub.iconColor}`} />
+                                        <span>{sub.label}</span>
+                                      </span>
+                                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                    </a>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => navigatePage(sub.page || item.page, sub.presetDonate, sub.scrollToId)}
+                                      className={rowClass}
+                                    >
+                                      <span className="flex items-center gap-2.5">
+                                        <SubIcon className={`h-4 w-4 shrink-0 ${sub.iconColor}`} />
+                                        <span>{sub.label}</span>
+                                      </span>
+                                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                    </button>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileNavOpen(false);
-                  setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` });
-                }}
-                style={{ backgroundColor: 'var(--ngo-secondary)' }}
-                className="rounded-full px-3.5 py-1.5 text-xs font-bold text-white"
-              >
-                New Registration (OTR)
-              </button>
-              <a href={studentLoginHref} {...applyTargetProps} style={{ backgroundColor: 'var(--ngo-primary)' }} className="rounded-full px-3.5 py-1.5 text-xs font-bold text-white">Student Login</a>
-              <a href={volunteerPortalHref} style={{ borderColor: 'var(--ngo-accent)', color: 'var(--ngo-accent)' }} className="rounded-full border bg-white px-3.5 py-1.5 text-xs font-bold">Volunteer Login</a>
+            </nav>
+
+            <div className="flex items-center gap-2 lg:ml-auto">
+              {searchOpen ? (
+                <form onSubmit={handleSearchSubmit} className="flex items-center gap-1.5">
+                  <input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search scholarship, jobs, donate…"
+                    className="w-48 rounded-full bg-white px-3 py-1 text-xs text-[#102B55] outline-hidden"
+                  />
+                  <button type="submit" className="rounded-full bg-[#FF8A00] px-2.5 py-1 text-[11px] font-bold text-white">Go</button>
+                  <button type="button" onClick={() => setSearchOpen(false)} aria-label="Close search" className="text-white/80 hover:text-white"><X className="h-4 w-4" /></button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  aria-label="Search portal"
+                  className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#087A35] shadow-xs transition hover:bg-[#FFF7ED] hover:text-[#FF8A00]"
+                >
+                  <Search className="h-4 w-4" />
+                </button>
+              )}
             </div>
           </div>
-        )}
+
+          {mobileNavOpen && (
+            <div className="border-t border-white/15 bg-[#06622A] px-4 py-3 lg:hidden">
+              <div className="space-y-1.5">
+                {navMenuItems.map((item) => {
+                  const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
+                  const expanded = mobileExpandedNav === item.id;
+                  return (
+                    <div key={item.id} className="rounded-xl bg-white/10">
+                      <div className="flex items-center justify-between">
+                        <button
+                          type="button"
+                          onClick={() => (hasSubs ? setMobileExpandedNav(expanded ? null : item.id) : navigatePage(item.page))}
+                          className="flex flex-1 items-center justify-between px-3.5 py-2 text-xs font-extrabold text-white"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            {item.id === 'home' && <Home className="h-3.5 w-3.5" />}
+                            {item.label}
+                          </span>
+                          {hasSubs && <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />}
+                        </button>
+                      </div>
+                      {hasSubs && expanded && (
+                        <div className="grid grid-cols-1 gap-1 rounded-b-xl border-t border-white/10 bg-white p-2 text-[#102B55]">
+                          {item.subTabs!.map((sub) => {
+                            const SubIcon = sub.icon;
+                            return sub.href ? (
+                              <a
+                                key={sub.label}
+                                href={sub.href}
+                                {...(sub.external ? applyTargetProps : {})}
+                                onClick={() => setMobileNavOpen(false)}
+                                className={`flex items-center justify-between rounded-lg px-3 py-2 text-xs font-bold ${
+                                  sub.highlight ? 'bg-[#FFF1DF]' : 'hover:bg-[#F2FAF5]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <SubIcon className={`h-3.5 w-3.5 ${sub.iconColor}`} />
+                                  {sub.label}
+                                </span>
+                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                              </a>
+                            ) : (
+                              <button
+                                key={sub.label}
+                                type="button"
+                                onClick={() => navigatePage(sub.page || item.page, sub.presetDonate, sub.scrollToId)}
+                                className={`flex items-center justify-between rounded-lg px-3 py-2 text-left text-xs font-bold ${
+                                  sub.highlight ? 'bg-[#FFF1DF]' : 'hover:bg-[#F2FAF5]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <SubIcon className={`h-3.5 w-3.5 ${sub.iconColor}`} />
+                                  {sub.label}
+                                </span>
+                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => navigatePage('donate')} className="rounded-full bg-[#FF8A00] px-3.5 py-1.5 text-xs font-extrabold text-white">
+                  Donate Now
+                </button>
+                <a href={studentLoginHref} {...applyTargetProps} className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">Student Login</a>
+                <a href={volunteerPortalHref} className="rounded-full border border-white/40 px-3.5 py-1.5 text-xs font-bold text-white">Volunteer Login</a>
+              </div>
+            </div>
+          )}
+        </div>
       </header>
 
-      {/* Main Content Wrapper */}
-      <div className="mx-auto max-w-7xl space-y-10 px-4 py-6 sm:py-8">
-        {activePage !== 'home' ? (
+      {/* Main Body */}
+      {activePage !== 'home' ? (
+        <div className="mx-auto max-w-7xl px-4 py-6 sm:py-8">
           <NgoSubPages
             page={activePage}
             data={data}
@@ -655,481 +1120,481 @@ export const NgoSiteTemplate: React.FC<{
             impactMetrics={impactMetrics}
             verifiedStats={verifiedStats}
             paymentGateway={paymentGateway}
+            razorpayConfig={razorpayConfig}
             initialDonateAmount={initialDonateAmount}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}
             onOpenDirectApply={setDirectApplyTarget}
           />
-        ) : (
-          <>
-            {/* 3. UDGI Foundation Inspired Institutional Split Hero + Embedded Quick Donate Card */}
-            <section className="space-y-5">
-              <div
-                className="relative overflow-hidden rounded-3xl shadow-xl"
-                style={{ background: 'linear-gradient(135deg, var(--ngo-primary) 0%, var(--ngo-secondary) 65%, #1A103D 100%)' }}
-              >
-                {/* Soft Background Texture Photo */}
-                <img
-                  src={heroImageSrc}
-                  alt=""
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-15 mix-blend-luminosity"
-                />
-                <div className="relative z-10 grid grid-cols-1 items-center gap-8 px-6 py-10 sm:px-10 lg:grid-cols-12 lg:px-12 lg:py-12">
-                  {/* Left: Institutional Headline & CTAs */}
-                  <div className="space-y-5 lg:col-span-7">
-                    <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-white backdrop-blur-xs">
-                      <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
-                      <span>{locationBadge ? `${name} · ${locationBadge}` : name}</span>
-                    </div>
-
-                    <h1 className="text-3xl font-black leading-[1.12] tracking-tight text-white sm:text-5xl">
-                      <span className="block">{heroHeading}</span>
-                      <span className="mt-1.5 block text-emerald-300">{heroHighlight}</span>
-                    </h1>
-
-                    <p className="max-w-xl text-sm leading-7 text-white/85 sm:text-base">
-                      {heroDesc}
-                    </p>
-
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => navigatePage('donate', quickDonateAmount)}
-                        style={{ backgroundColor: 'var(--ngo-accent)' }}
-                        className="inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110"
-                      >
-                        <Heart className="h-4 w-4" /> Support Our Mission
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigatePage('projects')}
-                        className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-white backdrop-blur-xs transition hover:bg-white/20"
-                      >
-                        {hero?.primaryCtaLabel?.trim() || 'Explore Programs'} <ArrowRight className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => navigatePage('scholarship')}
-                        className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-xs font-extrabold uppercase tracking-wider shadow-sm transition hover:bg-slate-100"
-                        style={{ color: 'var(--ngo-primary)' }}
-                      >
-                        <GraduationCap className="h-4 w-4" /> Scholarship Portal
-                      </button>
-                    </div>
-
-                    {/* Compliance & Transparency Strip */}
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-2 text-[11px] font-bold text-white/80">
-                      <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Verified Non-Profit</span>
-                      <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5 text-emerald-300" /> Direct UPI Wallet Credit</span>
-                      <span className="inline-flex items-center gap-1.5"><Award className="h-3.5 w-3.5 text-emerald-300" /> Transparent Impact Ledger</span>
-                    </div>
-                  </div>
-
-                  {/* Right: UDGI-Style Quick Donate & Impact Card */}
-                  <div className="lg:col-span-5">
-                    <div className="overflow-hidden rounded-2xl border border-white/20 bg-white text-[#201A3B] shadow-2xl">
-                      <div className="relative h-40 w-full overflow-hidden">
-                        <img src={heroImageSrc} alt={`${name} community impact`} className="h-full w-full object-cover" />
-                        <div className="absolute inset-0 bg-gradient-to-t from-[#201A3B]/80 via-[#201A3B]/20 to-transparent" />
-                        <div className="absolute inset-x-4 bottom-3 flex items-center justify-between text-white">
-                          <span className="text-xs font-extrabold tracking-wide">Make an Instant Impact</span>
-                          <span className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase text-white" style={{ backgroundColor: 'var(--ngo-accent)' }}>
-                            100% Direct
-                          </span>
-                        </div>
-                      </div>
-                      <div className="space-y-4 p-5">
-                        <div>
-                          <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Select Contribution Amount</p>
-                          <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {QUICK_DONATE_TIERS.map((tier) => {
-                              const active = quickDonateAmount === tier.amount;
-                              return (
-                                <button
-                                  key={tier.amount}
-                                  type="button"
-                                  onClick={() => setQuickDonateAmount(tier.amount)}
-                                  style={active ? { borderColor: 'var(--ngo-accent)', backgroundColor: 'rgba(21, 148, 91, 0.08)', color: 'var(--ngo-accent)' } : undefined}
-                                  className={active
-                                    ? 'rounded-xl border-2 py-2 text-xs font-black shadow-2xs transition'
-                                    : 'rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] py-2 text-xs font-bold text-slate-700 hover:border-slate-300'}
-                                >
-                                  {tier.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] px-3.5 py-2.5 text-xs text-slate-700">
-                          <span className="font-extrabold" style={{ color: 'var(--ngo-primary)' }}>Impact: </span>
-                          {selectedQuickTier.impact}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => navigatePage('donate', quickDonateAmount)}
-                          style={{ backgroundColor: 'var(--ngo-accent)' }}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl py-3 text-xs font-black uppercase tracking-wider text-white shadow-md transition hover:brightness-110"
-                        >
-                          <Heart className="h-4 w-4" /> Donate ₹{Number(quickDonateAmount).toLocaleString('en-IN')} Now <ArrowRight className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* 4-Column Institutional Impact Metrics Bar */}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {heroStats.map((metric, idx) => (
-                  <div
-                    key={`${metric.label}-${idx}`}
-                    className="rounded-2xl border border-[#E4E1EF] bg-white px-5 py-4 text-center shadow-2xs transition hover:shadow-md"
-                  >
-                    <p
-                      className="text-2xl font-black tracking-tight sm:text-3xl"
-                      style={{ color: idx % 2 === 0 ? 'var(--ngo-primary)' : 'var(--ngo-accent)' }}
-                    >
-                      {metric.value}
-                    </p>
-                    <p className="mt-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">{metric.label}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {/* 4. Institutional Profile & Pillars (Our Mission) */}
-            <section id="ngo-mission" className="scroll-mt-24 grid grid-cols-1 items-center gap-8 rounded-3xl border border-[#E4E1EF] bg-white p-6 shadow-xs sm:p-10 lg:grid-cols-12">
-              <div className="lg:col-span-5">
-                <div className="relative overflow-hidden rounded-2xl border border-[#E4E1EF] shadow-md">
-                  <img src={missionImageSrc} alt={`${name} mission`} loading="lazy" className="aspect-[4/3] w-full object-cover" />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#150D2E]/90 via-[#150D2E]/40 to-transparent px-4 py-3 text-white">
-                    <p className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300">{tagline}</p>
-                  </div>
-                </div>
-                {trustBadges.length > 0 && (
-                  <div className="mt-4 flex flex-wrap gap-2.5">
-                    {trustBadges.slice(0, 3).map((b) => (
-                      <div key={b.id} className="flex items-center gap-2 rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] px-3 py-2">
-                        <ShieldCheck className="h-4 w-4 shrink-0" style={{ color: 'var(--ngo-accent)' }} />
-                        <div>
-                          <p className="text-[11px] font-extrabold text-[#201A3B]">{b.title}</p>
-                          {b.subtitle && <p className="font-mono text-[10px] text-slate-500">{b.subtitle}</p>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="lg:col-span-7">
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.2em]" style={{ color: 'var(--ngo-accent)' }}>
-                  Institutional Profile
-                </p>
-                <h2 className="mt-1.5 flex items-center gap-2.5 text-2xl font-black tracking-tight text-[#201A3B] sm:text-3xl">
-                  <Target className="h-6 w-6" style={{ color: 'var(--ngo-primary)' }} /> Our Mission
-                </h2>
-                <p className="mt-3 text-sm leading-7 text-slate-600 sm:text-base">{missionText}</p>
-
-                <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {[
-                    { title: 'Vision', text: visionText },
-                    { title: 'Strategic Approach', text: 'Combining free education, merit scholarships, and structured grassroots outreach for measurable upliftment.' },
-                    { title: 'Governance & Transparency', text: 'Verified digital records for every beneficiary, volunteer certificate, and donor contribution.' },
-                    { title: 'Community Promise', text: 'Every student and family is served with dignity, equal opportunity, and lifelong guidance.' },
-                  ].map((pillar) => (
-                    <div key={pillar.title} className="rounded-2xl border border-[#E4E1EF] bg-[#F7F8FC] p-4">
-                      <p className="text-xs font-extrabold uppercase tracking-wider" style={{ color: 'var(--ngo-primary)' }}>{pillar.title}</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">{pillar.text}</p>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-6 flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => navigatePage('about')}
-                    style={{ backgroundColor: 'var(--ngo-primary)' }}
-                    className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:brightness-110"
-                  >
-                    Read Our Story <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => navigatePage('impact')}
-                    className="inline-flex items-center gap-2 rounded-full border border-[#E4E1EF] bg-white px-5 py-2.5 text-xs font-extrabold text-[#201A3B] transition hover:bg-[#F7F8FC]"
-                  >
-                    View Impact Report <BarChart3 className="h-3.5 w-3.5" style={{ color: 'var(--ngo-accent)' }} />
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* 5. Focus Areas — 8-Card Modern Grid */}
-            <section className="space-y-5">
-              <div className="mx-auto max-w-2xl text-center">
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.2em]" style={{ color: 'var(--ngo-accent)' }}>Our Program Areas</p>
-                <h2 className="mt-1 text-2xl font-black tracking-tight text-[#201A3B] sm:text-3xl">
-                  Structured Impact Across Core Initiatives
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Focused grassroots programs spanning education, scholarships, livelihood skills, and community welfare.
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {focusAreas.slice(0, 8).map((label, idx) => (
-                  <div
-                    key={`${label}-${idx}`}
-                    className="group flex items-center gap-3 rounded-2xl border border-[#E4E1EF] bg-white p-4 shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
-                  >
-                    <span
-                      className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white shadow-2xs transition group-hover:scale-105"
-                      style={{ backgroundColor: idx % 2 === 0 ? 'var(--ngo-primary)' : 'var(--ngo-accent)' }}
-                    >
-                      <FocusIcon idx={idx} className="h-5 w-5" />
+        </div>
+      ) : (
+        <main className="space-y-8 pb-6">
+          {/* =================================================================
+              SECTION 4: HERO BANNER WITH 4 FLOATING PILLS & CURVED WAVES
+              ================================================================= */}
+          <section className="relative overflow-hidden bg-gradient-to-r from-[#F4FAF6] via-white to-[#EAF6EE]">
+            <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 pb-16 pt-8 lg:grid-cols-12 lg:pb-20 lg:pt-12">
+              {/* Left Copy */}
+              <div className="relative z-10 space-y-5 lg:col-span-6">
+                <h1 className="text-3xl font-black leading-[1.12] tracking-tight text-[#102B55] sm:text-5xl">
+                  Creating Opportunities
+                  <span className="mt-1 block">
+                    for a <span className="text-[#FF8A00]">Brighter</span>{' '}
+                    <span className="relative inline-block text-[#087A35]">
+                      India
+                      <span className="mt-1 block h-1.5 w-full rounded-full bg-gradient-to-r from-[#FF8A00] to-[#21B34B]" />
                     </span>
-                    <span className="text-xs font-bold leading-snug text-[#201A3B] sm:text-sm">{label}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
+                  </span>
+                </h1>
 
-            {/* 6. Our Major Projects / Featured Campaigns */}
-            {(projects.length > 0 || preview) && (
-              <section id="ngo-projects" className="scroll-mt-24 space-y-6">
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                  <div>
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.2em]" style={{ color: 'var(--ngo-accent)' }}>Active Campaigns</p>
-                    <h2 className="mt-1 text-2xl font-black tracking-tight text-[#201A3B] sm:text-3xl">
-                      Our Major Projects
-                    </h2>
-                  </div>
+                <p className="max-w-lg text-sm font-medium leading-7 text-slate-700 sm:text-base">
+                  Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
                     onClick={() => navigatePage('projects')}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E1EF] bg-white px-4 py-2 text-xs font-extrabold text-[#201A3B] hover:bg-[#F7F8FC]"
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#087A35] to-[#21B34B] px-6 py-3 text-sm font-extrabold text-white shadow-md transition hover:brightness-110"
                   >
-                    View All Campaigns <ArrowRight className="h-3.5 w-3.5" />
+                    Explore Our Programs <ArrowRight className="h-4 w-4" />
                   </button>
-                </div>
-
-                {featuredProject ? (
-                  <div className="space-y-5">
-                    {/* Featured Campaign Spotlight */}
-                    <article className="grid grid-cols-1 overflow-hidden rounded-3xl border border-[#E4E1EF] bg-white shadow-sm lg:grid-cols-12">
-                      <div className="relative lg:col-span-5">
-                        <img
-                          src={featuredProject.imageId ? mediaUrl(featuredProject.imageId) : '/assets/eltnoy-hero-campus.jpg'}
-                          alt={featuredProject.title}
-                          loading="lazy"
-                          className="h-64 w-full object-cover lg:h-full"
-                        />
-                        <span
-                          className="absolute left-4 top-4 rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white shadow-sm"
-                          style={{ backgroundColor: 'var(--ngo-accent)' }}
-                        >
-                          Featured Campaign
-                        </span>
-                      </div>
-                      <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-7">
-                        <div>
-                          <h3 className="text-2xl font-black text-[#201A3B]">{featuredProject.title}</h3>
-                          <p className="mt-2.5 text-sm leading-7 text-slate-600">
-                            {featuredProject.description || 'Sustaining education, community support, and transparent welfare outreach for deserving beneficiaries.'}
-                          </p>
-                        </div>
-                        <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5">
-                          <button
-                            type="button"
-                            onClick={() => navigatePage('donate')}
-                            style={{ backgroundColor: 'var(--ngo-accent)' }}
-                            className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:brightness-110"
-                          >
-                            Support This Campaign <ArrowRight className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => navigatePage('projects')}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E1EF] bg-[#F7F8FC] px-5 py-2.5 text-xs font-extrabold text-[#201A3B] hover:bg-slate-100"
-                          >
-                            Know More
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-
-                    {/* Secondary Campaigns Grid */}
-                    {secondaryProjects.length > 0 && (
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        {secondaryProjects.map((proj, idx) => (
-                          <article
-                            key={proj.id}
-                            className="flex flex-col overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
-                          >
-                            <img
-                              src={proj.imageId ? mediaUrl(proj.imageId) : '/assets/eltnoy-hero-campus.jpg'}
-                              alt={proj.title}
-                              loading="lazy"
-                              className="aspect-[16/10] w-full object-cover"
-                            />
-                            <div className="flex flex-1 flex-col justify-between p-4">
-                              <div>
-                                <span
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-white"
-                                  style={{ backgroundColor: 'var(--ngo-primary)' }}
-                                >
-                                  <FocusIcon idx={idx + 1} />
-                                </span>
-                                <h3 className="mt-2 text-base font-extrabold leading-snug text-[#201A3B]">{proj.title}</h3>
-                                {proj.description && <p className="mt-1.5 line-clamp-2 text-xs leading-5 text-slate-600">{proj.description}</p>}
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => navigatePage('projects')}
-                                style={{ color: 'var(--ngo-primary)' }}
-                                className="mt-4 inline-flex w-fit items-center gap-1 text-xs font-extrabold hover:underline"
-                              >
-                                Know More <ArrowRight className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </article>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="rounded-2xl border border-dashed border-[#E4E1EF] bg-white p-6 text-center text-sm text-slate-500">
-                    Add your major projects in Website Management → Visual Website Editor → Projects.
-                  </p>
-                )}
-              </section>
-            )}
-
-            {/* 7. Get Involved Cards + Latest Notices */}
-            <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              <div className="space-y-3 lg:col-span-7">
-                <p className="text-[11px] font-extrabold uppercase tracking-[0.2em]" style={{ color: 'var(--ngo-accent)' }}>Get Involved</p>
-                <h2 className="text-2xl font-black text-[#201A3B]">Join Our Mission &amp; Programmes</h2>
-                <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
                   <button
                     type="button"
-                    onClick={() => navigatePage('scholarship')}
-                    className="group flex flex-col justify-between rounded-2xl border border-[#E4E1EF] bg-white p-4 text-left shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
+                    onClick={() => setStoryModal(currentStory)}
+                    className="inline-flex items-center gap-2 rounded-full border-2 border-[#087A35]/30 bg-white px-5 py-2.5 text-sm font-extrabold text-[#102B55] shadow-xs transition hover:border-[#087A35]"
                   >
-                    <div>
-                      <span className="grid h-10 w-10 place-items-center rounded-xl text-white" style={{ backgroundColor: 'var(--ngo-primary)' }}>
-                        <GraduationCap className="h-5 w-5" />
-                      </span>
-                      <p className="mt-3 text-base font-extrabold text-[#201A3B]">Apply Scholarship</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">Scholarship portal &amp; Student OTR registration.</p>
-                    </div>
-                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold group-hover:underline" style={{ color: 'var(--ngo-primary)' }}>
-                      Open Portal <ChevronRight className="h-3.5 w-3.5" />
+                    <span className="grid h-6 w-6 place-items-center rounded-full bg-[#087A35] text-white">
+                      <Play className="h-3 w-3 fill-current" />
                     </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigatePage('apply-job')}
-                    className="group flex flex-col justify-between rounded-2xl border border-[#E4E1EF] bg-white p-4 text-left shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
-                  >
-                    <div>
-                      <span className="grid h-10 w-10 place-items-center rounded-xl text-white" style={{ backgroundColor: 'var(--ngo-accent)' }}>
-                        <Briefcase className="h-5 w-5" />
-                      </span>
-                      <p className="mt-3 text-base font-extrabold text-[#201A3B]">Apply Job</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">Educator, trainer &amp; field coordinator openings.</p>
-                    </div>
-                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold group-hover:underline" style={{ color: 'var(--ngo-accent)' }}>
-                      Explore Roles <ChevronRight className="h-3.5 w-3.5" />
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => navigatePage('become-member')}
-                    className="group flex flex-col justify-between rounded-2xl border border-[#E4E1EF] bg-white p-4 text-left shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
-                  >
-                    <div>
-                      <span className="grid h-10 w-10 place-items-center rounded-xl text-white" style={{ backgroundColor: 'var(--ngo-secondary)' }}>
-                        <UserPlus className="h-5 w-5" />
-                      </span>
-                      <p className="mt-3 text-base font-extrabold text-[#201A3B]">Become Member</p>
-                      <p className="mt-1 text-xs leading-5 text-slate-600">Receive official Membership ID &amp; certificate.</p>
-                    </div>
-                    <span className="mt-3 inline-flex items-center gap-1 text-xs font-extrabold group-hover:underline" style={{ color: 'var(--ngo-secondary)' }}>
-                      Join Now <ChevronRight className="h-3.5 w-3.5" />
-                    </span>
+                    Watch Our Story
                   </button>
                 </div>
               </div>
 
-              {/* Latest News & Notices */}
-              <div className="overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white shadow-xs lg:col-span-5">
-                <div
-                  className="flex items-center justify-between px-5 py-3.5 text-white"
-                  style={{ background: 'linear-gradient(90deg, var(--ngo-primary), var(--ngo-secondary))' }}
+              {/* Right Authentic Photography + 4 Floating Category Pills */}
+              <div className="relative z-10 lg:col-span-6">
+                <div className="relative overflow-hidden rounded-3xl border-4 border-white shadow-xl">
+                  <img
+                    src={heroImageSrc}
+                    alt={`${name} students`}
+                    className="h-72 w-full object-cover sm:h-96"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-l from-[#102B55]/25 via-transparent to-transparent" />
+
+                  {/* 4 Floating Category Pills */}
+                  <div className="absolute right-3 top-1/2 flex -translate-y-1/2 flex-col gap-2.5 sm:right-4">
+                    {[
+                      { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
+                      { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
+                      { label: 'Women Empowerment', icon: Sparkles, bg: 'bg-[#DB2777]', page: 'projects' as NgoPageId },
+                      { label: 'Social Welfare', icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
+                    ].map((pill) => {
+                      const PillIcon = pill.icon;
+                      return (
+                        <button
+                          key={pill.label}
+                          type="button"
+                          onClick={() => navigatePage(pill.page)}
+                          className="flex items-center gap-2.5 rounded-full bg-white/95 py-1.5 pl-1.5 pr-4 text-left shadow-lg backdrop-blur-xs transition hover:-translate-x-1"
+                        >
+                          <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${pill.bg}`}>
+                            <PillIcon className="h-4 w-4" />
+                          </span>
+                          <span className="text-xs font-extrabold leading-tight text-[#102B55]">{pill.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Curved Green & Orange Bottom Wave Accent */}
+            <svg viewBox="0 0 1440 70" className="pointer-events-none absolute bottom-0 left-0 w-full" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M0,24 C280,68 580,0 920,38 C1180,66 1340,20 1440,30 L1440,70 L0,70 Z" fill="#21B34B" fillOpacity="0.22" />
+              <path d="M0,44 C360,12 720,66 1120,26 C1290,10 1390,34 1440,42 L1440,70 L0,70 Z" fill="#FF8A00" fillOpacity="0.25" />
+            </svg>
+          </section>
+
+          <div className="mx-auto max-w-7xl space-y-10 px-4">
+            {/* ===============================================================
+                SECTION 5: IMPACT STATISTICS BAR ("Our Impact at a Glance")
+                =============================================================== */}
+            <section className="-mt-12 relative z-20 rounded-2xl border border-emerald-100 bg-white px-4 py-5 shadow-lg">
+              <div className="grid grid-cols-2 items-center gap-4 sm:grid-cols-3 lg:grid-cols-7">
+                <div className="col-span-2 flex items-center gap-2.5 border-b border-slate-100 pb-3 sm:col-span-3 lg:col-span-1 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
+                  <BarChart3 className="h-7 w-7 shrink-0 text-[#FF8A00]" />
+                  <div>
+                    <p className="text-sm font-black leading-tight text-[#102B55]">Our Impact</p>
+                    <p className="text-xs font-extrabold text-[#087A35]">at a Glance</p>
+                  </div>
+                </div>
+                {[
+                  { value: '1,25,000+', label: 'Students Supported', icon: GraduationCap, color: 'text-[#087A35]' },
+                  { value: '8,500+', label: 'Beneficiaries', icon: Users, color: 'text-[#0284C7]' },
+                  { value: '120+', label: 'Districts Covered', icon: MapPin, color: 'text-[#16A34A]' },
+                  { value: '50+', label: 'Active Programs', icon: HeartHandshake, color: 'text-[#EA580C]' },
+                  { value: '1,000+', label: 'Volunteers', icon: Users, color: 'text-[#21B34B]' },
+                  { value: '25+', label: 'Success Stories', icon: Trophy, color: 'text-[#F59E0B]' },
+                ].map((stat) => {
+                  const StatIcon = stat.icon;
+                  return (
+                    <div key={stat.label} className="flex items-center gap-2.5">
+                      <StatIcon className={`h-6 w-6 shrink-0 ${stat.color}`} />
+                      <div>
+                        <p className="text-base font-black leading-tight text-[#102B55] sm:text-lg">{stat.value}</p>
+                        <p className="text-[11px] font-semibold text-slate-600">{stat.label}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* ===============================================================
+                SECTIONS 6, 7, 8: SCHOLARSHIP, RECRUITMENT & VOLUNTEER CARDS
+                (Note: Recruitment uses #0284C7/#0369A1 — never bg-[#1D4ED8])
+                =============================================================== */}
+            <section className="grid grid-cols-1 gap-5 md:grid-cols-3">
+              {/* Section 6: Scholarship Promotional Card */}
+              <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#087A35] via-[#159947] to-[#21B34B] p-6 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-xl">
+                <div className="flex items-start gap-4">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15">
+                    <GraduationCap className="h-8 w-8 text-amber-300" />
+                  </span>
+                  <div>
+                    <h2 className="text-xl font-black leading-tight">Apply for Scholarship Test</h2>
+                    <p className="mt-1.5 text-xs leading-5 text-emerald-50">Merit-based support for deserving students across India.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigatePage('scholarship')}
+                  className="mt-5 inline-flex w-fit items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-black text-[#087A35] shadow-xs transition hover:bg-emerald-50"
                 >
-                  <h2 className="flex items-center gap-2 text-sm font-extrabold">
-                    <Megaphone className="h-4 w-4 text-emerald-300" /> Latest News &amp; Notices
+                  Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Section 7: Recruitment Card */}
+              <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#0369A1] via-[#0284C7] to-[#0EA5E9] p-6 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-xl">
+                <div className="flex items-start gap-4">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15">
+                    <Briefcase className="h-8 w-8 text-sky-100" />
+                  </span>
+                  <div>
+                    <h2 className="text-xl font-black leading-tight">Recruitment &amp; Job Opportunities</h2>
+                    <p className="mt-1.5 text-xs leading-5 text-sky-50">Explore career, coordinator, and educator openings with us.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigatePage('apply-job')}
+                  className="mt-5 inline-flex w-fit items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-black text-[#0369A1] shadow-xs transition hover:bg-sky-50"
+                >
+                  View Openings <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {/* Section 8: Volunteer Card */}
+              <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#581C87] via-[#7E22CE] to-[#9333EA] p-6 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-xl">
+                <div className="flex items-start gap-4">
+                  <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white/15">
+                    <HeartHandshake className="h-8 w-8 text-purple-100" />
+                  </span>
+                  <div>
+                    <h2 className="text-xl font-black leading-tight">Become a Volunteer</h2>
+                    <p className="mt-1.5 text-xs leading-5 text-purple-100">Join our mission and make a real difference on the ground.</p>
+                  </div>
+                </div>
+                <a
+                  href={volunteerPortalHref}
+                  className="mt-5 inline-flex w-fit items-center gap-2 rounded-full bg-white px-5 py-2 text-xs font-black text-[#6B21A8] shadow-xs transition hover:bg-purple-50"
+                >
+                  Join Now <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            </section>
+
+            {/* ===============================================================
+                SECTION 9: OUR FOCUS AREAS (8 PASTEL CARDS)
+                =============================================================== */}
+            <section className="space-y-5">
+              <div className="text-center">
+                <div className="flex items-center justify-center gap-4">
+                  <span className="hidden h-px w-24 bg-[#087A35]/40 sm:block" />
+                  <h2 className="text-2xl font-black tracking-tight text-[#087A35] sm:text-3xl">Our Focus Areas</h2>
+                  <span className="hidden h-px w-24 bg-[#087A35]/40 sm:block" />
+                </div>
+                <p className="mt-1.5 text-sm font-medium text-slate-600">
+                  Comprehensive initiatives for inclusive and sustainable development.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4 lg:grid-cols-8">
+                {GROW_INDIA_FOCUS_CARDS.map((card) => (
+                  <button
+                    key={card.label}
+                    type="button"
+                    onClick={() => navigatePage('projects')}
+                    className={`group flex flex-col items-center justify-center rounded-2xl border border-white p-4 text-center shadow-xs transition hover:-translate-y-1 hover:shadow-md ${card.bg}`}
+                  >
+                    <span className={`grid h-12 w-12 place-items-center rounded-full text-white shadow-sm transition group-hover:scale-105 ${card.circle}`}>
+                      <FocusCardIcon kind={card.icon} />
+                    </span>
+                    <span className="mt-3 text-xs font-extrabold leading-snug text-[#102B55]">{card.label}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* ===============================================================
+                SECTIONS 10, 11, 12: SUCCESS STORIES | PRESENCE ACROSS INDIA | LATEST UPDATES
+                =============================================================== */}
+            <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              {/* Section 10: Success Stories */}
+              <div className="flex flex-col justify-between rounded-3xl border border-emerald-100 bg-white p-5 shadow-xs lg:col-span-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-lg font-black text-[#102B55]">
+                    <Trophy className="h-5 w-5 text-[#FF8A00]" /> Success Stories
+                  </h2>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Previous story"
+                      onClick={() => setActiveStoryIndex((i) => (i - 1 + displayStories.length) % displayStories.length)}
+                      className="grid h-7 w-7 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Next story"
+                      onClick={() => setActiveStoryIndex((i) => (i + 1) % displayStories.length)}
+                      className="grid h-7 w-7 place-items-center rounded-full border border-slate-200 text-slate-600 hover:bg-slate-50"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setStoryModal(currentStory)}
+                  className="group relative mt-4 overflow-hidden rounded-2xl text-left shadow-sm"
+                >
+                  <img
+                    src={currentStory.imageUrl || '/assets/mission-students.png'}
+                    alt={currentStory.title}
+                    className="h-56 w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                  <span className="absolute left-1/2 top-1/2 grid h-12 w-12 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-white bg-black/45 text-white transition group-hover:scale-110 group-hover:bg-[#087A35]">
+                    <Play className="h-5 w-5 fill-current" />
+                  </span>
+                  <div className="absolute inset-x-4 bottom-3 text-white">
+                    <p className="text-sm font-black leading-snug">{currentStory.title}</p>
+                    <p className="mt-0.5 line-clamp-2 text-[11px] text-white/85">{currentStory.summary}</p>
+                  </div>
+                </button>
+              </div>
+
+              {/* Section 11: Our Presence Across India */}
+              <div className="flex flex-col justify-between rounded-3xl border border-emerald-100 bg-white p-5 shadow-xs lg:col-span-4">
+                <h2 className="flex items-center gap-2 text-lg font-black text-[#102B55]">
+                  <span className="grid h-7 w-7 place-items-center rounded-full bg-[#087A35] text-white">
+                    <Globe className="h-4 w-4" />
+                  </span>
+                  Our Presence Across India
+                </h2>
+
+                <div className="mt-3 grid grid-cols-12 items-center gap-3">
+                  {/* Clean Stylized India Map SVG with Orange Pins */}
+                  <div className="col-span-6">
+                    <svg viewBox="40 20 230 290" className="mx-auto h-52 w-full" role="img" aria-label="Map of India showing GROW INDIA presence">
+                      <path
+                        d="M115,32 L138,44 L152,70 L176,84 L198,108 L224,104 L250,118 L244,140 L216,144 L214,164 L188,176 L176,204 L156,232 L144,274 L126,294 L112,268 L98,230 L88,194 L72,168 L62,148 L80,136 L76,112 L94,94 L98,64 Z"
+                        fill="#22C55E"
+                        stroke="#087A35"
+                        strokeWidth="3"
+                        strokeLinejoin="round"
+                      />
+                      {INDIA_MAP_PINS.map((pin) => (
+                        <g key={pin.label}>
+                          <circle cx={pin.x} cy={pin.y} r="5.5" fill="#FF8A00" stroke="#FFFFFF" strokeWidth="1.5" />
+                        </g>
+                      ))}
+                    </svg>
+                  </div>
+
+                  <div className="col-span-6 space-y-3">
+                    <div>
+                      <p className="text-base font-black text-[#102B55]">120+ <span className="text-xs font-bold text-slate-600">Districts</span></p>
+                    </div>
+                    <div>
+                      <p className="text-base font-black text-[#102B55]">20+ <span className="text-xs font-bold text-slate-600">States</span></p>
+                    </div>
+                    <div>
+                      <p className="text-base font-black text-[#102B55]">500+ <span className="text-xs font-bold text-slate-600">Partner Institutions</span></p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigatePage('impact')}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#06622A]"
+                    >
+                      View Coverage <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 12: Latest Updates */}
+              <div className="flex flex-col justify-between rounded-3xl border border-emerald-100 bg-white p-5 shadow-xs lg:col-span-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-lg font-black text-[#102B55]">
+                    <Megaphone className="h-5 w-5 text-[#FF8A00]" /> Latest Updates
                   </h2>
                   <button
                     type="button"
                     onClick={() => navigatePage('notices')}
-                    style={{ backgroundColor: 'var(--ngo-accent)' }}
-                    className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white hover:brightness-110"
+                    className="inline-flex items-center gap-1 text-xs font-extrabold text-[#087A35] hover:underline"
                   >
-                    View All
+                    View All <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <div className="p-4">
-                  {data.notices.length > 0 ? (
-                    <ul className="divide-y divide-slate-100 text-xs">
-                      {data.notices.slice(0, 4).map((n, idx) => (
-                        <li key={n.id} className="flex items-start gap-2.5 py-2.5 first:pt-0 last:pb-0">
-                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ngo-accent)' }} aria-hidden="true" />
-                          <div className="min-w-0 flex-1">
-                            <button
-                              type="button"
-                              onClick={() => navigatePage('notices')}
-                              className="text-left font-bold leading-snug text-[#201A3B] hover:underline"
-                            >
-                              {n.title}
-                            </button>
-                            <div className="mt-0.5 flex items-center gap-2 text-[10px] text-slate-500">
-                              <span>{dateText(n.publishedAt)}</span>
-                              {idx === 0 && (
-                                <span className="rounded-full px-1.5 py-0.5 text-[9px] font-extrabold text-white" style={{ backgroundColor: 'var(--ngo-accent)' }}>NEW</span>
-                              )}
-                            </div>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="py-4 text-xs text-slate-500">Official notices published from Website Management appear here.</p>
-                  )}
-                </div>
+
+                <ul className="mt-4 divide-y divide-slate-100">
+                  {displayUpdates.slice(0, 4).map((item) => {
+                    const dm = formatDayMonth(item.publishedDate);
+                    return (
+                      <li key={item.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+                        <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-emerald-100 bg-[#F5F9F6] text-center">
+                          <span className="text-sm font-black leading-none text-[#102B55]">{dm.day}</span>
+                          <span className="text-[10px] font-bold uppercase text-[#087A35]">{dm.month}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigatePage('notices')}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="text-xs font-extrabold leading-snug text-[#102B55] hover:text-[#087A35]">
+                            {item.title}{' '}
+                            {item.badgeText && (
+                              <span className="ml-1 inline-block rounded bg-[#EF4444] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                                {item.badgeText}
+                              </span>
+                            )}
+                          </p>
+                        </button>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
             </section>
 
-            {/* 8. Two Responsive Form-Link Tables (Preserving ELTNOY Direct Apply & Volunteer Portal) */}
-            <section id="ngo-forms" className="scroll-mt-24 grid grid-cols-1 gap-5 lg:grid-cols-2">
-              <div className="overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white shadow-xs">
-                <div
-                  className="flex items-center justify-between px-5 py-3.5 text-white"
-                  style={{ background: 'linear-gradient(90deg, var(--ngo-primary), var(--ngo-secondary))' }}
-                >
+            {/* ===============================================================
+                SECTION 13: OUR TEAM — 10 MEMBERS HORIZONTAL CAROUSEL
+                =============================================================== */}
+            <section id="ngo-team" className="rounded-3xl border border-emerald-100 bg-white p-6 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-black text-[#102B55]">Our Team</h2>
+                  <p className="text-xs font-medium text-slate-600">Dedicated leadership and executive members driving GROW INDIA’s mission.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Scroll team left"
+                    onClick={() => scrollTeam(-1)}
+                    className="grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white text-[#102B55] shadow-xs transition hover:border-[#087A35] hover:text-[#087A35]"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Scroll team right"
+                    onClick={() => scrollTeam(1)}
+                    className="grid h-9 w-9 place-items-center rounded-full border border-slate-200 bg-white text-[#102B55] shadow-xs transition hover:border-[#087A35] hover:text-[#087A35]"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                ref={teamRailRef}
+                className="mt-6 flex gap-5 overflow-x-auto pb-3 pt-1"
+              >
+                {displayTeam.map((member) => (
+                  <div key={member.id} className="flex w-32 shrink-0 flex-col items-center text-center">
+                    <div className="rounded-full border-[3px] border-[#FF8A00] p-0.5 ring-2 ring-[#087A35] ring-offset-1">
+                      {member.photoUrl ? (
+                        <img
+                          src={member.photoUrl}
+                          alt={member.fullName}
+                          loading="lazy"
+                          className="h-24 w-24 rounded-full object-cover"
+                        />
+                      ) : (
+                        <div className="grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#EAF6EE] to-[#FFF4E5] text-xl font-black text-[#102B55]">
+                          {initials(member.fullName)}
+                        </div>
+                      )}
+                    </div>
+                    <p className="mt-3 text-sm font-black text-[#102B55]">{member.fullName}</p>
+                    <span className="mt-1 inline-block rounded-full border border-[#FF8A00]/40 bg-[#FFF5E8] px-3 py-0.5 text-[11px] font-extrabold text-[#C2410C]">
+                      {member.designation}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            {/* ===============================================================
+                PRESERVED INSTITUTIONAL SECTIONS: OUR MISSION & OUR MAJOR PROJECTS
+                =============================================================== */}
+            <section id="ngo-mission" className="grid grid-cols-1 items-center gap-6 rounded-3xl border border-emerald-100 bg-white p-6 shadow-xs lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <img src={missionImageSrc} alt={`${name} mission`} loading="lazy" className="aspect-[16/10] w-full rounded-2xl object-cover shadow-sm" />
+              </div>
+              <div className="space-y-3 lg:col-span-7">
+                <h2 className="flex items-center gap-2 text-2xl font-black text-[#102B55]">
+                  <Target className="h-6 w-6 text-[#087A35]" /> Our Mission
+                </h2>
+                <p className="text-sm leading-7 text-slate-600">{missionText}</p>
+                {projects.length > 0 && (
+                  <div className="pt-2">
+                    <h3 className="text-base font-black text-[#087A35]">Our Major Projects</h3>
+                    <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                      {projects.slice(0, 4).map((proj) => (
+                        <div key={proj.id} className="rounded-xl border border-emerald-100 bg-[#F5F9F6] p-3">
+                          <p className="text-xs font-black text-[#102B55]">{proj.title}</p>
+                          <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{proj.description}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* ===============================================================
+                PRESERVED ELTNOY TWO FORM-LINK TABLES & WEBSITE COUNTER
+                =============================================================== */}
+            <section id="ngo-forms" className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-xs">
+                <div className="flex items-center justify-between bg-[#087A35] px-5 py-3.5 text-white">
                   <h2 className="flex items-center gap-2 text-sm font-extrabold">
-                    <FileText className="h-4 w-4 text-emerald-300" /> {table1Title}
+                    <FileText className="h-4 w-4 text-amber-300" /> {table1Title}
                   </h2>
                   <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">{table1Rows.length}</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#E4E1EF] bg-[#F7F8FC] text-[11px] uppercase tracking-wider text-slate-500">
+                    <thead className="border-b border-emerald-100 bg-[#F5F9F6] text-[11px] uppercase tracking-wider text-slate-500">
                       <tr>
                         <th className="px-4 py-2.5 font-bold">Form / Scholarship Name</th>
                         <th className="px-4 py-2.5 font-bold">Last Date</th>
@@ -1138,9 +1603,9 @@ export const NgoSiteTemplate: React.FC<{
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {table1Rows.length > 0 ? table1Rows.map((row) => (
-                        <tr key={row.id} className="hover:bg-[#F7F8FC]">
+                        <tr key={row.id} className="hover:bg-[#F5F9F6]">
                           <td className="px-4 py-3">
-                            <p className="font-bold text-[#201A3B]">{row.name}</p>
+                            <p className="font-bold text-[#102B55]">{row.name}</p>
                             <p className="text-[11px] text-slate-500">{row.category}</p>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-600">{row.deadline}</td>
@@ -1149,13 +1614,12 @@ export const NgoSiteTemplate: React.FC<{
                               <button
                                 type="button"
                                 onClick={() => setDirectApplyTarget(row.directTarget!)}
-                                style={{ backgroundColor: 'var(--ngo-primary)' }}
-                                className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white hover:brightness-110"
+                                className="inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06622A]"
                               >
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </button>
                             ) : (
-                              <a href={row.url} {...applyTargetProps} style={{ backgroundColor: 'var(--ngo-primary)' }} className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white hover:brightness-110">
+                              <a href={row.url} {...applyTargetProps} className="inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06622A]">
                                 {row.actionLabel} <ExternalLink className="h-3 w-3" />
                               </a>
                             )}
@@ -1168,8 +1632,7 @@ export const NgoSiteTemplate: React.FC<{
                             <button
                               type="button"
                               onClick={() => setDirectApplyTarget({ kind: 'otr', title: `${name} — Student One Time Registration (OTR)` })}
-                              style={{ backgroundColor: 'var(--ngo-primary)' }}
-                              className="mt-3 inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:brightness-110"
+                              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#FF8A00] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#EA7600]"
                             >
                               <UserPlus className="h-3.5 w-3.5" /> Start OTR Registration
                             </button>
@@ -1181,19 +1644,16 @@ export const NgoSiteTemplate: React.FC<{
                 </div>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white shadow-xs">
-                <div
-                  className="flex items-center justify-between px-5 py-3.5 text-white"
-                  style={{ backgroundColor: 'var(--ngo-accent)' }}
-                >
+              <div className="overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-xs">
+                <div className="flex items-center justify-between bg-[#102B55] px-5 py-3.5 text-white">
                   <h2 className="flex items-center gap-2 text-sm font-extrabold">
-                    <GraduationCap className="h-4 w-4 text-white" /> {table2Title}
+                    <GraduationCap className="h-4 w-4 text-emerald-300" /> {table2Title}
                   </h2>
                   <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold">{table2Rows.length}</span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#E4E1EF] bg-[#F7F8FC] text-[11px] uppercase tracking-wider text-slate-500">
+                    <thead className="border-b border-emerald-100 bg-[#F5F9F6] text-[11px] uppercase tracking-wider text-slate-500">
                       <tr>
                         <th className="px-4 py-2.5 font-bold">Portal / Service Link</th>
                         <th className="px-4 py-2.5 font-bold">Category</th>
@@ -1202,21 +1662,20 @@ export const NgoSiteTemplate: React.FC<{
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {table2Rows.map((row) => (
-                        <tr key={row.id} className="hover:bg-[#F7F8FC]">
-                          <td className="px-4 py-3 font-bold text-[#201A3B]">{row.name}</td>
+                        <tr key={row.id} className="hover:bg-[#F5F9F6]">
+                          <td className="px-4 py-3 font-bold text-[#102B55]">{row.name}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-slate-600">{row.category}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
                             {row.directTarget ? (
                               <button
                                 type="button"
                                 onClick={() => setDirectApplyTarget(row.directTarget!)}
-                                style={{ backgroundColor: 'var(--ngo-accent)' }}
-                                className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white hover:brightness-110"
+                                className="inline-flex items-center gap-1 rounded-full bg-[#FF8A00] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#EA7600]"
                               >
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </button>
                             ) : (
-                              <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} style={{ backgroundColor: 'var(--ngo-accent)' }} className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white hover:brightness-110">
+                              <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} className="inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06622A]">
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </a>
                             )}
@@ -1229,101 +1688,42 @@ export const NgoSiteTemplate: React.FC<{
               </div>
             </section>
 
-            {/* 9. Leadership & Committee Members */}
-            {(staffMembers.length > 0 || data.institute?.head || preview) && (
-              <section id="ngo-staff" className="scroll-mt-24 rounded-3xl border border-[#E4E1EF] bg-white p-6 shadow-xs sm:p-8">
-                <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-                  <div className="lg:col-span-5">
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.2em]" style={{ color: 'var(--ngo-accent)' }}>Leadership</p>
-                    <h2 className="mt-1 text-2xl font-black text-[#201A3B]">
-                      {data.institute?.head?.name || 'Leadership & Governance Team'}
-                    </h2>
-                    {data.institute?.head?.designation && (
-                      <p className="text-xs font-bold" style={{ color: 'var(--ngo-primary)' }}>{data.institute.head.designation}</p>
-                    )}
-                    <blockquote className="mt-4 rounded-2xl border border-[#E4E1EF] bg-[#F7F8FC] p-4 text-sm italic leading-6 text-slate-700">
-                      <Quote className="mb-1.5 h-5 w-5" style={{ color: 'var(--ngo-primary)' }} />
-                      “Transparent governance and accessible education create generational impact for every family we serve.”
-                    </blockquote>
-                  </div>
-
-                  <div className="lg:col-span-7">
-                    <p className="mb-3 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                      Our Staff &amp; Committee Members
-                    </p>
-                    {staffMembers.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {staffMembers.slice(0, 6).map((member) => (
-                          <div key={member.id} className="flex items-center gap-3 rounded-2xl border border-[#E4E1EF] bg-[#F7F8FC] p-3">
-                            {member.imageId ? (
-                              <img src={mediaUrl(member.imageId)} alt={member.name} loading="lazy" className="h-12 w-12 rounded-full border-2 border-white object-cover shadow-xs" />
-                            ) : (
-                              <span
-                                className="grid h-12 w-12 shrink-0 place-items-center rounded-full text-sm font-extrabold text-white"
-                                style={{ backgroundColor: 'var(--ngo-primary)' }}
-                              >
-                                {initials(member.name)}
-                              </span>
-                            )}
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-extrabold text-[#201A3B]">{member.name}</p>
-                              {member.role && <p className="truncate text-xs font-medium text-slate-500">{member.role}</p>}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="rounded-2xl border border-dashed border-[#E4E1EF] bg-[#F7F8FC] p-4 text-xs text-slate-500">
-                        Add staff &amp; committee members in Website Management → Staff &amp; Members.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* 10. Live Website Counter Strip */}
-            <section className="overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white shadow-xs">
+            {/* Live Website Counter Strip */}
+            <section className="overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-xs">
               <div className="flex flex-col items-stretch sm:flex-row">
-                <div
-                  className="flex shrink-0 items-center gap-2.5 px-5 py-4 text-white sm:w-52"
-                  style={{ background: 'linear-gradient(135deg, var(--ngo-primary), var(--ngo-secondary))' }}
-                >
-                  <BarChart3 className="h-5 w-5 text-emerald-300" />
+                <div className="flex shrink-0 items-center gap-2.5 bg-[#004B35] px-5 py-4 text-white sm:w-52">
+                  <BarChart3 className="h-5 w-5 text-amber-300" />
                   <span className="text-base font-extrabold">Website Counter</span>
                 </div>
                 <div className="grid flex-1 grid-cols-2 divide-x divide-slate-100 sm:grid-cols-4">
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
-                    <FileText className="h-5 w-5" style={{ color: 'var(--ngo-primary)' }} />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Active Forms</p><p className="text-lg font-black text-[#201A3B]">{table1Rows.length}</p></div>
+                    <FileText className="h-5 w-5 text-[#087A35]" />
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Active Forms</p><p className="text-lg font-black text-[#102B55]">{table1Rows.length}</p></div>
                   </div>
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
-                    <Users className="h-5 w-5" style={{ color: 'var(--ngo-accent)' }} />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Verified Volunteers</p><p className="text-lg font-black text-[#201A3B]">{verifiedStats?.verifiedVolunteers ?? 0}</p></div>
+                    <Users className="h-5 w-5 text-[#FF8A00]" />
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Verified Volunteers</p><p className="text-lg font-black text-[#102B55]">{verifiedStats?.verifiedVolunteers ?? 0}</p></div>
                   </div>
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
-                    <BookOpen className="h-5 w-5" style={{ color: 'var(--ngo-secondary)' }} />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Projects</p><p className="text-lg font-black text-[#201A3B]">{projects.length}</p></div>
+                    <BookOpen className="h-5 w-5 text-[#0284C7]" />
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Projects</p><p className="text-lg font-black text-[#102B55]">{projects.length}</p></div>
                   </div>
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
-                    <Eye className="h-5 w-5" style={{ color: 'var(--ngo-accent)' }} />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Published Notices</p><p className="text-lg font-black text-[#201A3B]">{verifiedStats?.publishedNotices ?? data.notices.length}</p></div>
+                    <Eye className="h-5 w-5 text-[#087A35]" />
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Published Notices</p><p className="text-lg font-black text-[#102B55]">{verifiedStats?.publishedNotices ?? data.notices.length}</p></div>
                   </div>
                 </div>
               </div>
             </section>
 
-            {/* 11. Photo Gallery Mosaic */}
+            {/* Photo Gallery Mosaic (when uploaded) */}
             {data.media.gallery.length > 0 && (
-              <section id="ngo-gallery" className="scroll-mt-24 space-y-4">
+              <section id="ngo-gallery" className="space-y-4">
                 <div className="flex items-end justify-between gap-2">
-                  <div>
-                    <p className="text-[11px] font-extrabold uppercase tracking-[0.2em]" style={{ color: 'var(--ngo-accent)' }}>Field Impact</p>
-                    <h2 className="mt-1 flex items-center gap-2 text-2xl font-black text-[#201A3B]">
-                      <ImageIcon className="h-5 w-5" style={{ color: 'var(--ngo-primary)' }} /> Photo Gallery
-                    </h2>
-                  </div>
-                  <button type="button" onClick={() => navigatePage('gallery')} style={{ color: 'var(--ngo-primary)' }} className="text-xs font-extrabold hover:underline">
+                  <h2 className="flex items-center gap-2 text-2xl font-black text-[#102B55]">
+                    <ImageIcon className="h-5 w-5 text-[#087A35]" /> Photo Gallery
+                  </h2>
+                  <button type="button" onClick={() => navigatePage('gallery')} className="text-xs font-extrabold text-[#087A35] hover:underline">
                     View All ({data.media.gallery.length}) →
                   </button>
                 </div>
@@ -1333,7 +1733,7 @@ export const NgoSiteTemplate: React.FC<{
                       <button
                         type="button"
                         onClick={() => setLightboxIndex(idx)}
-                        className="group block w-full overflow-hidden rounded-2xl border border-[#E4E1EF] bg-white shadow-2xs"
+                        className="group block w-full overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-2xs"
                       >
                         <img
                           src={mediaUrl(id)}
@@ -1347,154 +1747,265 @@ export const NgoSiteTemplate: React.FC<{
                 </ul>
               </section>
             )}
+          </div>
 
-            {/* 12. Join the Movement CTA Band */}
-            <section
-              className="relative overflow-hidden rounded-3xl px-6 py-10 text-center text-white shadow-lg sm:px-12"
-              style={{ background: 'linear-gradient(120deg, var(--ngo-primary), var(--ngo-secondary), var(--ngo-accent))' }}
-            >
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-emerald-200">
-                Join The Movement
-              </p>
-              <h2 className="mt-2 text-2xl font-black sm:text-4xl">
-                Your Contribution. Their Brighter Tomorrow.
-              </h2>
-              <p className="mx-auto mt-2.5 max-w-2xl text-sm text-white/90">
-                Every contribution strengthens free education, scholarships, and transparent grassroots impact at {name}.
-              </p>
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          {/* =================================================================
+              SECTION 14: DONATION CTA BANNER
+              ================================================================= */}
+          <section className="relative overflow-hidden border-y border-emerald-100 bg-gradient-to-r from-[#EAF6EE] via-white to-[#FFF7ED]">
+            <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-6 px-4 py-8 lg:grid-cols-12">
+              <div className="flex justify-center lg:col-span-3">
+                <img
+                  src={heroImageSrc}
+                  alt="Smiling Indian schoolchildren"
+                  loading="lazy"
+                  className="h-36 w-52 rounded-2xl border-2 border-white object-cover shadow-md"
+                />
+              </div>
+
+              <div className="text-center lg:col-span-4 lg:text-left">
+                <h2 className="text-2xl font-black text-[#102B55] sm:text-3xl">
+                  Support a Child&apos;s Education Today!
+                </h2>
+                <p className="mt-1.5 text-sm font-medium text-slate-600">
+                  Your small contribution can create a big change in someone&apos;s life.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 lg:col-span-5 lg:justify-end">
                 <button
                   type="button"
-                  onClick={() => navigatePage('donate')}
-                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-xs font-extrabold uppercase tracking-wider shadow-md transition hover:bg-slate-100"
-                  style={{ color: 'var(--ngo-primary)' }}
+                  onClick={() => navigatePage('donate', '1000')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110"
                 >
-                  <Heart className="h-4 w-4" style={{ color: 'var(--ngo-accent)' }} /> Donate Now
+                  <Heart className="h-4 w-4" /> Donate Now
                 </button>
-                <a
-                  href={volunteerPortalHref}
-                  className="inline-flex items-center gap-2 rounded-full border border-white/35 bg-white/10 px-6 py-3 text-xs font-extrabold uppercase tracking-wider text-white backdrop-blur-xs transition hover:bg-white/20"
-                >
-                  <HeartHandshake className="h-4 w-4" /> Volunteer With Us
-                </a>
-                {whatsappRaw && (
-                  <a
-                    href={`https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ backgroundColor: 'var(--ngo-accent)' }}
-                    className="inline-flex items-center gap-2 rounded-full px-5 py-3 text-xs font-extrabold uppercase tracking-wider text-white shadow-sm transition hover:brightness-110"
+                <div className="flex items-center divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-extrabold text-[#102B55] shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('donate', '2500')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 hover:text-[#087A35]"
                   >
-                    <MessageCircle className="h-4 w-4" /> WhatsApp
-                  </a>
-                )}
+                    <GraduationCap className="h-4 w-4 text-[#087A35]" /> Sponsor a Student
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('contact')}
+                    className="px-3 py-1 hover:text-[#FF8A00]"
+                  >
+                    Partner With Us
+                  </button>
+                </div>
               </div>
-            </section>
-          </>
-        )}
-      </div>
+            </div>
+          </section>
+        </main>
+      )}
 
-      {/* 13. Dark Indigo Institutional Footer */}
-      <footer id="ngo-contact" className="mt-10 scroll-mt-20 bg-[#150D2E] text-slate-300">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="lg:col-span-2">
-            <div className="flex items-start gap-3">
-              {data.media.logo ? (
-                <img src={mediaUrl(data.media.logo)} alt={`${name} logo`} className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1" />
-              ) : (
-                <span
-                  className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-base font-black text-white"
-                  style={{ backgroundColor: 'var(--ngo-accent)' }}
-                >
-                  {initials(name)}
-                </span>
-              )}
+      {/* =====================================================================
+          SECTIONS 15 & 16: COMPLETE DARK FOREST-GREEN FOOTER (#004B35) + WHATSAPP BUTTON
+          ===================================================================== */}
+      <footer id="ngo-contact" className="bg-[#004B35] text-white/90">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-10 sm:grid-cols-2 lg:grid-cols-12">
+          {/* Col 1: Brand & Mission Tagline */}
+          <div className="space-y-4 lg:col-span-4">
+            <div className="flex items-center gap-3">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10 text-[#FF8A00]">
+                <Leaf className="h-7 w-7" />
+              </span>
               <div>
-                <p className="text-lg font-extrabold text-white">{name}</p>
-                <p className="mt-0.5 text-xs font-semibold text-emerald-300">{tagline}</p>
+                <p className="text-xl font-black tracking-tight text-white">{name}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                  EDUCATION AND SOCIAL WELFARE FOUNDATION
+                </p>
               </div>
             </div>
-            <p className="mt-4 max-w-sm text-xs leading-6 text-slate-300/90">
-              {aboutText ? (aboutText.length > 180 ? `${aboutText.slice(0, 177).trim()}…` : aboutText) : missionText}
-            </p>
-            <div className="mt-4 space-y-1.5 text-xs text-slate-300">
-              <p className="flex items-start gap-2">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                <span>{address || 'Address updated via organization profile.'}</span>
+            <div className="border-l-2 border-emerald-400/50 pl-3">
+              <p className="text-sm font-bold leading-snug text-white">
+                Building an Educated, Skilled and Compassionate India
               </p>
-              {contactPhone && (
-                <p className="flex items-center gap-2">
-                  <Phone className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="hover:text-white">{contactPhone}</a>
-                </p>
-              )}
-              {contactEmail && (
-                <p className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 shrink-0 text-emerald-400" />
-                  <a href={`mailto:${contactEmail}`} className="break-all hover:text-white">{contactEmail}</a>
-                </p>
-              )}
+              <div className="mt-2 h-1.5 w-36 rounded-full bg-gradient-to-r from-[#FF8A00] via-white to-[#21B34B]" />
             </div>
           </div>
 
-          <div className="text-xs">
+          {/* Col 2: Quick Links */}
+          <div className="text-xs lg:col-span-2">
             <h3 className="text-sm font-extrabold text-white">Quick Links</h3>
-            <ul className="mt-3 space-y-2 text-slate-300">
-              <li><button type="button" onClick={() => navigatePage('about')} className="hover:text-emerald-300">▸ About Us</button></li>
-              <li><button type="button" onClick={() => navigatePage('projects')} className="hover:text-emerald-300">▸ Our Campaigns</button></li>
-              <li><button type="button" onClick={() => navigatePage('free-education')} className="hover:text-emerald-300">▸ Free Education</button></li>
-              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-emerald-300">▸ Scholarship</button></li>
-              <li><button type="button" onClick={() => navigatePage('become-member')} className="hover:text-emerald-300">▸ Become a Member</button></li>
-              <li><button type="button" onClick={() => navigatePage('gallery')} className="hover:text-emerald-300">▸ Photo Gallery</button></li>
+            <ul className="mt-3 space-y-2 text-emerald-100/90">
+              <li><button type="button" onClick={() => navigatePage('home')} className="hover:text-[#FF8A00]">› Home</button></li>
+              <li><button type="button" onClick={() => navigatePage('about')} className="hover:text-[#FF8A00]">› About Us</button></li>
+              <li><button type="button" onClick={() => navigatePage('projects')} className="hover:text-[#FF8A00]">› Programs</button></li>
+              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› Scholarships</button></li>
+              <li><button type="button" onClick={() => navigatePage('privacy')} className="hover:text-[#FF8A00]">› Privacy Policy</button></li>
             </ul>
           </div>
 
-          <div className="text-xs">
-            <h3 className="text-sm font-extrabold text-white">Portals &amp; Governance</h3>
-            <ul className="mt-3 space-y-2 text-slate-300">
-              <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-emerald-300">▸ Student Login</a></li>
-              <li><a href={volunteerPortalHref} className="hover:text-emerald-300">▸ Volunteer Portal</a></li>
-              <li><button type="button" onClick={() => navigatePage('privacy')} className="hover:text-emerald-300">▸ Privacy Policy</button></li>
-              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-emerald-300">▸ Terms &amp; Refund Policy</button></li>
-              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-emerald-300">▸ Verify Certificate</button></li>
-              <li><button type="button" onClick={() => navigatePage('contact')} className="hover:text-emerald-300">▸ Contact Us</button></li>
+          {/* Col 3: For Beneficiaries */}
+          <div className="text-xs lg:col-span-3">
+            <h3 className="text-sm font-extrabold text-white">For Beneficiaries</h3>
+            <ul className="mt-3 space-y-2 text-emerald-100/90">
+              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› Apply for Scholarship</button></li>
+              <li><button type="button" onClick={() => navigatePage('apply-job')} className="hover:text-[#FF8A00]">› Job Opportunities</button></li>
+              <li><a href={volunteerPortalHref} className="hover:text-[#FF8A00]">› Volunteer Registration</a></li>
+              <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-[#FF8A00]">› Student Login &amp; Download Forms</a></li>
+              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#FF8A00]">› Verify Certificate</button></li>
             </ul>
           </div>
 
-          <div className="text-xs">
-            <h3 className="text-sm font-extrabold text-white">Support Our Cause</h3>
-            <p className="mt-3 leading-5 text-slate-300">
-              Contribute securely via verified UPI QR gateway to directly support our educational and welfare initiatives.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigatePage('donate')}
-              style={{ backgroundColor: 'var(--ngo-accent)' }}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-2.5 text-xs font-extrabold text-white transition hover:brightness-110"
+          {/* Col 4: Connect With Us + Section 16 WhatsApp Chat Button */}
+          <div className="space-y-3 text-xs lg:col-span-3">
+            <h3 className="text-sm font-extrabold text-white">Connect With Us</h3>
+            <ul className="space-y-2 text-emerald-100/95">
+              <li className="flex items-center gap-2">
+                <Mail className="h-4 w-4 shrink-0 text-[#FF8A00]" />
+                <a href={`mailto:${contactEmail}`} className="break-all hover:text-white">{contactEmail}</a>
+              </li>
+              <li className="flex items-center gap-2">
+                <Globe className="h-4 w-4 shrink-0 text-[#FF8A00]" />
+                <span>{websiteDisplay}</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Phone className="h-4 w-4 shrink-0 text-[#FF8A00]" />
+                <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="hover:text-white">{contactPhone}</a>
+              </li>
+            </ul>
+
+            {/* Section 16: WhatsApp Chat Button */}
+            <a
+              href={whatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex items-center gap-2.5 rounded-2xl bg-[#25D366] px-4 py-2.5 text-xs font-black text-white shadow-md transition hover:brightness-110"
             >
-              <Heart className="h-3.5 w-3.5" /> Donate Now
-            </button>
-            {data.institute?.registrationNumber && (
-              <p className="mt-3 font-mono text-[10px] text-slate-400">
-                Reg: {data.institute.registrationNumber}
-              </p>
-            )}
+              <MessageCircle className="h-5 w-5" />
+              <span className="text-left leading-tight">
+                <span className="block">Chat with Us</span>
+                <span className="block text-[10px] font-bold text-emerald-50">(Help &amp; Support)</span>
+              </span>
+            </a>
           </div>
         </div>
 
-        <div className="border-t border-white/10 px-4 py-4 text-xs text-slate-400">
+        <div className="border-t border-white/15 px-4 py-4 text-xs text-emerald-100/80">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 sm:flex-row">
             <p>© {new Date().getFullYear()} {name}. All Rights Reserved.</p>
-            <p className="text-[11px] font-semibold text-emerald-300">Education • Empowerment • Transparency</p>
             {!brandingRemoved && (
-              <div className="inline-flex items-center gap-2 font-semibold text-slate-200">
-                <Award className="h-3.5 w-3.5 text-emerald-400" />
-                <span>Powered by <strong className="text-white">{companyName}</strong></span>
+              <div className="inline-flex items-center gap-2 font-semibold text-white">
+                <Award className="h-3.5 w-3.5 text-[#FF8A00]" />
+                <span>Powered by <strong>{companyName}</strong></span>
               </div>
             )}
           </div>
         </div>
       </footer>
+
+      {/* =====================================================================
+          SECTION 17: FLOATING INTERACTIVE CHATBOT WIDGET
+          ===================================================================== */}
+      <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2">
+        {chatOpen && (
+          <div className="w-80 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-2xl sm:w-96">
+            <div className="flex items-center justify-between bg-[#087A35] px-4 py-3 text-white">
+              <div className="flex items-center gap-2">
+                <MessageCircle className="h-4 w-4 text-amber-300" />
+                <span className="text-xs font-extrabold">GROW INDIA Assistant</span>
+              </div>
+              <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chatbot" className="rounded p-1 hover:bg-white/15">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="max-h-64 space-y-2.5 overflow-y-auto bg-[#F5F9F6] p-3.5 text-xs">
+              {chatMessages.map((msg, idx) => (
+                <div key={idx} className={msg.from === 'user' ? 'flex justify-end' : 'flex justify-start'}>
+                  <div className={`max-w-[85%] rounded-2xl px-3.5 py-2 leading-5 ${
+                    msg.from === 'user' ? 'bg-[#087A35] text-white' : 'border border-emerald-100 bg-white text-[#102B55]'
+                  }`}>
+                    <p>{msg.text}</p>
+                    {msg.action && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigatePage(msg.action!.page);
+                          setChatOpen(false);
+                        }}
+                        className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#FF8A00] px-3 py-1 text-[11px] font-extrabold text-white"
+                      >
+                        {msg.action.label} <ArrowRight className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-1.5 border-t border-slate-100 bg-white px-3 py-2">
+              {['Scholarship', 'Donate', 'Volunteer', 'Jobs'].map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  onClick={() => handleChatSubmit(chip)}
+                  className="rounded-full border border-emerald-200 bg-[#F5F9F6] px-2.5 py-1 text-[10px] font-bold text-[#087A35] hover:bg-emerald-100"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => { e.preventDefault(); handleChatSubmit(); }}
+              className="flex items-center gap-2 border-t border-slate-100 bg-white p-2.5"
+            >
+              <input
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Ask about scholarships, donations…"
+                className="flex-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs outline-hidden focus:border-[#087A35]"
+              />
+              <button type="submit" className="rounded-full bg-[#087A35] px-3 py-1.5 text-xs font-extrabold text-white">Send</button>
+            </form>
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setChatOpen((v) => !v)}
+          className="group flex items-center gap-2 rounded-full border-2 border-[#087A35] bg-white py-2 pl-4 pr-2 shadow-xl transition hover:scale-105"
+        >
+          <span className="text-xs font-extrabold text-[#102B55]">Hi! How can I help you today?</span>
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-[#087A35] to-[#21B34B] text-white shadow-sm">
+            <MessageCircle className="h-5 w-5" />
+          </span>
+        </button>
+      </div>
+
+      {/* Story Modal */}
+      {storyModal && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={() => setStoryModal(null)}>
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="relative">
+              <img src={storyModal.imageUrl || '/assets/mission-students.png'} alt={storyModal.title} className="h-56 w-full object-cover" />
+              <button type="button" onClick={() => setStoryModal(null)} aria-label="Close story" className="absolute right-3 top-3 rounded-full bg-black/60 p-1.5 text-white">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="space-y-3 p-6">
+              {storyModal.studentName && (
+                <span className="inline-block rounded-full bg-[#EAF6EE] px-3 py-1 text-xs font-extrabold text-[#087A35]">{storyModal.studentName}</span>
+              )}
+              <h3 className="text-xl font-black text-[#102B55]">{storyModal.title}</h3>
+              <p className="text-sm leading-6 text-slate-600">{storyModal.summary}</p>
+              {storyModal.videoUrl && (
+                <a
+                  href={storyModal.videoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#087A35] px-5 py-2.5 text-xs font-extrabold text-white"
+                >
+                  <Play className="h-3.5 w-3.5" /> Watch Full Video
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <PublicDirectApplyModal
         target={directApplyTarget}
@@ -1512,7 +2023,7 @@ export const NgoSiteTemplate: React.FC<{
       />
 
       {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0921]/92 p-4" onClick={() => setLightboxIndex(null)}>
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4" onClick={() => setLightboxIndex(null)}>
           <button type="button" onClick={() => setLightboxIndex(null)} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white"><X className="h-5 w-5" /></button>
           {data.media.gallery.length > 1 && (
             <>

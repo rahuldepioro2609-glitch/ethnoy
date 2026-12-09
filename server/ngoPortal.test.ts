@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { MIGRATION_FILES } from './migrate.js';
-import { computeStudentProfileCompletion, createVolunteerAuthGuard, type NgoDbPool } from './ngoPortal.js';
+import crypto from 'node:crypto';
+import { computeStudentProfileCompletion, createVolunteerAuthGuard, DEFAULT_GROW_INDIA_TEAM, verifyRazorpaySignature, verifyRazorpayWebhookSignature, type NgoDbPool } from './ngoPortal.js';
 import { ROUTE_POLICY, decideRequest, evaluateOrigin, isSessionAllowedOnSurface } from './surface.js';
 import { createSurfaceGate, ORIGINAL_HOST_HEADER } from './surfaceEnforcement.js';
 import { AUDIT_CONTRACTS } from './audit.js';
@@ -329,4 +330,54 @@ test('NGO public website lookup checks institute_websites.status = active (match
   const src = await readFile(new URL('./ngoPortal.ts', import.meta.url), 'utf8');
   assert.match(src, /w\.status\s*=\s*'active'/);
   assert.doesNotMatch(src, /w\.status\s*=\s*'live'/);
+});
+
+test('GROW INDIA CMS tables, grants, Razorpay HMAC verification, default 10-member team, and 16 new routes', async () => {
+  assert.equal(DEFAULT_GROW_INDIA_TEAM.length, 10);
+  assert.equal(DEFAULT_GROW_INDIA_TEAM[0]?.fullName, 'Rahul Sharma');
+  assert.equal(DEFAULT_GROW_INDIA_TEAM[0]?.designation, 'President');
+
+  const secret = 'test_rzp_secret_123';
+  const orderId = 'order_Test123';
+  const paymentId = 'pay_Test456';
+  const validSig = crypto.createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
+  assert.equal(verifyRazorpaySignature(orderId, paymentId, validSig, secret), true);
+  assert.equal(verifyRazorpaySignature(orderId, paymentId, 'bad_sig', secret), false);
+
+  const payload = JSON.stringify({ event: 'payment.captured' });
+  const webhookSig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  assert.equal(verifyRazorpayWebhookSignature(payload, webhookSig, secret), true);
+  assert.equal(verifyRazorpayWebhookSignature(payload, '0000', secret), false);
+
+  const [migrationSql, grantsSql] = await Promise.all([
+    readFile(new URL('./ngoPortalMigration.sql', import.meta.url), 'utf8'),
+    readFile(new URL('./databaseGrantsMigration.sql', import.meta.url), 'utf8'),
+  ]);
+  for (const tbl of ['ngo_team_members', 'ngo_success_stories', 'ngo_latest_updates']) {
+    assert(migrationSql.includes(`CREATE TABLE IF NOT EXISTS ${tbl}`), `Missing table ${tbl}`);
+    assert(grantsSql.includes(`'${tbl}'`), `Missing grant entry for ${tbl}`);
+  }
+
+  const expectedRoutes = [
+    ['GET', '/api/ngo/:username/homepage-feed'],
+    ['POST', '/api/ngo/:username/donations/razorpay/order'],
+    ['POST', '/api/ngo/:username/donations/razorpay/verify'],
+    ['POST', '/api/ngo/webhooks/razorpay'],
+    ['GET', '/api/ngo/admin/donations'],
+    ['PATCH', '/api/ngo/admin/enquiries/:id'],
+    ['GET', '/api/ngo/admin/team'],
+    ['POST', '/api/ngo/admin/team'],
+    ['POST', '/api/ngo/admin/team/seed-defaults'],
+    ['PATCH', '/api/ngo/admin/team/:id'],
+    ['GET', '/api/ngo/admin/stories'],
+    ['POST', '/api/ngo/admin/stories'],
+    ['PATCH', '/api/ngo/admin/stories/:id'],
+    ['GET', '/api/ngo/admin/updates'],
+    ['POST', '/api/ngo/admin/updates'],
+    ['PATCH', '/api/ngo/admin/updates/:id'],
+  ] as const;
+  for (const [method, path] of expectedRoutes) {
+    const found = ROUTE_POLICY.find((r) => r.method === method && r.path === path);
+    assert(found, `Missing ROUTE_POLICY entry for ${method} ${path}`);
+  }
 });

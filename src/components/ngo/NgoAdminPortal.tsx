@@ -4,17 +4,24 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Award,
   Bell,
+  BookOpen,
   CheckCircle2,
   ClipboardList,
   GraduationCap,
+  Heart,
   HeartHandshake,
   Mail,
+  Megaphone,
+  Plus,
   RefreshCw,
   Send,
   ShieldCheck,
+  Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { formatInrFromPaise } from '../../utils/subscription';
 
 interface NgoOverview {
   totalStudents: number;
@@ -25,6 +32,12 @@ interface NgoOverview {
   jobApplications: number;
   contactEnquiries: number;
   pendingApprovals: number;
+  totalDonationsCount?: number;
+  verifiedDonationsCount?: number;
+  totalDonationsPaise?: number;
+  teamMembersCount?: number;
+  storiesCount?: number;
+  updatesCount?: number;
 }
 
 interface AdminApplication {
@@ -76,11 +89,72 @@ interface AdminEnquiry {
   email: string;
   subject: string;
   message: string;
-  status: string;
+  status: 'new' | 'in_progress' | 'resolved' | 'closed' | string;
+  admin_notes?: string;
   created_at: string;
 }
 
-type AdminNgoTab = 'overview' | 'applications' | 'students' | 'volunteers' | 'enquiries' | 'actions';
+interface AdminDonation {
+  id: string;
+  donation_code: string;
+  donor_name: string;
+  donor_mobile: string;
+  donor_email: string;
+  purpose: string;
+  amount_paise: number;
+  utr_number: string;
+  payment_gateway: string;
+  razorpay_order_id?: string | null;
+  razorpay_payment_id?: string | null;
+  status: string;
+  review_notes?: string;
+  verified_at?: string | null;
+  created_at: string;
+}
+
+interface AdminTeamMember {
+  id: string;
+  full_name: string;
+  designation: string;
+  photo_url: string;
+  bio: string;
+  display_order: number;
+  is_active: boolean;
+}
+
+interface AdminStory {
+  id: string;
+  title: string;
+  summary: string;
+  student_name: string;
+  image_url: string;
+  video_url: string;
+  display_order: number;
+  is_published: boolean;
+}
+
+interface AdminUpdate {
+  id: string;
+  title: string;
+  category: string;
+  summary: string;
+  badge_text: string;
+  link_url: string;
+  published_date: string;
+  is_published: boolean;
+}
+
+type AdminNgoTab =
+  | 'overview'
+  | 'applications'
+  | 'students'
+  | 'volunteers'
+  | 'donations'
+  | 'team'
+  | 'stories'
+  | 'updates'
+  | 'enquiries'
+  | 'actions';
 
 export const NgoAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminNgoTab>('overview');
@@ -93,13 +167,32 @@ export const NgoAdminPortal: React.FC = () => {
   const [students, setStudents] = useState<AdminStudent[]>([]);
   const [volunteers, setVolunteers] = useState<AdminVolunteer[]>([]);
   const [enquiries, setEnquiries] = useState<AdminEnquiry[]>([]);
+  const [donations, setDonations] = useState<AdminDonation[]>([]);
+  const [totalVerifiedDonationPaise, setTotalVerifiedDonationPaise] = useState(0);
+  const [teamMembers, setTeamMembers] = useState<AdminTeamMember[]>([]);
+  const [stories, setStories] = useState<AdminStory[]>([]);
+  const [updates, setUpdates] = useState<AdminUpdate[]>([]);
 
   const [programFilter, setProgramFilter] = useState<string>('all');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [enquiryNotes, setEnquiryNotes] = useState<Record<string, string>>({});
+  const [enquiryStatuses, setEnquiryStatuses] = useState<Record<string, string>>({});
 
   // Volunteer assignment form
   const [assignVolId, setAssignVolId] = useState('');
   const [assignForm, setAssignForm] = useState({ projectTitle: '', roleTitle: 'Field Volunteer', location: '', hoursLogged: 0, activityNotes: '' });
+
+  // Team / Stories / Updates CMS forms
+  const [teamForm, setTeamForm] = useState({ fullName: '', designation: 'Member', photoUrl: '', bio: '', displayOrder: 0 });
+  const [storyForm, setStoryForm] = useState({ title: '', studentName: '', summary: '', imageUrl: '', videoUrl: '', displayOrder: 0 });
+  const [updateForm, setUpdateForm] = useState({
+    title: '',
+    category: 'General',
+    badgeText: 'New',
+    publishedDate: new Date().toISOString().slice(0, 10),
+    summary: '',
+    linkUrl: '',
+  });
 
   // Certificate & Notification forms
   const [certForm, setCertForm] = useState({
@@ -119,18 +212,27 @@ export const NgoAdminPortal: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [ovRes, appRes, stuRes, volRes, enqRes] = await Promise.all([
+      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes] = await Promise.all([
         apiRequest<{ overview: NgoOverview }>('/api/ngo/admin/overview'),
         apiRequest<{ applications: AdminApplication[] }>('/api/ngo/admin/applications'),
         apiRequest<{ students: AdminStudent[] }>('/api/ngo/admin/students'),
         apiRequest<{ volunteers: AdminVolunteer[] }>('/api/ngo/admin/volunteers'),
         apiRequest<{ enquiries: AdminEnquiry[] }>('/api/ngo/admin/enquiries'),
+        apiRequest<{ donations: AdminDonation[]; totalVerifiedPaise: number }>('/api/ngo/admin/donations').catch(() => ({ donations: [], totalVerifiedPaise: 0 })),
+        apiRequest<{ teamMembers: AdminTeamMember[] }>('/api/ngo/admin/team').catch(() => ({ teamMembers: [] })),
+        apiRequest<{ stories: AdminStory[] }>('/api/ngo/admin/stories').catch(() => ({ stories: [] })),
+        apiRequest<{ updates: AdminUpdate[] }>('/api/ngo/admin/updates').catch(() => ({ updates: [] })),
       ]);
       setOverview(ovRes.overview);
       setApplications(appRes.applications ?? []);
       setStudents(stuRes.students ?? []);
       setVolunteers(volRes.volunteers ?? []);
       setEnquiries(enqRes.enquiries ?? []);
+      setDonations(donRes.donations ?? []);
+      setTotalVerifiedDonationPaise(donRes.totalVerifiedPaise ?? 0);
+      setTeamMembers(teamRes.teamMembers ?? []);
+      setStories(storyRes.stories ?? []);
+      setUpdates(updRes.updates ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load NGO admin portal.');
     } finally {
@@ -197,6 +299,162 @@ export const NgoAdminPortal: React.FC = () => {
     }
   };
 
+  const handleEnquirySave = async (enquiry: AdminEnquiry) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/ngo/admin/enquiries/${encodeURIComponent(enquiry.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: enquiryStatuses[enquiry.id] || enquiry.status || 'in_progress',
+          adminNotes: enquiryNotes[enquiry.id] ?? enquiry.admin_notes ?? '',
+        }),
+      });
+      setNotice('Enquiry status updated.');
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update enquiry.');
+    }
+  };
+
+  const handleAddTeamMember = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest('/api/ngo/admin/team', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: teamForm.fullName.trim(),
+          designation: teamForm.designation.trim(),
+          photoUrl: teamForm.photoUrl.trim(),
+          bio: teamForm.bio.trim(),
+          displayOrder: Number(teamForm.displayOrder) || teamMembers.length + 1,
+          isActive: true,
+        }),
+      });
+      setNotice('Team member added.');
+      setTeamForm({ fullName: '', designation: 'Member', photoUrl: '', bio: '', displayOrder: 0 });
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not add team member.');
+    }
+  };
+
+  const handleSeedDefaultTeam = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ inserted: number }>('/api/ngo/admin/team/seed-defaults', { method: 'POST' });
+      setNotice(res.inserted > 0 ? `Seeded ${res.inserted} default GROW INDIA team members.` : 'Team already has members.');
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not seed default team.');
+    }
+  };
+
+  const handlePatchTeam = async (id: string, patch: { isActive?: boolean; remove?: boolean }) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/ngo/admin/team/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      setNotice(patch.remove ? 'Team member removed.' : 'Team member updated.');
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update team member.');
+    }
+  };
+
+  const handleAddStory = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest('/api/ngo/admin/stories', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: storyForm.title.trim(),
+          studentName: storyForm.studentName.trim(),
+          summary: storyForm.summary.trim(),
+          imageUrl: storyForm.imageUrl.trim(),
+          videoUrl: storyForm.videoUrl.trim(),
+          displayOrder: Number(storyForm.displayOrder) || stories.length + 1,
+          isPublished: true,
+        }),
+      });
+      setNotice('Success story published.');
+      setStoryForm({ title: '', studentName: '', summary: '', imageUrl: '', videoUrl: '', displayOrder: 0 });
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not create success story.');
+    }
+  };
+
+  const handlePatchStory = async (id: string, patch: { isPublished?: boolean; remove?: boolean }) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/ngo/admin/stories/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      setNotice(patch.remove ? 'Success story removed.' : 'Success story updated.');
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update success story.');
+    }
+  };
+
+  const handleAddUpdate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest('/api/ngo/admin/updates', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: updateForm.title.trim(),
+          category: updateForm.category.trim() || 'General',
+          badgeText: updateForm.badgeText.trim(),
+          publishedDate: updateForm.publishedDate,
+          summary: updateForm.summary.trim(),
+          linkUrl: updateForm.linkUrl.trim(),
+          isPublished: true,
+        }),
+      });
+      setNotice('Latest update published.');
+      setUpdateForm({
+        title: '',
+        category: 'General',
+        badgeText: 'New',
+        publishedDate: new Date().toISOString().slice(0, 10),
+        summary: '',
+        linkUrl: '',
+      });
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not publish update.');
+    }
+  };
+
+  const handlePatchUpdate = async (id: string, patch: { isPublished?: boolean; remove?: boolean }) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/ngo/admin/updates/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      });
+      setNotice(patch.remove ? 'Update removed.' : 'Update status saved.');
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update announcement.');
+    }
+  };
+
   const handleIssueCertificate = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
@@ -251,15 +509,15 @@ export const NgoAdminPortal: React.FC = () => {
   return (
     <section className="space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-purple-200 bg-gradient-to-r from-[#240B52] via-[#3B1E8C] to-[#15803D] p-5 text-white shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-200 bg-gradient-to-r from-[#004B35] via-[#087A35] to-[#21B34B] p-5 text-white shadow-sm">
         <div className="flex items-center gap-3">
           <span className="grid h-12 w-12 place-items-center rounded-xl bg-white/15">
-            <HeartHandshake className="h-6 w-6 text-emerald-300" />
+            <HeartHandshake className="h-6 w-6 text-amber-300" />
           </span>
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-purple-200">Tenant-Scoped NGO Operations</p>
-            <h2 className="text-xl font-black">NGO Applications, Volunteers &amp; Enquiries</h2>
-            <p className="mt-0.5 text-xs text-purple-100">Manage only your organization&apos;s students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.</p>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-100">Tenant-Scoped NGO Operations &amp; CMS</p>
+            <h2 className="text-xl font-black">NGO Applications, Donations, Team, Stories &amp; Updates</h2>
+            <p className="mt-0.5 text-xs text-emerald-50">Manage your organization&apos;s students, volunteers, donations, team carousel, success stories, latest updates, certificates, and enquiries.</p>
           </div>
         </div>
         <button
@@ -291,6 +549,10 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
+          { id: 'donations', label: `Donations (${donations.length})`, icon: Heart },
+          { id: 'team', label: `Team (${teamMembers.length})`, icon: Users },
+          { id: 'stories', label: `Stories (${stories.length})`, icon: BookOpen },
+          { id: 'updates', label: `Updates (${updates.length})`, icon: Megaphone },
           { id: 'enquiries', label: `Enquiries (${enquiries.length})`, icon: Mail },
           { id: 'actions', label: 'Certificates & Alerts', icon: Award },
         ] as const).map((t) => {
@@ -301,7 +563,7 @@ export const NgoAdminPortal: React.FC = () => {
               type="button"
               onClick={() => setActiveTab(t.id)}
               className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-                activeTab === t.id ? 'bg-[#2E1065] text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                activeTab === t.id ? 'bg-[#087A35] text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               <Icon className="h-4 w-4" /> {t.label}
@@ -314,14 +576,18 @@ export const NgoAdminPortal: React.FC = () => {
       {activeTab === 'overview' && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: 'Registered Students', value: overview?.totalStudents ?? 0, tone: 'text-[#240B52]' },
-            { label: 'Volunteers', value: overview?.totalVolunteers ?? 0, tone: 'text-[#15803D]' },
+            { label: 'Registered Students', value: overview?.totalStudents ?? 0, tone: 'text-[#102B55]' },
+            { label: 'Volunteers', value: overview?.totalVolunteers ?? 0, tone: 'text-[#087A35]' },
             { label: 'Pending Approvals', value: overview?.pendingApprovals ?? 0, tone: 'text-amber-700' },
-            { label: 'Contact Enquiries', value: overview?.contactEnquiries ?? 0, tone: 'text-sky-700' },
+            { label: 'Verified Donations', value: formatInrFromPaise(overview?.totalDonationsPaise ?? totalVerifiedDonationPaise), tone: 'text-[#087A35]' },
+            { label: 'Total Donations', value: `${overview?.verifiedDonationsCount ?? 0} / ${overview?.totalDonationsCount ?? donations.length}`, tone: 'text-[#FF8A00]' },
             { label: 'Scholarship Applications', value: overview?.scholarshipApplications ?? 0, tone: 'text-[#5B21B6]' },
             { label: 'Free Education Apps', value: overview?.freeEducationApplications ?? 0, tone: 'text-emerald-700' },
-            { label: 'Job Applications', value: overview?.jobApplications ?? 0, tone: 'text-blue-700' },
-            { label: 'Memberships', value: overview?.totalMembers ?? 0, tone: 'text-purple-700' },
+            { label: 'Job Applications', value: overview?.jobApplications ?? 0, tone: 'text-sky-700' },
+            { label: 'Team Members', value: overview?.teamMembersCount ?? teamMembers.length, tone: 'text-[#102B55]' },
+            { label: 'Success Stories', value: overview?.storiesCount ?? stories.length, tone: 'text-emerald-700' },
+            { label: 'Latest Updates', value: overview?.updatesCount ?? updates.length, tone: 'text-amber-700' },
+            { label: 'Contact Enquiries', value: overview?.contactEnquiries ?? 0, tone: 'text-sky-700' },
           ].map((card) => (
             <div key={card.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
               <p className="text-xs font-bold text-slate-500">{card.label}</p>
@@ -369,7 +635,7 @@ export const NgoAdminPortal: React.FC = () => {
                       className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
                     />
                     <button type="button" onClick={() => void updateApplicationStatus(app.id, 'under_review')} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100">Under Review</button>
-                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#166534]">Approve</button>
+                    <button type="button" onClick={() => void updateApplicationStatus(app.id, 'approved')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]">Approve</button>
                     <button type="button" onClick={() => void updateApplicationStatus(app.id, 'rejected')} className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100">Reject</button>
                   </div>
                 </article>
@@ -405,10 +671,10 @@ export const NgoAdminPortal: React.FC = () => {
                         <p className="font-mono text-[11px] text-slate-500">{s.student_code} · {s.contact_email || '—'}</p>
                       </td>
                       <td className="p-3 text-slate-600">{s.education_level || '—'}{s.class_or_course ? ` · ${s.class_or_course}` : ''}</td>
-                      <td className="p-3 font-bold text-[#15803D]">{s.profile_completion_pct}%</td>
+                      <td className="p-3 font-bold text-[#087A35]">{s.profile_completion_pct}%</td>
                       <td className="p-3 font-bold capitalize">{s.verification_status}</td>
                       <td className="space-x-2 p-3 text-right">
-                        <button type="button" onClick={() => void updateVerification('students', s.user_id, 'verified')} className="rounded-lg bg-[#15803D] px-2.5 py-1 text-[11px] font-bold text-white">Verify</button>
+                        <button type="button" onClick={() => void updateVerification('students', s.user_id, 'verified')} className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white">Verify</button>
                         <button type="button" onClick={() => void updateVerification('students', s.user_id, 'rejected')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-[11px] font-bold text-rose-700">Reject</button>
                       </td>
                     </tr>
@@ -437,9 +703,9 @@ export const NgoAdminPortal: React.FC = () => {
                       <p className="mt-0.5 text-[11px] font-bold capitalize text-emerald-700">Status: {v.verification_status}</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => void updateVerification('volunteers', v.user_id, 'verified')} className="rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-bold text-white">Verify</button>
+                      <button type="button" onClick={() => void updateVerification('volunteers', v.user_id, 'verified')} className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white">Verify</button>
                       <button type="button" onClick={() => void updateVerification('volunteers', v.user_id, 'rejected')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold text-rose-700">Reject</button>
-                      <button type="button" onClick={() => setAssignVolId(v.user_id)} className="rounded-lg bg-[#2E1065] px-3 py-1.5 text-xs font-bold text-white">Assign Project</button>
+                      <button type="button" onClick={() => setAssignVolId(v.user_id)} className="rounded-lg bg-[#102B55] px-3 py-1.5 text-xs font-bold text-white">Assign Project</button>
                     </div>
                   </article>
                 ))}
@@ -448,8 +714,8 @@ export const NgoAdminPortal: React.FC = () => {
           </div>
 
           {assignVolId && (
-            <form onSubmit={(e) => void handleAssignVolunteer(e)} className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-5 shadow-xs">
-              <h4 className="text-sm font-extrabold text-[#240B52]">Assign Field Project to Volunteer</h4>
+            <form onSubmit={(e) => void handleAssignVolunteer(e)} className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
+              <h4 className="text-sm font-extrabold text-[#004B35]">Assign Field Project to Volunteer</h4>
               <div className="grid gap-3 sm:grid-cols-2">
                 <input required value={assignForm.projectTitle} onChange={(e) => setAssignForm((f) => ({ ...f, projectTitle: e.target.value }))} placeholder="Project Title *" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
                 <input required value={assignForm.roleTitle} onChange={(e) => setAssignForm((f) => ({ ...f, roleTitle: e.target.value }))} placeholder="Role Title *" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
@@ -458,11 +724,210 @@ export const NgoAdminPortal: React.FC = () => {
               </div>
               <textarea rows={2} value={assignForm.activityNotes} onChange={(e) => setAssignForm((f) => ({ ...f, activityNotes: e.target.value }))} placeholder="Activity notes…" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
               <div className="flex gap-2">
-                <button type="submit" className="rounded-lg bg-[#2E1065] px-4 py-2 text-xs font-bold text-white">Save Assignment</button>
+                <button type="submit" className="rounded-lg bg-[#087A35] px-4 py-2 text-xs font-bold text-white">Save Assignment</button>
                 <button type="button" onClick={() => setAssignVolId('')} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
               </div>
             </form>
           )}
+        </div>
+      )}
+
+      {/* DONATIONS */}
+      {activeTab === 'donations' && (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#102B55]">Donation Ledger (UPI QR &amp; Razorpay)</h3>
+              <p className="text-xs text-slate-500">All donor contributions for your organization, with real-time gateway verification status.</p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-right">
+              <p className="text-[10px] font-bold uppercase text-emerald-700">Verified Total</p>
+              <p className="font-mono text-lg font-black text-[#087A35]">{formatInrFromPaise(totalVerifiedDonationPaise)}</p>
+            </div>
+          </div>
+          {donations.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No donations recorded yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
+                  <tr>
+                    <th className="p-3">Reference</th>
+                    <th className="p-3">Donor</th>
+                    <th className="p-3">Cause</th>
+                    <th className="p-3">Gateway / UTR</th>
+                    <th className="p-3">Amount</th>
+                    <th className="p-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {donations.map((d) => (
+                    <tr key={d.id}>
+                      <td className="p-3 font-mono font-bold text-[#102B55]">{d.donation_code}</td>
+                      <td className="p-3">
+                        <p className="font-bold text-slate-900">{d.donor_name}</p>
+                        <p className="text-[11px] text-slate-500">{d.donor_mobile || d.donor_email || '—'}</p>
+                      </td>
+                      <td className="p-3 text-slate-700">{d.purpose}</td>
+                      <td className="p-3 font-mono text-[11px] text-slate-600">
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 uppercase">{d.payment_gateway || 'upi_qr'}</span>{' '}
+                        {d.razorpay_payment_id || d.utr_number || '—'}
+                      </td>
+                      <td className="p-3 font-mono font-black text-[#087A35]">{formatInrFromPaise(d.amount_paise)}</td>
+                      <td className="p-3">
+                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                          d.status === 'verified' ? 'bg-emerald-100 text-emerald-800' : d.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+                        }`}>
+                          {d.status.replace(/_/g, ' ')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TEAM CMS */}
+      {activeTab === 'team' && (
+        <div className="space-y-5">
+          <form onSubmit={(e) => void handleAddTeamMember(e)} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
+                <Plus className="h-4 w-4 text-[#087A35]" /> Add Team Member
+              </h3>
+              <button
+                type="button"
+                onClick={() => void handleSeedDefaultTeam()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-[#087A35] hover:bg-emerald-100"
+              >
+                <Sparkles className="h-3.5 w-3.5" /> Seed 10 Default GROW INDIA Members
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input required value={teamForm.fullName} onChange={(e) => setTeamForm((f) => ({ ...f, fullName: e.target.value }))} placeholder="Full Name *" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input required value={teamForm.designation} onChange={(e) => setTeamForm((f) => ({ ...f, designation: e.target.value }))} placeholder="Designation (e.g. President) *" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={teamForm.photoUrl} onChange={(e) => setTeamForm((f) => ({ ...f, photoUrl: e.target.value }))} placeholder="Photo URL (optional)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <button type="submit" className="rounded-lg bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#06622A]">Add Member</button>
+          </form>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {teamMembers.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-extrabold text-[#102B55]">{m.full_name}</p>
+                  <span className="mt-1 inline-block rounded-full border border-[#FF8A00]/40 bg-[#FFF5E8] px-2.5 py-0.5 text-[11px] font-bold text-[#C2410C]">{m.designation}</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handlePatchTeam(m.id, { isActive: !m.is_active })}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${m.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}
+                  >
+                    {m.is_active ? 'Active' : 'Hidden'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handlePatchTeam(m.id, { remove: true })}
+                    aria-label={`Remove ${m.full_name}`}
+                    className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SUCCESS STORIES CMS */}
+      {activeTab === 'stories' && (
+        <div className="space-y-5">
+          <form onSubmit={(e) => void handleAddStory(e)} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
+              <Plus className="h-4 w-4 text-[#087A35]" /> Publish Success Story
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input required value={storyForm.title} onChange={(e) => setStoryForm((f) => ({ ...f, title: e.target.value }))} placeholder="Story Title *" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={storyForm.studentName} onChange={(e) => setStoryForm((f) => ({ ...f, studentName: e.target.value }))} placeholder="Student / Beneficiary Name" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={storyForm.imageUrl} onChange={(e) => setStoryForm((f) => ({ ...f, imageUrl: e.target.value }))} placeholder="Thumbnail Image URL (optional)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={storyForm.videoUrl} onChange={(e) => setStoryForm((f) => ({ ...f, videoUrl: e.target.value }))} placeholder="Video URL (optional)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <textarea rows={2} value={storyForm.summary} onChange={(e) => setStoryForm((f) => ({ ...f, summary: e.target.value }))} placeholder="Short story summary…" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            <button type="submit" className="rounded-lg bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#06622A]">Publish Story</button>
+          </form>
+
+          <div className="space-y-3">
+            {stories.map((s) => (
+              <article key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <div>
+                  <h4 className="text-sm font-extrabold text-[#102B55]">{s.title}</h4>
+                  <p className="text-xs text-slate-600">{s.summary || 'No summary'}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePatchStory(s.id, { isPublished: !s.is_published })}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${s.is_published ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}
+                  >
+                    {s.is_published ? 'Published' : 'Draft'}
+                  </button>
+                  <button type="button" onClick={() => void handlePatchStory(s.id, { remove: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* LATEST UPDATES CMS */}
+      {activeTab === 'updates' && (
+        <div className="space-y-5">
+          <form onSubmit={(e) => void handleAddUpdate(e)} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
+              <Plus className="h-4 w-4 text-[#087A35]" /> Publish Latest Update
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <input required value={updateForm.title} onChange={(e) => setUpdateForm((f) => ({ ...f, title: e.target.value }))} placeholder="Announcement Title *" className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
+              <input type="date" value={updateForm.publishedDate} onChange={(e) => setUpdateForm((f) => ({ ...f, publishedDate: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={updateForm.category} onChange={(e) => setUpdateForm((f) => ({ ...f, category: e.target.value }))} placeholder="Category (e.g. Scholarship)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={updateForm.badgeText} onChange={(e) => setUpdateForm((f) => ({ ...f, badgeText: e.target.value }))} placeholder="Badge (e.g. New)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input value={updateForm.linkUrl} onChange={(e) => setUpdateForm((f) => ({ ...f, linkUrl: e.target.value }))} placeholder="Optional Link URL" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <button type="submit" className="rounded-lg bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#06622A]">Publish Update</button>
+          </form>
+
+          <div className="space-y-3">
+            {updates.map((u) => (
+              <article key={u.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+                <div>
+                  <p className="text-xs font-bold text-slate-500">{u.published_date} · {u.category}</p>
+                  <h4 className="text-sm font-extrabold text-[#102B55]">
+                    {u.title}{' '}
+                    {u.badge_text && <span className="ml-1 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">{u.badge_text}</span>}
+                  </h4>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handlePatchUpdate(u.id, { isPublished: !u.is_published })}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${u.is_published ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}
+                  >
+                    {u.is_published ? 'Published' : 'Hidden'}
+                  </button>
+                  <button type="button" onClick={() => void handlePatchUpdate(u.id, { remove: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       )}
 
@@ -484,6 +949,31 @@ export const NgoAdminPortal: React.FC = () => {
                     <span className="text-xs text-slate-500">{new Date(e.created_at).toLocaleString('en-IN')}</span>
                   </div>
                   <p className="mt-2 text-xs leading-5 text-slate-700">{e.message}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <select
+                      value={enquiryStatuses[e.id] ?? e.status ?? 'new'}
+                      onChange={(ev) => setEnquiryStatuses((prev) => ({ ...prev, [e.id]: ev.target.value }))}
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold"
+                    >
+                      <option value="new">New</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="resolved">Resolved</option>
+                      <option value="closed">Closed</option>
+                    </select>
+                    <input
+                      value={enquiryNotes[e.id] ?? e.admin_notes ?? ''}
+                      onChange={(ev) => setEnquiryNotes((prev) => ({ ...prev, [e.id]: ev.target.value }))}
+                      placeholder="Internal resolution note…"
+                      className="min-w-[180px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleEnquirySave(e)}
+                      className="rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06622A]"
+                    >
+                      Save Status
+                    </button>
+                  </div>
                 </article>
               ))}
             </div>
@@ -495,7 +985,7 @@ export const NgoAdminPortal: React.FC = () => {
       {activeTab === 'actions' && (
         <div className="grid gap-5 lg:grid-cols-2">
           <form onSubmit={(e) => void handleIssueCertificate(e)} className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E1B4B]"><Award className="h-5 w-5 text-[#15803D]" /> Issue Verifiable Certificate</h3>
+            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E1B4B]"><Award className="h-5 w-5 text-[#087A35]" /> Issue Verifiable Certificate</h3>
             <label className="block text-xs font-bold text-slate-700">
               Recipient
               <select required value={certForm.userId} onChange={(e) => setCertForm((f) => ({ ...f, userId: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
@@ -527,13 +1017,13 @@ export const NgoAdminPortal: React.FC = () => {
               Certificate Title *
               <input required minLength={3} value={certForm.title} onChange={(e) => setCertForm((f) => ({ ...f, title: e.target.value }))} placeholder="e.g. Certificate of Volunteer Appreciation 2026" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
             </label>
-            <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-[#15803D] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#166534]">
+            <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-[#087A35] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#06622A]">
               <Award className="h-4 w-4" /> Issue Certificate
             </button>
           </form>
 
           <form onSubmit={(e) => void handleSendNotification(e)} className="space-y-3.5 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E1B4B]"><Bell className="h-5 w-5 text-[#5B21B6]" /> Send Portal Notification</h3>
+            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E1B4B]"><Bell className="h-5 w-5 text-[#102B55]" /> Send Portal Notification</h3>
             <label className="block text-xs font-bold text-slate-700">
               Recipient
               <select required value={notifForm.userId} onChange={(e) => setNotifForm((f) => ({ ...f, userId: e.target.value }))} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
@@ -549,7 +1039,7 @@ export const NgoAdminPortal: React.FC = () => {
               Message *
               <textarea required minLength={2} rows={3} value={notifForm.body} onChange={(e) => setNotifForm((f) => ({ ...f, body: e.target.value }))} placeholder="Write the update to display in the recipient's dashboard…" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
             </label>
-            <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-[#2E1065] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#3B1E8C]">
+            <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-[#102B55] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#0B2042]">
               <Send className="h-4 w-4" /> Send Notification
             </button>
           </form>

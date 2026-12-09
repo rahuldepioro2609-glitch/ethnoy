@@ -287,3 +287,67 @@ CREATE INDEX IF NOT EXISTS eltnoy_platform_wallet_entries_created_idx
   ON eltnoy_platform_wallet_entries(created_at DESC);
 CREATE INDEX IF NOT EXISTS eltnoy_platform_wallet_entries_institute_idx
   ON eltnoy_platform_wallet_entries(institute_id, created_at DESC);
+
+-- 14. M. Extend ngo_donations for Razorpay payment gateway + cryptographic verification
+ALTER TABLE ngo_donations ADD COLUMN IF NOT EXISTS payment_gateway text NOT NULL DEFAULT 'upi_qr';
+ALTER TABLE ngo_donations ADD COLUMN IF NOT EXISTS razorpay_order_id text;
+ALTER TABLE ngo_donations ADD COLUMN IF NOT EXISTS razorpay_payment_id text;
+ALTER TABLE ngo_donations ADD COLUMN IF NOT EXISTS razorpay_signature text;
+CREATE UNIQUE INDEX IF NOT EXISTS ngo_donations_razorpay_order_idx
+  ON ngo_donations(razorpay_order_id) WHERE razorpay_order_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS ngo_donations_razorpay_payment_idx
+  ON ngo_donations(razorpay_payment_id) WHERE razorpay_payment_id IS NOT NULL;
+
+-- 15. N. ngo_team_members (Dynamic Leadership & Team Carousel for GROW INDIA & NGO websites)
+CREATE TABLE IF NOT EXISTS ngo_team_members (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  full_name text NOT NULL CHECK (char_length(btrim(full_name)) BETWEEN 2 AND 120),
+  designation text NOT NULL CHECK (char_length(btrim(designation)) BETWEEN 2 AND 100),
+  photo_url text NOT NULL DEFAULT '',
+  bio text NOT NULL DEFAULT '',
+  display_order integer NOT NULL DEFAULT 0,
+  is_active boolean NOT NULL DEFAULT true,
+  removed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_team_members_institute_idx
+  ON ngo_team_members(institute_id, is_active, display_order ASC, created_at ASC);
+
+-- 16. O. ngo_success_stories (Dynamic Success Stories CMS for NGO homepage & stories section)
+CREATE TABLE IF NOT EXISTS ngo_success_stories (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 200),
+  summary text NOT NULL DEFAULT '',
+  student_name text NOT NULL DEFAULT '',
+  image_url text NOT NULL DEFAULT '',
+  video_url text NOT NULL DEFAULT '',
+  display_order integer NOT NULL DEFAULT 0,
+  is_published boolean NOT NULL DEFAULT true,
+  published_at timestamptz NOT NULL DEFAULT now(),
+  removed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_success_stories_institute_idx
+  ON ngo_success_stories(institute_id, is_published, display_order ASC, published_at DESC);
+
+-- 17. P. ngo_latest_updates (Dynamic Latest Updates / Notices / Job Vacancies / Scholarship Announcements)
+CREATE TABLE IF NOT EXISTS ngo_latest_updates (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 240),
+  category text NOT NULL DEFAULT 'announcement' CHECK (category IN ('announcement', 'scholarship', 'job', 'event')),
+  summary text NOT NULL DEFAULT '',
+  badge_text text NOT NULL DEFAULT '',
+  link_url text NOT NULL DEFAULT '',
+  published_date date NOT NULL DEFAULT CURRENT_DATE,
+  is_published boolean NOT NULL DEFAULT true,
+  removed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_latest_updates_institute_idx
+  ON ngo_latest_updates(institute_id, is_published, published_date DESC, created_at DESC);

@@ -159,3 +159,30 @@ test('NgoStudentPortal honors initialTab and initialProgramType props from post-
   assert.match(html, /Free Education Programme \(Free\)/);
   assert.match(html, /value="free_education" selected=""/);
 });
+
+test('NgoSiteTemplate renders all 17 GROW INDIA homepage sections including Team, Focus Areas, India Map, Donation Banner, Footer, WhatsApp, and Chatbot', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(NgoSiteTemplate, {
+      data: sampleSiteData,
+      mediaUrl: (id: string) => `/media/${id}`,
+      candidatePortal: '/login/candidate',
+    }),
+  );
+  assert.match(html, /A Registered Non-Profit Organization/);
+  assert.match(html, /Creating Opportunities/);
+  assert.match(html, /Our Impact/);
+  assert.match(html, /Apply for Scholarship Test/);
+  assert.match(html, /Recruitment &amp; Job Opportunities/);
+  assert.match(html, /Become a Volunteer/);
+  assert.match(html, /Our Focus Areas/);
+  assert.match(html, /Success Stories/);
+  assert.match(html, /Our Presence Across India/);
+  assert.match(html, /Latest Updates/);
+  assert.match(html, /Our Team/);
+  assert.match(html, /Rahul Sharma/);
+  assert.match(html, /Ritu Sinha/);
+  assert.match(html, /Support a Child&#x27;s Education Today!/);
+  assert.match(html, /Building an Educated, Skilled and Compassionate India/);
+  assert.match(html, /Chat with Us/);
+  assert.match(html, /Hi! How can I help you today\?/);
+});

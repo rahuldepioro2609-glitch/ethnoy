@@ -202,3 +202,20 @@ Milestone 2 keeps existing document rows' `submission_cycle_id` null and install
 `INSTITUTION_DOCUMENT_REVIEW_DECISION_CODES` must remain blank until the client confirms decision vocabulary and rules. Officials can then record append-only remarks without assigning an outcome. The foundation does not define approval/rejection statuses, required-document gating, per-category replacement eligibility, or malware scanning.
 
 The self-hosted deployment must mount the configured storage directory as a persistent private volume accessible only to the non-root application process. Do not mount it into Nginx or the static client. Database backups alone do not back up document bytes; configure encrypted client-controlled backups for both the database and document volume and verify restores together.
+
+## GROW INDIA NGO Portal & CMS
+
+The NGO template (`ET-002` / `siteTemplate === 'ngo'`) implements the full GROW INDIA Education and Social Welfare Foundation portal, including the 17-section responsive homepage, inner pages, Razorpay + UPI QR donation checkout, and tenant-scoped Admin CMS.
+
+### Environment Variables (Optional Razorpay Online Donations)
+- `RAZORPAY_KEY_ID` — Razorpay Key ID (required to enable instant Razorpay Checkout; if omitted, the Razorpay order endpoint returns HTTP `503` and the UPI QR flow remains active)
+- `RAZORPAY_KEY_SECRET` — Razorpay Key Secret used for server-side HMAC-SHA256 `timingSafeEqual` payment signature verification
+- `RAZORPAY_WEBHOOK_SECRET` — Razorpay Webhook Secret used by `POST /api/ngo/webhooks/razorpay`
+
+### Database Migrations
+Run `npm run db:migrate` to apply `server/ngoPortalMigration.sql` and `server/databaseGrantsMigration.sql`, which add Razorpay columns to `ngo_donations` and create soft-deletable CMS tables (`ngo_team_members`, `ngo_success_stories`, `ngo_latest_updates`) with least-privilege role grants.
+
+### Key NGO API Endpoints
+- Public Homepage Feed: `GET /api/ngo/:username/homepage-feed` (returns active team members, published success stories, latest updates, and Razorpay availability)
+- Razorpay Donations: `POST /api/ngo/:username/donations/razorpay/order`, `POST /api/ngo/:username/donations/razorpay/verify`, `POST /api/ngo/webhooks/razorpay`
+- Admin CMS & Operations (Institute role): `GET /api/ngo/admin/donations`, `PATCH /api/ngo/admin/enquiries/:id`, `GET/POST/PATCH /api/ngo/admin/team` (+ `POST /api/ngo/admin/team/seed-defaults`), `GET/POST/PATCH /api/ngo/admin/stories`, `GET/POST/PATCH /api/ngo/admin/updates`

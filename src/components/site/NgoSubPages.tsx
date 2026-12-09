@@ -11,6 +11,7 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
+  CreditCard,
   ExternalLink,
   FileText,
   Globe,
@@ -65,6 +66,33 @@ export interface NgoPaymentGatewayConfig {
   upiPayeeName: string;
 }
 
+export interface NgoRazorpayConfig {
+  enabled: boolean;
+  keyId: string | null;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+  }
+}
+
+let razorpayScriptPromise: Promise<boolean> | null = null;
+function loadRazorpayCheckoutScript(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  if (razorpayScriptPromise) return razorpayScriptPromise;
+  razorpayScriptPromise = new Promise<boolean>((resolve) => {
+    const script = document.createElement('script');
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+  return razorpayScriptPromise;
+}
+
 export interface NgoVerifiedStats {
   approvedScholarships: number;
   approvedFreeEducation: number;
@@ -99,6 +127,7 @@ export interface NgoSubPageProps {
   impactMetrics: Array<{ value: string; label: string }>;
   verifiedStats: NgoVerifiedStats | null;
   paymentGateway?: NgoPaymentGatewayConfig;
+  razorpayConfig?: NgoRazorpayConfig;
   initialDonateAmount?: string;
   onNavigatePage: (page: NgoPageId) => void;
   onOpenLightbox: (index: number) => void;
@@ -220,6 +249,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   impactMetrics,
   verifiedStats,
   paymentGateway,
+  razorpayConfig,
   initialDonateAmount = '',
   onNavigatePage,
   onOpenLightbox,
@@ -246,6 +276,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
   }, [initialDonateAmount]);
   const [donateBusy, setDonateBusy] = useState(false);
+  const [razorpayBusy, setRazorpayBusy] = useState(false);
   const [donateError, setDonateError] = useState<string | null>(null);
   const [donateReceipt, setDonateReceipt] = useState<{
     referenceNumber: string;
@@ -254,6 +285,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     purpose: string;
     amountPaise: number;
     instituteName: string;
+    verified?: boolean;
   } | null>(null);
 
   const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
@@ -285,6 +317,118 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       return;
     }
     setDonateStep(2);
+  };
+
+  const handleRazorpayDonate = async () => {
+    setDonateError(null);
+    if (!siteSlug) {
+      setDonateError('Online Razorpay donations are enabled on the live published website.');
+      return;
+    }
+    if (!razorpayConfig?.enabled) {
+      setDonateError('Razorpay gateway is not configured on this server yet. Please use UPI QR donation.');
+      return;
+    }
+    if (donationAmountPaise < 1000) {
+      setDonateError('Please select or enter a donation amount between ₹10 and ₹5,00,000.');
+      return;
+    }
+    if (donateForm.donorName.trim().length < 2) {
+      setDonateError('Please enter your full name to proceed to payment.');
+      return;
+    }
+    setRazorpayBusy(true);
+    try {
+      const loaded = await loadRazorpayCheckoutScript();
+      if (!loaded || !window.Razorpay) {
+        throw new Error('Could not load Razorpay Checkout SDK. Please check your network or use UPI QR.');
+      }
+      const orderRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/razorpay/order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          donorName: donateForm.donorName.trim(),
+          mobile: donateForm.mobile.trim(),
+          email: donateForm.email.trim(),
+          amountInr: parsedAmountInr,
+          purpose: donateForm.purpose,
+        }),
+      });
+      const orderBody = (await orderRes.json()) as {
+        orderId?: string;
+        keyId?: string;
+        amountPaise?: number;
+        currency?: string;
+        donationCode?: string;
+        instituteName?: string;
+        error?: string;
+      };
+      if (!orderRes.ok || !orderBody.orderId || !orderBody.keyId) {
+        throw new Error(orderBody.error || 'Could not initialize Razorpay donation order.');
+      }
+      const rzp = new window.Razorpay({
+        key: orderBody.keyId,
+        amount: orderBody.amountPaise,
+        currency: orderBody.currency || 'INR',
+        name: orderBody.instituteName || name,
+        description: `Donation — ${donateForm.purpose}`,
+        order_id: orderBody.orderId,
+        prefill: {
+          name: donateForm.donorName.trim(),
+          email: donateForm.email.trim() || undefined,
+          contact: donateForm.mobile.trim() || undefined,
+        },
+        theme: { color: '#087A35' },
+        handler: async (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+          try {
+            const verifyRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/razorpay/verify`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            const verifyBody = (await verifyRes.json()) as {
+              verified?: boolean;
+              donation?: {
+                referenceNumber: string;
+                paymentId: string;
+                donorName: string;
+                purpose: string;
+                amountPaise: number;
+                instituteName: string;
+              };
+              error?: string;
+            };
+            if (!verifyRes.ok || !verifyBody.verified || !verifyBody.donation) {
+              throw new Error(verifyBody.error || 'Razorpay signature verification failed.');
+            }
+            setDonateReceipt({
+              referenceNumber: verifyBody.donation.referenceNumber,
+              utrNumber: verifyBody.donation.paymentId,
+              donorName: verifyBody.donation.donorName,
+              purpose: verifyBody.donation.purpose,
+              amountPaise: verifyBody.donation.amountPaise,
+              instituteName: verifyBody.donation.instituteName,
+              verified: true,
+            });
+          } catch (caught) {
+            setDonateError(caught instanceof Error ? caught.message : 'Payment verification failed.');
+          } finally {
+            setRazorpayBusy(false);
+          }
+        },
+        modal: {
+          ondismiss: () => setRazorpayBusy(false),
+        },
+      });
+      rzp.open();
+    } catch (caught) {
+      setDonateError(caught instanceof Error ? caught.message : 'Could not start Razorpay checkout.');
+      setRazorpayBusy(false);
+    }
   };
 
   const handleDonateSubmit = async (event: React.FormEvent) => {
@@ -980,9 +1124,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   <CheckCircle2 className="h-8 w-8" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-black text-[#14532D]">Donation Submitted for Verification!</h2>
+                  <h2 className="text-xl font-black text-[#14532D]">
+                    {donateReceipt.verified ? 'Donation Payment Verified!' : 'Donation Submitted for Verification!'}
+                  </h2>
                   <p className="mt-1 text-xs text-slate-600">
-                    Your UPI UTR has been recorded. Once verified by ELTNOY Super Admin, the exact amount will be credited to <strong>{donateReceipt.instituteName || name}</strong>&apos;s wallet.
+                    {donateReceipt.verified
+                      ? <>Thank you! Your Razorpay donation payment has been cryptographically verified for <strong>{donateReceipt.instituteName || name}</strong>.</>
+                      : <>Your UPI UTR has been recorded. Once verified by ELTNOY Super Admin, the exact amount will be credited to <strong>{donateReceipt.instituteName || name}</strong>&apos;s wallet.</>}
                   </p>
                 </div>
                 <dl className="mx-auto max-w-md divide-y divide-slate-100 rounded-xl border border-[#E4E1EF] bg-[#F7F8FC] p-4 text-left text-xs">
@@ -1151,15 +1299,29 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   </p>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={donationAmountPaise < 1000 || donateForm.donorName.trim().length < 2}
-                  style={{ background: 'linear-gradient(90deg, var(--ngo-primary, #351078), var(--ngo-secondary, #5126A5), var(--ngo-accent, #15945B))' }}
-                  className="flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-50"
-                >
-                  <span>{payableLabel ? `Proceed to Pay ${payableLabel}` : 'Enter Amount & Name to Proceed'}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
+                <div className="space-y-2.5">
+                  <button
+                    type="submit"
+                    disabled={donationAmountPaise < 1000 || donateForm.donorName.trim().length < 2}
+                    style={{ background: 'linear-gradient(90deg, var(--ngo-primary, #351078), var(--ngo-secondary, #5126A5), var(--ngo-accent, #15945B))' }}
+                    className="flex w-full items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-50"
+                  >
+                    <span>{payableLabel ? `Proceed to Pay ${payableLabel}` : 'Enter Amount & Name to Proceed'}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+
+                  {razorpayConfig?.enabled && (
+                    <button
+                      type="button"
+                      disabled={razorpayBusy || donationAmountPaise < 1000 || donateForm.donorName.trim().length < 2}
+                      onClick={() => void handleRazorpayDonate()}
+                      className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FF8A00] px-6 py-3 text-sm font-black text-white shadow-md transition hover:bg-[#EA7600] disabled:opacity-50"
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      <span>{razorpayBusy ? 'Opening Razorpay Checkout…' : payableLabel ? `Pay ${payableLabel} Instantly via Razorpay` : 'Pay Online via Razorpay (UPI / Cards / NetBanking)'}</span>
+                    </button>
+                  )}
+                </div>
               </form>
             ) : (
               <form onSubmit={(e) => void handleDonateSubmit(e)} className="space-y-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6 shadow-xs">

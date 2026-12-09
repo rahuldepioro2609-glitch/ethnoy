@@ -1,7 +1,7 @@
 // ELTNOY NGO Portal — Phase 1 Backend APIs (Public, Student, Volunteer, Institute Admin).
 // Reuses existing `users`, `auth_sessions`, `institute_websites`, `website_content`,
 // `institute_website_notices`, `audit_events`, and private file storage (`institutionDocuments.ts`).
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -52,6 +52,46 @@ import {
 } from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
 import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail } from './registrationPdf.js';
+
+export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
+  { fullName: 'Rahul Sharma', designation: 'President', displayOrder: 1 },
+  { fullName: 'Priya Verma', designation: 'Vice President', displayOrder: 2 },
+  { fullName: 'Amit Gupta', designation: 'Secretary', displayOrder: 3 },
+  { fullName: 'Neha Singh', designation: 'Joint Secretary', displayOrder: 4 },
+  { fullName: 'Vikas Kumar', designation: 'Treasurer', displayOrder: 5 },
+  { fullName: 'Pooja Yadav', designation: 'Member', displayOrder: 6 },
+  { fullName: 'Sandeep Roy', designation: 'Member', displayOrder: 7 },
+  { fullName: 'Kavita Mehta', designation: 'Member', displayOrder: 8 },
+  { fullName: 'Arjun Patel', designation: 'Member', displayOrder: 9 },
+  { fullName: 'Ritu Sinha', designation: 'Member', displayOrder: 10 },
+];
+
+export function verifyRazorpaySignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  secret: string,
+): boolean {
+  if (!orderId || !paymentId || !signature || !secret) return false;
+  const expected = createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(signature.trim(), 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return timingSafeEqual(expectedBuf, actualBuf);
+}
+
+export function verifyRazorpayWebhookSignature(
+  rawBody: string,
+  signature: string,
+  webhookSecret: string,
+): boolean {
+  if (!rawBody || !signature || !webhookSecret) return false;
+  const expected = createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  const actualBuf = Buffer.from(signature.trim(), 'utf8');
+  if (expectedBuf.length !== actualBuf.length) return false;
+  return timingSafeEqual(expectedBuf, actualBuf);
+}
 
 export interface NgoDbClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
@@ -653,6 +693,91 @@ const adminNotificationSchema = z.object({
   title: z.string().trim().min(2).max(160),
   body: z.string().trim().min(2).max(2000),
   category: z.string().trim().min(2).max(40).default('general'),
+}).strict();
+
+const razorpayOrderSchema = z.object({
+  donorName: z.string().trim().min(2, 'Donor full name is required.').max(160),
+  mobile: z.string().trim().regex(/^$|^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.').optional().default(''),
+  email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address.').max(254)]).optional().default(''),
+  amountInr: z.coerce.number().finite().min(10, 'Minimum donation amount is ₹10.').max(500000, 'Maximum single donation is ₹5,00,000.'),
+  purpose: z.string().trim().min(2).max(120).optional().default('General Donation'),
+}).strict();
+
+const razorpayVerifySchema = z.object({
+  orderId: z.string().trim().min(6).max(120),
+  paymentId: z.string().trim().min(6).max(120),
+  signature: z.string().trim().min(32).max(200),
+}).strict();
+
+const adminEnquiryUpdateSchema = z.object({
+  status: z.enum(['new', 'in_progress', 'resolved', 'closed']),
+  adminNotes: z.string().trim().max(2000).optional().default(''),
+}).strict();
+
+const safeUrlSchema = z.union([
+  z.literal(''),
+  z.string().trim().max(500).refine((v) => /^(https?:\/\/|\/)/i.test(v), 'URL must start with https://, http://, or /'),
+]);
+
+const adminTeamMemberCreateSchema = z.object({
+  fullName: z.string().trim().min(2, 'Full name is required.').max(120),
+  designation: z.string().trim().min(2, 'Designation is required.').max(80),
+  photoUrl: safeUrlSchema.optional().default(''),
+  bio: z.string().trim().max(600).optional().default(''),
+  displayOrder: z.coerce.number().int().min(0).max(999).optional().default(0),
+  isActive: z.boolean().optional().default(true),
+}).strict();
+
+const adminTeamMemberUpdateSchema = z.object({
+  fullName: z.string().trim().min(2).max(120).optional(),
+  designation: z.string().trim().min(2).max(80).optional(),
+  photoUrl: safeUrlSchema.optional(),
+  bio: z.string().trim().max(600).optional(),
+  displayOrder: z.coerce.number().int().min(0).max(999).optional(),
+  isActive: z.boolean().optional(),
+  removed: z.boolean().optional(),
+}).strict();
+
+const adminStoryCreateSchema = z.object({
+  title: z.string().trim().min(3, 'Story title is required.').max(180),
+  summary: z.string().trim().max(1200).optional().default(''),
+  studentName: z.string().trim().max(120).optional().default(''),
+  imageUrl: safeUrlSchema.optional().default(''),
+  videoUrl: safeUrlSchema.optional().default(''),
+  displayOrder: z.coerce.number().int().min(0).max(999).optional().default(0),
+  isPublished: z.boolean().optional().default(true),
+}).strict();
+
+const adminStoryUpdateSchema = z.object({
+  title: z.string().trim().min(3).max(180).optional(),
+  summary: z.string().trim().max(1200).optional(),
+  studentName: z.string().trim().max(120).optional(),
+  imageUrl: safeUrlSchema.optional(),
+  videoUrl: safeUrlSchema.optional(),
+  displayOrder: z.coerce.number().int().min(0).max(999).optional(),
+  isPublished: z.boolean().optional(),
+  removed: z.boolean().optional(),
+}).strict();
+
+const adminUpdateCreateSchema = z.object({
+  title: z.string().trim().min(3, 'Update title is required.').max(200),
+  category: z.enum(['announcement', 'scholarship', 'recruitment', 'event', 'news']).optional().default('announcement'),
+  summary: z.string().trim().max(1200).optional().default(''),
+  badgeText: z.string().trim().max(24).optional().default('New'),
+  linkUrl: safeUrlSchema.optional().default(''),
+  publishedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD date format.').optional(),
+  isPublished: z.boolean().optional().default(true),
+}).strict();
+
+const adminUpdatePatchSchema = z.object({
+  title: z.string().trim().min(3).max(200).optional(),
+  category: z.enum(['announcement', 'scholarship', 'recruitment', 'event', 'news']).optional(),
+  summary: z.string().trim().max(1200).optional(),
+  badgeText: z.string().trim().max(24).optional(),
+  linkUrl: safeUrlSchema.optional(),
+  publishedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  isPublished: z.boolean().optional(),
+  removed: z.boolean().optional(),
 }).strict();
 
 const DOC_TYPES = ['photo', 'signature', 'id_proof', 'marksheet', 'bonafide', 'resume', 'other'] as const;
@@ -2506,7 +2631,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
 
   router.get('/ngo/admin/overview', ...adminGuard, asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
-    const [students, volunteers, memberships, apps, enquiries] = await Promise.all([
+    const [students, volunteers, memberships, apps, enquiries, donations, team, stories, updates] = await Promise.all([
       database.query('SELECT COUNT(*)::int AS total FROM student_profiles WHERE institute_id = $1', [instituteId]),
       database.query('SELECT COUNT(*)::int AS total FROM volunteer_profiles WHERE institute_id = $1', [instituteId]),
       database.query('SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1', [instituteId]),
@@ -2520,6 +2645,25 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT status, COUNT(*)::int AS total
          FROM ngo_contact_enquiries WHERE institute_id = $1
          GROUP BY status`,
+        [instituteId],
+      ),
+      database.query(
+        `SELECT COUNT(*) FILTER (WHERE status = 'verified')::int AS verified_count,
+                COALESCE(SUM(amount_paise) FILTER (WHERE status = 'verified'), 0)::bigint AS verified_paise,
+                COUNT(*)::int AS total_count
+         FROM ngo_donations WHERE institute_id = $1`,
+        [instituteId],
+      ),
+      database.query(
+        'SELECT COUNT(*)::int AS total FROM ngo_team_members WHERE institute_id = $1 AND removed_at IS NULL',
+        [instituteId],
+      ),
+      database.query(
+        'SELECT COUNT(*)::int AS total FROM ngo_success_stories WHERE institute_id = $1 AND removed_at IS NULL',
+        [instituteId],
+      ),
+      database.query(
+        'SELECT COUNT(*)::int AS total FROM ngo_latest_updates WHERE institute_id = $1 AND removed_at IS NULL',
         [instituteId],
       ),
     ]);
@@ -2545,6 +2689,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         jobApplications,
         contactEnquiries,
         pendingApprovals,
+        totalDonationsCount: Number(donations.rows[0]?.total_count ?? 0),
+        verifiedDonationsCount: Number(donations.rows[0]?.verified_count ?? 0),
+        totalDonationsPaise: Number(donations.rows[0]?.verified_paise ?? 0),
+        teamMembersCount: Number(team.rows[0]?.total ?? 0),
+        storiesCount: Number(stories.rows[0]?.total ?? 0),
+        updatesCount: Number(updates.rows[0]?.total ?? 0),
       },
     });
   }));
@@ -2880,6 +3030,550 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     } finally {
       client.release();
     }
+  }));
+
+  // =========================================================================
+  // 5. GROW INDIA DYNAMIC HOMEPAGE FEED, RAZORPAY DONATIONS & CMS ADMIN APIs
+  // =========================================================================
+
+  router.get('/ngo/:username/homepage-feed', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const [teamRes, storiesRes, updatesRes] = await Promise.all([
+      database.query(
+        `SELECT id, full_name, designation, photo_url, bio, display_order
+         FROM ngo_team_members
+         WHERE institute_id = $1 AND is_active = true AND removed_at IS NULL
+         ORDER BY display_order ASC, created_at ASC
+         LIMIT 50`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT id, title, summary, student_name, image_url, video_url, display_order, published_at
+         FROM ngo_success_stories
+         WHERE institute_id = $1 AND is_published = true AND removed_at IS NULL
+         ORDER BY display_order ASC, published_at DESC
+         LIMIT 20`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT id, title, category, summary, badge_text, link_url, published_date
+         FROM ngo_latest_updates
+         WHERE institute_id = $1 AND is_published = true AND removed_at IS NULL
+         ORDER BY published_date DESC, created_at DESC
+         LIMIT 20`,
+        [institute.instituteId],
+      ),
+    ]);
+    const razorpayKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const razorpayEnabled = Boolean(razorpayKeyId && (process.env.RAZORPAY_KEY_SECRET || '').trim());
+    response.set('Cache-Control', 'public, max-age=30').json({
+      instituteName: institute.instituteName,
+      slug: institute.slug,
+      teamMembers: teamRes.rows.map((r) => ({
+        id: String(r.id),
+        fullName: String(r.full_name),
+        designation: String(r.designation),
+        photoUrl: String(r.photo_url || ''),
+        bio: String(r.bio || ''),
+        displayOrder: Number(r.display_order ?? 0),
+      })),
+      successStories: storiesRes.rows.map((r) => ({
+        id: String(r.id),
+        title: String(r.title),
+        summary: String(r.summary || ''),
+        studentName: String(r.student_name || ''),
+        imageUrl: String(r.image_url || ''),
+        videoUrl: String(r.video_url || ''),
+        displayOrder: Number(r.display_order ?? 0),
+        publishedAt: r.published_at,
+      })),
+      latestUpdates: updatesRes.rows.map((r) => ({
+        id: String(r.id),
+        title: String(r.title),
+        category: String(r.category || 'announcement'),
+        summary: String(r.summary || ''),
+        badgeText: String(r.badge_text || ''),
+        linkUrl: String(r.link_url || ''),
+        publishedDate: r.published_date ? String(r.published_date).slice(0, 10) : '',
+      })),
+      razorpay: {
+        enabled: razorpayEnabled,
+        keyId: razorpayEnabled ? razorpayKeyId : null,
+      },
+    });
+  }));
+
+  router.post('/ngo/:username/donations/razorpay/order', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    if (!keyId || !keySecret) {
+      response.status(503).json({
+        error: 'Razorpay online checkout is not configured on this server. Please use the Verified UPI QR donation option.',
+      });
+      return;
+    }
+    const parsed = razorpayOrderSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid donation details.' });
+      return;
+    }
+    const { donorName, mobile, email, amountInr, purpose } = parsed.data;
+    const amountPaise = Math.round(amountInr * 100);
+    const donationCode = generateUniqueCode('DON');
+    const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
+    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        'Authorization': authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: amountPaise,
+        currency: 'INR',
+        receipt: donationCode,
+        notes: {
+          institute_id: institute.instituteId,
+          institute_slug: institute.slug,
+          purpose,
+          donor_name: donorName,
+        },
+      }),
+    });
+    if (!rzpRes.ok) {
+      response.status(502).json({ error: 'Could not create Razorpay payment order. Please try again or use UPI QR.' });
+      return;
+    }
+    const order = (await rzpRes.json()) as { id?: string; amount?: number; currency?: string };
+    if (!order.id) {
+      response.status(502).json({ error: 'Invalid response from Razorpay order API.' });
+      return;
+    }
+    const id = randomUUID();
+    await database.query(
+      `INSERT INTO ngo_donations
+       (id, donation_code, institute_id, donor_name, donor_mobile, donor_email, purpose, amount_paise,
+        utr_number, status, payment_gateway, razorpay_order_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification', 'razorpay', $10)`,
+      [
+        id, donationCode, institute.instituteId, donorName, mobile, email.toLowerCase(),
+        purpose, amountPaise, `RZP-${order.id}`, order.id,
+      ],
+    );
+    response.status(201).json({
+      keyId,
+      orderId: order.id,
+      amountPaise,
+      currency: order.currency || 'INR',
+      donationCode,
+      instituteName: institute.instituteName,
+    });
+  }));
+
+  router.post('/ngo/:username/donations/razorpay/verify', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+    if (!keySecret) {
+      response.status(503).json({ error: 'Razorpay verification is not configured on this server.' });
+      return;
+    }
+    const parsed = razorpayVerifySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid payment verification payload.' });
+      return;
+    }
+    const { orderId, paymentId, signature } = parsed.data;
+    if (!verifyRazorpaySignature(orderId, paymentId, signature, keySecret)) {
+      response.status(400).json({ error: 'Payment signature verification failed. No donation was marked as paid.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `UPDATE ngo_donations
+       SET status = 'verified',
+           razorpay_payment_id = $3,
+           razorpay_signature = $4,
+           verified_at = now(),
+           review_notes = 'Verified cryptographically via Razorpay HMAC-SHA256',
+           updated_at = now()
+       WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
+       RETURNING id, donation_code, donor_name, purpose, amount_paise, status, razorpay_payment_id, verified_at`,
+      [institute.instituteId, orderId, paymentId, signature],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Matching Razorpay donation order was not found.' });
+      return;
+    }
+    response.json({
+      verified: true,
+      donation: {
+        id: String(rows[0].id),
+        referenceNumber: String(rows[0].donation_code),
+        donorName: String(rows[0].donor_name),
+        purpose: String(rows[0].purpose),
+        amountPaise: Number(rows[0].amount_paise),
+        status: String(rows[0].status),
+        razorpayPaymentId: String(rows[0].razorpay_payment_id),
+        verifiedAt: rows[0].verified_at,
+        instituteName: institute.instituteName,
+      },
+      message: 'Donation payment verified successfully! Thank you for supporting our mission.',
+    });
+  }));
+
+  router.post('/ngo/webhooks/razorpay', asyncRoute(async (request, response) => {
+    const webhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+    if (!webhookSecret) {
+      response.status(503).json({ error: 'Razorpay webhook secret is not configured.' });
+      return;
+    }
+    const sig = String(request.headers['x-razorpay-signature'] || '');
+    const rawBody = typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? {});
+    if (!verifyRazorpayWebhookSignature(rawBody, sig, webhookSecret)) {
+      response.status(400).json({ error: 'Invalid Razorpay webhook signature.' });
+      return;
+    }
+    const event = (request.body && typeof request.body === 'object' ? request.body : {}) as Record<string, unknown>;
+    if (event.event === 'payment.captured') {
+      const payload = (event.payload as Record<string, unknown> | undefined) ?? {};
+      const paymentWrap = (payload.payment as Record<string, unknown> | undefined) ?? {};
+      const entity = (paymentWrap.entity as Record<string, unknown> | undefined) ?? {};
+      const orderId = typeof entity.order_id === 'string' ? entity.order_id : '';
+      const paymentId = typeof entity.id === 'string' ? entity.id : '';
+      if (orderId && paymentId) {
+        await database.query(
+          `UPDATE ngo_donations
+           SET status = 'verified',
+               razorpay_payment_id = COALESCE(razorpay_payment_id, $2),
+               verified_at = COALESCE(verified_at, now()),
+               review_notes = 'Captured via verified Razorpay webhook',
+               updated_at = now()
+           WHERE razorpay_order_id = $1 AND payment_gateway = 'razorpay'`,
+          [orderId, paymentId],
+        );
+      }
+    }
+    response.json({ received: true });
+  }));
+
+  router.get('/ngo/admin/donations', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, donation_code, donor_name, donor_mobile, donor_email, purpose, amount_paise,
+              utr_number, payment_gateway, razorpay_order_id, razorpay_payment_id,
+              status, review_notes, verified_at, created_at
+       FROM ngo_donations
+       WHERE institute_id = $1
+       ORDER BY created_at DESC
+       LIMIT 200`,
+      [instituteId],
+    );
+    const totalVerifiedPaise = rows
+      .filter((r) => r.status === 'verified')
+      .reduce((sum, r) => sum + Number(r.amount_paise || 0), 0);
+    response.set('Cache-Control', 'no-store').json({ donations: rows, totalVerifiedPaise });
+  }));
+
+  router.patch('/ngo/admin/enquiries/:id', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const enquiryId = String(request.params.id || '');
+    if (!UUID_RE.test(enquiryId)) {
+      response.status(404).json({ error: 'Enquiry not found.' });
+      return;
+    }
+    const parsed = adminEnquiryUpdateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid enquiry update.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `UPDATE ngo_contact_enquiries
+       SET status = $3, admin_notes = $4, updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING id, full_name, subject, status, admin_notes, updated_at`,
+      [enquiryId, instituteId, parsed.data.status, parsed.data.adminNotes],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Enquiry not found.' });
+      return;
+    }
+    response.json({ enquiry: rows[0] });
+  }));
+
+  // --- Admin Team Members CRUD (soft-delete via removed_at) ---
+  router.get('/ngo/admin/team', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, full_name, designation, photo_url, bio, display_order, is_active, created_at, updated_at
+       FROM ngo_team_members
+       WHERE institute_id = $1 AND removed_at IS NULL
+       ORDER BY display_order ASC, created_at ASC
+       LIMIT 100`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({ teamMembers: rows });
+  }));
+
+  router.post('/ngo/admin/team', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = adminTeamMemberCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid team member details.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const { rows } = await database.query(
+      `INSERT INTO ngo_team_members
+       (id, institute_id, full_name, designation, photo_url, bio, display_order, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, full_name, designation, photo_url, bio, display_order, is_active, created_at, updated_at`,
+      [id, instituteId, d.fullName, d.designation, d.photoUrl, d.bio, d.displayOrder, d.isActive],
+    );
+    response.status(201).json({ teamMember: rows[0] });
+  }));
+
+  router.post('/ngo/admin/team/seed-defaults', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const existing = await database.query(
+      'SELECT full_name FROM ngo_team_members WHERE institute_id = $1 AND removed_at IS NULL',
+      [instituteId],
+    );
+    const existingNames = new Set(existing.rows.map((r) => String(r.full_name).toLowerCase()));
+    let inserted = 0;
+    for (const member of DEFAULT_GROW_INDIA_TEAM) {
+      if (existingNames.has(member.fullName.toLowerCase())) continue;
+      await database.query(
+        `INSERT INTO ngo_team_members
+         (id, institute_id, full_name, designation, photo_url, bio, display_order, is_active)
+         VALUES ($1, $2, $3, $4, '', '', $5, true)`,
+        [randomUUID(), instituteId, member.fullName, member.designation, member.displayOrder],
+      );
+      inserted += 1;
+    }
+    const { rows } = await database.query(
+      `SELECT id, full_name, designation, photo_url, bio, display_order, is_active, created_at, updated_at
+       FROM ngo_team_members
+       WHERE institute_id = $1 AND removed_at IS NULL
+       ORDER BY display_order ASC, created_at ASC`,
+      [instituteId],
+    );
+    response.status(201).json({ inserted, teamMembers: rows });
+  }));
+
+  router.patch('/ngo/admin/team/:id', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const memberId = String(request.params.id || '');
+    if (!UUID_RE.test(memberId)) {
+      response.status(404).json({ error: 'Team member not found.' });
+      return;
+    }
+    const parsed = adminTeamMemberUpdateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid team member update.' });
+      return;
+    }
+    const existingRes = await database.query(
+      'SELECT * FROM ngo_team_members WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL',
+      [memberId, instituteId],
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      response.status(404).json({ error: 'Team member not found.' });
+      return;
+    }
+    const d = parsed.data;
+    const { rows } = await database.query(
+      `UPDATE ngo_team_members
+       SET full_name = $3, designation = $4, photo_url = $5, bio = $6,
+           display_order = $7, is_active = $8,
+           removed_at = CASE WHEN $9 THEN now() ELSE removed_at END,
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING id, full_name, designation, photo_url, bio, display_order, is_active, removed_at, updated_at`,
+      [
+        memberId,
+        instituteId,
+        d.fullName ?? existing.full_name,
+        d.designation ?? existing.designation,
+        d.photoUrl ?? existing.photo_url,
+        d.bio ?? existing.bio,
+        d.displayOrder ?? existing.display_order,
+        d.isActive ?? existing.is_active,
+        Boolean(d.removed),
+      ],
+    );
+    response.json({ teamMember: rows[0] });
+  }));
+
+  // --- Admin Success Stories CRUD ---
+  router.get('/ngo/admin/stories', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, title, summary, student_name, image_url, video_url, display_order, is_published, published_at, created_at, updated_at
+       FROM ngo_success_stories
+       WHERE institute_id = $1 AND removed_at IS NULL
+       ORDER BY display_order ASC, published_at DESC
+       LIMIT 100`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({ stories: rows });
+  }));
+
+  router.post('/ngo/admin/stories', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = adminStoryCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid story details.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const { rows } = await database.query(
+      `INSERT INTO ngo_success_stories
+       (id, institute_id, title, summary, student_name, image_url, video_url, display_order, is_published)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, title, summary, student_name, image_url, video_url, display_order, is_published, published_at, created_at`,
+      [id, instituteId, d.title, d.summary, d.studentName, d.imageUrl, d.videoUrl, d.displayOrder, d.isPublished],
+    );
+    response.status(201).json({ story: rows[0] });
+  }));
+
+  router.patch('/ngo/admin/stories/:id', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const storyId = String(request.params.id || '');
+    if (!UUID_RE.test(storyId)) {
+      response.status(404).json({ error: 'Success story not found.' });
+      return;
+    }
+    const parsed = adminStoryUpdateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid story update.' });
+      return;
+    }
+    const existingRes = await database.query(
+      'SELECT * FROM ngo_success_stories WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL',
+      [storyId, instituteId],
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      response.status(404).json({ error: 'Success story not found.' });
+      return;
+    }
+    const d = parsed.data;
+    const { rows } = await database.query(
+      `UPDATE ngo_success_stories
+       SET title = $3, summary = $4, student_name = $5, image_url = $6, video_url = $7,
+           display_order = $8, is_published = $9,
+           removed_at = CASE WHEN $10 THEN now() ELSE removed_at END,
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING id, title, summary, student_name, image_url, video_url, display_order, is_published, removed_at, updated_at`,
+      [
+        storyId,
+        instituteId,
+        d.title ?? existing.title,
+        d.summary ?? existing.summary,
+        d.studentName ?? existing.student_name,
+        d.imageUrl ?? existing.image_url,
+        d.videoUrl ?? existing.video_url,
+        d.displayOrder ?? existing.display_order,
+        d.isPublished ?? existing.is_published,
+        Boolean(d.removed),
+      ],
+    );
+    response.json({ story: rows[0] });
+  }));
+
+  // --- Admin Latest Updates CRUD ---
+  router.get('/ngo/admin/updates', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, title, category, summary, badge_text, link_url, published_date, is_published, created_at, updated_at
+       FROM ngo_latest_updates
+       WHERE institute_id = $1 AND removed_at IS NULL
+       ORDER BY published_date DESC, created_at DESC
+       LIMIT 100`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({ updates: rows });
+  }));
+
+  router.post('/ngo/admin/updates', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = adminUpdateCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid update details.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const pubDate = d.publishedDate || new Date().toISOString().slice(0, 10);
+    const { rows } = await database.query(
+      `INSERT INTO ngo_latest_updates
+       (id, institute_id, title, category, summary, badge_text, link_url, published_date, is_published)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING id, title, category, summary, badge_text, link_url, published_date, is_published, created_at`,
+      [id, instituteId, d.title, d.category, d.summary, d.badgeText, d.linkUrl, pubDate, d.isPublished],
+    );
+    response.status(201).json({ update: rows[0] });
+  }));
+
+  router.patch('/ngo/admin/updates/:id', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const updateId = String(request.params.id || '');
+    if (!UUID_RE.test(updateId)) {
+      response.status(404).json({ error: 'Update not found.' });
+      return;
+    }
+    const parsed = adminUpdatePatchSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid update patch.' });
+      return;
+    }
+    const existingRes = await database.query(
+      'SELECT * FROM ngo_latest_updates WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL',
+      [updateId, instituteId],
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      response.status(404).json({ error: 'Update not found.' });
+      return;
+    }
+    const d = parsed.data;
+    const { rows } = await database.query(
+      `UPDATE ngo_latest_updates
+       SET title = $3, category = $4, summary = $5, badge_text = $6, link_url = $7,
+           published_date = $8, is_published = $9,
+           removed_at = CASE WHEN $10 THEN now() ELSE removed_at END,
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING id, title, category, summary, badge_text, link_url, published_date, is_published, removed_at, updated_at`,
+      [
+        updateId,
+        instituteId,
+        d.title ?? existing.title,
+        d.category ?? existing.category,
+        d.summary ?? existing.summary,
+        d.badgeText ?? existing.badge_text,
+        d.linkUrl ?? existing.link_url,
+        d.publishedDate ?? existing.published_date,
+        d.isPublished ?? existing.is_published,
+        Boolean(d.removed),
+      ],
+    );
+    response.json({ update: rows[0] });
   }));
 
   return router;
