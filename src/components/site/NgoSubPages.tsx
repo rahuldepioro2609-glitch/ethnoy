@@ -3835,23 +3835,24 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   if (page === 'emergency-relief') {
     const emergencyServices: Array<{
       title: string;
+      imageUrl: string;
       icon: React.ComponentType<{ className?: string }>;
       cardCls: string;
       iconBgCls: string;
       iconCls: string;
     }> = [
-      { title: 'Flood Relief', icon: Droplets, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/90 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#0284C7]' },
-      { title: 'Earthquake Relief', icon: Home, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/90 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-[#DC2626]' },
-      { title: 'Cyclone Relief', icon: Globe, cardCls: 'border-indigo-200 bg-gradient-to-b from-indigo-50/90 to-white', iconBgCls: 'bg-indigo-100', iconCls: 'text-[#1D4ED8]' },
-      { title: 'Fire Relief', icon: Sparkles, cardCls: 'border-orange-200 bg-gradient-to-b from-orange-50/90 to-white', iconBgCls: 'bg-orange-100', iconCls: 'text-[#EA580C]' },
-      { title: 'Landslide Relief', icon: MapPin, cardCls: 'border-cyan-200 bg-gradient-to-b from-cyan-50/90 to-white', iconBgCls: 'bg-cyan-100', iconCls: 'text-[#0369A1]' },
-      { title: 'Disaster Response', icon: ShieldCheck, cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/90 to-white', iconBgCls: 'bg-blue-100', iconCls: 'text-[#0B2545]' },
-      { title: 'Relief Camp Setup', icon: Building2, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#1D4ED8]' },
-      { title: 'Food & Water Support', icon: Utensils, cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white', iconBgCls: 'bg-amber-100', iconCls: 'text-[#EA580C]' },
-      { title: 'Medical & Health Aid', icon: Stethoscope, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/85 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-rose-600' },
-      { title: 'Clothes & Essential Kits', icon: HeartHandshake, cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white', iconBgCls: 'bg-pink-100', iconCls: 'text-pink-600' },
-      { title: 'Temporary Shelter & Rehabilitation', icon: Home, cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white', iconBgCls: 'bg-emerald-100', iconCls: 'text-[#087A35]' },
-      { title: 'Livelihood & Recovery Support', icon: Sprout, cardCls: 'border-lime-200 bg-gradient-to-b from-lime-50/85 to-white', iconBgCls: 'bg-lime-100', iconCls: 'text-[#16A34A]' },
+      { title: 'Flood Relief', imageUrl: '/assets/emergency/flood-relief.jpg', icon: Droplets, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/90 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#0284C7]' },
+      { title: 'Earthquake Relief', imageUrl: '/assets/emergency/earthquake-relief.jpg', icon: Home, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/90 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-[#DC2626]' },
+      { title: 'Cyclone Relief', imageUrl: '/assets/emergency/cyclone-relief.jpg', icon: Globe, cardCls: 'border-indigo-200 bg-gradient-to-b from-indigo-50/90 to-white', iconBgCls: 'bg-indigo-100', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Fire Relief', imageUrl: '/assets/emergency/fire-relief.jpg', icon: Sparkles, cardCls: 'border-orange-200 bg-gradient-to-b from-orange-50/90 to-white', iconBgCls: 'bg-orange-100', iconCls: 'text-[#EA580C]' },
+      { title: 'Landslide Relief', imageUrl: '/assets/emergency/landslide-relief.jpg', icon: MapPin, cardCls: 'border-cyan-200 bg-gradient-to-b from-cyan-50/90 to-white', iconBgCls: 'bg-cyan-100', iconCls: 'text-[#0369A1]' },
+      { title: 'Disaster Response', imageUrl: '/assets/emergency/disaster-response.jpg', icon: ShieldCheck, cardCls: 'border-blue-200 bg-gradient-to-b from-blue-50/90 to-white', iconBgCls: 'bg-blue-100', iconCls: 'text-[#0B2545]' },
+      { title: 'Relief Camp Setup', imageUrl: '/assets/emergency/medical-aid.jpg', icon: Building2, cardCls: 'border-sky-200 bg-gradient-to-b from-sky-50/85 to-white', iconBgCls: 'bg-sky-100', iconCls: 'text-[#1D4ED8]' },
+      { title: 'Food & Water Support', imageUrl: '/assets/emergency/food-water.jpg', icon: Utensils, cardCls: 'border-amber-200 bg-gradient-to-b from-amber-50/85 to-white', iconBgCls: 'bg-amber-100', iconCls: 'text-[#EA580C]' },
+      { title: 'Medical & Health Aid', imageUrl: '/assets/gallery-health.jpg', icon: Stethoscope, cardCls: 'border-rose-200 bg-gradient-to-b from-rose-50/85 to-white', iconBgCls: 'bg-rose-100', iconCls: 'text-rose-600' },
+      { title: 'Clothes & Essential Kits', imageUrl: '/assets/emergency/clothes-kits.jpg', icon: HeartHandshake, cardCls: 'border-pink-200 bg-gradient-to-b from-pink-50/85 to-white', iconBgCls: 'bg-pink-100', iconCls: 'text-pink-600' },
+      { title: 'Temporary Shelter & Rehabilitation', imageUrl: '/assets/emergency/temporary-shelter.jpg', icon: Home, cardCls: 'border-emerald-200 bg-gradient-to-b from-emerald-50/85 to-white', iconBgCls: 'bg-emerald-100', iconCls: 'text-[#087A35]' },
+      { title: 'Livelihood & Recovery Support', imageUrl: '/assets/emergency/livelihood-recovery.jpg', icon: Sprout, cardCls: 'border-lime-200 bg-gradient-to-b from-lime-50/85 to-white', iconBgCls: 'bg-lime-100', iconCls: 'text-[#16A34A]' },
     ];
 
     const scoutPoints = [
@@ -3988,17 +3989,21 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <div className="mt-6 grid gap-5 lg:grid-cols-12">
             {/* Left Rail (3 cols): Grow India Relief Team + Our Mission */}
             <aside className="flex flex-col justify-between gap-4 lg:col-span-3">
-              <div className="flex flex-col items-center justify-center rounded-3xl border border-orange-200 bg-gradient-to-b from-orange-50 via-white to-sky-50/70 p-5 text-center shadow-xs">
-                <div className="relative grid h-20 w-20 place-items-center rounded-full bg-gradient-to-br from-[#EA580C] via-[#DC2626] to-[#0B2545] text-white shadow-lg ring-8 ring-orange-100">
-                  <Ambulance className="h-9 w-9" />
-                  <span className="absolute -bottom-1 -right-1 grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-[#087A35] text-white shadow">
-                    <ShieldCheck className="h-4 w-4" />
-                  </span>
+              <div className="overflow-hidden rounded-3xl border border-orange-200 bg-gradient-to-b from-orange-50 via-white to-sky-50/70 shadow-xs">
+                <div className="relative h-44 w-full overflow-hidden bg-slate-100">
+                  <img
+                    src="/assets/emergency/relief-team.jpg"
+                    alt="Grow India Relief Team"
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0B2545]/85 via-[#0B2545]/35 to-transparent px-3.5 pb-3 pt-8 text-center">
+                    <span className="inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-black text-white shadow">
+                      Grow India Relief Team
+                    </span>
+                  </div>
                 </div>
-                <span className="mt-3 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-[11px] font-black text-white shadow-2xs">
-                  Grow India Relief Team
-                </span>
-                <p className="mt-1.5 text-[11px] font-semibold text-slate-600">
+                <p className="px-4 py-2.5 text-center text-[11px] font-semibold text-slate-600">
                   On-Ground Rescue, Medical &amp; Humanitarian Aid
                 </p>
               </div>
@@ -4036,21 +4041,29 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 <span className="hidden h-0.5 flex-1 rounded-full bg-gradient-to-l from-transparent to-[#087A35]/40 sm:block" />
               </div>
 
-              {/* 12 Emergency Relief Service Cards (2 rows x 6 cols) */}
-              <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+              {/* 12 Emergency Relief Service Cards (with real photos) */}
+              <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-6">
                 {emergencyServices.map((svc) => {
                   const SIcon = svc.icon;
                   return (
                     <article
                       key={svc.title}
-                      className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${svc.cardCls}`}
+                      className={`flex flex-col items-center rounded-2xl border p-2 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md ${svc.cardCls}`}
                     >
                       <span
-                        className={`grid h-10 w-10 place-items-center rounded-xl shadow-2xs ${svc.iconBgCls} ${svc.iconCls}`}
+                        className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg shadow-2xs ${svc.iconBgCls} ${svc.iconCls}`}
                       >
-                        <SIcon className="h-5 w-5" />
+                        <SIcon className="h-4 w-4" />
                       </span>
-                      <h3 className="mt-2 text-[11px] font-black leading-tight text-[#0B2545]">{svc.title}</h3>
+                      <div className="mt-1.5 h-16 w-full overflow-hidden rounded-xl border border-white/80 bg-slate-100 shadow-2xs">
+                        <img
+                          src={svc.imageUrl}
+                          alt={svc.title}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      </div>
+                      <h3 className="mt-1.5 text-[11px] font-black leading-tight text-[#0B2545]">{svc.title}</h3>
                     </article>
                   );
                 })}
@@ -4070,7 +4083,16 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   </div>
                 </div>
 
-                <ul className="mt-4 space-y-2.5">
+                <div className="mt-3 h-32 w-full overflow-hidden rounded-2xl border border-purple-200/80 bg-slate-100 shadow-xs">
+                  <img
+                    src="/assets/emergency/scout-program.jpg"
+                    alt="Scout Program - Youth for Service & Disaster Readiness"
+                    className="h-full w-full object-cover object-top"
+                    loading="lazy"
+                  />
+                </div>
+
+                <ul className="mt-3.5 space-y-2.5">
                   {scoutPoints.map((pt) => (
                     <li key={pt} className="flex items-start gap-2 text-xs font-semibold leading-5 text-slate-700">
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
