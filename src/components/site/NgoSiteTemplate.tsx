@@ -465,11 +465,8 @@ export const NgoSiteTemplate: React.FC<{
       page: 'downloads',
       subTabs: [
         { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'downloads' },
-        { label: 'Certificate', icon: Award, iconColor: 'text-[#1E3A8A]', page: 'terms' },
         { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
-        { label: 'Appointment Letter', icon: FileText, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
         { label: 'Notices', icon: Megaphone, iconColor: 'text-[#1E3A8A]', page: 'notices' },
-        { label: 'Forms', icon: FileText, iconColor: 'text-[#1E3A8A]', page: 'home', scrollToId: 'ngo-forms' },
       ],
     },
     {
