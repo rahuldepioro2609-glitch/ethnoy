@@ -202,9 +202,21 @@
   animation-play-state: paused;
 }
 
+.ngo-gallery-marquee {
+  display: flex;
+  width: max-content;
+  animation: portal-news-marquee 26s linear infinite;
+}
+
+.ngo-gallery-marquee:hover,
+.ngo-gallery-marquee:focus-within {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .portal-news-track,
-  .ngo-vertical-marquee {
+  .ngo-vertical-marquee,
+  .ngo-gallery-marquee {
     animation: none;
   }
 }

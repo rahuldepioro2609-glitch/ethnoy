@@ -1488,32 +1488,60 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // GALLERY
   // =========================================================================
   if (page === 'gallery') {
+    const galleryPhotos = [
+      { src: '/assets/gallery-books.jpg', caption: 'Free Books & Study Kit Distribution' },
+      { src: '/assets/gallery-classroom.jpg', caption: 'Free Classroom Education' },
+      { src: '/assets/gallery-plantation.jpg', caption: 'Tree Plantation & Cleanliness Drive' },
+      { src: '/assets/gallery-skills.jpg', caption: 'Computer & Skill Development Lab' },
+      { src: '/assets/gallery-women.jpg', caption: 'Women Empowerment & Tailoring Workshop' },
+      { src: '/assets/gallery-health.jpg', caption: 'Free Health & Medical Camp' },
+      ...data.media.gallery.map((id, idx) => ({ src: mediaUrl(id), caption: `${name} photo ${idx + 1}` })),
+    ];
     return (
-      <div className="space-y-5">
+      <div className="space-y-6">
         <PageHeroBanner
           icon={<ImageIcon className="h-7 w-7" />}
           title="Photo"
           highlight="Gallery"
           subtitle="Field moments, educational drives, scholarship ceremonies, and community initiatives."
         />
-        {data.media.gallery.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {data.media.gallery.map((id, idx) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => onOpenLightbox(idx)}
-                className="group overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs"
-              >
-                <img src={mediaUrl(id)} alt={`${name} gallery ${idx + 1}`} loading="lazy" className="aspect-[4/3] w-full object-cover transition group-hover:scale-105" />
-              </button>
-            ))}
+        <div className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-r from-[#F4FAF6] via-white to-[#FFF7ED] py-6 shadow-md">
+          <div className="ngo-gallery-marquee gap-6 px-3">
+            {[...galleryPhotos, ...galleryPhotos].map((item, idx) => {
+              const realIdx = idx % galleryPhotos.length;
+              return (
+                <button
+                  key={`strip-${item.src}-${idx}`}
+                  type="button"
+                  onClick={() => onOpenLightbox(realIdx)}
+                  className="group flex w-40 shrink-0 flex-col items-center gap-2.5 text-center sm:w-48"
+                >
+                  <div className="h-36 w-36 overflow-hidden rounded-full border-4 border-white shadow-lg ring-2 ring-[#087A35]/25 transition duration-300 group-hover:scale-105 group-hover:ring-[#FF8A00] sm:h-44 sm:w-44">
+                    <img src={item.src} alt={item.caption} loading="lazy" className="h-full w-full object-cover" />
+                  </div>
+                  <span className="line-clamp-2 text-xs font-extrabold leading-snug text-[#102B55] group-hover:text-[#087A35]">
+                    {item.caption}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-            Organization photos uploaded in Website Management will appear here.
-          </div>
-        )}
+        </div>
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-6">
+          {galleryPhotos.map((item, idx) => (
+            <button
+              key={`grid-${item.src}-${idx}`}
+              type="button"
+              onClick={() => onOpenLightbox(idx)}
+              className="group flex flex-col items-center gap-2 rounded-2xl border border-emerald-100 bg-white p-3 text-center shadow-2xs transition hover:-translate-y-0.5 hover:shadow-md"
+            >
+              <div className="h-28 w-28 overflow-hidden rounded-full border-2 border-[#087A35]/20 shadow-sm sm:h-32 sm:w-32">
+                <img src={item.src} alt={item.caption} loading="lazy" className="h-full w-full object-cover transition group-hover:scale-105" />
+              </div>
+              <span className="line-clamp-2 text-xs font-bold text-[#102B55]">{item.caption}</span>
+            </button>
+          ))}
+        </div>
       </div>
     );
   }

@@ -497,6 +497,16 @@ export const NgoSiteTemplate: React.FC<{
     '/assets/hero-environment.jpg',
   ];
 
+  const galleryPhotos = [
+    { src: '/assets/gallery-books.jpg', caption: 'Free Books & Study Kit Distribution' },
+    { src: '/assets/gallery-classroom.jpg', caption: 'Free Classroom Education' },
+    { src: '/assets/gallery-plantation.jpg', caption: 'Tree Plantation & Cleanliness Drive' },
+    { src: '/assets/gallery-skills.jpg', caption: 'Computer & Skill Development Lab' },
+    { src: '/assets/gallery-women.jpg', caption: 'Women Empowerment & Tailoring Workshop' },
+    { src: '/assets/gallery-health.jpg', caption: 'Free Health & Medical Camp' },
+    ...data.media.gallery.map((id, idx) => ({ src: mediaUrl(id), caption: `${name} photo ${idx + 1}` })),
+  ];
+
   useEffect(() => {
     if (heroSlides.length <= 1) return;
     const timer = window.setInterval(() => {
@@ -703,12 +713,12 @@ export const NgoSiteTemplate: React.FC<{
     if (lightboxIndex === null) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setLightboxIndex(null);
-      else if (e.key === 'ArrowRight') setLightboxIndex((i) => (i === null ? null : (i + 1) % data.media.gallery.length));
-      else if (e.key === 'ArrowLeft') setLightboxIndex((i) => (i === null ? null : (i - 1 + data.media.gallery.length) % data.media.gallery.length));
+      else if (e.key === 'ArrowRight') setLightboxIndex((i) => (i === null ? null : (i + 1) % galleryPhotos.length));
+      else if (e.key === 'ArrowLeft') setLightboxIndex((i) => (i === null ? null : (i - 1 + galleryPhotos.length) % galleryPhotos.length));
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIndex, data.media.gallery.length]);
+  }, [lightboxIndex, galleryPhotos.length]);
 
   const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '9180862180615'}`;
 
@@ -1915,37 +1925,44 @@ export const NgoSiteTemplate: React.FC<{
               </div>
             </section>
 
-            {/* Photo Gallery Mosaic (when uploaded) */}
-            {data.media.gallery.length > 0 && (
-              <section id="ngo-gallery" className="space-y-4">
-                <div className="flex items-end justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-2xl font-black text-[#102B55]">
-                    <ImageIcon className="h-5 w-5 text-[#087A35]" /> Photo Gallery
-                  </h2>
-                  <button type="button" onClick={() => navigatePage('gallery')} className="text-xs font-extrabold text-[#087A35] hover:underline">
-                    View All ({data.media.gallery.length}) →
-                  </button>
-                </div>
-                <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  {data.media.gallery.slice(0, 8).map((id, idx) => (
-                    <li key={id}>
+            {/* Circular Auto-Scrolling Photo Gallery Box */}
+            <section id="ngo-gallery" className="space-y-4">
+              <div className="flex items-end justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-2xl font-black text-[#102B55]">
+                  <ImageIcon className="h-5 w-5 text-[#087A35]" /> Photo Gallery
+                </h2>
+                <button type="button" onClick={() => navigatePage('gallery')} className="text-xs font-extrabold text-[#087A35] hover:underline">
+                  View All ({galleryPhotos.length}) →
+                </button>
+              </div>
+              <div className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-r from-[#F4FAF6] via-white to-[#FFF7ED] py-6 shadow-md">
+                <div className="ngo-gallery-marquee gap-6 px-3">
+                  {[...galleryPhotos, ...galleryPhotos].map((item, idx) => {
+                    const realIdx = idx % galleryPhotos.length;
+                    return (
                       <button
+                        key={`${item.src}-${idx}`}
                         type="button"
-                        onClick={() => setLightboxIndex(idx)}
-                        className="group block w-full overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-2xs"
+                        onClick={() => setLightboxIndex(realIdx)}
+                        className="group flex w-40 shrink-0 flex-col items-center gap-2.5 text-center sm:w-48"
                       >
-                        <img
-                          src={mediaUrl(id)}
-                          alt={`${name} gallery ${idx + 1}`}
-                          loading="lazy"
-                          className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-105"
-                        />
+                        <div className="h-36 w-36 overflow-hidden rounded-full border-4 border-white shadow-lg ring-2 ring-[#087A35]/25 transition duration-300 group-hover:scale-105 group-hover:ring-[#FF8A00] sm:h-44 sm:w-44">
+                          <img
+                            src={item.src}
+                            alt={item.caption}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <span className="line-clamp-2 text-xs font-extrabold leading-snug text-[#102B55] group-hover:text-[#087A35]">
+                          {item.caption}
+                        </span>
                       </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
           </div>
 
           {/* =================================================================
@@ -2267,16 +2284,17 @@ export const NgoSiteTemplate: React.FC<{
         onClose={() => setDirectApplyTarget(null)}
       />
 
-      {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4" onClick={() => setLightboxIndex(null)}>
+      {lightboxIndex !== null && galleryPhotos[lightboxIndex] && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={() => setLightboxIndex(null)}>
           <button type="button" onClick={() => setLightboxIndex(null)} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white"><X className="h-5 w-5" /></button>
-          {data.media.gallery.length > 1 && (
+          {galleryPhotos.length > 1 && (
             <>
-              <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + data.media.gallery.length) % data.media.gallery.length); }} aria-label="Previous" className="absolute left-4 rounded-full bg-white/15 p-2.5 text-white"><ChevronLeft className="h-6 w-6" /></button>
-              <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % data.media.gallery.length); }} aria-label="Next" className="absolute right-4 rounded-full bg-white/15 p-2.5 text-white"><ChevronRight className="h-6 w-6" /></button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + galleryPhotos.length) % galleryPhotos.length); }} aria-label="Previous" className="absolute left-4 rounded-full bg-white/15 p-2.5 text-white"><ChevronLeft className="h-6 w-6" /></button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % galleryPhotos.length); }} aria-label="Next" className="absolute right-4 rounded-full bg-white/15 p-2.5 text-white"><ChevronRight className="h-6 w-6" /></button>
             </>
           )}
-          <img src={mediaUrl(data.media.gallery[lightboxIndex])} alt={`${name} photo ${lightboxIndex + 1}`} className="max-h-[85vh] max-w-[90vw] rounded-2xl object-contain" onClick={(e) => e.stopPropagation()} />
+          <img src={galleryPhotos[lightboxIndex].src} alt={galleryPhotos[lightboxIndex].caption} className="max-h-[80vh] max-w-[90vw] rounded-2xl object-contain" onClick={(e) => e.stopPropagation()} />
+          <p className="rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold text-white">{galleryPhotos[lightboxIndex].caption}</p>
         </div>
       )}
     </div>
