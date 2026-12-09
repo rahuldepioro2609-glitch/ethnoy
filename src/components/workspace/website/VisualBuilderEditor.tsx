@@ -4,11 +4,11 @@
 // Events, News/Blog, Hospital Doctors, Contact & Newsletter) with Media Library image selection.
 import React, { useEffect, useState } from 'react';
 import {
-  CheckCircle2, Image as ImageIcon, Plus, Send, Table2, Trash2,
+  CheckCircle2, Image as ImageIcon, Palette, Plus, Send, Table2, Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
-  ORGANIZATION_TYPES, WEBSITE_TEMPLATES, defaultBuilderContent,
+  ORGANIZATION_TYPES, WEBSITE_TEMPLATES, WEBSITE_THEME_PRESETS, defaultBuilderContent, resolveWebsiteTheme,
   type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
 } from '../../../utils/websiteBuilder';
 import { Panel } from '../finance/parts';
@@ -170,6 +170,7 @@ export const VisualBuilderEditor: React.FC<{
           organizationTypeCode: orgCode,
           templateFamily,
           ...form,
+          theme: resolveWebsiteTheme(form.theme),
           hero,
           missionBullets,
           impactMetrics,
@@ -244,7 +245,7 @@ export const VisualBuilderEditor: React.FC<{
         {/* Right Section Editor */}
         <div className="space-y-4">
           {section === 'template' && (
-            <Panel title="Organization Type & Website Template" description="Select NGO (ET-002) for the dedicated Navy & Green NGO Website, Hospital (ET-003) for Healthcare, or School/College/Academy for Education.">
+            <Panel title="Organization Type, Theme Palette & Website Template" description="Select NGO (ET-002) for the ELTNOY-themed NGO Website, Hospital (ET-003) for Healthcare, or School/College/Academy for Education.">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-bold text-slate-700">Organization Type
                   <select className={inputCls} value={orgCode} onChange={(e) => setOrgCode(e.target.value as OrgTypeCode)}>
@@ -255,9 +256,37 @@ export const VisualBuilderEditor: React.FC<{
                 </label>
                 <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-xs">
                   <p className="font-bold text-brand-900">
-                    Active Template: {orgCode === 'ET-002' ? 'NGO / Foundation (Navy & Green)' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : 'Education / Institution'}
+                    Active Template: {orgCode === 'ET-002' ? 'NGO / Foundation (ELTNOY Theme)' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : 'Education / Institution'}
                   </p>
-                  <p className="mt-1 text-slate-600">Completion: <strong>{builder?.completion.percent ?? 0}%</strong>. Draft changes stay private until published.</p>
+                  <p className="mt-1 text-slate-600">Completion: <strong>{builder?.completion.percent ?? 0}%</strong>. Customize exact hex colors &amp; photos anytime in the <strong>Theme &amp; Photos</strong> tab.</p>
+                </div>
+              </div>
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
+                  <Palette className="h-3.5 w-3.5 text-brand-700" /> Quick Theme Color Palette
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {WEBSITE_THEME_PRESETS.map((preset) => {
+                    const currentTheme = resolveWebsiteTheme(form.theme);
+                    const active =
+                      currentTheme.primaryColor.toLowerCase() === preset.primaryColor.toLowerCase() &&
+                      currentTheme.accentColor.toLowerCase() === preset.accentColor.toLowerCase();
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setForm({ ...form, theme: { ...currentTheme, primaryColor: preset.primaryColor, secondaryColor: preset.secondaryColor, accentColor: preset.accentColor } })}
+                        className={`rounded-lg border-2 p-2 text-left transition ${active ? 'border-brand-600 bg-white shadow-xs' : 'border-slate-200 bg-white hover:border-slate-300'}`}
+                      >
+                        <div className="flex items-center gap-1">
+                          <span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: preset.primaryColor }} />
+                          <span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: preset.secondaryColor }} />
+                          <span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: preset.accentColor }} />
+                        </div>
+                        <p className="mt-1.5 text-[11px] font-extrabold text-slate-900">{preset.name}</p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">

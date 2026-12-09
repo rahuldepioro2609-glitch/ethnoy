@@ -403,12 +403,98 @@ export interface BuilderStaffMember {
   imageId: string;
 }
 
+export interface BuilderThemeConfig {
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  missionImageId?: string;
+}
+
+export interface WebsiteThemePreset {
+  id: string;
+  name: string;
+  description: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+}
+
+export const DEFAULT_WEBSITE_THEME: Readonly<Required<BuilderThemeConfig>> = Object.freeze({
+  primaryColor: '#351078',
+  secondaryColor: '#5126A5',
+  accentColor: '#15945B',
+  missionImageId: '',
+});
+
+export const WEBSITE_THEME_PRESETS: readonly WebsiteThemePreset[] = Object.freeze([
+  {
+    id: 'eltnoy-official',
+    name: 'ELTNOY Purple & Green',
+    description: 'Default ELTNOY institutional purple with emerald green CTAs',
+    primaryColor: '#351078',
+    secondaryColor: '#5126A5',
+    accentColor: '#15945B',
+  },
+  {
+    id: 'royal-emerald',
+    name: 'Royal Navy & Emerald',
+    description: 'Executive navy blue paired with vibrant emerald green',
+    primaryColor: '#1E3A8A',
+    secondaryColor: '#2563EB',
+    accentColor: '#059669',
+  },
+  {
+    id: 'forest-gold',
+    name: 'Forest Green & Amber',
+    description: 'Nature & rural welfare green with warm gold accents',
+    primaryColor: '#14532D',
+    secondaryColor: '#166534',
+    accentColor: '#D97706',
+  },
+  {
+    id: 'teal-coral',
+    name: 'Deep Teal & Saffron',
+    description: 'Modern social-impact teal with energetic saffron CTAs',
+    primaryColor: '#0F766E',
+    secondaryColor: '#0D9488',
+    accentColor: '#EA580C',
+  },
+  {
+    id: 'heritage-saffron',
+    name: 'Saffron Heritage & Forest',
+    description: 'Traditional Indian seva palette in terracotta & forest green',
+    primaryColor: '#9A3412',
+    secondaryColor: '#C2521A',
+    accentColor: '#1E513B',
+  },
+  {
+    id: 'slate-violet',
+    name: 'Midnight Slate & Violet',
+    description: 'Crisp corporate dark slate with violet & mint accents',
+    primaryColor: '#1E293B',
+    secondaryColor: '#4338CA',
+    accentColor: '#10B981',
+  },
+]);
+
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function resolveWebsiteTheme(theme?: Partial<BuilderThemeConfig> | null): Required<BuilderThemeConfig> {
+  return {
+    primaryColor: theme?.primaryColor && HEX_COLOR_RE.test(theme.primaryColor) ? theme.primaryColor : DEFAULT_WEBSITE_THEME.primaryColor,
+    secondaryColor: theme?.secondaryColor && HEX_COLOR_RE.test(theme.secondaryColor) ? theme.secondaryColor : DEFAULT_WEBSITE_THEME.secondaryColor,
+    accentColor: theme?.accentColor && HEX_COLOR_RE.test(theme.accentColor) ? theme.accentColor : DEFAULT_WEBSITE_THEME.accentColor,
+    missionImageId: typeof theme?.missionImageId === 'string' ? theme.missionImageId.trim() : '',
+  };
+}
+
 export interface BuilderContentPayload {
   instituteName: string;
   tagline: string;
   about: string;
   mission: string;
   vision: string;
+  theme?: BuilderThemeConfig;
   missionBullets?: string[];
   hero?: BuilderHeroConfig;
   impactMetrics?: BuilderImpactMetric[];
@@ -449,6 +535,7 @@ export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', insti
     about: '',
     mission: '',
     vision: '',
+    theme: { ...DEFAULT_WEBSITE_THEME },
     missionBullets: [],
     hero: {
       eyebrow: orgTypeCode === 'ET-002' ? 'TOGETHER WE CAN' : '',
@@ -576,6 +663,12 @@ export const builderDraftSchema = z.object({
   about: z.string().trim().max(5000).default(''),
   mission: z.string().trim().max(2000).default(''),
   vision: z.string().trim().max(2000).default(''),
+  theme: z.object({
+    primaryColor: z.string().trim().regex(HEX_COLOR_RE, 'Use a valid 6-digit hex color like #351078').default(DEFAULT_WEBSITE_THEME.primaryColor),
+    secondaryColor: z.string().trim().regex(HEX_COLOR_RE, 'Use a valid 6-digit hex color like #5126A5').default(DEFAULT_WEBSITE_THEME.secondaryColor),
+    accentColor: z.string().trim().regex(HEX_COLOR_RE, 'Use a valid 6-digit hex color like #15945B').default(DEFAULT_WEBSITE_THEME.accentColor),
+    missionImageId: z.string().trim().max(80).default(''),
+  }).strict().optional(),
   missionBullets: z.array(z.string().trim().min(1).max(180)).max(8).default([]),
   hero: z.object({
     eyebrow: z.string().trim().max(100).default(''),

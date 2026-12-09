@@ -1,13 +1,14 @@
 // Institute Workspace → My Website. Manages the Institute's public website (eltnoy.com/i/<username>), rendered by the
 // shared template. Every action calls the real API; the website goes live only after ELTNOY approval.
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Monitor, Plus, RefreshCw, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Trash2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Monitor, Palette, Plus, RefreshCw, RotateCcw, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Trash2, Upload, XCircle } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
   BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
 import {
-  type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
+  DEFAULT_WEBSITE_THEME, WEBSITE_THEME_PRESETS, defaultBuilderContent, resolveWebsiteTheme,
+  type BuilderContentPayload, type BuilderThemeConfig, type OrgTypeCode, type TemplateFamily,
 } from '../../../utils/websiteBuilder';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../../utils/settingsView';
@@ -74,7 +75,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
     ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
     ['builder', 'Visual Website Editor', <Sparkles key="b" className="h-4 w-4" />],
     ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
-    ['appearance', 'Photos', <ImageIcon key="a" className="h-4 w-4" />],
+    ['appearance', 'Theme & Photos', <Palette key="a" className="h-4 w-4" />],
     ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
     ['settings', 'Settings & White-Label', <SettingsIcon key="t" className="h-4 w-4" />],
   ];
@@ -83,7 +84,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">Build your multi-section organization website with 5 premium designs, live Desktop/Mobile preview, and Super Admin approval workflow.</p>
+          <p className="text-sm text-slate-600">Build your multi-section organization website with custom theme colors, photos, live Desktop/Mobile preview, and Super Admin approval workflow.</p>
           {builder?.instituteCode && (
             <p className="mt-1 text-xs font-semibold text-brand-800">
               Institute ID: <span className="font-mono font-black">{builder.instituteCode}</span> · Completion: <strong>{builder.completion.percent}%</strong>
@@ -108,7 +109,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
       {data && tab === 'setup' && <SetupTab data={data} host={host} done={done} fail={fail} />}
       {data && tab === 'builder' && <VisualBuilderEditor builder={builder} media={data.media} fallbackName={data.facts?.name ?? data.website.title} done={done} fail={fail} onOpenPublishRequest={onOpenPublishRequest} />}
       {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
-      {data && tab === 'appearance' && <AppearanceTab data={data} done={done} fail={fail} />}
+      {data && tab === 'appearance' && <AppearanceTab data={data} builder={builder} done={done} fail={fail} />}
       {data && tab === 'preview' && <PreviewTab data={data} builder={builder} host={host} candidatePortal={candidatePortal} />}
       {data && tab === 'settings' && <SettingsTab data={data} done={done} fail={fail} />}
     </div>
@@ -313,10 +314,42 @@ const NoticesPanel: React.FC<TabProps> = ({ data, done, fail }) => {
   );
 };
 
-const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
+const AppearanceTab: React.FC<TabProps & { builder: BuilderState | null }> = ({ data, builder, done, fail }) => {
   const refs = useRef<Record<string, HTMLInputElement | null>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [theme, setTheme] = useState<BuilderThemeConfig>(() => resolveWebsiteTheme(builder?.draft?.theme));
+  const [savingTheme, setSavingTheme] = useState(false);
+
+  useEffect(() => {
+    setTheme(resolveWebsiteTheme(builder?.draft?.theme));
+  }, [builder]);
+
+  const saveTheme = async (nextTheme: BuilderThemeConfig = theme) => {
+    setSavingTheme(true);
+    try {
+      const orgCode: OrgTypeCode = builder?.organizationTypeCode ?? (data.website.siteTemplate === 'ngo' ? 'ET-002' : data.website.siteTemplate === 'hospital' ? 'ET-003' : 'ET-001');
+      const templateFamily: TemplateFamily = builder?.templateFamily ?? 'premium_modern';
+      const baseDraft = builder?.draft ?? defaultBuilderContent(orgCode, data.facts?.name ?? data.website.title ?? 'Organization');
+      const cleanedTheme = resolveWebsiteTheme(nextTheme);
+      await apiRequest('/api/center/website-builder/draft', {
+        method: 'PUT',
+        body: JSON.stringify({
+          organizationTypeCode: orgCode,
+          templateFamily,
+          ...baseDraft,
+          theme: cleanedTheme,
+        }),
+      });
+      setTheme(cleanedTheme);
+      done('Website theme colors & mission photo updated immediately.');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSavingTheme(false);
+    }
+  };
+
   const upload = async (kind: 'logo' | 'banner' | 'gallery' | 'video', file: File | undefined) => {
     if (!file) return;
     const isVideo = kind === 'video';
@@ -334,6 +367,8 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
   };
   const remove = (id: string) => void apiRequest(`/api/center/website/media/${encodeURIComponent(id)}/remove`, { method: 'POST', body: '{}' }).then(() => done('Media removed.')).catch(fail);
   const current = (kind: string) => data.media.filter((m) => m.kind === kind);
+  const selectablePhotos = data.media.filter((m) => m.kind !== 'video' && m.kind !== 'logo');
+
   const picker = (kind: 'logo' | 'banner' | 'gallery' | 'video', video = false) => (
     <div
       onDragOver={(event) => { event.preventDefault(); setDragging(kind); }}
@@ -350,12 +385,105 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
       <p className="mt-1 text-[11px] text-slate-500">{video ? 'MP4 or WebM · max 50 MB · 4 videos' : 'PNG or JPG · max 5 MB'}</p>
     </div>
   );
+
   return (
     <div className="space-y-4">
+      <Panel
+        title="Website Theme Colors"
+        description="Default theme matches ELTNOY Purple (#351078) & Green (#15945B). Pick a preset or custom colors anytime — live website updates immediately."
+      >
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          {WEBSITE_THEME_PRESETS.map((preset) => {
+            const active =
+              theme.primaryColor.toLowerCase() === preset.primaryColor.toLowerCase() &&
+              theme.accentColor.toLowerCase() === preset.accentColor.toLowerCase();
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => setTheme((prev) => ({ ...prev, primaryColor: preset.primaryColor, secondaryColor: preset.secondaryColor, accentColor: preset.accentColor }))}
+                className={`rounded-xl border-2 p-2.5 text-left transition ${active ? 'border-brand-600 bg-brand-50/70 shadow-xs' : 'border-slate-200 bg-white hover:border-slate-300'}`}
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="h-5 w-5 rounded-full border border-black/10" style={{ backgroundColor: preset.primaryColor }} />
+                  <span className="h-5 w-5 rounded-full border border-black/10" style={{ backgroundColor: preset.secondaryColor }} />
+                  <span className="h-5 w-5 rounded-full border border-black/10" style={{ backgroundColor: preset.accentColor }} />
+                </div>
+                <p className="mt-2 text-xs font-extrabold text-slate-900">{preset.name}</p>
+                <p className="text-[11px] text-slate-500">{preset.description}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {([
+            ['primaryColor', 'Primary Color (Header & Headings)'],
+            ['secondaryColor', 'Secondary Color (Gradients & Hover)'],
+            ['accentColor', 'Accent / CTA Color (Donate & Badges)'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="block rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs font-bold text-slate-700">
+              <span>{label}</span>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  type="color"
+                  value={theme[key]}
+                  onChange={(e) => setTheme((prev) => ({ ...prev, [key]: e.target.value.toUpperCase() }))}
+                  className="h-9 w-12 cursor-pointer rounded-lg border border-slate-300 bg-white p-0.5"
+                />
+                <input
+                  type="text"
+                  value={theme[key]}
+                  maxLength={7}
+                  onChange={(e) => setTheme((prev) => ({ ...prev, [key]: e.target.value }))}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-slate-800"
+                  placeholder="#351078"
+                />
+              </div>
+            </label>
+          ))}
+        </div>
+
+        {/* Live Mini Theme Preview */}
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-white" style={{ background: `linear-gradient(90deg, ${theme.primaryColor}, ${theme.secondaryColor})` }}>
+            <div className="flex items-center gap-2 text-xs font-extrabold">
+              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: theme.accentColor }} />
+              Live Theme Preview — {data.website.title || data.facts?.name || 'Your Website'}
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full px-3 py-1 text-[11px] font-extrabold text-white shadow-xs" style={{ backgroundColor: theme.accentColor }}>Donate Now</span>
+              <span className="rounded-full border border-white/30 bg-white/10 px-3 py-1 text-[11px] font-bold text-white">Login</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F7F8FC] px-4 py-3 text-xs">
+            <span className="font-semibold text-slate-600">Buttons, top utility strip, donation widgets, and section accents adapt automatically.</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={savingTheme}
+                onClick={() => void saveTheme({ ...DEFAULT_WEBSITE_THEME, missionImageId: theme.missionImageId })}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset ELTNOY Default
+              </button>
+              <button
+                type="button"
+                disabled={savingTheme}
+                onClick={() => void saveTheme(theme)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-brand-600 disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" /> {savingTheme ? 'Saving…' : 'Save Theme Colors'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Panel>
+
       {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image uploads are switched off on this server until ELTNOY enables private file storage. Your website uses a monogram and ELTNOY gradient in place of uploaded branding.</p>}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         {(['logo', 'banner', 'gallery'] as const).map((kind) => (
-          <Panel key={kind} title={kind === 'logo' ? 'Institute logo' : kind === 'banner' ? 'Hero banner / photo' : 'Gallery (up to 12)'} description="PNG or JPG, up to 5 MB.">
+          <Panel key={kind} title={kind === 'logo' ? 'Organization Logo' : kind === 'banner' ? 'Hero Banner Photo' : 'Gallery Photos (up to 12)'} description="PNG or JPG, up to 5 MB. Changes show on your live site.">
             <ul className="grid grid-cols-2 gap-2">{current(kind).map((m) => (
               <li key={m.id} className="relative"><img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={`${kind} image`} className={`w-full rounded-lg border border-slate-200 object-cover ${kind === 'logo' ? 'aspect-square object-contain' : 'aspect-video'}`} />
                 <button type="button" aria-label={`Remove ${kind} image`} onClick={() => remove(m.id)} className="absolute right-1 top-1 rounded-md bg-white/90 p-1 text-rose-700 shadow"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button></li>
@@ -365,6 +493,40 @@ const AppearanceTab: React.FC<TabProps> = ({ data, done, fail }) => {
           </Panel>
         ))}
       </div>
+
+      <Panel title="Mission & About Section Photo" description="Pick any uploaded banner or gallery photograph to feature inside the Mission / About section of your website.">
+        {selectablePhotos.length === 0 ? (
+          <p className="text-xs text-slate-500">Upload a Hero Banner or Gallery photo above first, then pick it here for your Mission &amp; About section.</p>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2.5">
+              {selectablePhotos.map((m) => {
+                const active = theme.missionImageId === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => void saveTheme({ ...theme, missionImageId: active ? '' : m.id })}
+                    className={`relative h-20 w-32 overflow-hidden rounded-xl border-2 transition ${active ? 'border-brand-600 ring-2 ring-brand-500/30' : 'border-slate-200 hover:border-brand-300'}`}
+                  >
+                    <img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={m.kind} className="h-full w-full object-cover" />
+                    {active && (
+                      <span className="absolute right-1 top-1 rounded-full bg-brand-700 p-0.5 text-white shadow">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {theme.missionImageId && (
+              <button type="button" onClick={() => void saveTheme({ ...theme, missionImageId: '' })} className="text-xs font-bold text-rose-700 hover:underline">
+                Reset to default mission photo
+              </button>
+            )}
+          </div>
+        )}
+      </Panel>
     </div>
   );
 };

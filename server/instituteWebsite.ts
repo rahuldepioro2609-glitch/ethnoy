@@ -937,7 +937,13 @@ export function createInstituteWebsiteRouter(
         `INSERT INTO website_content (institute_id, draft_json, updated_at)
          VALUES ($1, $2::jsonb, now())
          ON CONFLICT (institute_id) DO UPDATE
-           SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
+           SET draft_json = EXCLUDED.draft_json,
+               published_json = CASE
+                 WHEN website_content.published_json IS NOT NULL AND ($2::jsonb ? 'theme')
+                 THEN jsonb_set(website_content.published_json, '{theme}', ($2::jsonb -> 'theme'), true)
+                 ELSE website_content.published_json
+               END,
+               updated_at = now()`,
         [user.id, JSON.stringify(data)],
       );
       await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily], completion_percent: completion.percent } });
