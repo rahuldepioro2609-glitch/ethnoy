@@ -249,6 +249,14 @@ interface HubDetailResponse {
       state: string;
       classOrCourse: string;
       verificationStatus: string;
+      payment?: {
+        id: string;
+        donationCode: string;
+        amountPaise: number;
+        utrNumber: string;
+        status: string;
+        purpose: string;
+      } | null;
       createdAt: string | null;
     }>;
     volunteers: Array<{
@@ -262,6 +270,32 @@ interface HubDetailResponse {
       occupation: string;
       availability: string;
       verificationStatus: string;
+      payment?: {
+        id: string;
+        donationCode: string;
+        amountPaise: number;
+        utrNumber: string;
+        status: string;
+        purpose: string;
+      } | null;
+      createdAt: string | null;
+    }>;
+    partnerships?: Array<{
+      id: string;
+      fullName: string;
+      mobile: string;
+      email: string;
+      subject: string;
+      message: string;
+      status: string;
+      payment?: {
+        id: string;
+        donationCode: string;
+        amountPaise: number;
+        utrNumber: string;
+        status: string;
+        purpose: string;
+      } | null;
       createdAt: string | null;
     }>;
     memberships: Array<{
@@ -565,13 +599,40 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
     });
   };
 
-  const decideNgoVerification = (kind: 'students' | 'volunteers', userId: string, verificationStatus: 'verified' | 'rejected', name: string) => {
+  const decideNgoVerification = (
+    kind: 'students' | 'volunteers',
+    userId: string,
+    verificationStatus: 'verified' | 'rejected',
+    name: string,
+    donationId?: string,
+  ) => {
     void runAction(`ngo-${kind}-${userId}-${verificationStatus}`, async () => {
-      await apiRequest(`/api/admin/ngo-${kind}/${encodeURIComponent(userId)}/verification`, {
+      const res = await apiRequest<{ paymentResult?: { walletCredited?: boolean } | null }>(`/api/admin/ngo-${kind}/${encodeURIComponent(userId)}/verification`, {
         method: 'PATCH',
-        body: JSON.stringify({ verificationStatus }),
+        body: JSON.stringify({ verificationStatus, ...(donationId ? { donationId } : {}) }),
       });
-      return `${kind === 'students' ? 'Student' : 'Volunteer'} ${name} marked ${verificationStatus}.`;
+      const label = kind === 'students' ? 'Student' : 'Volunteer';
+      if (verificationStatus === 'verified') {
+        return res.paymentResult?.walletCredited
+          ? `${label} ${name} payment approved, wallet credited, and unlocked in institute final list.`
+          : `${label} ${name} approved and unlocked in institute final list.`;
+      }
+      return `${label} ${name} marked rejected.`;
+    });
+  };
+
+  const decideNgoPartnershipPayment = (
+    enquiryId: string,
+    decision: 'approve' | 'reject',
+    name: string,
+    donationId?: string,
+  ) => {
+    void runAction(`ngo-partnership-${enquiryId}-${decision}`, async () => {
+      const res = await apiRequest<{ message?: string }>(`/api/admin/ngo-enquiries/${encodeURIComponent(enquiryId)}/approve-payment`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, ...(donationId ? { donationId } : {}) }),
+      });
+      return res.message || `Partnership ${name} payment ${decision}d.`;
     });
   };
 
@@ -1603,7 +1664,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
 
               {activeSubTab === 'ngo' && (
                 <div className="space-y-5">
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
                       <p className="text-xs font-bold text-amber-900">Pending Verification</p>
                       <p className="mt-1 text-xl font-black text-amber-950">{formatInr(detail.ngo.pendingDonationsPaise)}</p>
@@ -1621,6 +1682,10 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                     <div className="rounded-xl border border-slate-200 bg-white p-4">
                       <p className="text-xs font-bold text-slate-500">Volunteers</p>
                       <p className="mt-1 text-xl font-black text-eltnoy-navy-800">{detail.ngo.volunteers.length}</p>
+                    </div>
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4">
+                      <p className="text-xs font-bold text-sky-900">Partnerships</p>
+                      <p className="mt-1 text-xl font-black text-sky-950">{(detail.ngo.partnerships ?? []).length}</p>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-4">
                       <p className="text-xs font-bold text-slate-500">Program Apps</p>
@@ -1773,18 +1838,26 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
 
                   <div className="grid gap-5 lg:grid-cols-2">
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
-                        <Users className="h-4 w-4 text-brand-700" /> NGO Students ({detail.ngo.students.length})
-                      </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
+                          <Users className="h-4 w-4 text-brand-700" /> NGO Students ({detail.ngo.students.length})
+                        </h3>
+                        <span className="text-[10px] font-bold text-slate-500">Approve payment to show in Institute final list</span>
+                      </div>
                       {detail.ngo.students.length === 0 ? (
                         <p className="mt-2 text-xs text-slate-500">No NGO student profiles linked.</p>
                       ) : (
                         <div className="mt-3 space-y-2">
-                          {detail.ngo.students.slice(0, 20).map((s) => (
+                          {detail.ngo.students.slice(0, 30).map((s) => (
                             <div key={s.userId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
                               <div>
                                 <p className="font-bold text-slate-900">{s.displayName} <span className="font-mono text-[10px] text-slate-500">({s.studentCode})</span></p>
                                 <p className="text-slate-500">{s.classOrCourse || '—'} · {[s.city, s.state].filter(Boolean).join(', ') || '—'}</p>
+                                {s.payment && (
+                                  <p className="mt-0.5 font-mono text-[10px] font-bold text-emerald-800">
+                                    Fee: {formatInr(s.payment.amountPaise)} · UTR: {s.payment.utrNumber} ({s.payment.status.replace(/_/g, ' ')})
+                                  </p>
+                                )}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(s.verificationStatus)}`}>{s.verificationStatus}</span>
@@ -1792,17 +1865,17 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                   <button
                                     type="button"
                                     disabled={busyKey !== null}
-                                    onClick={() => decideNgoVerification('students', s.userId, 'verified', s.displayName)}
-                                    className="rounded-md bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                    onClick={() => decideNgoVerification('students', s.userId, 'verified', s.displayName, s.payment?.id)}
+                                    className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
                                   >
-                                    Verify
+                                    Approve Payment
                                   </button>
                                 )}
                                 {s.verificationStatus !== 'rejected' && (
                                   <button
                                     type="button"
                                     disabled={busyKey !== null}
-                                    onClick={() => decideNgoVerification('students', s.userId, 'rejected', s.displayName)}
+                                    onClick={() => decideNgoVerification('students', s.userId, 'rejected', s.displayName, s.payment?.id)}
                                     className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                                   >
                                     Reject
@@ -1816,18 +1889,26 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                     </div>
 
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
-                        <HeartHandshake className="h-4 w-4 text-emerald-700" /> Volunteers ({detail.ngo.volunteers.length})
-                      </h3>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
+                          <HeartHandshake className="h-4 w-4 text-emerald-700" /> Volunteers ({detail.ngo.volunteers.length})
+                        </h3>
+                        <span className="text-[10px] font-bold text-slate-500">Approve payment to show in Institute final list</span>
+                      </div>
                       {detail.ngo.volunteers.length === 0 ? (
                         <p className="mt-2 text-xs text-slate-500">No volunteers registered.</p>
                       ) : (
                         <div className="mt-3 space-y-2">
-                          {detail.ngo.volunteers.slice(0, 20).map((v) => (
+                          {detail.ngo.volunteers.slice(0, 30).map((v) => (
                             <div key={v.userId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
                               <div>
                                 <p className="font-bold text-slate-900">{v.displayName} <span className="font-mono text-[10px] text-slate-500">({v.volunteerCode})</span></p>
                                 <p className="text-slate-500">{v.occupation || '—'} · {[v.city, v.state].filter(Boolean).join(', ') || '—'}</p>
+                                {v.payment && (
+                                  <p className="mt-0.5 font-mono text-[10px] font-bold text-emerald-800">
+                                    Fee: {formatInr(v.payment.amountPaise)} · UTR: {v.payment.utrNumber} ({v.payment.status.replace(/_/g, ' ')})
+                                  </p>
+                                )}
                               </div>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(v.verificationStatus)}`}>{v.verificationStatus}</span>
@@ -1835,17 +1916,17 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                   <button
                                     type="button"
                                     disabled={busyKey !== null}
-                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'verified', v.displayName)}
-                                    className="rounded-md bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'verified', v.displayName, v.payment?.id)}
+                                    className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
                                   >
-                                    Verify
+                                    Approve Payment
                                   </button>
                                 )}
                                 {v.verificationStatus !== 'rejected' && (
                                   <button
                                     type="button"
                                     disabled={busyKey !== null}
-                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'rejected', v.displayName)}
+                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'rejected', v.displayName, v.payment?.id)}
                                     className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                                   >
                                     Reject
@@ -1857,6 +1938,67 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                         </div>
                       )}
                     </div>
+                  </div>
+
+                  {/* Partnership Applications with Approve Payment Gate */}
+                  <div className="rounded-2xl border border-sky-200 bg-white p-5 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
+                        <Building2 className="h-4 w-4 text-sky-700" /> Partnership Applications ({(detail.ngo.partnerships ?? []).length})
+                      </h3>
+                      <span className="text-[10px] font-bold text-sky-800">Approve ₹5,000 payment to credit wallet &amp; unlock in Institute final list</span>
+                    </div>
+                    {(detail.ngo.partnerships ?? []).length === 0 ? (
+                      <p className="mt-2 text-xs text-slate-500">No partnership applications submitted yet.</p>
+                    ) : (
+                      <div className="mt-3 space-y-2.5">
+                        {(detail.ngo.partnerships ?? []).map((p) => {
+                          const isApproved = p.status === 'resolved';
+                          const isRejected = p.status === 'closed';
+                          return (
+                            <div key={p.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-extrabold text-slate-900">{p.subject}</p>
+                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${isApproved ? 'border-emerald-200 bg-emerald-100 text-emerald-800' : isRejected ? 'border-rose-200 bg-rose-100 text-rose-800' : 'border-amber-200 bg-amber-100 text-amber-900'}`}>
+                                    {isApproved ? 'Payment Approved · Visible to Institute' : isRejected ? 'Rejected' : 'Pending Payment Approval'}
+                                  </span>
+                                </div>
+                                <p className="mt-0.5 text-slate-600">{p.fullName} · {p.mobile} · {p.email} · {formatDate(p.createdAt)}</p>
+                                {p.payment && (
+                                  <p className="mt-1 font-mono text-[11px] font-bold text-emerald-800">
+                                    Fee: {formatInr(p.payment.amountPaise)} · UTR: {p.payment.utrNumber} ({p.payment.status.replace(/_/g, ' ')})
+                                  </p>
+                                )}
+                                <p className="mt-1 line-clamp-2 text-[11px] text-slate-500">{p.message}</p>
+                              </div>
+                              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                                {!isApproved && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoPartnershipPayment(p.id, 'approve', p.fullName, p.payment?.id)}
+                                    className="rounded-md bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                  >
+                                    Approve Payment
+                                  </button>
+                                )}
+                                {!isRejected && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => decideNgoPartnershipPayment(p.id, 'reject', p.fullName, p.payment?.id)}
+                                    className="rounded-md border border-rose-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid gap-5 lg:grid-cols-2">

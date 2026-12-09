@@ -2737,8 +2737,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   router.get('/ngo/admin/overview', ...adminGuard, asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const [students, volunteers, memberships, apps, enquiries, donations, team, stories, updates] = await Promise.all([
-      database.query('SELECT COUNT(*)::int AS total FROM student_profiles WHERE institute_id = $1', [instituteId]),
-      database.query('SELECT COUNT(*)::int AS total FROM volunteer_profiles WHERE institute_id = $1', [instituteId]),
+      database.query("SELECT COUNT(*)::int AS total FROM student_profiles WHERE institute_id = $1 AND verification_status = 'verified'", [instituteId]),
+      database.query("SELECT COUNT(*)::int AS total FROM volunteer_profiles WHERE institute_id = $1 AND verification_status = 'verified'", [instituteId]),
       database.query('SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1', [instituteId]),
       database.query(
         `SELECT program_type, status, COUNT(*)::int AS total
@@ -2811,7 +2811,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               sp.class_or_course, sp.city, sp.state, sp.profile_completion_pct, sp.verification_status, sp.created_at
        FROM student_profiles sp
        JOIN users u ON u.id = sp.user_id
-       WHERE sp.institute_id = $1
+       WHERE sp.institute_id = $1 AND sp.verification_status = 'verified'
        ORDER BY sp.created_at DESC
        LIMIT 200`,
       [instituteId],
@@ -2826,7 +2826,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               vp.occupation, vp.skills, vp.preferred_location, vp.availability, vp.verification_status, vp.created_at
        FROM volunteer_profiles vp
        JOIN users u ON u.id = vp.user_id
-       WHERE vp.institute_id = $1
+       WHERE vp.institute_id = $1 AND vp.verification_status = 'verified'
        ORDER BY vp.created_at DESC
        LIMIT 200`,
       [instituteId],
@@ -2863,6 +2863,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       `SELECT id, full_name, mobile, email, subject, message, status, admin_notes, created_at, updated_at
        FROM ngo_contact_enquiries
        WHERE institute_id = $1
+         AND (subject NOT ILIKE 'Partnership Application%' OR status = 'resolved')
        ORDER BY created_at DESC
        LIMIT 200`,
       [instituteId],

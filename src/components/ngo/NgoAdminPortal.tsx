@@ -149,6 +149,7 @@ type AdminNgoTab =
   | 'applications'
   | 'students'
   | 'volunteers'
+  | 'partnerships'
   | 'donations'
   | 'team'
   | 'stories'
@@ -501,6 +502,9 @@ export const NgoAdminPortal: React.FC = () => {
     ? applications
     : applications.filter((a) => a.program_type === programFilter);
 
+  const partnerships = enquiries.filter((e) => /^partnership application/i.test(e.subject));
+  const generalEnquiries = enquiries.filter((e) => !/^partnership application/i.test(e.subject));
+
   const recipientOptions = [
     ...students.map((s) => ({ id: s.user_id, label: `Student: ${s.display_name} (${s.student_code})` })),
     ...volunteers.map((v) => ({ id: v.user_id, label: `Volunteer: ${v.display_name} (${v.volunteer_code})` })),
@@ -549,11 +553,12 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
+          { id: 'partnerships', label: `Partnerships (${partnerships.length})`, icon: HeartHandshake },
           { id: 'donations', label: `Donations (${donations.length})`, icon: Heart },
           { id: 'team', label: `Team (${teamMembers.length})`, icon: Users },
           { id: 'stories', label: `Stories (${stories.length})`, icon: BookOpen },
           { id: 'updates', label: `Updates (${updates.length})`, icon: Megaphone },
-          { id: 'enquiries', label: `Enquiries (${enquiries.length})`, icon: Mail },
+          { id: 'enquiries', label: `Enquiries (${generalEnquiries.length})`, icon: Mail },
           { id: 'actions', label: 'Certificates & Alerts', icon: Award },
         ] as const).map((t) => {
           const Icon = t.icon;
@@ -576,8 +581,9 @@ export const NgoAdminPortal: React.FC = () => {
       {activeTab === 'overview' && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: 'Registered Students', value: overview?.totalStudents ?? 0, tone: 'text-[#102B55]' },
-            { label: 'Volunteers', value: overview?.totalVolunteers ?? 0, tone: 'text-[#087A35]' },
+            { label: 'Approved Students', value: overview?.totalStudents ?? students.length, tone: 'text-[#102B55]' },
+            { label: 'Approved Volunteers', value: overview?.totalVolunteers ?? volunteers.length, tone: 'text-[#087A35]' },
+            { label: 'Approved Partnerships', value: partnerships.length, tone: 'text-[#1D4ED8]' },
             { label: 'Pending Approvals', value: overview?.pendingApprovals ?? 0, tone: 'text-amber-700' },
             { label: 'Verified Donations', value: formatInrFromPaise(overview?.totalDonationsPaise ?? totalVerifiedDonationPaise), tone: 'text-[#087A35]' },
             { label: 'Total Donations', value: `${overview?.verifiedDonationsCount ?? 0} / ${overview?.totalDonationsCount ?? donations.length}`, tone: 'text-[#FF8A00]' },
@@ -648,9 +654,12 @@ export const NgoAdminPortal: React.FC = () => {
       {/* STUDENTS */}
       {activeTab === 'students' && (
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          <h3 className="text-base font-extrabold text-[#1E1B4B]">Registered Organization Students</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-extrabold text-[#1E1B4B]">Approved Organization Students (Final List)</h3>
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">Super Admin Payment Approved</span>
+          </div>
           {students.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No students linked to your organization yet.</p>
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No Super Admin payment-approved students yet.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-xs">
@@ -690,9 +699,12 @@ export const NgoAdminPortal: React.FC = () => {
       {activeTab === 'volunteers' && (
         <div className="space-y-4">
           <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h3 className="text-base font-extrabold text-[#1E1B4B]">Organization Volunteers</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-[#1E1B4B]">Approved Organization Volunteers (Final List)</h3>
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">Super Admin Payment Approved</span>
+            </div>
             {volunteers.length === 0 ? (
-              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No volunteers registered for your organization yet.</p>
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No Super Admin payment-approved volunteers yet.</p>
             ) : (
               <div className="space-y-3">
                 {volunteers.map((v) => (
@@ -728,6 +740,40 @@ export const NgoAdminPortal: React.FC = () => {
                 <button type="button" onClick={() => setAssignVolId('')} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
               </div>
             </form>
+          )}
+        </div>
+      )}
+
+      {/* PARTNERSHIPS */}
+      {activeTab === 'partnerships' && (
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-[#1E1B4B]">Approved Partnerships (Final List)</h3>
+              <p className="text-xs text-slate-500">Organizations whose ₹5,000 partnership payment has been approved by Super Admin.</p>
+            </div>
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-bold text-emerald-800">Super Admin Payment Approved</span>
+          </div>
+          {partnerships.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No Super Admin payment-approved partnerships yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {partnerships.map((p) => (
+                <article key={p.id} className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-extrabold text-[#102B55]">{p.subject}</p>
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-800">Payment Approved</span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-slate-600">{p.full_name} · {p.mobile} · {p.email}</p>
+                    </div>
+                    <span className="text-xs text-slate-500">{new Date(p.created_at).toLocaleDateString('en-IN')}</span>
+                  </div>
+                  <p className="mt-2 whitespace-pre-line text-xs leading-5 text-slate-700">{p.message}</p>
+                </article>
+              ))}
+            </div>
           )}
         </div>
       )}
@@ -935,11 +981,11 @@ export const NgoAdminPortal: React.FC = () => {
       {activeTab === 'enquiries' && (
         <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <h3 className="text-base font-extrabold text-[#1E1B4B]">Website Contact Enquiries</h3>
-          {enquiries.length === 0 ? (
+          {generalEnquiries.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No contact enquiries submitted yet.</p>
           ) : (
             <div className="space-y-3">
-              {enquiries.map((e) => (
+              {generalEnquiries.map((e) => (
                 <article key={e.id} className="rounded-xl border border-slate-200 p-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>

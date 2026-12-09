@@ -119,7 +119,6 @@ export const NgoPartnershipForm: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
   const [utrInput, setUtrInput] = useState('');
-  const [paymentBusy, setPaymentBusy] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [paymentReceipt, setPaymentReceipt] = useState<{
     referenceNumber: string;
@@ -131,14 +130,13 @@ export const NgoPartnershipForm: React.FC<{
   const activePayee = upiPayeeName || 'ELTNOY';
 
   const paymentUpiUri = useMemo(() => {
-    if (!applicationRef) return '';
     return buildUpiUri({
       upiId: activeUpiId,
       payeeName: activePayee,
       amountPaise: PARTNERSHIP_FORM_FEE_PAISE,
-      note: `Partner Fee ${applicationRef}`.slice(0, 35),
+      note: `Partner Fee ${(form.orgName.trim() || siteSlug)}`.slice(0, 35),
     });
-  }, [applicationRef, activeUpiId, activePayee]);
+  }, [form.orgName, siteSlug, activeUpiId, activePayee]);
 
   const paymentQrSvg = useMemo(
     () => (paymentUpiUri ? generateQrSvgMarkup(paymentUpiUri) : ''),
@@ -154,6 +152,12 @@ export const NgoPartnershipForm: React.FC<{
     }));
   };
 
+  const handleCopyUpi = () => {
+    void navigator.clipboard?.writeText(activeUpiId);
+    setCopiedUpi(true);
+    window.setTimeout(() => setCopiedUpi(false), 2000);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -165,14 +169,20 @@ export const NgoPartnershipForm: React.FC<{
       setError('Please describe your proposed partnership in at least 50 characters.');
       return;
     }
+    const cleanedUtr = utrInput.trim();
+    if (!isValidUtr(cleanedUtr)) {
+      setError('Please pay ₹5,000 via the UPI QR above and enter your valid 6–40 character UPI UTR / Transaction Reference Number.');
+      return;
+    }
     if (!form.declared) {
       setError('Please accept the declaration before submitting.');
       return;
     }
     setBusy(true);
     try {
+      const refCode = `GI-PART-${Date.now().toString().slice(-6)}`;
       const summary = [
-        `Partnership Application (Form Fee: Rs. ${PARTNERSHIP_FORM_FEE_INR} · ELTNOY UPI Payment)`,
+        `Partnership Application (Ref: ${refCode} | Form Fee: Rs. ${PARTNERSHIP_FORM_FEE_INR} | UTR: ${cleanedUtr})`,
         `Organization: ${form.orgName.trim()} (${form.orgType})`,
         `Reg No: ${form.regNumber.trim()} | Reg Date: ${form.regDate} | PAN: ${form.panNumber.trim() || 'N/A'}`,
         `Contact: ${form.contactName.trim()} (${form.designation.trim()}) | Mobile: ${form.mobile.trim()} | Alt: ${form.alternateNumber.trim() || 'N/A'} | WhatsApp: ${form.whatsappNumber.trim() || 'N/A'}`,
@@ -197,34 +207,8 @@ export const NgoPartnershipForm: React.FC<{
         const body = await res.json().catch(() => null);
         throw new Error(body?.error || 'Could not submit partnership application. Please try again.');
       }
-      const refCode = `GI-PART-${Date.now().toString().slice(-6)}`;
-      setApplicationRef(refCode);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Submission failed. Please try again.');
-    } finally {
-      setBusy(false);
-    }
-  };
 
-  const handleCopyUpi = () => {
-    void navigator.clipboard?.writeText(activeUpiId);
-    setCopiedUpi(true);
-    window.setTimeout(() => setCopiedUpi(false), 2000);
-  };
-
-  const handleSubmitPaymentUtr = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!applicationRef) return;
-    setError(null);
-    const cleanedUtr = utrInput.trim();
-    if (!isValidUtr(cleanedUtr)) {
-      setError('Enter a valid 6–40 character UPI UTR / Transaction Reference Number.');
-      return;
-    }
-    setPaymentBusy(true);
-    try {
-      const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donate`, {
+      const payRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -232,23 +216,26 @@ export const NgoPartnershipForm: React.FC<{
           mobile: form.mobile.trim(),
           email: form.email.trim(),
           amountInr: PARTNERSHIP_FORM_FEE_INR,
-          purpose: `Partnership Application Fee (${applicationRef})`.slice(0, 120),
+          purpose: `Partnership Application Fee (${refCode})`.slice(0, 120),
           utrNumber: cleanedUtr,
         }),
       });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) {
-        throw new Error(body?.error || 'Could not submit payment UTR. Please check and try again.');
+      const payBody = await payRes.json().catch(() => null);
+      if (!payRes.ok) {
+        throw new Error(payBody?.error || 'Partnership saved, but payment UTR could not be recorded. Please verify your UTR.');
       }
+
+      setApplicationRef(refCode);
       setPaymentReceipt({
-        referenceNumber: body?.donation?.referenceNumber || applicationRef,
-        utrNumber: body?.donation?.utrNumber || cleanedUtr,
-        status: body?.donation?.status || 'pending_verification',
+        referenceNumber: payBody?.donation?.referenceNumber || refCode,
+        utrNumber: payBody?.donation?.utrNumber || cleanedUtr,
+        status: payBody?.donation?.status || 'pending_verification',
       });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Payment UTR submission failed.');
+      setError(caught instanceof Error ? caught.message : 'Submission failed. Please try again.');
     } finally {
-      setPaymentBusy(false);
+      setBusy(false);
     }
   };
 
@@ -311,12 +298,12 @@ export const NgoPartnershipForm: React.FC<{
         </div>
 
         {applicationRef && paymentReceipt ? (
-          /* PAYMENT SUBMITTED CONFIRMATION */
+          /* CONFIRMATION SCREEN AFTER INLINE PAYMENT + APPLICATION */
           <div className="p-8 text-center">
             <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-[#087A35]">
               <CheckCircle2 className="h-9 w-9" />
             </div>
-            <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Partnership Application &amp; Payment UTR Submitted!</h2>
+            <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Partnership Application &amp; Payment Submitted!</h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
               Application Ref: <strong className="font-mono text-[#1D4ED8]">{applicationRef}</strong> · Payment Ref:{' '}
               <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · UTR:{' '}
@@ -325,7 +312,7 @@ export const NgoPartnershipForm: React.FC<{
             <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
               <Wallet className="mt-0.5 h-5 w-5 shrink-0 text-[#087A35]" />
               <span>
-                Your ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} payment is queued for ELTNOY Super Admin verification. Once verified, it is credited to the institute wallet and our partnership desk will initiate MoU onboarding for <strong>{form.orgName}</strong>.
+                Your ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} payment is queued for <strong>ELTNOY Super Admin Payment Approval</strong>. Once approved, ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} is credited to the institute wallet and <strong>{form.orgName}</strong> appears in the institute&apos;s final Partnership List.
               </span>
             </div>
             <button
@@ -335,127 +322,6 @@ export const NgoPartnershipForm: React.FC<{
             >
               <ArrowLeft className="h-4 w-4" /> Return to Become a Partner
             </button>
-          </div>
-        ) : applicationRef ? (
-          /* STEP 2: SEPARATE ELTNOY UPI QR PAYMENT SCREEN (₹5,000) */
-          <div className="p-5 sm:p-7">
-            {error && (
-              <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">
-                {error}
-              </div>
-            )}
-
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] p-5 text-white shadow-md">
-              <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider">
-                  <QrCode className="h-3.5 w-3.5" /> Step 2 of 2 · ELTNOY UPI Payment
-                </span>
-                <h2 className="mt-2 text-lg font-black sm:text-xl">Complete Partnership Application Fee</h2>
-                <p className="mt-0.5 text-xs text-sky-100">
-                  Application Ref: <strong className="font-mono text-white">{applicationRef}</strong> · Organization:{' '}
-                  <strong>{form.orgName}</strong>
-                </p>
-              </div>
-              <div className="flex items-center gap-2.5 rounded-2xl bg-white px-4 py-2.5 text-slate-900 shadow-md">
-                <img src="/assets/eltnoy-logo.png" alt="ELTNOY Payment" className="h-7 w-auto object-contain" />
-                <div className="border-l border-slate-200 pl-2.5 text-right">
-                  <p className="text-[10px] font-bold uppercase text-slate-400">Form Fee</p>
-                  <p className="text-xl font-black leading-none text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-6 md:grid-cols-12">
-              {/* Left: Scannable UPI QR + UPI Details */}
-              <div className="flex flex-col items-center rounded-2xl border border-sky-200 bg-sky-50/40 p-5 text-center md:col-span-5">
-                <p className="text-xs font-black uppercase tracking-wider text-[#0B2545]">Scan &amp; Pay via Any UPI App</p>
-                <p className="mt-0.5 text-[11px] font-semibold text-slate-500">GPay · PhonePe · Paytm · BHIM</p>
-
-                {paymentQrSvg && (
-                  <div
-                    className="mt-3 rounded-2xl border-2 border-sky-200 bg-white p-3 shadow-sm [&>svg]:h-48 [&>svg]:w-48"
-                    dangerouslySetInnerHTML={{ __html: paymentQrSvg }}
-                  />
-                )}
-
-                <div className="mt-3 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-left">
-                  <p className="text-[10px] font-bold uppercase text-slate-400">ELTNOY Official UPI ID</p>
-                  <div className="mt-0.5 flex items-center justify-between gap-2">
-                    <span className="truncate font-mono text-xs font-black text-[#0B2545]">{activeUpiId}</span>
-                    <button
-                      type="button"
-                      onClick={handleCopyUpi}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-100 px-2 py-1 text-[10px] font-extrabold text-[#1D4ED8] hover:bg-sky-200"
-                    >
-                      {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                      {copiedUpi ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <p className="mt-1 text-[10px] font-semibold text-slate-500">
-                    Payee: <strong>{activePayee}</strong> · Amount:{' '}
-                    <strong className="text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong>
-                  </p>
-                </div>
-
-                {paymentUpiUri && (
-                  <a
-                    href={paymentUpiUri}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] px-4 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}
-                  </a>
-                )}
-              </div>
-
-              {/* Right: UTR Verification Form + Wallet Notice */}
-              <form onSubmit={(e) => void handleSubmitPaymentUtr(e)} className="flex flex-col justify-between space-y-4 md:col-span-7">
-                <div className="space-y-4">
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs font-semibold text-emerald-950">
-                    <p className="font-black text-[#087A35]">How Verification &amp; Institute Wallet Credit Works</p>
-                    <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5">
-                      <li>Scan the QR code or pay <strong>₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong> to UPI ID <strong className="font-mono">{activeUpiId}</strong>.</li>
-                      <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below and submit.</li>
-                      <li>Once verified by ELTNOY Admin, <strong>₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong> is credited directly to the institute wallet.</li>
-                    </ol>
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase text-slate-400">Organization</p>
-                        <p className="font-extrabold text-[#0B2545]">{form.orgName}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] font-bold uppercase text-slate-400">Contact Person</p>
-                        <p className="font-extrabold text-[#1D4ED8]">{form.contactName}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <label className="block text-xs font-extrabold text-[#0B2545]">
-                    UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
-                    <input
-                      required
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
-                      placeholder="e.g. 432198765432"
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
-                    />
-                  </label>
-                </div>
-
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={paymentBusy}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-6 py-3 text-sm font-black text-white shadow-md hover:brightness-105 disabled:opacity-60"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>{paymentBusy ? 'Submitting UTR…' : 'Submit Payment UTR'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
           </div>
         ) : (
           /* STEP 1: CLEAN APPLY FOR PARTNERSHIP FORM (NO PRICE ON FORM OR SUBMIT BUTTON) */
@@ -822,11 +688,81 @@ export const NgoPartnershipForm: React.FC<{
               </div>
             </section>
 
-            {/* 6. Declaration */}
+            {/* 6. ELTNOY UPI QR Payment (₹5,000 — Inline inside form, separate from Submit button) */}
+            <section className="relative rounded-2xl border-2 border-emerald-200 bg-emerald-50/30 px-4 pb-5 pt-7 shadow-2xs sm:px-5">
+              <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
+                <QrCode className="h-4 w-4" />
+                <span>6. Partnership Form Fee Payment (₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} · ELTNOY UPI)</span>
+              </div>
+
+              <div className="grid items-center gap-5 md:grid-cols-12">
+                {/* Left: UPI QR + UPI ID */}
+                <div className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-white p-4 text-center shadow-2xs md:col-span-5">
+                  <div className="flex items-center gap-2">
+                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-6 w-auto object-contain" />
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} Form Fee</span>
+                  </div>
+                  {paymentQrSvg && (
+                    <div
+                      className="mt-2.5 rounded-xl border border-slate-200 bg-white p-2 [&>svg]:h-40 [&>svg]:w-40"
+                      dangerouslySetInnerHTML={{ __html: paymentQrSvg }}
+                    />
+                  )}
+                  <div className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left">
+                    <p className="text-[10px] font-bold uppercase text-slate-400">ELTNOY Official UPI ID</p>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-xs font-black text-[#0B2545]">{activeUpiId}</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyUpi}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-sky-100 px-2 py-1 text-[10px] font-extrabold text-[#1D4ED8] hover:bg-sky-200"
+                      >
+                        {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                        {copiedUpi ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[10px] font-semibold text-slate-500">Payee: <strong>{activePayee}</strong> · GPay / PhonePe / Paytm</p>
+                  </div>
+                  {paymentUpiUri && (
+                    <a
+                      href={paymentUpiUri}
+                      className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] px-3 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}
+                    </a>
+                  )}
+                </div>
+
+                {/* Right: Steps + Required UTR Input */}
+                <div className="space-y-3.5 md:col-span-7">
+                  <div className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs font-semibold text-emerald-950">
+                    <p className="font-black text-[#087A35]">Payment &amp; Super Admin Verification</p>
+                    <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5 text-slate-700">
+                      <li>Scan the QR code or pay <strong>₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{activeUpiId}</strong>.</li>
+                      <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below before submitting.</li>
+                      <li>After <strong>Super Admin Payment Approval</strong>, ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} credits to the institute wallet and your organization appears in the final Partnership List.</li>
+                    </ol>
+                  </div>
+
+                  <label className="block text-xs font-extrabold text-[#0B2545]">
+                    UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
+                    <input
+                      required
+                      value={utrInput}
+                      onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
+                      placeholder="Enter 12-digit UPI UTR (e.g. 432198765432)"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+            </section>
+
+            {/* 7. Declaration */}
             <section className="relative rounded-2xl border border-emerald-200 bg-white px-4 pb-4 pt-7 shadow-2xs sm:px-5">
               <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
                 <ShieldCheck className="h-4 w-4" />
-                <span>6. Declaration</span>
+                <span>7. Declaration</span>
               </div>
 
               <label className="flex cursor-pointer items-start gap-2.5 text-xs font-semibold leading-5 text-slate-700">
@@ -844,7 +780,7 @@ export const NgoPartnershipForm: React.FC<{
               </label>
             </section>
 
-            {/* Clean Single Green Submit Button */}
+            {/* Clean Single Green Submit Button (No Price Text) */}
             <div className="flex justify-center pt-1">
               <button
                 type="submit"

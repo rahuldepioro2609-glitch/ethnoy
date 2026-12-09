@@ -37,6 +37,113 @@ const donationDecisionSchema = z.object({
   reviewNotes: z.string().trim().max(500).optional().default(''),
 }).strict();
 
+interface DonationSettlementResult {
+  settled: boolean;
+  status: string | null;
+  walletCredited: boolean;
+  donationCode?: string;
+  utrNumber?: string;
+  amountPaise?: number;
+}
+
+async function settlePendingNgoDonationInTx(
+  client: QueryClient,
+  request: Request,
+  superAdminId: string,
+  donationId: string,
+  decision: 'verify' | 'reject',
+  reviewNotes: string,
+): Promise<DonationSettlementResult> {
+  const locked = await client.query(
+    `SELECT id, donation_code, institute_id, donor_name, donor_mobile, purpose, amount_paise, utr_number, status
+       FROM ngo_donations
+      WHERE id = $1
+      FOR UPDATE`,
+    [donationId],
+  );
+  const donation = locked.rows[0];
+  if (!donation) {
+    return { settled: false, status: null, walletCredited: false };
+  }
+  if (String(donation.status) !== 'pending_verification') {
+    return {
+      settled: false,
+      status: String(donation.status),
+      walletCredited: String(donation.status) === 'verified',
+      donationCode: String(donation.donation_code),
+      utrNumber: String(donation.utr_number),
+      amountPaise: Number(donation.amount_paise ?? 0),
+    };
+  }
+
+  const utr = String(donation.utr_number);
+  if (decision === 'verify') {
+    const walletEntryId = randomUUID();
+    const paymentReference = `NGO-DON-${utr}`;
+    const mobileSuffix = donation.donor_mobile ? ` (${String(donation.donor_mobile)})` : '';
+    const description = `Verified NGO Payment (${String(donation.purpose)}) by ${String(donation.donor_name)}${mobileSuffix} — UTR ${utr}`.slice(0, 295);
+    const insertedWallet = await client.query(
+      `INSERT INTO institute_wallet_entries
+       (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
+       VALUES ($1, $2, 'credit', $3, $4, $5, $6)
+       ON CONFLICT (payment_reference) DO NOTHING
+       RETURNING id`,
+      [walletEntryId, donation.institute_id, donation.amount_paise, description, paymentReference, superAdminId],
+    );
+    const creditedWalletId = insertedWallet.rows[0] ? walletEntryId : null;
+    await client.query(
+      `UPDATE ngo_donations
+          SET status = 'verified',
+              wallet_entry_id = COALESCE($2, wallet_entry_id),
+              verified_by = $3,
+              verified_at = now(),
+              review_notes = CASE WHEN $4 <> '' THEN $4 ELSE review_notes END,
+              updated_at = now()
+        WHERE id = $1`,
+      [donationId, creditedWalletId, superAdminId, reviewNotes],
+    );
+    if (creditedWalletId) {
+      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+        action: 'wallet.credited',
+        actor: auditActor(request),
+        organizationId: String(donation.institute_id),
+        resourceId: creditedWalletId,
+        metadata: {
+          amount_paise: Number(donation.amount_paise),
+          payment_reference: paymentReference,
+        },
+      });
+    }
+    return {
+      settled: true,
+      status: 'verified',
+      walletCredited: Boolean(creditedWalletId),
+      donationCode: String(donation.donation_code),
+      utrNumber: utr,
+      amountPaise: Number(donation.amount_paise ?? 0),
+    };
+  }
+
+  await client.query(
+    `UPDATE ngo_donations
+        SET status = 'rejected',
+            verified_by = $2,
+            verified_at = now(),
+            review_notes = CASE WHEN $3 <> '' THEN $3 ELSE review_notes END,
+            updated_at = now()
+      WHERE id = $1`,
+    [donationId, superAdminId, reviewNotes],
+  );
+  return {
+    settled: true,
+    status: 'rejected',
+    walletCredited: false,
+    donationCode: String(donation.donation_code),
+    utrNumber: utr,
+    amountPaise: Number(donation.amount_paise ?? 0),
+  };
+}
+
 export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as unknown as PoolLike): Router {
   const router = express.Router();
 
@@ -517,6 +624,26 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       .filter((d) => d.status === 'pending_verification')
       .reduce((sum, d) => sum + d.amountPaise, 0);
 
+    const pickPayment = (predicate: (d: (typeof donationSubmissions)[number]) => boolean) => {
+      const matches = donationSubmissions.filter(predicate);
+      if (matches.length === 0) return null;
+      const chosen =
+        matches.find((d) => d.status === 'pending_verification') ??
+        matches.find((d) => d.status === 'verified') ??
+        matches[0];
+      return {
+        id: chosen.id,
+        donationCode: chosen.donationCode,
+        amountPaise: chosen.amountPaise,
+        utrNumber: chosen.utrNumber,
+        status: chosen.status,
+        purpose: chosen.purpose,
+      };
+    };
+
+    const partnershipRows = ngoEnquiriesRes.rows.filter((row) => /^partnership application/i.test(String(row.subject ?? '')));
+    const generalEnquiryRows = ngoEnquiriesRes.rows.filter((row) => !/^partnership application/i.test(String(row.subject ?? '')));
+
     const questionCounts = {
       draft: 0,
       in_review: 0,
@@ -675,31 +802,70 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         pendingDonationsPaise,
         donationSubmissions,
         donations: verifiedDonations,
-        students: studentsRes.rows.map((row) => ({
-          userId: String(row.user_id),
-          studentCode: String(row.student_code),
-          displayName: String(row.display_name),
-          contactEmail: row.contact_email ? String(row.contact_email) : null,
-          loginId: String(row.login_id),
-          city: String(row.city ?? ''),
-          state: String(row.state ?? ''),
-          classOrCourse: String(row.class_or_course ?? ''),
-          verificationStatus: String(row.verification_status),
-          createdAt: iso(row.created_at),
-        })),
-        volunteers: volunteersRes.rows.map((row) => ({
-          userId: String(row.user_id),
-          volunteerCode: String(row.volunteer_code),
-          displayName: String(row.display_name),
-          contactEmail: row.contact_email ? String(row.contact_email) : null,
-          loginId: String(row.login_id),
-          city: String(row.city ?? ''),
-          state: String(row.state ?? ''),
-          occupation: String(row.occupation ?? ''),
-          availability: String(row.availability ?? ''),
-          verificationStatus: String(row.verification_status),
-          createdAt: iso(row.created_at),
-        })),
+        students: studentsRes.rows.map((row) => {
+          const code = String(row.student_code).toLowerCase();
+          const email = row.contact_email ? String(row.contact_email).toLowerCase() : '';
+          return {
+            userId: String(row.user_id),
+            studentCode: String(row.student_code),
+            displayName: String(row.display_name),
+            contactEmail: row.contact_email ? String(row.contact_email) : null,
+            loginId: String(row.login_id),
+            city: String(row.city ?? ''),
+            state: String(row.state ?? ''),
+            classOrCourse: String(row.class_or_course ?? ''),
+            verificationStatus: String(row.verification_status),
+            payment: pickPayment(
+              (d) =>
+                d.purpose.toLowerCase().includes(code) ||
+                d.donorName.toLowerCase().includes(code) ||
+                (Boolean(email) && d.donorEmail.toLowerCase() === email && /student|scholarship|registration/i.test(d.purpose)),
+            ),
+            createdAt: iso(row.created_at),
+          };
+        }),
+        volunteers: volunteersRes.rows.map((row) => {
+          const code = String(row.volunteer_code).toLowerCase();
+          const email = row.contact_email ? String(row.contact_email).toLowerCase() : '';
+          return {
+            userId: String(row.user_id),
+            volunteerCode: String(row.volunteer_code),
+            displayName: String(row.display_name),
+            contactEmail: row.contact_email ? String(row.contact_email) : null,
+            loginId: String(row.login_id),
+            city: String(row.city ?? ''),
+            state: String(row.state ?? ''),
+            occupation: String(row.occupation ?? ''),
+            availability: String(row.availability ?? ''),
+            verificationStatus: String(row.verification_status),
+            payment: pickPayment(
+              (d) =>
+                d.purpose.toLowerCase().includes(code) ||
+                d.donorName.toLowerCase().includes(code) ||
+                (Boolean(email) && d.donorEmail.toLowerCase() === email && /volunteer/i.test(d.purpose)),
+            ),
+            createdAt: iso(row.created_at),
+          };
+        }),
+        partnerships: partnershipRows.map((row) => {
+          const email = String(row.email ?? '').toLowerCase();
+          const mobile = String(row.mobile ?? '').trim();
+          return {
+            id: String(row.id),
+            fullName: String(row.full_name),
+            mobile: String(row.mobile),
+            email: String(row.email),
+            subject: String(row.subject),
+            message: String(row.message),
+            status: String(row.status),
+            payment: pickPayment(
+              (d) =>
+                /partnership/i.test(d.purpose) &&
+                ((Boolean(email) && d.donorEmail.toLowerCase() === email) || (Boolean(mobile) && d.donorMobile.trim() === mobile)),
+            ),
+            createdAt: iso(row.created_at),
+          };
+        }),
         memberships: membershipsRes.rows.map((row) => ({
           id: String(row.id),
           membershipCode: String(row.membership_code),
@@ -731,7 +897,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           clientNetPaise: Number(row.client_net_paise ?? 0),
           createdAt: iso(row.created_at),
         })),
-        enquiries: ngoEnquiriesRes.rows.map((row) => ({
+        enquiries: generalEnquiryRows.map((row) => ({
           id: String(row.id),
           fullName: String(row.full_name),
           mobile: String(row.mobile),
@@ -907,7 +1073,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
 
   /**
    * PATCH /api/admin/ngo-students/:userId/verification
-   * Super Admin verifies or rejects an NGO student profile directly from Institutes 360° Hub.
+   * Super Admin approves payment & verifies (or rejects) an NGO student profile.
    */
   router.patch('/admin/ngo-students/:userId/verification', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const studentUserId = String(request.params.userId ?? '');
@@ -917,25 +1083,59 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     }
     const parsed = z.object({
       verificationStatus: z.enum(['pending', 'verified', 'rejected']),
+      donationId: z.string().uuid().optional(),
+      reviewNotes: z.string().trim().max(500).optional().default(''),
     }).strict().safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: 'Invalid verification status.' });
       return;
     }
+    const superAdminId = (request as AuthenticatedRequest).user!.id;
     const client = await database.connect();
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        `UPDATE student_profiles
+        `UPDATE student_profiles sp
             SET verification_status = $2, updated_at = now()
-          WHERE user_id = $1
-          RETURNING user_id, institute_id, student_code, verification_status, updated_at`,
+           FROM users u
+          WHERE sp.user_id = $1 AND u.id = sp.user_id
+          RETURNING sp.user_id, sp.institute_id, sp.student_code, sp.verification_status, sp.updated_at, u.contact_email`,
         [studentUserId, parsed.data.verificationStatus],
       );
       if (!rows[0]) {
         await client.query('ROLLBACK');
         response.status(404).json({ error: 'Student profile not found.' });
         return;
+      }
+      let paymentResult: DonationSettlementResult | null = null;
+      if (parsed.data.verificationStatus === 'verified' || parsed.data.verificationStatus === 'rejected') {
+        let targetDonationId = parsed.data.donationId ?? null;
+        if (!targetDonationId && rows[0].institute_id) {
+          const matchRes = await client.query(
+            `SELECT id FROM ngo_donations
+              WHERE institute_id = $1
+                AND status = 'pending_verification'
+                AND (
+                  purpose ILIKE '%' || $2 || '%'
+                  OR donor_name ILIKE '%' || $2 || '%'
+                  OR ($3 <> '' AND LOWER(donor_email) = LOWER($3) AND purpose ~* '(student|scholarship|registration)')
+                )
+              ORDER BY created_at DESC
+              LIMIT 1`,
+            [rows[0].institute_id, String(rows[0].student_code), String(rows[0].contact_email ?? '')],
+          );
+          if (matchRes.rows[0]?.id) targetDonationId = String(matchRes.rows[0].id);
+        }
+        if (targetDonationId) {
+          paymentResult = await settlePendingNgoDonationInTx(
+            client,
+            request,
+            superAdminId,
+            targetDonationId,
+            parsed.data.verificationStatus === 'verified' ? 'verify' : 'reject',
+            parsed.data.reviewNotes || `Student ${String(rows[0].student_code)} payment ${parsed.data.verificationStatus}`,
+          );
+        }
       }
       await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
         action: 'ngo_student.verification_changed',
@@ -945,10 +1145,11 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         metadata: {
           student_code: String(rows[0].student_code),
           new_status: parsed.data.verificationStatus,
+          wallet_credited: Boolean(paymentResult?.walletCredited),
         },
       });
       await client.query('COMMIT');
-      response.json({ student: rows[0] });
+      response.json({ student: rows[0], paymentResult });
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
@@ -959,7 +1160,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
 
   /**
    * PATCH /api/admin/ngo-volunteers/:userId/verification
-   * Super Admin verifies or rejects an NGO volunteer profile directly from Institutes 360° Hub.
+   * Super Admin approves payment & verifies (or rejects) an NGO volunteer profile.
    */
   router.patch('/admin/ngo-volunteers/:userId/verification', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const volunteerUserId = String(request.params.userId ?? '');
@@ -969,25 +1170,59 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     }
     const parsed = z.object({
       verificationStatus: z.enum(['pending', 'verified', 'rejected']),
+      donationId: z.string().uuid().optional(),
+      reviewNotes: z.string().trim().max(500).optional().default(''),
     }).strict().safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: 'Invalid verification status.' });
       return;
     }
+    const superAdminId = (request as AuthenticatedRequest).user!.id;
     const client = await database.connect();
     try {
       await client.query('BEGIN');
       const { rows } = await client.query(
-        `UPDATE volunteer_profiles
+        `UPDATE volunteer_profiles vp
             SET verification_status = $2, updated_at = now()
-          WHERE user_id = $1
-          RETURNING user_id, institute_id, volunteer_code, verification_status, updated_at`,
+           FROM users u
+          WHERE vp.user_id = $1 AND u.id = vp.user_id
+          RETURNING vp.user_id, vp.institute_id, vp.volunteer_code, vp.verification_status, vp.updated_at, u.contact_email`,
         [volunteerUserId, parsed.data.verificationStatus],
       );
       if (!rows[0]) {
         await client.query('ROLLBACK');
         response.status(404).json({ error: 'Volunteer profile not found.' });
         return;
+      }
+      let paymentResult: DonationSettlementResult | null = null;
+      if (parsed.data.verificationStatus === 'verified' || parsed.data.verificationStatus === 'rejected') {
+        let targetDonationId = parsed.data.donationId ?? null;
+        if (!targetDonationId && rows[0].institute_id) {
+          const matchRes = await client.query(
+            `SELECT id FROM ngo_donations
+              WHERE institute_id = $1
+                AND status = 'pending_verification'
+                AND (
+                  purpose ILIKE '%' || $2 || '%'
+                  OR donor_name ILIKE '%' || $2 || '%'
+                  OR ($3 <> '' AND LOWER(donor_email) = LOWER($3) AND purpose ILIKE '%volunteer%')
+                )
+              ORDER BY created_at DESC
+              LIMIT 1`,
+            [rows[0].institute_id, String(rows[0].volunteer_code), String(rows[0].contact_email ?? '')],
+          );
+          if (matchRes.rows[0]?.id) targetDonationId = String(matchRes.rows[0].id);
+        }
+        if (targetDonationId) {
+          paymentResult = await settlePendingNgoDonationInTx(
+            client,
+            request,
+            superAdminId,
+            targetDonationId,
+            parsed.data.verificationStatus === 'verified' ? 'verify' : 'reject',
+            parsed.data.reviewNotes || `Volunteer ${String(rows[0].volunteer_code)} payment ${parsed.data.verificationStatus}`,
+          );
+        }
       }
       await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
         action: 'ngo_volunteer.verification_changed',
@@ -997,10 +1232,117 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         metadata: {
           volunteer_code: String(rows[0].volunteer_code),
           new_status: parsed.data.verificationStatus,
+          wallet_credited: Boolean(paymentResult?.walletCredited),
         },
       });
       await client.query('COMMIT');
-      response.json({ volunteer: rows[0] });
+      response.json({ volunteer: rows[0], paymentResult });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }));
+
+  /**
+   * PATCH /api/admin/ngo-enquiries/:id/approve-payment
+   * Super Admin approves or rejects a Partnership Application's payment.
+   * Credits the linked ₹5,000 UTR to the institute wallet and unlocks it in the Institute's final Partnership List.
+   */
+  router.patch('/admin/ngo-enquiries/:id/approve-payment', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const enquiryId = String(request.params.id ?? '');
+    if (!UUID_RE.test(enquiryId)) {
+      response.status(404).json({ error: 'Partnership application not found.' });
+      return;
+    }
+    const parsed = z.object({
+      decision: z.enum(['approve', 'reject']),
+      donationId: z.string().uuid().optional(),
+      reviewNotes: z.string().trim().max(500).optional().default(''),
+    }).strict().safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: 'Invalid partnership payment decision.' });
+      return;
+    }
+    const superAdminId = (request as AuthenticatedRequest).user!.id;
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const locked = await client.query(
+        `SELECT id, institute_id, full_name, mobile, email, subject, status
+           FROM ngo_contact_enquiries
+          WHERE id = $1
+          FOR UPDATE`,
+        [enquiryId],
+      );
+      const enq = locked.rows[0];
+      if (!enq) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Partnership application not found.' });
+        return;
+      }
+      let targetDonationId = parsed.data.donationId ?? null;
+      if (!targetDonationId && enq.institute_id) {
+        const matchRes = await client.query(
+          `SELECT id FROM ngo_donations
+            WHERE institute_id = $1
+              AND status = 'pending_verification'
+              AND purpose ILIKE '%partnership%'
+              AND (
+                ($2 <> '' AND LOWER(donor_email) = LOWER($2))
+                OR ($3 <> '' AND donor_mobile = $3)
+              )
+            ORDER BY created_at DESC
+            LIMIT 1`,
+          [enq.institute_id, String(enq.email ?? ''), String(enq.mobile ?? '')],
+        );
+        if (matchRes.rows[0]?.id) targetDonationId = String(matchRes.rows[0].id);
+      }
+      let paymentResult: DonationSettlementResult | null = null;
+      if (targetDonationId) {
+        paymentResult = await settlePendingNgoDonationInTx(
+          client,
+          request,
+          superAdminId,
+          targetDonationId,
+          parsed.data.decision === 'approve' ? 'verify' : 'reject',
+          parsed.data.reviewNotes || `Partnership payment ${parsed.data.decision}d`,
+        );
+      }
+      const nextStatus = parsed.data.decision === 'approve' ? 'resolved' : 'closed';
+      const noteText =
+        parsed.data.reviewNotes ||
+        (parsed.data.decision === 'approve' ? 'Payment approved by Super Admin' : 'Payment rejected by Super Admin');
+      const { rows: updatedRows } = await client.query(
+        `UPDATE ngo_contact_enquiries
+            SET status = $2,
+                admin_notes = $3,
+                updated_at = now()
+          WHERE id = $1
+          RETURNING id, institute_id, full_name, email, mobile, subject, status, admin_notes, updated_at`,
+        [enquiryId, nextStatus, noteText],
+      );
+      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+        action: 'ngo_partnership.payment_reviewed',
+        actor: auditActor(request),
+        organizationId: enq.institute_id ? String(enq.institute_id) : null,
+        resourceId: enquiryId,
+        metadata: {
+          decision: parsed.data.decision,
+          wallet_credited: Boolean(paymentResult?.walletCredited),
+          utr_number: paymentResult?.utrNumber ?? null,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({
+        partnership: updatedRows[0],
+        paymentResult,
+        message:
+          parsed.data.decision === 'approve'
+            ? 'Partnership payment approved, wallet credited, and added to institute final list.'
+            : 'Partnership payment rejected.',
+      });
     } catch (error) {
       await client.query('ROLLBACK').catch(() => undefined);
       throw error;
