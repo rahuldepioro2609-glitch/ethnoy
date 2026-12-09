@@ -545,31 +545,49 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // ABOUT US
   // =========================================================================
   if (page === 'about') {
-    const orgCertificates = [
+    const orgCertificates: Array<{
+      id: string;
+      code: string;
+      subtitle: string;
+      badge: string;
+      logoSrc?: string;
+      image: string | null;
+      cardCls: string;
+      badgeBg: string;
+    }> = [
       {
         id: 'coi',
         code: 'COI',
         subtitle: '(Certificate of Incorporation)',
-        badge: 'GOVT. OF INDIA',
-        image: '/assets/cert-coi.svg',
+        badge: 'COI',
+        image: '/assets/cert-coi.jpg',
         cardCls: 'border-amber-300 bg-amber-50/80 hover:border-amber-500',
         badgeBg: 'bg-amber-600 text-white',
       },
       {
-        id: 'msme',
-        code: 'MSME',
-        subtitle: 'Registered (Udyam)',
-        badge: 'MSME',
-        image: '/assets/cert-msme.svg',
-        cardCls: 'border-sky-300 bg-sky-50/80 hover:border-sky-500',
-        badgeBg: 'bg-sky-700 text-white',
+        id: '10a',
+        code: '10A',
+        subtitle: '(Income Tax Act · Form 106)',
+        badge: '10A',
+        image: '/assets/cert-10a.jpg',
+        cardCls: 'border-emerald-300 bg-emerald-50/80 hover:border-emerald-500',
+        badgeBg: 'bg-emerald-700 text-white',
+      },
+      {
+        id: '80g',
+        code: '80G',
+        subtitle: '(Income Tax Act · Form 106)',
+        badge: '80G',
+        image: '/assets/cert-80g.jpg',
+        cardCls: 'border-blue-300 bg-blue-50/80 hover:border-blue-500',
+        badgeBg: 'bg-blue-700 text-white',
       },
       {
         id: 'niti-aayog',
         code: 'NITI AAYOG',
         subtitle: 'Registered (NGO Darpan)',
         badge: 'DARPAN',
-        image: '/assets/cert-niti-aayog.svg',
+        image: '/assets/cert-niti-aayog.jpg',
         cardCls: 'border-rose-300 bg-rose-50/80 hover:border-rose-500',
         badgeBg: 'bg-rose-700 text-white',
       },
@@ -578,40 +596,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         code: 'ELTNOY',
         subtitle: 'Partnered Initiative',
         badge: 'ELTNOY',
-        image: '/assets/cert-eltnoy.svg',
-        cardCls: 'border-violet-300 bg-violet-50/80 hover:border-violet-500',
+        logoSrc: '/assets/eltnoy-logo.png',
+        image: null,
+        cardCls: 'border-violet-300 bg-violet-50/80',
         badgeBg: 'bg-violet-700 text-white',
       },
-      {
-        id: '12a',
-        code: '12A',
-        subtitle: '(Income Tax Act)',
-        badge: '12A',
-        image: '/assets/cert-12a.svg',
-        cardCls: 'border-emerald-300 bg-emerald-50/80 hover:border-emerald-500',
-        badgeBg: 'bg-emerald-700 text-white',
-      },
-      {
-        id: '80g',
-        code: '80G',
-        subtitle: '(Income Tax Act)',
-        badge: '80G',
-        image: '/assets/cert-80g.svg',
-        cardCls: 'border-blue-300 bg-blue-50/80 hover:border-blue-500',
-        badgeBg: 'bg-blue-700 text-white',
-      },
-      {
-        id: 'csr',
-        code: 'CSR Certificate',
-        subtitle: '(Corporate Social Responsibility)',
-        badge: 'CSR-1',
-        image: '/assets/cert-csr.svg',
-        cardCls: 'border-yellow-400 bg-yellow-50/80 hover:border-yellow-600',
-        badgeBg: 'bg-green-700 text-white',
-      },
     ];
-    const activeHoveredCert = orgCertificates.find((c) => c.id === hoveredCertId) ?? null;
-    const activeZoomCert = orgCertificates.find((c) => c.id === zoomCertId) ?? null;
+    const activeHoveredCert = orgCertificates.find((c) => c.id === hoveredCertId && c.image) ?? null;
+    const activeZoomCert = orgCertificates.find((c) => c.id === zoomCertId && c.image) ?? null;
 
     return (
       <div className="space-y-6">
@@ -728,9 +720,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               </div>
             </div>
 
-            {/* Right Side Column: 7 Official Certificates with Hover-to-Enlarge Preview */}
+            {/* Right Side Column: Official Certificates with Hover-to-Enlarge Preview */}
             <div
-              className="relative space-y-2.5 lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-5"
+              className="relative space-y-3 lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-5"
               onMouseLeave={() => setHoveredCertId(null)}
             >
               <div className="flex items-center justify-between gap-2">
@@ -740,50 +732,57 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 <span className="text-[10px] font-bold text-slate-500">Hover / Tap to zoom</span>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {orgCertificates.map((cert) => {
-                  const isHovered = hoveredCertId === cert.id;
+                  const hasImage = Boolean(cert.image);
+                  const isHovered = hasImage && hoveredCertId === cert.id;
                   return (
                     <button
                       key={cert.id}
                       type="button"
-                      onMouseEnter={() => setHoveredCertId(cert.id)}
-                      onFocus={() => setHoveredCertId(cert.id)}
-                      onClick={() => setZoomCertId(cert.id)}
-                      className={`group flex w-full items-center justify-between gap-3 rounded-2xl border-2 px-3.5 py-2.5 text-left transition ${cert.cardCls} ${isHovered ? 'scale-[1.02] shadow-md' : 'shadow-2xs'}`}
+                      onMouseEnter={() => setHoveredCertId(hasImage ? cert.id : null)}
+                      onFocus={() => setHoveredCertId(hasImage ? cert.id : null)}
+                      onClick={() => { if (hasImage) setZoomCertId(cert.id); }}
+                      className={`group flex w-full items-center justify-between gap-3 rounded-2xl border-2 px-3.5 py-3 text-left transition ${cert.cardCls} ${hasImage ? 'cursor-pointer' : 'cursor-default'} ${isHovered ? 'scale-[1.02] shadow-md' : 'shadow-2xs'}`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
-                        <span className={`grid h-10 w-14 shrink-0 place-items-center rounded-xl text-[10px] font-black tracking-tight shadow-xs ${cert.badgeBg}`}>
-                          {cert.badge}
-                        </span>
+                        {cert.logoSrc ? (
+                          <span className="grid h-10 w-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-violet-200 bg-white p-1 shadow-xs">
+                            <img src={cert.logoSrc} alt={cert.code} className="h-full w-full object-contain" />
+                          </span>
+                        ) : (
+                          <span className={`grid h-10 w-14 shrink-0 place-items-center rounded-xl text-[10px] font-black tracking-tight shadow-xs ${cert.badgeBg}`}>
+                            {cert.badge}
+                          </span>
+                        )}
                         <div className="min-w-0 border-l border-slate-300/80 pl-3">
                           <p className="truncate text-sm font-black leading-tight text-[#0B2545]">{cert.code}</p>
                           <p className="truncate text-[11px] font-semibold text-slate-600">{cert.subtitle}</p>
                         </div>
                       </div>
-                      <Eye className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-[#087A35]" />
+                      {hasImage && <Eye className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-[#087A35]" />}
                     </button>
                   );
                 })}
               </div>
 
               {/* Enlarged Certificate Preview Popover on Mouse Hover (Desktop) */}
-              {activeHoveredCert && (
+              {activeHoveredCert?.image && (
                 <div
-                  className="pointer-events-none fixed left-1/2 top-1/2 z-50 hidden w-[560px] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 rounded-3xl border-2 border-[#087A35]/30 bg-white p-3.5 shadow-2xl ring-4 ring-black/10 lg:block"
+                  className="pointer-events-none fixed left-1/2 top-1/2 z-50 hidden max-w-[90vw] -translate-x-1/2 -translate-y-1/2 rounded-3xl border-2 border-[#087A35]/30 bg-white p-3.5 shadow-2xl ring-4 ring-black/15 lg:block"
                   role="tooltip"
                 >
-                  <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                  <div className="mb-2 flex items-center justify-between gap-4 px-1">
                     <div>
                       <p className="text-sm font-black text-[#0B2545]">{activeHoveredCert.code} {activeHoveredCert.subtitle}</p>
-                      <p className="text-[11px] font-semibold text-[#087A35]">Verified Organization Certificate · Click card for full screen</p>
+                      <p className="text-[11px] font-semibold text-[#087A35]">Verified Official Certificate · Click card for full screen</p>
                     </div>
                     <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${activeHoveredCert.badgeBg}`}>{activeHoveredCert.badge}</span>
                   </div>
                   <img
                     src={activeHoveredCert.image}
                     alt={`${activeHoveredCert.code} Certificate`}
-                    className="w-full rounded-2xl border border-slate-200 bg-white object-contain shadow-sm"
+                    className="mx-auto max-h-[75vh] w-auto max-w-[78vw] rounded-2xl border border-slate-200 bg-white object-contain shadow-sm"
                   />
                 </div>
               )}
@@ -792,7 +791,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         </section>
 
         {/* Full-Screen Certificate Modal (Click / Mobile Tap) */}
-        {activeZoomCert && (
+        {activeZoomCert?.image && (
           <div
             role="dialog"
             aria-modal="true"
@@ -818,7 +817,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <img
                 src={activeZoomCert.image}
                 alt={`${activeZoomCert.code} Certificate`}
-                className="max-h-[75vh] w-full rounded-2xl border border-slate-200 object-contain"
+                className="mx-auto max-h-[78vh] w-auto max-w-full rounded-2xl border border-slate-200 object-contain"
               />
             </div>
           </div>
