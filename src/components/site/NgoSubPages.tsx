@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   CreditCard,
   ExternalLink,
+  Eye,
   FileText,
   Globe,
   GraduationCap,
@@ -20,6 +21,7 @@ import {
   HeartHandshake,
   HelpCircle,
   Image as ImageIcon,
+  Leaf,
   Mail,
   MapPin,
   Megaphone,
@@ -36,6 +38,7 @@ import {
   UserPlus,
   Users,
   Wallet,
+  X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
@@ -255,6 +258,10 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   onOpenLightbox,
   onOpenDirectApply,
 }) => {
+  // About Organisation right-side certificate hover-enlarge & full-screen zoom state
+  const [hoveredCertId, setHoveredCertId] = useState<string | null>(null);
+  const [zoomCertId, setZoomCertId] = useState<string | null>(null);
+
   // Contact Us form state (wired to POST /api/ngo/:username/contact)
   const [contactForm, setContactForm] = useState({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
   const [contactBusy, setContactBusy] = useState(false);
@@ -538,54 +545,304 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // ABOUT US
   // =========================================================================
   if (page === 'about') {
+    const orgCertificates = [
+      {
+        id: 'coi',
+        code: 'COI',
+        subtitle: '(Certificate of Incorporation)',
+        badge: 'GOVT. OF INDIA',
+        image: '/assets/cert-coi.svg',
+        cardCls: 'border-amber-300 bg-amber-50/80 hover:border-amber-500',
+        badgeBg: 'bg-amber-600 text-white',
+      },
+      {
+        id: 'msme',
+        code: 'MSME',
+        subtitle: 'Registered (Udyam)',
+        badge: 'MSME',
+        image: '/assets/cert-msme.svg',
+        cardCls: 'border-sky-300 bg-sky-50/80 hover:border-sky-500',
+        badgeBg: 'bg-sky-700 text-white',
+      },
+      {
+        id: 'niti-aayog',
+        code: 'NITI AAYOG',
+        subtitle: 'Registered (NGO Darpan)',
+        badge: 'DARPAN',
+        image: '/assets/cert-niti-aayog.svg',
+        cardCls: 'border-rose-300 bg-rose-50/80 hover:border-rose-500',
+        badgeBg: 'bg-rose-700 text-white',
+      },
+      {
+        id: 'eltnoy',
+        code: 'ELTNOY',
+        subtitle: 'Partnered Initiative',
+        badge: 'ELTNOY',
+        image: '/assets/cert-eltnoy.svg',
+        cardCls: 'border-violet-300 bg-violet-50/80 hover:border-violet-500',
+        badgeBg: 'bg-violet-700 text-white',
+      },
+      {
+        id: '12a',
+        code: '12A',
+        subtitle: '(Income Tax Act)',
+        badge: '12A',
+        image: '/assets/cert-12a.svg',
+        cardCls: 'border-emerald-300 bg-emerald-50/80 hover:border-emerald-500',
+        badgeBg: 'bg-emerald-700 text-white',
+      },
+      {
+        id: '80g',
+        code: '80G',
+        subtitle: '(Income Tax Act)',
+        badge: '80G',
+        image: '/assets/cert-80g.svg',
+        cardCls: 'border-blue-300 bg-blue-50/80 hover:border-blue-500',
+        badgeBg: 'bg-blue-700 text-white',
+      },
+      {
+        id: 'csr',
+        code: 'CSR Certificate',
+        subtitle: '(Corporate Social Responsibility)',
+        badge: 'CSR-1',
+        image: '/assets/cert-csr.svg',
+        cardCls: 'border-yellow-400 bg-yellow-50/80 hover:border-yellow-600',
+        badgeBg: 'bg-green-700 text-white',
+      },
+    ];
+    const activeHoveredCert = orgCertificates.find((c) => c.id === hoveredCertId) ?? null;
+    const activeZoomCert = orgCertificates.find((c) => c.id === zoomCertId) ?? null;
+
     return (
-      <div className="space-y-5">
-        <PageHeroBanner
-          icon={<Building2 className="h-7 w-7" />}
-          title="About"
-          highlight={name}
-          subtitle={tagline}
-          badgeText="Registered Social Welfare Foundation"
-        />
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-7">
-            <h2 className="text-xl font-black text-[#240B52]">Who We Are</h2>
-            <p className="whitespace-pre-wrap text-sm leading-7 text-slate-700">
-              {aboutText || `${name} is dedicated to education, scholarships, women empowerment, child welfare, skill development, and inclusive community upliftment.`}
-            </p>
-            <div className="grid gap-4 pt-2 sm:grid-cols-2">
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
-                <h3 className="flex items-center gap-2 text-sm font-black text-[#14532D]"><Target className="h-4 w-4 text-[#15803D]" /> Our Mission</h3>
-                <p className="mt-1.5 text-xs leading-6 text-slate-700">{missionText}</p>
+      <div className="space-y-6">
+        {/* About Organisation Showcase Card + Right-Side Hover-to-Enlarge Certificates */}
+        <section className="relative rounded-3xl border border-emerald-100 bg-white p-5 shadow-md sm:p-7">
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* Left & Center: Branding, About Us, Mission/Vision/Objective, Photo Collage & Focus Strip */}
+            <div className="space-y-5 lg:col-span-8">
+              <div className="flex flex-wrap items-center gap-3">
+                <img
+                  src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/eltnoy-logo.png'}
+                  alt={name}
+                  className="h-14 w-14 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
+                />
+                <div>
+                  <h1 className="text-xl font-black leading-tight text-[#0B2545] sm:text-2xl">{name}</h1>
+                  <span className="mt-1 inline-block rounded-full bg-[#FF8A00] px-3 py-0.5 text-xs font-extrabold text-white">
+                    Registered Non-Profit &amp; Social Welfare Foundation
+                  </span>
+                </div>
               </div>
-              <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4">
-                <h3 className="flex items-center gap-2 text-sm font-black text-[#2E1065]"><Sparkles className="h-4 w-4 text-[#5B21B6]" /> Our Vision</h3>
-                <p className="mt-1.5 text-xs leading-6 text-slate-700">
-                  {visionText || 'An equitable society where every deserving student and family has access to quality education, livelihood skills, and dignity.'}
-                </p>
+
+              <div className="grid gap-5 md:grid-cols-12">
+                {/* Left Column: About Us + Mission / Vision / Objective Pills */}
+                <div className="space-y-3.5 md:col-span-7">
+                  <div className="inline-flex items-center gap-2 rounded-full bg-[#0B2545] px-4 py-1.5 text-sm font-black text-white shadow-xs">
+                    <Building2 className="h-4 w-4 text-[#FF8A00]" /> About Us
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                    {aboutText || `${name} is a non-profit, social development organization committed to building an educated, healthy, and self-reliant society. We work for the welfare of children, youth, women, and underprivileged communities through education, healthcare, skill development and various social empowerment initiatives.`}
+                  </p>
+
+                  <div className="space-y-2.5 pt-1">
+                    <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#087A35] text-white shadow-xs">
+                        <Target className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wide text-[#087A35]">Our Mission</p>
+                        <p className="mt-0.5 text-xs leading-5 text-slate-700">{missionText}</p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 rounded-2xl border border-sky-200 bg-sky-50/70 p-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#0284C7] text-white shadow-xs">
+                        <Eye className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wide text-[#0369A1]">Our Vision</p>
+                        <p className="mt-0.5 text-xs leading-5 text-slate-700">
+                          {visionText || 'To create an inclusive, educated, healthy, and empowered India where every individual has equal opportunities to grow.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-3 rounded-2xl border border-orange-200 bg-orange-50/70 p-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#FF8A00] text-white shadow-xs">
+                        <Users className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-wide text-[#C2410C]">Our Objective</p>
+                        <p className="mt-0.5 text-xs leading-5 text-slate-700">
+                          To implement sustainable programs in education, health, women empowerment, skill development, and community welfare for long-term social impact.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Center Visual Collage */} 
+                <div className="flex flex-col justify-between gap-3 md:col-span-5">
+                  <div className="relative overflow-hidden rounded-3xl border-4 border-emerald-100 bg-emerald-50 shadow-md">
+                    <img
+                      src="/assets/gallery-books.jpg"
+                      alt="Education for All"
+                      className="h-56 w-full object-cover sm:h-64"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 bg-gradient-to-t from-[#0B2545]/80 via-[#0B2545]/30 to-transparent p-3">
+                      {[
+                        { src: '/assets/gallery-health.jpg', alt: 'Free Medical Camp' },
+                        { src: '/assets/gallery-plantation.jpg', alt: 'Tree Plantation' },
+                        { src: '/assets/gallery-classroom.jpg', alt: 'Classroom Education' },
+                      ].map((thumb) => (
+                        <img
+                          key={thumb.src}
+                          src={thumb.src}
+                          alt={thumb.alt}
+                          className="h-14 w-14 rounded-full border-2 border-white object-cover shadow-md"
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 6 Focus Area Mini Icons */}
+                  <div className="grid grid-cols-3 gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 text-center">
+                    {[
+                      { label: 'Education for All', icon: GraduationCap, color: 'text-[#0B2545]' },
+                      { label: 'Health & Medical', icon: Heart, color: 'text-rose-600' },
+                      { label: 'Women Empowerment', icon: Users, color: 'text-[#087A35]' },
+                      { label: 'Skill Development', icon: Sparkles, color: 'text-[#FF8A00]' },
+                      { label: 'Environment', icon: Leaf, color: 'text-emerald-600' },
+                      { label: 'Community Welfare', icon: HeartHandshake, color: 'text-purple-700' },
+                    ].map((f) => {
+                      const FIcon = f.icon;
+                      return (
+                        <div key={f.label} className="flex flex-col items-center gap-1 rounded-xl bg-white p-2 shadow-2xs">
+                          <FIcon className={`h-4 w-4 ${f.color}`} />
+                          <span className="text-[10px] font-extrabold leading-tight text-slate-700">{f.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-5">
-            <h2 className="text-lg font-black text-[#240B52]">Registration &amp; Governance</h2>
-            <dl className="divide-y divide-slate-100 text-xs">
-              <div className="py-2.5"><dt className="font-semibold text-slate-500">Organization Name</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{name}</dd></div>
-              {data.institute?.registrationNumber && (
-                <div className="py-2.5"><dt className="font-semibold text-slate-500">Registration Code</dt><dd className="mt-0.5 font-mono font-bold text-[#15803D]">{data.institute.registrationNumber}</dd></div>
+            {/* Right Side Column: 7 Official Certificates with Hover-to-Enlarge Preview */}
+            <div
+              className="relative space-y-2.5 lg:col-span-4 lg:border-l lg:border-slate-200 lg:pl-5"
+              onMouseLeave={() => setHoveredCertId(null)}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-1.5 text-sm font-black uppercase tracking-wide text-[#0B2545]">
+                  <ShieldCheck className="h-4 w-4 text-[#087A35]" /> Official Certificates
+                </h2>
+                <span className="text-[10px] font-bold text-slate-500">Hover / Tap to zoom</span>
+              </div>
+
+              <div className="space-y-2">
+                {orgCertificates.map((cert) => {
+                  const isHovered = hoveredCertId === cert.id;
+                  return (
+                    <button
+                      key={cert.id}
+                      type="button"
+                      onMouseEnter={() => setHoveredCertId(cert.id)}
+                      onFocus={() => setHoveredCertId(cert.id)}
+                      onClick={() => setZoomCertId(cert.id)}
+                      className={`group flex w-full items-center justify-between gap-3 rounded-2xl border-2 px-3.5 py-2.5 text-left transition ${cert.cardCls} ${isHovered ? 'scale-[1.02] shadow-md' : 'shadow-2xs'}`}
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className={`grid h-10 w-14 shrink-0 place-items-center rounded-xl text-[10px] font-black tracking-tight shadow-xs ${cert.badgeBg}`}>
+                          {cert.badge}
+                        </span>
+                        <div className="min-w-0 border-l border-slate-300/80 pl-3">
+                          <p className="truncate text-sm font-black leading-tight text-[#0B2545]">{cert.code}</p>
+                          <p className="truncate text-[11px] font-semibold text-slate-600">{cert.subtitle}</p>
+                        </div>
+                      </div>
+                      <Eye className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-[#087A35]" />
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Enlarged Certificate Preview Popover on Mouse Hover (Desktop) */}
+              {activeHoveredCert && (
+                <div
+                  className="pointer-events-none fixed left-1/2 top-1/2 z-50 hidden w-[560px] max-w-[90vw] -translate-x-1/2 -translate-y-1/2 rounded-3xl border-2 border-[#087A35]/30 bg-white p-3.5 shadow-2xl ring-4 ring-black/10 lg:block"
+                  role="tooltip"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2 px-1">
+                    <div>
+                      <p className="text-sm font-black text-[#0B2545]">{activeHoveredCert.code} {activeHoveredCert.subtitle}</p>
+                      <p className="text-[11px] font-semibold text-[#087A35]">Verified Organization Certificate · Click card for full screen</p>
+                    </div>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${activeHoveredCert.badgeBg}`}>{activeHoveredCert.badge}</span>
+                  </div>
+                  <img
+                    src={activeHoveredCert.image}
+                    alt={`${activeHoveredCert.code} Certificate`}
+                    className="w-full rounded-2xl border border-slate-200 bg-white object-contain shadow-sm"
+                  />
+                </div>
               )}
-              {data.institute?.affiliation && (
-                <div className="py-2.5"><dt className="font-semibold text-slate-500">Recognition / Affiliation</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{data.institute.affiliation}</dd></div>
-              )}
-              {data.institute?.head && (
-                <div className="py-2.5"><dt className="font-semibold text-slate-500">{data.institute.head.designation || 'Director / Head'}</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{data.institute.head.name}</dd></div>
-              )}
-              {address && (
-                <div className="py-2.5"><dt className="font-semibold text-slate-500">Registered Office</dt><dd className="mt-0.5 text-slate-700">{address}</dd></div>
-              )}
-            </dl>
+            </div>
           </div>
-        </div>
+        </section>
+
+        {/* Full-Screen Certificate Modal (Click / Mobile Tap) */}
+        {activeZoomCert && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${activeZoomCert.code} Certificate`}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 backdrop-blur-xs"
+            onClick={() => setZoomCertId(null)}
+          >
+            <div className="relative w-full max-w-3xl rounded-3xl bg-white p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-black text-[#0B2545]">{activeZoomCert.code} {activeZoomCert.subtitle}</h3>
+                  <p className="text-xs font-semibold text-[#087A35]">{name}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setZoomCertId(null)}
+                  aria-label="Close certificate"
+                  className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <img
+                src={activeZoomCert.image}
+                alt={`${activeZoomCert.code} Certificate`}
+                className="max-h-[75vh] w-full rounded-2xl border border-slate-200 object-contain"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Registration & Governance Summary */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <h2 className="text-lg font-black text-[#240B52]">Registration &amp; Governance</h2>
+          <dl className="mt-2 grid gap-x-6 divide-y divide-slate-100 text-xs sm:grid-cols-2 sm:divide-y-0">
+            <div className="py-2.5"><dt className="font-semibold text-slate-500">Organization Name</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{name}</dd></div>
+            {data.institute?.registrationNumber && (
+              <div className="py-2.5"><dt className="font-semibold text-slate-500">Registration Code</dt><dd className="mt-0.5 font-mono font-bold text-[#15803D]">{data.institute.registrationNumber}</dd></div>
+            )}
+            {data.institute?.affiliation && (
+              <div className="py-2.5"><dt className="font-semibold text-slate-500">Recognition / Affiliation</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{data.institute.affiliation}</dd></div>
+            )}
+            {data.institute?.head && (
+              <div className="py-2.5"><dt className="font-semibold text-slate-500">{data.institute.head.designation || 'Director / Head'}</dt><dd className="mt-0.5 font-bold text-[#1E1B4B]">{data.institute.head.name}</dd></div>
+            )}
+            {address && (
+              <div className="py-2.5 sm:col-span-2"><dt className="font-semibold text-slate-500">Registered Office</dt><dd className="mt-0.5 text-slate-700">{address}</dd></div>
+            )}
+          </dl>
+        </section>
 
         {staffMembers.length > 0 && (
           <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 560" width="800" height="560">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#FFFBEB"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="560" rx="20" fill="url(#bg)"/>
+  <rect x="18" y="18" width="764" height="524" rx="14" fill="none" stroke="#B45309" stroke-width="4"/>
+  <rect x="30" y="30" width="740" height="500" rx="10" fill="none" stroke="#B45309" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.55"/>
+  <rect x="30" y="30" width="740" height="82" rx="10" fill="#B45309"/>
+  <text x="400" y="68" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="900" fill="#FFFFFF" letter-spacing="1.5">CERTIFICATE OF INCORPORATION</text>
+  <text x="400" y="96" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600" fill="#FFFFFF" opacity="0.92">Ministry of Corporate Affairs · Government of India</text>
+  <text x="400" y="162" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="#64748B" letter-spacing="2">THIS IS TO CERTIFY THAT</text>
+  <text x="400" y="210" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="27" font-weight="900" fill="#0B2545">GROW INDIA EDUCATION AND</text>
+  <text x="400" y="246" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="27" font-weight="900" fill="#087A35">SOCIAL WELFARE FOUNDATION</text>
+  <rect x="180" y="274" width="440" height="44" rx="22" fill="#FFFBEB" stroke="#B45309" stroke-width="2"/>
+  <text x="400" y="302" text-anchor="middle" font-family="ui-monospace, monospace" font-size="16" font-weight="800" fill="#B45309">GI/NGO/2024/MP/01786</text>
+  <text x="400" y="358" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="600" fill="#334155">Registered Non-Profit Organization under Indian Law</text>
+  <text x="400" y="388" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" fill="#64748B">Registered Office: Chhorpura Konda, Kailaras, District Morena, Madhya Pradesh – 476228</text>
+  <line x1="90" y1="455" x2="290" y2="455" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="190" y="478" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#475569">Authorized Signatory</text>
+  <circle cx="400" cy="458" r="44" fill="#FFFBEB" stroke="#B45309" stroke-width="3"/>
+  <circle cx="400" cy="458" r="36" fill="none" stroke="#B45309" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <text x="400" y="454" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="900" fill="#B45309">COI</text>
+  <text x="400" y="472" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="10" font-weight="800" fill="#087A35">VERIFIED</text>
+  <line x1="510" y1="455" x2="710" y2="455" stroke="#94A3B8" stroke-width="1.5"/>
+  <text x="610" y="478" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="700" fill="#475569">Official Seal &amp; Record</text>
+</svg>
