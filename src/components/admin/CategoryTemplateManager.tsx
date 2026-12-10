@@ -1,20 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Eye,
   Globe,
   Layers,
   LayoutTemplate,
+  Loader2,
   Monitor,
   Palette,
   Pencil,
   Plus,
+  RefreshCw,
+  Rocket,
   RotateCcw,
   Save,
   Smartphone,
   Sparkles,
   X,
 } from 'lucide-react';
+import { apiRequest } from '../../api';
 import {
   ORGANIZATION_TYPES,
   ORG_TYPE_BY_CODE,
@@ -334,12 +341,24 @@ function buildCategoryPreviewSiteData(bp: CategoryTemplateBlueprint): SiteData {
   };
 }
 
+export interface ProvisionedDemoSite {
+  instituteId: string;
+  instituteCode: string | null;
+  instituteName: string;
+  organizationTypeCode: OrgTypeCode;
+  username: string;
+  primaryDomain: string;
+  livePath: string;
+  alreadyExisted: boolean;
+}
+
 interface CategoryTemplateManagerProps {
   websites: CategoryQueueSummaryRow[];
   publicHost: string;
   onFilterQueueByCategory: (code: OrgTypeCode) => void;
-  onOpenAdminEditor: (instituteId: string) => void;
+  onOpenAdminEditor: (instituteId: string, fallbackMeta?: { instituteName: string; instituteCode?: string | null; organizationTypeCode?: OrgTypeCode; username?: string }) => void;
   onOpenAdminPreview: (instituteId: string) => void;
+  onRefreshQueue: () => Promise<void> | void;
 }
 
 export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = ({
@@ -348,16 +367,79 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
   onFilterQueueByCategory,
   onOpenAdminEditor,
   onOpenAdminPreview,
+  onRefreshQueue,
 }) => {
   const [selectedCode, setSelectedCode] = useState<OrgTypeCode>('ET-001');
   const [blueprints, setBlueprints] = useState<Record<OrgTypeCode, CategoryTemplateBlueprint>>(loadBlueprints);
   const [newSectionName, setNewSectionName] = useState('');
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewViewport, setPreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [demoBusy, setDemoBusy] = useState<'launch' | 'sync' | 'edit' | null>(null);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
 
   const currentOrg = ORG_TYPE_BY_CODE[selectedCode];
   const currentBp = blueprints[selectedCode];
+  const demoSlug = `demo-${currentOrg.slug}`;
+  const demoLiveUrl = siteUrl(demoSlug, publicHost);
+  const demoSubdomain = subdomainUrl(demoSlug);
+  const activeDemoSite = useMemo(
+    () => websites.find((w) => w.username === demoSlug || w.instituteId === `demo-inst-${currentOrg.slug}`) ?? null,
+    [websites, demoSlug, currentOrg.slug],
+  );
+  const demoIsLive = Boolean(activeDemoSite && activeDemoSite.status === 'active');
+
+  const provisionDemoSite = async (options: { overwriteContent: boolean; openEditorAfter?: boolean; mode: 'launch' | 'sync' | 'edit' }) => {
+    setDemoBusy(options.mode);
+    setStatusMsg(null);
+    try {
+      const res = await apiRequest<ProvisionedDemoSite>(`/api/admin/website-builder/demo/${encodeURIComponent(selectedCode)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          templateFamily: currentBp.templateFamily,
+          primaryColor: currentBp.primaryColor,
+          secondaryColor: currentBp.secondaryColor,
+          accentColor: currentBp.accentColor,
+          heroEyebrow: currentBp.heroEyebrow,
+          heroHeading: currentBp.heroHeading,
+          tagline: currentBp.tagline,
+          primaryCtaLabel: currentBp.primaryCtaLabel,
+          secondaryCtaLabel: currentBp.secondaryCtaLabel,
+          sections: currentBp.sections,
+          overwriteContent: options.overwriteContent,
+        }),
+      });
+      await onRefreshQueue();
+      setStatusMsg({
+        ok: true,
+        text: options.overwriteContent
+          ? `${currentOrg.name} demo website synced & live at ${siteUrl(res.username, publicHost)}`
+          : `${currentOrg.name} demo website is live at ${siteUrl(res.username, publicHost)} — ab aap directly edit karke live dekh sakte hain.`,
+      });
+      if (options.openEditorAfter) {
+        onOpenAdminEditor(res.instituteId, {
+          instituteName: res.instituteName,
+          instituteCode: res.instituteCode,
+          organizationTypeCode: res.organizationTypeCode,
+          username: res.username,
+        });
+      }
+    } catch (err) {
+      setStatusMsg({ ok: false, text: err instanceof Error ? err.message : 'Demo website could not be provisioned.' });
+    } finally {
+      setDemoBusy(null);
+    }
+  };
+
+  const copyDemoUrl = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(demoLiveUrl).catch(() => undefined);
+    }
+    setCopiedSlug(demoSlug);
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => setCopiedSlug(null), 2000);
+    }
+  };
 
   const countsByCategory = useMemo(() => {
     const map: Record<string, { total: number; published: number }> = {};
@@ -395,7 +477,7 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
         // Ignore storage errors.
       }
     }
-    setStatusMsg(`${currentOrg.name} (${currentOrg.code}) template blueprint saved (${TEMPLATE_BY_KEY[stamped[selectedCode].templateFamily].name}).`);
+    setStatusMsg({ ok: true, text: `${currentOrg.name} (${currentOrg.code}) template blueprint saved (${TEMPLATE_BY_KEY[stamped[selectedCode].templateFamily].name}).` });
     if (typeof window !== 'undefined') {
       window.setTimeout(() => setStatusMsg(null), 3500);
     }
@@ -404,7 +486,7 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
   const resetCurrent = () => {
     const fresh = buildDefaultBlueprint(selectedCode);
     setBlueprints((prev) => ({ ...prev, [selectedCode]: fresh }));
-    setStatusMsg(`${currentOrg.name} blueprint reset to default.`);
+    setStatusMsg({ ok: true, text: `${currentOrg.name} blueprint reset to default.` });
   };
 
   const toggleSection = (index: number) => {
@@ -448,6 +530,7 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
             const stats = countsByCategory[org.code] ?? { total: 0, published: 0 };
             const bp = blueprints[org.code];
             const tpl = TEMPLATE_BY_KEY[bp.templateFamily];
+            const orgDemoLive = websites.some((w) => (w.username === `demo-${org.slug}` || w.instituteId === `demo-inst-${org.slug}`) && w.status === 'active');
             return (
               <button
                 key={org.code}
@@ -475,7 +558,9 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
                     <span className="h-3.5 w-3.5 rounded-full border border-white shadow-xs" style={{ backgroundColor: bp.secondaryColor }} />
                     <span className="h-3.5 w-3.5 rounded-full border border-white shadow-xs" style={{ backgroundColor: bp.accentColor }} />
                   </div>
-                  <span className="text-[10px] font-bold text-emerald-700">{stats.published} Live</span>
+                  <span className={`text-[10px] font-bold ${orgDemoLive ? 'text-emerald-700' : 'text-slate-500'}`}>
+                    {orgDemoLive ? '● Demo Live' : `${stats.published} Live`}
+                  </span>
                 </div>
               </button>
             );
@@ -484,9 +569,14 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
       </div>
 
       {statusMsg && (
-        <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{statusMsg}</span>
+        <div
+          role={statusMsg.ok ? 'status' : 'alert'}
+          className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold ${
+            statusMsg.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'
+          }`}
+        >
+          <CheckCircle2 className={`h-4 w-4 shrink-0 ${statusMsg.ok ? 'text-emerald-600' : 'text-rose-600'}`} />
+          <span>{statusMsg.text}</span>
         </div>
       )}
 
@@ -528,6 +618,104 @@ export const CategoryTemplateManager: React.FC<CategoryTemplateManagerProps> = (
             >
               <Save className="h-4 w-4" /> Save Setup
             </button>
+          </div>
+        </div>
+
+        {/* Demo Live URL & 1-Click Live Editor Bar */}
+        <div className="border-b border-slate-200 bg-gradient-to-r from-slate-50 via-brand-50/40 to-emerald-50/40 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${demoIsLive ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  <span className={`h-1.5 w-1.5 rounded-full ${demoIsLive ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                  {demoIsLive ? `${currentOrg.name} Demo Live` : `${currentOrg.name} Demo Ready to Launch`}
+                </span>
+                <span className="font-mono text-[11px] font-bold text-slate-500">{demoSubdomain}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={demoLiveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`inline-flex items-center gap-1.5 truncate font-mono text-xs font-extrabold ${demoIsLive ? 'text-brand-800 hover:underline' : 'pointer-events-none text-slate-500'}`}
+                >
+                  <Globe className="h-3.5 w-3.5 shrink-0 text-brand-700" />
+                  <span>{demoLiveUrl}</span>
+                  {demoIsLive && <ExternalLink className="h-3 w-3 shrink-0" />}
+                </a>
+                <button
+                  type="button"
+                  onClick={copyDemoUrl}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  {copiedSlug === demoSlug ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                  {copiedSlug === demoSlug ? 'Copied' : 'Copy URL'}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!demoIsLive ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={demoBusy !== null}
+                    onClick={() => void provisionDemoSite({ overwriteContent: true, mode: 'launch' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500 disabled:opacity-60"
+                  >
+                    {demoBusy === 'launch' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Rocket className="h-3.5 w-3.5" />}
+                    Launch Live Demo URL
+                  </button>
+                  <button
+                    type="button"
+                    disabled={demoBusy !== null}
+                    onClick={() => void provisionDemoSite({ overwriteContent: true, openEditorAfter: true, mode: 'edit' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-60"
+                  >
+                    {demoBusy === 'edit' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pencil className="h-3.5 w-3.5" />}
+                    Launch &amp; Edit Demo Website
+                  </button>
+                </>
+              ) : (
+                <>
+                  <a
+                    href={demoLiveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-500"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> Open Live Demo
+                  </a>
+                  <button
+                    type="button"
+                    disabled={demoBusy !== null}
+                    onClick={() => {
+                      if (activeDemoSite) {
+                        onOpenAdminEditor(activeDemoSite.instituteId, {
+                          instituteName: activeDemoSite.instituteName,
+                          instituteCode: activeDemoSite.instituteCode,
+                          organizationTypeCode: selectedCode,
+                          username: activeDemoSite.username ?? demoSlug,
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-brand-700 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-brand-600 disabled:opacity-60"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Edit Demo Website
+                  </button>
+                  <button
+                    type="button"
+                    disabled={demoBusy !== null}
+                    onClick={() => void provisionDemoSite({ overwriteContent: true, mode: 'sync' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-extrabold text-brand-800 hover:bg-brand-50 disabled:opacity-60"
+                    title="Apply current template, colors, sections & hero copy to the live demo website"
+                  >
+                    {demoBusy === 'sync' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                    Sync Setup to Live
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
 

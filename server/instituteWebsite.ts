@@ -1373,5 +1373,198 @@ export function createInstituteWebsiteRouter(
     response.json(result);
   }));
 
+  const demoBlueprintSchema = z.object({
+    templateFamily: z.enum(['premium_modern', 'corporate_professional', 'education_hub', 'creative_visual', 'minimal_premium']).optional(),
+    primaryColor: z.string().trim().max(32).optional(),
+    secondaryColor: z.string().trim().max(32).optional(),
+    accentColor: z.string().trim().max(32).optional(),
+    heroEyebrow: z.string().trim().max(120).optional(),
+    heroHeading: z.string().trim().max(180).optional(),
+    tagline: z.string().trim().max(220).optional(),
+    primaryCtaLabel: z.string().trim().max(60).optional(),
+    secondaryCtaLabel: z.string().trim().max(60).optional(),
+    sections: z.array(z.object({ name: z.string().trim().min(1).max(80), enabled: z.boolean() })).max(30).optional(),
+    overwriteContent: z.boolean().optional(),
+  }).strict();
+
+  router.post('/admin/website-builder/demo/:orgTypeCode', ...SUPER_ADMIN, route(async (request, response) => {
+    const rawCode = String(request.params.orgTypeCode ?? '').trim().toUpperCase();
+    const org = ORG_TYPE_BY_CODE[rawCode as OrgTypeCode];
+    if (!org) throw new HttpError(400, 'Invalid organization category code.', 'INVALID_ORG_TYPE');
+    const bp = body(demoBlueprintSchema, request);
+    const user = userOf(request);
+
+    const demoUsername = `demo-${org.slug}`;
+    const demoInstituteId = `demo-inst-${org.slug}`;
+    const demoLoginId = `DEMO-${org.slug.toUpperCase()}`;
+    const demoDisplayName = `ELTNOY Demo ${org.name}`;
+    const demoCode = `DEMO-${org.idPrefix}`;
+    const primaryDomain = `${demoUsername}.eltnoy.com`;
+    const templateFamily: TemplateFamily = bp.templateFamily ?? 'premium_modern';
+    const siteTemplate = mapOrgCodeToSiteTemplate(org.code);
+
+    const result = await inTransaction(database, async (client) => {
+      const existingUserRes = await client.query(
+        `SELECT id, display_name FROM users WHERE id = $1 OR login_id = $2 LIMIT 1`,
+        [demoInstituteId, demoLoginId],
+      );
+      let instituteId = demoInstituteId;
+      let displayName = demoDisplayName;
+      if (existingUserRes.rows[0]) {
+        instituteId = String(existingUserRes.rows[0].id);
+        displayName = String(existingUserRes.rows[0].display_name || demoDisplayName);
+        await client.query(
+          `UPDATE users SET account_status = 'approved' WHERE id = $1 AND account_status <> 'approved'`,
+          [instituteId],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, registration_number, registered_address, website, is_super_admin, account_status)
+           VALUES ($1, $2, $3, 'center', '!demo-account-disabled', 'eltnoyofficial@gmail.com', $4, 'Indore, Madhya Pradesh, India', $5, false, 'approved')`,
+          [instituteId, demoLoginId, demoDisplayName, demoCode, `https://${primaryDomain}`],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO institute_identifiers (institute_id, institute_code, organization_type_code, sequence_number)
+         VALUES ($1, $2, $3, 0)
+         ON CONFLICT (institute_id) DO NOTHING`,
+        [instituteId, demoCode, org.code],
+      );
+
+      await client.query(WEBSITE_SQL.ensure, [instituteId]);
+      const currentSiteRes = await client.query(
+        `SELECT slug, status, live_version FROM institute_websites WHERE institute_id = $1 FOR UPDATE`,
+        [instituteId],
+      );
+      const currentSite = currentSiteRes.rows[0];
+      const existingContentRes = await client.query(
+        `SELECT draft_json, published_json FROM website_content WHERE institute_id = $1`,
+        [instituteId],
+      );
+      const alreadyExisted = Boolean(currentSite?.slug === demoUsername && existingContentRes.rows[0]?.published_json);
+      const shouldWriteContent = !alreadyExisted || Boolean(bp.overwriteContent);
+
+      if (shouldWriteContent) {
+        const baseDraft = defaultBuilderContent(org.code, displayName);
+        const mergedDraft = {
+          ...baseDraft,
+          organizationTypeCode: org.code,
+          templateFamily,
+          instituteName: displayName,
+          tagline: bp.tagline || baseDraft.tagline,
+          theme: {
+            primaryColor: bp.primaryColor || baseDraft.theme?.primaryColor || '#351078',
+            secondaryColor: bp.secondaryColor || baseDraft.theme?.secondaryColor || '#5126A5',
+            accentColor: bp.accentColor || baseDraft.theme?.accentColor || '#15945B',
+          },
+          hero: {
+            ...(baseDraft.hero ?? {}),
+            eyebrow: bp.heroEyebrow || baseDraft.hero?.eyebrow || org.name.toUpperCase(),
+            heading: bp.heroHeading || baseDraft.hero?.heading || displayName,
+            highlightWord: baseDraft.hero?.highlightWord || org.name,
+            description: bp.tagline || baseDraft.hero?.description || baseDraft.tagline,
+            primaryCtaLabel: bp.primaryCtaLabel || baseDraft.hero?.primaryCtaLabel || 'Explore Now',
+            primaryCtaHref: baseDraft.hero?.primaryCtaHref || '#contact',
+            secondaryCtaLabel: bp.secondaryCtaLabel || baseDraft.hero?.secondaryCtaLabel || 'Learn More',
+            secondaryCtaHref: baseDraft.hero?.secondaryCtaHref || '#about',
+            imageId: baseDraft.hero?.imageId || '',
+          },
+          contactEmail: 'eltnoyofficial@gmail.com',
+          contactPhone: '08062180615',
+          address: 'Indore, Madhya Pradesh, India',
+          footerText: `Official ${org.name} Demo Portal · Powered by ELTNOY Technology`,
+          sectionOrder: bp.sections ? bp.sections.filter((s) => s.enabled).map((s) => s.name) : baseDraft.sectionOrder,
+          enabledSections: bp.sections
+            ? Object.fromEntries(bp.sections.map((s) => [s.name, s.enabled]))
+            : baseDraft.enabledSections,
+        };
+
+        const nextVersion = Math.max(1, Number(currentSite?.live_version ?? 0) + (alreadyExisted ? 1 : 0));
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, published_json, updated_at)
+           VALUES ($1, $2::jsonb, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE
+             SET draft_json = EXCLUDED.draft_json,
+                 published_json = EXCLUDED.published_json,
+                 updated_at = now()`,
+          [instituteId, JSON.stringify(mergedDraft)],
+        );
+        await client.query(
+          `UPDATE institute_websites
+              SET slug = $2,
+                  requested_slug = NULL,
+                  status = 'active',
+                  publish_status = 'published',
+                  status_reason = '',
+                  organization_type_code = $3,
+                  template_family = $4,
+                  site_template = $5,
+                  title = $6,
+                  tagline = $7,
+                  about = $8,
+                  completion_percent = 100,
+                  live_version = $9,
+                  reviewed_by = $10,
+                  reviewed_at = now(),
+                  activated_at = COALESCE(activated_at, now()),
+                  version = version + 1,
+                  updated_at = now()
+            WHERE institute_id = $1`,
+          [instituteId, demoUsername, org.code, templateFamily, siteTemplate, displayName, mergedDraft.tagline, mergedDraft.about, nextVersion, user.id],
+        );
+        await client.query(
+          `INSERT INTO website_versions (id, institute_id, version_number, template_family, organization_type_code, snapshot_json, published_by)
+           VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+           ON CONFLICT (institute_id, version_number) DO NOTHING`,
+          [randomUUID(), instituteId, nextVersion, templateFamily, org.code, JSON.stringify(mergedDraft), user.id],
+        );
+        await event(client, instituteId, 'published', 'eltnoy', user.id, demoUsername, alreadyExisted ? `Synced ${org.name} blueprint to live demo site (v${nextVersion})` : `Provisioned live ${org.name} demo website at /i/${demoUsername}`);
+      } else if (currentSite?.status !== 'active') {
+        await client.query(
+          `UPDATE institute_websites
+              SET slug = $2, status = 'active', publish_status = 'published', activated_at = COALESCE(activated_at, now()), updated_at = now()
+            WHERE institute_id = $1`,
+          [instituteId, demoUsername],
+        );
+      }
+
+      await client.query(
+        `INSERT INTO website_domains (id, institute_id, username, primary_domain, domain_status, valid_until, annual_renewal_fee_paise)
+         VALUES ($1, $2, $3, $4, 'active', now() + interval '5 years', 90000)
+         ON CONFLICT (institute_id) DO UPDATE
+           SET username = EXCLUDED.username,
+               primary_domain = EXCLUDED.primary_domain,
+               domain_status = 'active',
+               valid_until = COALESCE(website_domains.valid_until, now() + interval '5 years'),
+               updated_at = now()`,
+        [randomUUID(), instituteId, demoUsername, primaryDomain],
+      );
+
+      await audit(client, {
+        action: 'institute_website.status_changed',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: instituteId,
+        metadata: { slug: demoUsername, org_type_code: org.code, demo_provisioned: !alreadyExisted, synced: shouldWriteContent },
+      });
+
+      const snapshot = await loadBuilderSnapshot(client, instituteId);
+      return {
+        instituteId,
+        instituteCode: snapshot.instituteCode ?? demoCode,
+        instituteName: displayName,
+        organizationTypeCode: org.code,
+        username: demoUsername,
+        primaryDomain,
+        livePath: `/i/${demoUsername}`,
+        alreadyExisted,
+        snapshot,
+      };
+    });
+
+    response.status(result.alreadyExisted ? 200 : 201).json(result);
+  }));
+
   return router;
 }

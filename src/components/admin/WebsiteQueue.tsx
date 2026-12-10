@@ -285,13 +285,48 @@ export const WebsiteQueue: React.FC = () => {
         <CategoryTemplateManager
           websites={data?.websites ?? []}
           publicHost={publicHost}
+          onRefreshQueue={load}
           onFilterQueueByCategory={(code) => {
             setOrgType(code);
             setActiveView('queue');
           }}
-          onOpenAdminEditor={(instituteId) => {
-            const row = data?.websites.find((w) => w.instituteId === instituteId);
-            if (row) void openAdminEditor(row);
+          onOpenAdminEditor={(instituteId, fallbackMeta) => {
+            const existing = data?.websites.find((w) => w.instituteId === instituteId);
+            if (existing) {
+              void openAdminEditor(existing);
+              return;
+            }
+            if (fallbackMeta) {
+              void openAdminEditor({
+                instituteId,
+                instituteCode: fallbackMeta.instituteCode ?? null,
+                instituteName: fallbackMeta.instituteName,
+                instituteLoginId: fallbackMeta.username?.toUpperCase() ?? instituteId,
+                organizationTypeCode: fallbackMeta.organizationTypeCode ?? 'ET-001',
+                username: fallbackMeta.username ?? null,
+                requestedUsername: null,
+                primaryDomain: fallbackMeta.username ? subdomainUrl(fallbackMeta.username) : null,
+                customDomain: null,
+                customDomainStatus: 'none',
+                customDomainUtr: null,
+                brandingRemoved: false,
+                brandingRemovalStatus: 'none',
+                brandingRemovalUtr: null,
+                templateFamily: 'premium_modern',
+                siteTemplate: 'institute',
+                status: 'active',
+                publishStatus: 'published',
+                completionPercent: 100,
+                liveVersion: 1,
+                photoCount: 0,
+                domainValidUntil: null,
+                latestRequestDate: null,
+                latestRequestNote: '',
+                latestReviewNote: '',
+                updatedAt: null,
+                activatedAt: null,
+              });
+            }
           }}
           onOpenAdminPreview={(instituteId) => {
             const row = data?.websites.find((w) => w.instituteId === instituteId);

@@ -843,9 +843,13 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/websites/:institutionId/custom-domain'),
   superAdmin('POST', '/api/admin/websites/:institutionId/branding-removal'),
   superAdmin('GET', '/api/admin/website-builder/queue'),
+  superAdmin('GET', '/api/admin/website-builder/:instituteId'),
+  superAdmin('POST', '/api/admin/website-builder/demo/:orgTypeCode'),
   superAdmin('PUT', '/api/admin/website-builder/:instituteId/content'),
   superAdmin('POST', '/api/admin/website-builder/:instituteId/decision'),
   superAdmin('GET', '/api/admin/websites/:institutionId/media/:mediaId/content'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/media'),
+  superAdmin('POST', '/api/admin/websites/:institutionId/media/:mediaId/remove'),
   // Single-use Form-Fee Coupons (separate from Institute Subscriptions): Super Admin only.
   superAdmin('GET', '/api/admin/coupons'),
   superAdmin('POST', '/api/admin/coupons'),
