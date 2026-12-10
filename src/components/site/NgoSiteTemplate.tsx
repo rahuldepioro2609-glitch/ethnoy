@@ -225,6 +225,8 @@ export const NgoSiteTemplate: React.FC<{
       setActivePage('live-meet');
     } else if (pageParam === 'crowdfunding') {
       setActivePage('crowdfunding');
+    } else if (pageParam === 'projects') {
+      setActivePage('projects');
     }
   }, []);
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
@@ -1209,6 +1211,15 @@ export const NgoSiteTemplate: React.FC<{
             <div className="flex items-center gap-2.5 lg:ml-auto">
               <button
                 type="button"
+                onClick={() => navigatePage('projects')}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-0 bg-[#FACC15] px-4 py-1.5 text-xs font-extrabold text-[#1E3A8A] shadow-xs transition hover:bg-[#EAB308]"
+              >
+                <Target className="h-3.5 w-3.5" />
+                <span>{language === 'hi' ? 'प्रोजेक्ट्स' : 'Projects'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => navigatePage('become-partner')}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-[#1E40AF] bg-white px-4 py-1.5 text-xs font-extrabold text-[#1E40AF] shadow-xs transition hover:bg-[#EFF6FF]"
               >
@@ -1305,6 +1316,9 @@ export const NgoSiteTemplate: React.FC<{
                 })}
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => navigatePage('projects')} className="rounded-full border-0 bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#1E3A8A]">
+                  {language === 'hi' ? 'प्रोजेक्ट्स' : 'Projects'}
+                </button>
                 <button type="button" onClick={() => navigatePage('donate')} className="rounded-full bg-[#FF8A00] px-3.5 py-1.5 text-xs font-extrabold text-white">
                   Donate Now
                 </button>

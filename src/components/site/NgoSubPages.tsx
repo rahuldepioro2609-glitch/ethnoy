@@ -70,6 +70,7 @@ import { NgoMembershipPage } from './NgoMembershipPage';
 import { NgoLiveMeetPortal } from './NgoLiveMeetPortal';
 import { NgoDownloadCenter } from './NgoDownloadCenter';
 import { NgoPoliciesPage } from './NgoPoliciesPage';
+import { NgoProjectsPage } from './NgoProjectsPage';
 
 export type NgoPageId =
   | 'home'
@@ -4286,46 +4287,17 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // =========================================================================
   if (page === 'projects') {
     return (
-      <div className="space-y-5">
-        <PageHeroBanner
-          icon={<BookOpen className="h-7 w-7" />}
-          title="Our Major"
-          highlight="Projects"
-          subtitle="Structured education, scholarship, women empowerment, health, and rural livelihood initiatives managed transparently."
-        />
-        {projects.length > 0 ? (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {projects.map((proj) => (
-              <article key={proj.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:shadow-md">
-                {proj.imageId && (
-                  <img src={mediaUrl(proj.imageId)} alt={proj.title} className="aspect-[16/9] w-full object-cover" />
-                )}
-                <div className="flex flex-1 flex-col justify-between p-5">
-                  <div>
-                    <h2 className="text-base font-black text-[#1E1B4B]">{proj.title}</h2>
-                    <p className="mt-2 text-xs leading-6 text-slate-600">{proj.description || 'Community welfare and educational support initiative.'}</p>
-                  </div>
-                  <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
-                    {proj.linkUrl ? (
-                      <a href={proj.linkUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-extrabold text-[#15803D] hover:underline">
-                        Learn More <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    ) : (
-                      <button type="button" onClick={() => onNavigatePage('contact')} className="inline-flex items-center gap-1 text-xs font-extrabold text-[#5B21B6] hover:underline">
-                        Enquire About Project <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">
-            Organization projects configured in Website Management will appear here automatically.
-          </div>
-        )}
-      </div>
+      <NgoProjectsPage
+        orgName={name}
+        cmsProjects={projects}
+        mediaUrl={mediaUrl}
+        onDonate={(suggestedAmount) =>
+          onNavigatePage('donate', suggestedAmount ? String(suggestedAmount) : undefined)
+        }
+        onNavigatePage={(nextPage, amount) =>
+          onNavigatePage(nextPage as NgoPageId, amount ? String(amount) : undefined)
+        }
+      />
     );
   }
 
