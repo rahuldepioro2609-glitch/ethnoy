@@ -1509,9 +1509,21 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), asyncRoute
   const [profile, forms, profileChanges, entries, withdrawals, balance] = await Promise.all(
     centerWorkspaceQueries(user!.id).map(({ text, values }) => pool.query(text, values)),
   );
+  const [orgWebsiteRes, orgIdentRes] = await Promise.all([
+    pool.query('SELECT organization_type_code FROM institute_websites WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    pool.query('SELECT organization_type_code, institute_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+  ]);
+  const organizationTypeCode = String(
+    orgWebsiteRes.rows[0]?.organization_type_code
+    || orgIdentRes.rows[0]?.organization_type_code
+    || 'ET-001',
+  );
+  const instituteCode = orgIdentRes.rows[0]?.institute_code ? String(orgIdentRes.rows[0].institute_code) : null;
   const wallet = balance.rows[0];
   response.json({
-    profile: profile.rows[0],
+    profile: profile.rows[0]
+      ? { ...profile.rows[0], organization_type_code: organizationTypeCode, institute_code: instituteCode }
+      : profile.rows[0],
     forms: forms.rows,
     profileChanges: profileChanges.rows,
     entries: entries.rows,

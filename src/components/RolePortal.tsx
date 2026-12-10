@@ -24,9 +24,12 @@ import {
   EyeOff,
   FileText,
   FolderOpen,
+  Factory,
   GraduationCap,
   HeartHandshake,
+  HeartPulse,
   Home,
+  Landmark,
   LifeBuoy,
   LayoutDashboard,
   LockKeyhole,
@@ -80,6 +83,8 @@ import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
 import { WebsitePublishRequestSection } from './workspace/website/WebsitePublishRequestSection';
 import { StudentProfilePanel } from './StudentProfilePanel';
 import { NgoAdminPortal } from './ngo/NgoAdminPortal';
+import { OrganizationCategoryPortal } from './workspace/OrganizationCategoryPortal';
+import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../utils/websiteBuilder';
 import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination } from '../utils/candidateRedirect';
 import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
 import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
@@ -808,7 +813,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-ngo-portal',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -1256,8 +1261,35 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
   const detail = roleDetails[user.role];
   const theme = dashboardTheme[user.role];
-  const instituteNavItems = [
+  const rawCenterProfile = (data.profile && typeof data.profile === 'object' ? data.profile : {}) as Record<string, unknown>;
+  const instituteOrgTypeCode: OrgTypeCode = (() => {
+    const explicit = typeof rawCenterProfile.organization_type_code === 'string' ? rawCenterProfile.organization_type_code.trim() : '';
+    if (explicit && explicit in ORG_TYPE_BY_CODE) return explicit as OrgTypeCode;
+    const codeHint = `${typeof rawCenterProfile.institute_code === 'string' ? rawCenterProfile.institute_code : ''} ${user.id}`.toUpperCase();
+    if (codeHint.includes('-NGO-')) return 'ET-002';
+    if (codeHint.includes('-HOS-')) return 'ET-003';
+    if (codeHint.includes('-COL-')) return 'ET-004';
+    if (codeHint.includes('-ACA-')) return 'ET-005';
+    if (codeHint.includes('-IND-')) return 'ET-006';
+    if (codeHint.includes('-GOV-')) return 'ET-007';
+    if (codeHint.includes('-PSU-')) return 'ET-008';
+    return 'ET-001';
+  })();
+  const instituteOrgMeta = ORG_TYPE_BY_CODE[instituteOrgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
+  const categoryPortalMeta: Record<Exclude<OrgTypeCode, 'ET-002'>, { label: string; icon: LucideIcon; description: string }> = {
+    'ET-001': { label: 'School ERP Portal', icon: Building2, description: 'Manage classes, student admissions, school fees, homework, transport routes, and circulars.' },
+    'ET-003': { label: 'Hospital Portal', icon: HeartPulse, description: 'Manage OPD appointments, doctors, wards & ICU beds, lab reports, billing, and emergency dispatch.' },
+    'ET-004': { label: 'College Portal', icon: Landmark, description: 'Manage departments, degree programs, semester admissions, faculty, placements, and library.' },
+    'ET-005': { label: 'Academy Portal', icon: GraduationCap, description: 'Manage courses & batches, admissions, mock test series, LMS study material, faculty, and fees.' },
+    'ET-006': { label: 'Industry Portal', icon: Factory, description: 'Manage products & inventory, B2B client orders, workforce HR, and ISO/QA compliance.' },
+    'ET-007': { label: 'Government Portal', icon: Landmark, description: 'Manage public schemes, tenders, circulars/GOs, and citizen grievance redressal.' },
+    'ET-008': { label: 'PSU Portal', icon: ShieldCheck, description: 'Manage PSU projects, e-procurement tenders, recruitment drives, and compliance.' },
+  };
+  const allInstituteNavItems: Array<{ id: string; label: string; icon: LucideIcon }> = [
     { id: 'institute-overview', label: 'Overview', icon: LayoutDashboard },
+    instituteOrgTypeCode === 'ET-002'
+      ? { id: 'institute-ngo-portal', label: 'NGO Portal', icon: HeartHandshake }
+      : { id: 'institute-category-portal', label: categoryPortalMeta[instituteOrgTypeCode].label, icon: categoryPortalMeta[instituteOrgTypeCode].icon },
     { id: 'institute-profile', label: 'My Institute', icon: Building2 },
     // The same 5-step wizard as Exam Management → Create Examination (ExamManagementPanel), not the listing form.
     { id: 'institute-create-exam', label: 'Create Examination', icon: PlusCircle },
@@ -1276,10 +1308,23 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-training', label: 'Online Training', icon: Award },
     { id: 'institute-website', label: 'My Website', icon: Globe },
     { id: 'institute-website-publish', label: 'Website Publish Request', icon: Send },
-    { id: 'institute-ngo-portal', label: 'NGO Portal', icon: HeartHandshake },
     { id: 'institute-subscription', label: 'Subscription & Payments', icon: CreditCard },
     { id: 'institute-settings', label: 'Settings & Support', icon: LockKeyhole },
   ];
+  const allowedIdsByCategory: Record<OrgTypeCode, ReadonlySet<string> | null> = {
+    'ET-001': null,
+    'ET-004': null,
+    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-007': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-008': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
+  };
+  const allowedCategorySections = allowedIdsByCategory[instituteOrgTypeCode];
+  const instituteNavItems = allowedCategorySections
+    ? allInstituteNavItems.filter((item) => allowedCategorySections.has(item.id))
+    : allInstituteNavItems;
   const selectedInstituteSection = instituteNavItems.find((item) => item.id === activeInstituteSection) ?? instituteNavItems[0];
   const candidateNavItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -1322,6 +1367,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-website': 'Manage your institute public website, content and appearance.',
     'institute-website-publish': 'Check website readiness, track Super Admin approval, and submit your website to go live.',
     'institute-ngo-portal': 'Manage tenant-scoped NGO students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.',
+    'institute-category-portal': instituteOrgTypeCode === 'ET-002' ? 'Manage organization operations.' : categoryPortalMeta[instituteOrgTypeCode].description,
     'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
@@ -2239,7 +2285,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               aria-label={t('Institute sections')}
               className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-0 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-eltnoy-navy-950 p-3 text-white shadow-2xl`}
             >
-              <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-blue-200">{t('Institute workspace')}</p>
+              <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
               <div className="space-y-1">
                 {renderInstituteNavItems('mobile')}
               </div>
@@ -2311,8 +2357,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'center' && (
           <aside aria-label={t('Institute sections')} className="sticky top-[112px] hidden h-[calc(100vh-128px)] w-[252px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b from-eltnoy-navy-900 to-eltnoy-navy-950 text-white shadow-lg lg:flex">
             <div className="border-b border-white/10 px-4 py-4">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-blue-200">{t('Institute workspace')}</p>
-              <p className="mt-1 text-[11px] text-blue-100/70">{instituteNavItems.length} operational sections</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace</p>
+                <span className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-white">{instituteOrgMeta.code}</span>
+              </div>
+              <p className="mt-1 text-[11px] text-blue-100/70">{instituteNavItems.length} tailored sections</p>
             </div>
             <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2" aria-label={t('Institute navigation')}>
               {renderInstituteNavItems('desktop')}
@@ -3267,6 +3316,15 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-website-publish' && <div id="institute-website-publish" className="scroll-mt-28"><WebsitePublishRequestSection onOpenMyWebsite={() => jumpToInstituteSection('institute-website')} /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-ngo-portal' && <div id="institute-ngo-portal" className="scroll-mt-28"><NgoAdminPortal /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
+              <div id="institute-category-portal" className="scroll-mt-28">
+                <OrganizationCategoryPortal
+                  orgTypeCode={instituteOrgTypeCode}
+                  instituteName={instituteDisplayName}
+                  centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                />
+              </div>
+            )}
             {user.role === 'center' && activeInstituteSection === 'institute-subscription' && (
               <div id="institute-subscription" className="scroll-mt-28">
                 <SubscriptionPaymentsSection

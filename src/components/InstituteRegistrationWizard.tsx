@@ -902,9 +902,19 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                         );
                       })()}
                     </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                       {ORGANIZATION_TYPES.map((org) => {
                         const active = (fields.organizationTypeCode || 'ET-001') === org.code;
+                        const dashboardTaglineByCode: Record<OrgTypeCode, string> = {
+                          'ET-001': 'School ERP · Classes · Fees · Exams',
+                          'ET-002': 'NGO Portal · Members · Volunteers · Donations',
+                          'ET-003': 'Hospital · OPD · Doctors · Wards · Labs',
+                          'ET-004': 'College · Depts · Faculty · Placements',
+                          'ET-005': 'Academy · Batches · Test Series · LMS',
+                          'ET-006': 'Industry · Inventory · B2B Orders · HR',
+                          'ET-007': 'Govt · Schemes · Tenders · Circulars',
+                          'ET-008': 'PSU · Projects · Tenders · Recruitment',
+                        };
                         return (
                           <button
                             key={org.code}
@@ -912,21 +922,31 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                             onClick={() => {
                               setFields((cur) => ({ ...cur, organizationTypeCode: org.code, organizationType: org.name }));
                             }}
-                            className={`flex items-center justify-between gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition ${active ? 'border-brand-600 bg-brand-50/80 shadow-xs ring-2 ring-brand-600/15' : 'border-slate-200 bg-white hover:border-brand-300 hover:bg-slate-50/70'}`}
+                            className={`flex items-start justify-between gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition ${active ? 'border-brand-600 bg-brand-50/80 shadow-xs ring-2 ring-brand-600/15' : 'border-slate-200 bg-white hover:border-brand-300 hover:bg-slate-50/70'}`}
                           >
                             <div className="min-w-0">
                               <span className={`inline-flex rounded-full border px-1.5 py-0.5 font-mono text-[9px] font-extrabold ${org.badgeClass}`}>{org.code}</span>
                               <p className="mt-1 truncate text-xs font-extrabold text-eltnoy-navy-800">{org.name}</p>
+                              <p className="mt-0.5 line-clamp-2 text-[10px] leading-3.5 font-medium text-slate-500">{dashboardTaglineByCode[org.code]}</p>
                             </div>
                             {active ? (
-                              <CheckCircle2 className="h-4 w-4 shrink-0 text-brand-700" />
+                              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-brand-700" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+                              <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-300" />
                             )}
                           </button>
                         );
                       })}
                     </div>
+                    {(() => {
+                      const activeOrg = ORG_TYPE_BY_CODE[(fields.organizationTypeCode as OrgTypeCode) || 'ET-001'] ?? ORGANIZATION_TYPES[0];
+                      return (
+                        <div className="mt-3 rounded-xl border border-brand-100 bg-brand-50/50 px-3.5 py-2.5 text-xs text-slate-700">
+                          <span className="font-extrabold text-eltnoy-navy-800">Dedicated {activeOrg.name} Dashboard: </span>
+                          <span>Your portal unlocks tailored {activeOrg.name} modules ({activeOrg.defaultSections.slice(0, 5).join(', ')}) along with Website Builder, Staff Roles, Payments &amp; Reports.</span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
