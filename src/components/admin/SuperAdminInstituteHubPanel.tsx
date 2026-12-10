@@ -325,6 +325,7 @@ interface HubDetailResponse {
       validityYears: number;
       validityMonths: number | null;
       baseFeePaise: number;
+      setupFeePaise?: number;
       badgeText: string | null;
       benefitHighlight: string | null;
       futureServiceDiscountPercent: number;
@@ -1831,7 +1832,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                             <ShieldCheck className="h-5 w-5 text-purple-700" /> NGO Subscription Plans
                           </h3>
                           <p className="mt-0.5 text-xs text-slate-500">
-                            Activate any dedicated NGO plan (₹1,500/mo, ₹10,000/1yr, ₹25,000/3yr, ₹50,000/10yr, ₹1,00,000 One-Time Setup) directly for {detail.institute.displayName}.
+                            Activate any dedicated NGO plan (₹1,500/mo + ₹5,000 one-time setup, ₹10,000/1yr, ₹25,000/3yr, ₹50,000/10yr, ₹1,00,000 One-Time Setup; Domain self-purchased by NGO) directly for {detail.institute.displayName}.
                           </p>
                         </div>
                       </div>
@@ -1853,7 +1854,13 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                   {formatInr(pkg.baseFeePaise)}
                                   <span className="text-[11px] font-bold text-slate-500"> + GST</span>
                                 </p>
+                                {(pkg.setupFeePaise ?? 0) > 0 && (
+                                  <p className="mt-0.5 text-[11px] font-bold text-amber-700">
+                                    + {formatInr(pkg.setupFeePaise ?? 0)} One-Time Setup
+                                  </p>
+                                )}
                                 <p className="mt-0.5 text-[11px] font-semibold text-slate-600">Validity: {durationLabel}</p>
+                                <p className="mt-0.5 text-[10px] font-bold text-amber-800">Domain: Self-Purchased by NGO</p>
                                 {pkg.badgeText && (
                                   <span className="mt-1.5 inline-block rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-800">
                                     {pkg.badgeText}

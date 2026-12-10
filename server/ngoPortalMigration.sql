@@ -412,18 +412,25 @@ CREATE INDEX IF NOT EXISTS ngo_staff_reports_institute_idx
 CREATE INDEX IF NOT EXISTS ngo_staff_reports_staff_idx
   ON ngo_staff_reports(staff_id, created_at DESC);
 
--- 21. NGO Subscription Packages (Monthly ₹1,500, 1 Yr ₹10,000, 3 Yr ₹25,000, 10 Yr ₹50,000, One-Time Setup ₹1,00,000)
+-- 21. NGO Subscription Packages (Monthly ₹1,500 + ₹5,000 one-time setup, 1 Yr ₹10,000, 3 Yr ₹25,000, 10 Yr ₹50,000, One-Time Setup ₹1,00,000; Domain self-purchased by NGO)
 ALTER TABLE subscription_packages ADD COLUMN IF NOT EXISTS validity_months integer;
 ALTER TABLE subscription_packages ADD COLUMN IF NOT EXISTS audience text NOT NULL DEFAULT 'institute';
+ALTER TABLE subscription_packages ADD COLUMN IF NOT EXISTS setup_fee_paise bigint NOT NULL DEFAULT 0;
 
 INSERT INTO subscription_packages (
-  id, code, name, validity_years, validity_months, base_fee_paise, badge_text, benefit_highlight,
+  id, code, name, validity_years, validity_months, base_fee_paise, setup_fee_paise, badge_text, benefit_highlight,
   future_service_discount_percent, is_highlighted, is_active, display_order, audience
 )
 VALUES
-  ('pkg-ngo-monthly', 'ngo_monthly', 'Monthly NGO Plan', 1, 1, 150000, 'Monthly', '₹1,500 / month · Flexible NGO access', 0, FALSE, TRUE, 10, 'ngo'),
-  ('pkg-ngo-1y', 'ngo_1_year', '1 Year NGO Plan', 1, NULL, 1000000, NULL, '₹10,000 / year · Complete NGO Portal', 0, FALSE, TRUE, 11, 'ngo'),
-  ('pkg-ngo-3y', 'ngo_3_year', '3 Year NGO Plan', 3, NULL, 2500000, 'Popular', '₹25,000 for 3 years · Save ₹5,000', 10, TRUE, TRUE, 12, 'ngo'),
-  ('pkg-ngo-10y', 'ngo_10_year', '10 Year NGO Plan', 10, NULL, 5000000, 'Long Term', '₹50,000 for 10 years · Best long-term value', 25, FALSE, TRUE, 13, 'ngo'),
-  ('pkg-ngo-onetime', 'ngo_one_time', 'One-Time Setup (Lifetime)', 99, NULL, 10000000, 'One-Time Setup', '₹1,00,000 One-Time Setup · Zero annual renewal', 50, FALSE, TRUE, 14, 'ngo')
-ON CONFLICT (id) DO NOTHING;
+  ('pkg-ngo-monthly', 'ngo_monthly', 'Monthly NGO Plan', 1, 1, 150000, 500000, 'Monthly', '₹1,500 / month + ₹5,000 one-time setup · Domain self-purchased by NGO', 0, FALSE, TRUE, 10, 'ngo'),
+  ('pkg-ngo-1y', 'ngo_1_year', '1 Year NGO Plan', 1, NULL, 1000000, 0, NULL, '₹10,000 / year · Complete NGO Portal · Domain self-purchased by NGO', 0, FALSE, TRUE, 11, 'ngo'),
+  ('pkg-ngo-3y', 'ngo_3_year', '3 Year NGO Plan', 3, NULL, 2500000, 0, 'Popular', '₹25,000 for 3 years · Save ₹5,000 · Domain self-purchased by NGO', 10, TRUE, TRUE, 12, 'ngo'),
+  ('pkg-ngo-10y', 'ngo_10_year', '10 Year NGO Plan', 10, NULL, 5000000, 0, 'Long Term', '₹50,000 for 10 years · Best long-term value · Domain self-purchased by NGO', 25, FALSE, TRUE, 13, 'ngo'),
+  ('pkg-ngo-onetime', 'ngo_one_time', 'One-Time Setup (Lifetime)', 99, NULL, 10000000, 0, 'One-Time Setup', '₹1,00,000 One-Time Setup · Zero annual renewal · Domain self-purchased by NGO', 50, FALSE, TRUE, 14, 'ngo')
+ON CONFLICT (id) DO UPDATE SET
+  base_fee_paise = EXCLUDED.base_fee_paise,
+  setup_fee_paise = EXCLUDED.setup_fee_paise,
+  benefit_highlight = EXCLUDED.benefit_highlight,
+  validity_months = EXCLUDED.validity_months,
+  audience = EXCLUDED.audience,
+  updated_at = NOW();

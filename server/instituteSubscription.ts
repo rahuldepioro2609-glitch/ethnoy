@@ -212,6 +212,7 @@ function mapPackage(row: Row): SubscriptionPackage {
     validityMonths: row.validity_months ? Number(row.validity_months) : null,
     audience: row.audience ? String(row.audience) : 'institute',
     baseFeePaise: Number(row.base_fee_paise),
+    setupFeePaise: Number(row.setup_fee_paise ?? 0),
     badgeText: row.badge_text ? String(row.badge_text) : null,
     benefitHighlight: row.benefit_highlight ? String(row.benefit_highlight) : null,
     futureServiceDiscountPercent: Number(row.future_service_discount_percent ?? 0),
@@ -421,7 +422,7 @@ export async function recordRegistrationSubscriptionPayment(
   }
   const pkg = mapPackage(pkgRes.rows[0]);
   const settings = mapSettings(settingsRes.rows[0]);
-  const totals = calculateSubscriptionTotals(pkg.baseFeePaise, settings.gstRateBps);
+  const totals = calculateSubscriptionTotals(pkg.baseFeePaise, settings.gstRateBps, pkg.setupFeePaise ?? 0);
 
   const paymentId = randomUUID();
   const paymentReference = makePaymentReference();
@@ -443,7 +444,7 @@ export async function recordRegistrationSubscriptionPayment(
       pkg.code,
       pkg.name,
       pkg.validityYears,
-      totals.baseFeePaise,
+      totals.baseFeePaise + totals.setupFeePaise,
       totals.gstRateBps,
       totals.gstAmountPaise,
       totals.totalPayablePaise,
@@ -665,14 +666,16 @@ export async function activateSubscriptionWithCoupon(
     ],
   );
 
-  const firstYearEnd = addYearsUtc(now, 1);
-  await client.query(
-    `INSERT INTO domain_renewals (
-       id, institute_id, first_year_free_until, next_renewal_due_at, annual_fee_paise, status, updated_by
-     ) VALUES ($1,$2,$3,$3,$4,'first_year_included',$5)
-     ON CONFLICT (institute_id) DO NOTHING`,
-    [randomUUID(), params.instituteId, firstYearEnd.toISOString(), domainFeePaise, couponCreatorId],
-  );
+  if (pkg.audience !== 'ngo') {
+    const firstYearEnd = addYearsUtc(now, 1);
+    await client.query(
+      `INSERT INTO domain_renewals (
+         id, institute_id, first_year_free_until, next_renewal_due_at, annual_fee_paise, status, updated_by
+       ) VALUES ($1,$2,$3,$3,$4,'first_year_included',$5)
+       ON CONFLICT (institute_id) DO NOTHING`,
+      [randomUUID(), params.instituteId, firstYearEnd.toISOString(), domainFeePaise, couponCreatorId],
+    );
+  }
 
   await client.query(
     `INSERT INTO institute_homepage_listings (
@@ -1171,7 +1174,6 @@ export function createInstituteSubscriptionRouter(
 
         const pkg = mapPackage(pkgRes.rows[0]);
         const settings = mapSettings(settingsRes.rows[0]);
-        const totals = calculateSubscriptionTotals(pkg.baseFeePaise, settings.gstRateBps);
 
         const existingSub = existingSubRes.rows[0];
         const existingEffective = existingSub
@@ -1183,6 +1185,9 @@ export function createInstituteSubscriptionRouter(
           : existingEffective?.isActive || existingEffective?.effectiveStatus === 'expired'
             ? 'renewal'
             : 'resubmission';
+
+        const applicableSetupPaise = paymentType === 'renewal' ? 0 : (pkg.setupFeePaise ?? 0);
+        const totals = calculateSubscriptionTotals(pkg.baseFeePaise, settings.gstRateBps, applicableSetupPaise);
 
         const paymentId = randomUUID();
         const paymentReference = makePaymentReference();
@@ -1204,7 +1209,7 @@ export function createInstituteSubscriptionRouter(
             pkg.code,
             pkg.name,
             pkg.validityYears,
-            totals.baseFeePaise,
+            totals.baseFeePaise + totals.setupFeePaise,
             totals.gstRateBps,
             totals.gstAmountPaise,
             totals.totalPayablePaise,
@@ -1558,7 +1563,7 @@ export function createInstituteSubscriptionRouter(
       const instituteId = String(payment.institute_id);
       const validityYears = Number(payment.validity_years);
       const [pkgRes, settingsRes, existingSubRes] = await Promise.all([
-        client.query('SELECT future_service_discount_percent, validity_months FROM subscription_packages WHERE id = $1 LIMIT 1', [payment.package_id]),
+        client.query('SELECT future_service_discount_percent, validity_months, audience FROM subscription_packages WHERE id = $1 LIMIT 1', [payment.package_id]),
         client.query("SELECT domain_renewal_fee_paise FROM subscription_settings WHERE id = 'default' LIMIT 1"),
         client.query('SELECT * FROM institute_subscriptions WHERE institute_id = $1 FOR UPDATE', [instituteId]),
       ]);
@@ -1667,15 +1672,17 @@ export function createInstituteSubscriptionRouter(
         ],
       );
 
-      // Initialize independent domain renewal tracking (first year free, ₹900/year after 1st year).
-      const firstYearEnd = addYearsUtc(now, 1);
-      await client.query(
-        `INSERT INTO domain_renewals (
-           id, institute_id, first_year_free_until, next_renewal_due_at, annual_fee_paise, status, updated_by
-         ) VALUES ($1,$2,$3,$3,$4,'first_year_included',$5)
-         ON CONFLICT (institute_id) DO NOTHING`,
-        [randomUUID(), instituteId, firstYearEnd.toISOString(), domainFeePaise, admin.id],
-      );
+      // Initialize independent domain renewal tracking for institutes (NGOs purchase their own domain).
+      if (String(pkgRes.rows[0]?.audience ?? 'institute') !== 'ngo') {
+        const firstYearEnd = addYearsUtc(now, 1);
+        await client.query(
+          `INSERT INTO domain_renewals (
+             id, institute_id, first_year_free_until, next_renewal_due_at, annual_fee_paise, status, updated_by
+           ) VALUES ($1,$2,$3,$3,$4,'first_year_included',$5)
+           ON CONFLICT (institute_id) DO NOTHING`,
+          [randomUUID(), instituteId, firstYearEnd.toISOString(), domainFeePaise, admin.id],
+        );
+      }
 
       // Mark institute eligible for public homepage showcase (Super Admin can still toggle visibility).
       await client.query(

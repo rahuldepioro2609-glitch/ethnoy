@@ -1265,7 +1265,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   <CardTitle
                     icon={WalletCards}
                     title={fields.organizationTypeCode === 'ET-002' ? 'Choose NGO Subscription Plan' : 'Choose Subscription Plan'}
-                    subtitle={fields.organizationTypeCode === 'ET-002' ? 'NGO plans: ₹1,500/month, ₹10,000/year, ₹25,000/3yr, ₹50,000/10yr, or ₹1,00,000 One-Time Setup.' : 'Select the plan you would like to discuss during institute onboarding.'}
+                    subtitle={fields.organizationTypeCode === 'ET-002' ? 'NGO plans: ₹1,500/mo (+ ₹5,000 one-time setup), ₹10,000/yr, ₹25,000/3yr, ₹50,000/10yr, or ₹1,00,000 One-Time Setup. Domain: Self-Purchased by NGO.' : 'Select the plan you would like to discuss during institute onboarding.'}
                   />
                   <div className="grid gap-4 lg:grid-cols-3">
                     {(livePackages.length > 0
@@ -1273,6 +1273,8 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                           key: pkg.id,
                           label: pkg.name,
                           price: Math.round(pkg.baseFeePaise / 100),
+                          setupFee: Math.round((pkg.setupFeePaise ?? 0) / 100),
+                          isNgo: pkg.audience === 'ngo',
                           descriptor: pkg.benefitHighlight || '',
                           badge: pkg.badgeText,
                           highlighted: pkg.isHighlighted,
@@ -1281,6 +1283,8 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                           key: String(plan.years),
                           label: plan.label,
                           price: plan.price,
+                          setupFee: 0,
+                          isNgo: false,
                           descriptor: plan.descriptor,
                           badge: 'recommended' in plan && plan.recommended ? 'Recommended' : ('bestValue' in plan && plan.bestValue ? 'Best Value' : null),
                           highlighted: 'recommended' in plan && Boolean(plan.recommended),
@@ -1290,8 +1294,10 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                         {plan.badge && <span className={`absolute -top-3 left-4 rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white ${plan.highlighted ? 'bg-brand-700' : 'bg-eltnoy-navy-800'}`}>{plan.badge}</span>}
                         <span className="flex items-center justify-between gap-2"><span className="text-lg font-black text-eltnoy-navy-800">{plan.label}</span>{selectedPlan === index && <CheckCircle2 className="h-5 w-5 text-brand-700" />}</span>
                         <span className="mt-3 block text-3xl font-black text-brand-800">₹{plan.price.toLocaleString('en-IN')}</span>
-                        <span className="mt-1 block text-xs text-slate-600">+ 18% GST · ₹{Math.round(plan.price * GST_RATE).toLocaleString('en-IN')} GST</span>
-                        {plan.descriptor && <span className="mt-3 block text-xs leading-5 text-slate-600">{plan.descriptor}</span>}
+                        {plan.setupFee > 0 && <span className="mt-1 block text-xs font-bold text-amber-700">+ ₹{plan.setupFee.toLocaleString('en-IN')} One-Time Setup</span>}
+                        <span className="mt-1 block text-xs text-slate-600">+ 18% GST · ₹{Math.round((plan.price + plan.setupFee) * GST_RATE).toLocaleString('en-IN')} GST</span>
+                        {plan.isNgo && <span className="mt-2 inline-block rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">Domain: Self-Purchased by NGO</span>}
+                        {plan.descriptor && <span className="mt-2 block text-xs leading-5 text-slate-600">{plan.descriptor}</span>}
                       </button>
                     ))}
                   </div>
@@ -1302,7 +1308,8 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   const fallbackCode = selectedPlan === 0 ? '2_year' : selectedPlan === 1 ? '5_year' : '15_year';
                   const chosenCode = activePkg?.code ?? fallbackCode;
                   const basePaise = activePkg ? activePkg.baseFeePaise : selected.price * 100;
-                  const calc = calculateSubscriptionTotals(basePaise, liveSettings.gstRateBps);
+                  const setupPaise = activePkg?.setupFeePaise ?? 0;
+                  const calc = calculateSubscriptionTotals(basePaise, liveSettings.gstRateBps, setupPaise);
                   const uri = buildUpiUri({
                     upiId: liveSettings.upiId,
                     payeeName: liveSettings.upiPayeeName,
@@ -1403,6 +1410,9 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                           )}
                           <dl className="space-y-2 text-xs pt-2 border-t border-eltnoy-border">
                             <div className="flex justify-between"><dt className="text-slate-600">Registration Fee</dt><dd className="font-bold">{appliedCoupon ? <span className="text-emerald-700"><span className="line-through text-slate-400 mr-1.5">{formatInrFromPaise(calc.baseFeePaise)}</span>₹0</span> : formatInrFromPaise(calc.baseFeePaise)}</dd></div>
+                            {calc.setupFeePaise > 0 && (
+                              <div className="flex justify-between"><dt className="text-slate-600">One-Time Setup Fee</dt><dd className="font-bold">{appliedCoupon ? <span className="text-emerald-700"><span className="line-through text-slate-400 mr-1.5">{formatInrFromPaise(calc.setupFeePaise)}</span>₹0</span> : formatInrFromPaise(calc.setupFeePaise)}</dd></div>
+                            )}
                             <div className="flex justify-between"><dt className="text-slate-600">GST ({appliedCoupon ? '0' : calc.gstRatePercent}%)</dt><dd className="font-bold">{appliedCoupon ? <span className="text-emerald-700"><span className="line-through text-slate-400 mr-1.5">{formatInrFromPaise(calc.gstAmountPaise)}</span>₹0</span> : formatInrFromPaise(calc.gstAmountPaise)}</dd></div>
                             <div className="flex justify-between text-sm font-black text-brand-800 pt-1 border-t border-eltnoy-border"><dt>Total Payable</dt><dd className={appliedCoupon ? 'text-emerald-700' : ''}>{appliedCoupon ? '₹0 (Waived by Coupon)' : formatInrFromPaise(calc.totalPayablePaise)}</dd></div>
                           </dl>

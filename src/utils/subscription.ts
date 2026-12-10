@@ -30,6 +30,7 @@ export interface SubscriptionPackage {
   validityMonths?: number | null;
   audience?: string;
   baseFeePaise: number;
+  setupFeePaise?: number;
   badgeText: string | null;
   benefitHighlight: string | null;
   futureServiceDiscountPercent: number;
@@ -66,11 +67,13 @@ export interface ServicePricingItem {
 
 export interface SubscriptionTotals {
   baseFeePaise: number;
+  setupFeePaise: number;
   gstRateBps: number;
   gstRatePercent: number;
   gstAmountPaise: number;
   totalPayablePaise: number;
   baseFeeInr: number;
+  setupFeeInr: number;
   gstAmountInr: number;
   totalPayableInr: number;
 }
@@ -168,18 +171,26 @@ export const INCLUDED_INSTITUTE_FEATURES: readonly string[] = Object.freeze([
  * Authoritative integer-paise calculation for Registration Fee + GST.
  * `gstRateBps` is basis points (1800 = 18.00%).
  */
-export function calculateSubscriptionTotals(baseFeePaise: number, gstRateBps: number): SubscriptionTotals {
+export function calculateSubscriptionTotals(
+  baseFeePaise: number,
+  gstRateBps: number,
+  setupFeePaise: number = 0,
+): SubscriptionTotals {
   const safeBase = Math.max(0, Math.round(baseFeePaise));
+  const safeSetup = Math.max(0, Math.round(setupFeePaise));
   const safeBps = Math.max(0, Math.min(10000, Math.round(gstRateBps)));
-  const gstAmountPaise = Math.round((safeBase * safeBps) / 10000);
-  const totalPayablePaise = safeBase + gstAmountPaise;
+  const taxablePaise = safeBase + safeSetup;
+  const gstAmountPaise = Math.round((taxablePaise * safeBps) / 10000);
+  const totalPayablePaise = taxablePaise + gstAmountPaise;
   return {
     baseFeePaise: safeBase,
+    setupFeePaise: safeSetup,
     gstRateBps: safeBps,
     gstRatePercent: Number((safeBps / 100).toFixed(2)),
     gstAmountPaise,
     totalPayablePaise,
     baseFeeInr: Number((safeBase / 100).toFixed(2)),
+    setupFeeInr: Number((safeSetup / 100).toFixed(2)),
     gstAmountInr: Number((gstAmountPaise / 100).toFixed(2)),
     totalPayableInr: Number((totalPayablePaise / 100).toFixed(2)),
   };

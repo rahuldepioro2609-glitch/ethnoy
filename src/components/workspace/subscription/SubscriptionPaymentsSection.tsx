@@ -56,6 +56,7 @@ interface SubscriptionOverviewPayload {
   subscription: InstituteSubscriptionSummary | null;
   effectiveStatus: SubscriptionStatus;
   isActive: boolean;
+  isNgo?: boolean;
   domainRenewal: DomainRenewalSummary | null;
   payments: SubscriptionPaymentRecord[];
   couponActivations?: CouponActivationRecord[];
@@ -184,10 +185,15 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
     [data, selectedPackageId],
   );
 
+  const isRenewal = Boolean(
+    data?.subscription && (data.effectiveStatus === 'active' || data.effectiveStatus === 'expired'),
+  );
+
   const totals = useMemo(() => {
     if (!selectedPackage || !data) return null;
-    return calculateSubscriptionTotals(selectedPackage.baseFeePaise, data.settings.gstRateBps);
-  }, [selectedPackage, data]);
+    const applicableSetupPaise = isRenewal ? 0 : (selectedPackage.setupFeePaise ?? 0);
+    return calculateSubscriptionTotals(selectedPackage.baseFeePaise, data.settings.gstRateBps, applicableSetupPaise);
+  }, [selectedPackage, data, isRenewal]);
 
   // Keep Amount Paid pre-filled with the selected package's expected total whenever the user switches plans
   useEffect(() => {
@@ -665,8 +671,18 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
                   <div className="text-xl font-extrabold text-purple-700 mt-0.5">
                     {formatInrFromPaise(pkg.baseFeePaise)} <span className="text-sm font-bold text-purple-600">+ GST</span>
                   </div>
+                  {(pkg.setupFeePaise ?? 0) > 0 && !isRenewal && (
+                    <div className="text-xs font-bold text-amber-700 mt-0.5">
+                      + {formatInrFromPaise(pkg.setupFeePaise ?? 0)} One-Time Setup
+                    </div>
+                  )}
                 </div>
               </div>
+              {data.isNgo && (
+                <div className="mt-2.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold text-center">
+                  Domain: Self-Purchased by NGO
+                </div>
+              )}
               {pkg.benefitHighlight && (
                 <div className="mt-3.5 px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-100 text-purple-800 text-xs font-semibold flex items-center justify-center gap-1.5">
                   <Gift className="w-3.5 h-3.5 text-purple-600 shrink-0" />
@@ -744,6 +760,19 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
                         <span className="font-semibold text-[#1E1038]">{formatInrFromPaise(totals.baseFeePaise)}</span>
                       )}
                     </div>
+                    {totals.setupFeePaise > 0 && (
+                      <div className="flex items-center justify-between text-slate-600">
+                        <span>One-Time Setup Fee</span>
+                        {appliedCoupon ? (
+                          <span className="flex items-center gap-1.5">
+                            <span className="line-through text-slate-400 text-xs">{formatInrFromPaise(totals.setupFeePaise)}</span>
+                            <span className="font-extrabold text-emerald-700">₹0</span>
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-[#1E1038]">{formatInrFromPaise(totals.setupFeePaise)}</span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between text-slate-600">
                       <span>GST ({appliedCoupon ? '0' : totals.gstRatePercent}%)</span>
                       {appliedCoupon ? (
@@ -1021,9 +1050,11 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
           <div className="mt-4 px-3.5 py-2.5 rounded-xl bg-purple-50 border border-purple-100 text-xs font-semibold text-purple-900 flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-2">
               <Globe className="w-4 h-4 text-purple-600 shrink-0" />
-              ELTNOY-provided domain renewal: {formatInrFromPaise(data.settings.domainRenewalFeePaise)} after the first year.
+              {data.isNgo
+                ? 'Custom Domain: Self-purchased by NGO (domain NGO khud kharid kar dega)'
+                : `ELTNOY-provided domain renewal: ${formatInrFromPaise(data.settings.domainRenewalFeePaise)} after the first year.`}
             </span>
-            {data.domainRenewal && (
+            {!data.isNgo && data.domainRenewal && (
               <span className="px-2 py-0.5 rounded-full bg-white border border-purple-200 text-purple-700 text-[11px] font-bold">
                 Next due: {formatDateShort(data.domainRenewal.nextRenewalDueAt)}
               </span>

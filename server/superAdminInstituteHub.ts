@@ -594,7 +594,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ),
       safeQuery(
         database,
-        `SELECT id, code, name, validity_years, validity_months, base_fee_paise, badge_text, benefit_highlight, future_service_discount_percent
+        `SELECT id, code, name, validity_years, validity_months, base_fee_paise, setup_fee_paise, badge_text, benefit_highlight, future_service_discount_percent
            FROM subscription_packages
           WHERE audience = 'ngo' AND is_active = TRUE
           ORDER BY display_order ASC, base_fee_paise ASC`,
@@ -939,6 +939,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           validityYears: Number(row.validity_years),
           validityMonths: row.validity_months ? Number(row.validity_months) : null,
           baseFeePaise: Number(row.base_fee_paise),
+          setupFeePaise: Number(row.setup_fee_paise ?? 0),
           badgeText: row.badge_text ? String(row.badge_text) : null,
           benefitHighlight: row.benefit_highlight ? String(row.benefit_highlight) : null,
           futureServiceDiscountPercent: Number(row.future_service_discount_percent ?? 0),
