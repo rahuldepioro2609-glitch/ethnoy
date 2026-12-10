@@ -6,7 +6,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, Award, BarChart3, BookMarked, BookOpen, Brain, Briefcase,
   Building2, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
-  CreditCard, Download, Eraser, ExternalLink, FileText, Globe, GraduationCap,
+  CreditCard, Eraser, ExternalLink, FileText, Globe, GraduationCap,
   Hand, Headphones, Home, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
   Menu, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
   Printer, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
@@ -17,15 +17,13 @@ import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
 import { AcademyPortalForms, type AcademyPortalFormTarget } from './AcademyPortalForms';
 import { AcademySubPages, type AcademyPageId } from './AcademySubPages';
+import { AcademyLoginPortal, type AcademyLoginView } from './AcademyLoginPortal';
 
 type AcademyModal =
   | null
   | { kind: 'live_study_room' }
   | { kind: 'live_meet' }
-  | { kind: 'prospectus' }
-  | { kind: 'student_app' }
-  | { kind: 'parents_app' }
-  | { kind: 'staff_web' };
+  | { kind: 'prospectus' };
 
 interface StudyProduct {
   id: string;
@@ -196,6 +194,7 @@ export const AcademySiteTemplate: React.FC<{
 
   const upiId = data.paymentGateway?.upiId || '8816876007@jio';
   const upiPayee = data.paymentGateway?.upiPayeeName || academyName;
+  const studentLoginHref = `${candidatePortal}${candidatePortal.includes('?') ? '&' : '?'}site=${encodeURIComponent(data.site.username)}`;
 
   // Dynamic academy-adjustable admission fee (editable live in Staff Web Panel)
   const [admissionFeeRupees, setAdmissionFeeRupees] = useState<number>(2500);
@@ -210,16 +209,27 @@ export const AcademySiteTemplate: React.FC<{
   const [activeSlide, setActiveSlide] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
 
-  // In-Portal NGO-style Forms & Multi-Section Inner Pages State
+  // In-Portal NGO-style Forms, Login Portal & Multi-Section Inner Pages State
   const [activePortalForm, setActivePortalForm] = useState<AcademyPortalFormTarget | null>(null);
+  const [activeLoginView, setActiveLoginView] = useState<AcademyLoginView | null>(null);
   const [activePage, setActivePage] = useState<AcademyPageId>('home');
   const [openNavMenu, setOpenNavMenu] = useState<string | null>(null);
 
   const navigatePage = (nextPage: AcademyPageId) => {
     setActivePortalForm(null);
+    setActiveLoginView(null);
     setMobileNavOpen(false);
     setOpenNavMenu(null);
     setActivePage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openLoginView = (view: AcademyLoginView) => {
+    setActiveModal(null);
+    setActivePortalForm(null);
+    setMobileNavOpen(false);
+    setOpenNavMenu(null);
+    setActiveLoginView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -241,14 +251,8 @@ export const AcademySiteTemplate: React.FC<{
   const [pollChoice, setPollChoice] = useState<string | null>(null);
   const [pollCounts, setPollCounts] = useState<Record<string, number>>({ A: 14, B: 42, C: 8, D: 6 });
 
-  // Staff Web Panel quick state
-  const [staffTab, setStaffTab] = useState<'fees' | 'notices' | 'batches' | 'notes'>('fees');
-  const [customNoticeInput, setCustomNoticeInput] = useState('');
+  // Live notices published by Staff Web Desk
   const [localNotices, setLocalNotices] = useState<Array<{ id: string; title: string; date: string }>>([]);
-
-  // App Login form state (Student / Parents)
-  const [appLoginId, setAppLoginId] = useState('');
-  const [appLoginLaunched, setAppLoginLaunched] = useState<string | null>(null);
 
   // Live Meet state
   const [meetRoomCode, setMeetRoomCode] = useState(`CADET-${(data.site.username || 'ACADEMY').toUpperCase().slice(0, 8)}-LIVE`);
@@ -258,8 +262,9 @@ export const AcademySiteTemplate: React.FC<{
     e.preventDefault();
     setMobileNavOpen(false);
     setOpenNavMenu(null);
-    if (activePortalForm || activePage !== 'home') {
+    if (activePortalForm || activeLoginView || activePage !== 'home') {
       setActivePortalForm(null);
+      setActiveLoginView(null);
       setActivePage('home');
       window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60);
     } else {
@@ -337,6 +342,7 @@ export const AcademySiteTemplate: React.FC<{
 
   const openFormModal = (formType: 'registration' | 'admission' | 'scholarship' | 'job') => {
     setActiveModal(null);
+    setActiveLoginView(null);
     setMobileNavOpen(false);
     setOpenNavMenu(null);
     setActivePortalForm({ kind: formType });
@@ -345,6 +351,7 @@ export const AcademySiteTemplate: React.FC<{
 
   const openBuyNoteModal = (item: StudyProduct) => {
     setActiveModal(null);
+    setActiveLoginView(null);
     setMobileNavOpen(false);
     setOpenNavMenu(null);
     setActivePortalForm({ kind: 'buy_note', item });
@@ -415,7 +422,7 @@ export const AcademySiteTemplate: React.FC<{
       bgClass: 'from-[#0A2463] via-[#133B99] to-[#081B4B]',
       imageUrl: uploadedSlideUrls[4] ?? '/assets/academy/slide-5.jpg',
       ctaPrimary: { label: `Enroll for Admission (₹${admissionFeeRupees.toLocaleString('en-IN')})`, onClick: () => openFormModal('admission') },
-      ctaSecondary: { label: 'Parents App Login', onClick: () => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); } },
+      ctaSecondary: { label: 'Parent Login', onClick: () => openLoginView('parent') },
     },
     {
       badge: 'Academy E-Store · Curated Defence Study Material',
@@ -559,23 +566,22 @@ export const AcademySiteTemplate: React.FC<{
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300/60 bg-[#0D275C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#173983]"
+            <a
+              href={studentLoginHref}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300/60 bg-[#0B3B35] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#0F5048]"
             >
-              <Smartphone className="h-3 w-3 text-sky-300" /> Student Login
-            </button>
+              <GraduationCap className="h-3 w-3 text-emerald-300" /> Student Login
+            </a>
             <button
               type="button"
-              onClick={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); }}
+              onClick={() => openLoginView('parent')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300/60 bg-[#231B5E] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#312680]"
             >
-              <Users className="h-3 w-3 text-violet-300" /> Parents Login
+              <Users className="h-3 w-3 text-violet-300" /> Parent Login
             </button>
             <button
               type="button"
-              onClick={() => setActiveModal({ kind: 'staff_web' })}
+              onClick={() => openLoginView('staff')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/50 bg-[#0D275C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#16387D]"
             >
               <UserCheck className="h-3 w-3 text-amber-300" /> Staff Login
@@ -664,7 +670,9 @@ export const AcademySiteTemplate: React.FC<{
         {(() => {
           type NavSubItem =
             | { label: string; sub?: string; kind: 'page'; page: AcademyPageId }
-            | { label: string; sub?: string; kind: 'form'; form: 'registration' | 'admission' | 'scholarship' | 'job' };
+            | { label: string; sub?: string; kind: 'form'; form: 'registration' | 'admission' | 'scholarship' | 'job' }
+            | { label: string; sub?: string; kind: 'login'; login: AcademyLoginView }
+            | { label: string; sub?: string; kind: 'href'; href: string };
           type NavGroup = {
             id: string;
             label: string;
@@ -756,9 +764,20 @@ export const AcademySiteTemplate: React.FC<{
               directPage: 'contact',
               activePages: ['contact'],
             },
+            {
+              id: 'login',
+              label: 'Login',
+              activePages: [],
+              items: [
+                { label: 'All Login Portals', sub: 'Parent · Staff · Student Selector', kind: 'login', login: 'hub' },
+                { label: 'Parent Login', sub: 'Attendance, Ranks, Fees & PTM', kind: 'login', login: 'parent' },
+                { label: 'Staff Login', sub: 'Academy Web Desk & Live Controls', kind: 'login', login: 'staff' },
+                { label: 'Student Login (ELTNOY)', sub: 'Redirects to ELTNOY Student Portal', kind: 'href', href: studentLoginHref },
+              ],
+            },
           ];
 
-          const isHomeActive = !activePortalForm && activePage === 'home';
+          const isHomeActive = !activePortalForm && !activeLoginView && activePage === 'home';
 
           return (
             <>
@@ -778,9 +797,10 @@ export const AcademySiteTemplate: React.FC<{
 
                   {navGroups.map((group) => {
                     const isGroupActive =
-                      (!activePortalForm && group.activePages.includes(activePage)) ||
+                      (!activePortalForm && !activeLoginView && group.activePages.includes(activePage)) ||
                       (group.id === 'admissions' && Boolean(activePortalForm && activePortalForm.kind !== 'buy_note')) ||
-                      (group.id === 'material' && activePortalForm?.kind === 'buy_note');
+                      (group.id === 'material' && activePortalForm?.kind === 'buy_note') ||
+                      (group.id === 'login' && Boolean(activeLoginView));
 
                     if (!group.items) {
                       return (
@@ -809,7 +829,10 @@ export const AcademySiteTemplate: React.FC<{
                       >
                         <button
                           type="button"
-                          onClick={() => setOpenNavMenu((prev) => (prev === group.id ? null : group.id))}
+                          onClick={() => {
+                            if (group.id === 'login') openLoginView('hub');
+                            else setOpenNavMenu((prev) => (prev === group.id ? null : group.id));
+                          }}
                           aria-expanded={isOpen}
                           className={
                             isGroupActive
@@ -822,13 +845,33 @@ export const AcademySiteTemplate: React.FC<{
                         </button>
 
                         {isOpen && (
-                          <div className={`absolute top-full z-50 pt-1.5 ${group.id === 'admissions' ? 'right-0' : 'left-0'}`}>
+                          <div className={`absolute top-full z-50 pt-1.5 ${group.id === 'admissions' || group.id === 'login' ? 'right-0' : 'left-0'}`}>
                             <div className="w-64 overflow-hidden rounded-xl border-2 border-[#F5C542]/80 bg-[#071A47] p-1.5 shadow-2xl">
                               {group.items.map((sub) => {
+                                if (sub.kind === 'href') {
+                                  return (
+                                    <a
+                                      key={sub.label}
+                                      href={sub.href}
+                                      className="flex w-full flex-col rounded-lg px-3 py-2 text-left text-emerald-300 transition hover:bg-white/10"
+                                    >
+                                      <span className="inline-flex items-center gap-1.5 text-xs font-black leading-tight">
+                                        {sub.label} <ExternalLink className="h-3 w-3" />
+                                      </span>
+                                      {sub.sub && (
+                                        <span className="mt-0.5 text-[10px] font-semibold text-emerald-200/80">
+                                          {sub.sub}
+                                        </span>
+                                      )}
+                                    </a>
+                                  );
+                                }
                                 const subActive =
                                   sub.kind === 'page'
-                                    ? !activePortalForm && activePage === sub.page
-                                    : activePortalForm?.kind === sub.form;
+                                    ? !activePortalForm && !activeLoginView && activePage === sub.page
+                                    : sub.kind === 'login'
+                                      ? activeLoginView === sub.login
+                                      : activePortalForm?.kind === sub.form;
                                 return (
                                   <button
                                     key={sub.label}
@@ -836,6 +879,7 @@ export const AcademySiteTemplate: React.FC<{
                                     onClick={() => {
                                       setOpenNavMenu(null);
                                       if (sub.kind === 'page') navigatePage(sub.page);
+                                      else if (sub.kind === 'login') openLoginView(sub.login);
                                       else openFormModal(sub.form);
                                     }}
                                     className={
@@ -869,14 +913,23 @@ export const AcademySiteTemplate: React.FC<{
                   >
                     <Home className="h-3.5 w-3.5" /> Home
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setMobileNavOpen((prev) => !prev)}
-                    aria-label="Toggle navigation menu"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#0D275C] px-3 py-1 text-xs font-bold text-white"
-                  >
-                    {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />} Menu
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openLoginView('hub')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 bg-violet-800 px-2.5 py-1 text-xs font-extrabold text-white"
+                    >
+                      <Lock className="h-3 w-3 text-amber-300" /> Login
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileNavOpen((prev) => !prev)}
+                      aria-label="Toggle navigation menu"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#0D275C] px-3 py-1 text-xs font-bold text-white"
+                    >
+                      {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />} Menu
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -889,20 +942,31 @@ export const AcademySiteTemplate: React.FC<{
                           <>
                             <p className="px-1 text-[11px] font-black uppercase tracking-wider text-amber-300">{group.label}</p>
                             <div className="mt-2 flex flex-wrap gap-1.5">
-                              {group.items.map((sub) => (
-                                <button
-                                  key={sub.label}
-                                  type="button"
-                                  onClick={() => {
-                                    setMobileNavOpen(false);
-                                    if (sub.kind === 'page') navigatePage(sub.page);
-                                    else openFormModal(sub.form);
-                                  }}
-                                  className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-400 hover:text-[#061538]"
-                                >
-                                  {sub.label}
-                                </button>
-                              ))}
+                              {group.items.map((sub) =>
+                                sub.kind === 'href' ? (
+                                  <a
+                                    key={sub.label}
+                                    href={sub.href}
+                                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-600/25 px-2.5 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500 hover:text-white"
+                                  >
+                                    {sub.label} <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                ) : (
+                                  <button
+                                    key={sub.label}
+                                    type="button"
+                                    onClick={() => {
+                                      setMobileNavOpen(false);
+                                      if (sub.kind === 'page') navigatePage(sub.page);
+                                      else if (sub.kind === 'login') openLoginView(sub.login);
+                                      else openFormModal(sub.form);
+                                    }}
+                                    className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-400 hover:text-[#061538]"
+                                  >
+                                    {sub.label}
+                                  </button>
+                                )
+                              )}
                             </div>
                           </>
                         ) : (
@@ -1043,6 +1107,35 @@ export const AcademySiteTemplate: React.FC<{
           paymentPercentActive={paymentPercentActive}
           paymentPercent={PAYMENT_GATEWAY_PERCENT}
         />
+      ) : activeLoginView ? (
+        <AcademyLoginPortal
+          view={activeLoginView}
+          onSwitchView={(next) => openLoginView(next)}
+          onBackToHome={() => {
+            setActiveLoginView(null);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          academyName={academyName}
+          tagline={tagline}
+          logoUrl={logoUrl}
+          initials={initialsOf(academyName)}
+          siteSlug={data.site.username}
+          studentLoginHref={studentLoginHref}
+          brandingRemoved={brandingRemoved}
+          registrationFeeRupees={registrationFeeRupees}
+          admissionFeeRupees={admissionFeeRupees}
+          onChangeAdmissionFee={(fee) => setAdmissionFeeRupees(fee)}
+          scholarshipFeeRupees={scholarshipFeeRupees}
+          paymentPercentActive={paymentPercentActive}
+          onTogglePaymentPercent={(active) => setPaymentPercentActive(active)}
+          paymentPercent={PAYMENT_GATEWAY_PERCENT}
+          studyProductsCount={DEFAULT_STUDY_PRODUCTS.length}
+          localNotices={localNotices}
+          onAddNotice={(title) => setLocalNotices((prev) => [{ id: `ln-${Date.now()}`, title, date: 'Just now' }, ...prev])}
+          onOpenLiveStudyRoom={() => setActiveModal({ kind: 'live_study_room' })}
+          onOpenLiveMeet={() => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); }}
+          onOpenAdmissionForm={() => openFormModal('admission')}
+        />
       ) : activePage !== 'home' ? (
         <AcademySubPages
           page={activePage}
@@ -1074,9 +1167,9 @@ export const AcademySiteTemplate: React.FC<{
           onOpenLiveStudyRoom={() => setActiveModal({ kind: 'live_study_room' })}
           onOpenLiveMeet={() => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); }}
           onOpenProspectus={() => setActiveModal({ kind: 'prospectus' })}
-          onOpenStudentApp={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); }}
-          onOpenParentsApp={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); }}
-          onOpenStaffWeb={() => setActiveModal({ kind: 'staff_web' })}
+          onOpenStudentApp={() => { window.location.href = studentLoginHref; }}
+          onOpenParentsApp={() => openLoginView('parent')}
+          onOpenStaffWeb={() => openLoginView('staff')}
           onOpenLightbox={(idx) => setLightboxIndex(idx)}
         />
       ) : (
@@ -1210,11 +1303,11 @@ export const AcademySiteTemplate: React.FC<{
               onClick: () => openFormModal('registration'),
             },
             {
-              label: 'Get Academy App',
+              label: 'Login Portal',
               icon: Smartphone,
               gradient: 'from-[#2DD4BF] via-[#0D9488] to-[#115E59]',
               textClass: 'text-white',
-              onClick: () => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); },
+              onClick: () => openLoginView('hub'),
             },
             {
               label: 'Apply for Job',
@@ -1549,7 +1642,7 @@ export const AcademySiteTemplate: React.FC<{
             </div>
             <button
               type="button"
-              onClick={() => setActiveModal({ kind: 'staff_web' })}
+              onClick={() => openLoginView('staff')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-bold text-[#0B1F4D] hover:bg-slate-100"
             >
               <CreditCard className="h-3.5 w-3.5 text-blue-700" /> Staff: Adjust Admission Fee
@@ -1994,11 +2087,11 @@ export const AcademySiteTemplate: React.FC<{
           )}
 
           <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-            <button type="button" onClick={() => setActiveModal({ kind: 'student_app' })} className="hover:text-amber-300">Student App</button>
+            <a href={studentLoginHref} className="hover:text-amber-300">Student Login</a>
             <span>·</span>
-            <button type="button" onClick={() => setActiveModal({ kind: 'parents_app' })} className="hover:text-amber-300">Parents App</button>
+            <button type="button" onClick={() => openLoginView('parent')} className="hover:text-amber-300">Parent Login</button>
             <span>·</span>
-            <button type="button" onClick={() => setActiveModal({ kind: 'staff_web' })} className="hover:text-amber-300">Staff Web</button>
+            <button type="button" onClick={() => openLoginView('staff')} className="hover:text-amber-300">Staff Login</button>
             <span>·</span>
             <button type="button" onClick={() => setActiveModal({ kind: 'prospectus' })} className="hover:text-amber-300">Prospectus</button>
           </div>
@@ -2300,205 +2393,7 @@ export const AcademySiteTemplate: React.FC<{
         </div>
       )}
 
-      {/* MODAL D: STUDENT APP / PARENTS APP LOGIN (APP KHULEGI) */}
-      {(activeModal?.kind === 'student_app' || activeModal?.kind === 'parents_app') && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
-          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className={`px-6 py-5 text-white ${activeModal.kind === 'student_app' ? 'bg-gradient-to-r from-[#0B1F4D] to-blue-800' : 'bg-gradient-to-r from-[#2E1065] to-purple-800'}`}>
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-200">
-                  <Smartphone className="h-3 w-3" /> Mobile App Portal
-                </span>
-                <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-white/80 hover:bg-white/15"><X className="h-4 w-4" /></button>
-              </div>
-              <h3 className="mt-2 font-serif text-xl font-black">
-                {activeModal.kind === 'student_app' ? `${academyName} Student App` : `${academyName} Parents App`}
-              </h3>
-              <p className="mt-1 text-xs text-white/80">
-                {activeModal.kind === 'student_app'
-                  ? 'Student Login opens the Cadet Mobile App for Live Classes, Test Series, PDF Notes & Doubt Support.'
-                  : 'Parents Login opens the Parents Mobile App for Live Attendance, Test Scores, Fee Receipts & Mentor Alerts.'}
-              </p>
-            </div>
 
-            <div className="p-6">
-              {appLoginLaunched ? (
-                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
-                  <p className="font-black">✓ Launching {appLoginLaunched}…</p>
-                  <p>App session prepared for ID <strong>{appLoginId || 'CADET-DEMO'}</strong>. Agar mobile par app installed nahi hai to niche direct portal / APK open kar sakte hain.</p>
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <a
-                      href={`${candidatePortal}?site=${encodeURIComponent(data.site.username)}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F4D] px-3.5 py-2 text-xs font-extrabold text-white"
-                    >
-                      Open Exam / Student Portal <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => setActiveModal({ kind: 'live_study_room' })}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white"
-                    >
-                      Open Live Study Room
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    setAppLoginLaunched(activeModal.kind === 'student_app' ? `${academyName} Student App` : `${academyName} Parents App`);
-                  }}
-                  className="space-y-3.5"
-                >
-                  <label className="block text-xs font-bold text-slate-700">
-                    {activeModal.kind === 'student_app' ? 'Student Roll No. / Registered Mobile' : 'Parent Registered Mobile / Student ID'}
-                    <input
-                      required
-                      value={appLoginId}
-                      onChange={(e) => setAppLoginId(e.target.value)}
-                      placeholder={activeModal.kind === 'student_app' ? 'e.g. TCC-2026-0042 or 98XXXXXXXX' : 'e.g. 98XXXXXXXX'}
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1F4D] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-blue-900"
-                  >
-                    <Smartphone className="h-4 w-4 text-amber-300" />
-                    {activeModal.kind === 'student_app' ? 'Open Student App' : 'Open Parents App'}
-                  </button>
-                </form>
-              )}
-
-              <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
-                <span className="flex items-center gap-1.5 font-semibold"><Download className="h-3.5 w-3.5 text-blue-700" /> Android &amp; iOS Cadet App</span>
-                <span className="font-bold text-emerald-700">v3.0 Ready</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL E: STAFF WEB WORKSPACE (STAFF WEB PAR KAAM KAR PAYENGE ACADEMY WEB KI) */}
-      {activeModal?.kind === 'staff_web' && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-black uppercase text-blue-800">Web Operations Panel</span>
-                <h3 className="mt-1 font-serif text-xl font-black text-[#0B1F4D]">{academyName} — Staff Web Desk</h3>
-                <p className="text-xs text-slate-600">Academy staff seedhe web par admission fee, notices, batches aur notes manage kar sakte hain.</p>
-              </div>
-              <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
-            </div>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              {([
-                ['fees', 'Admission Fee & Payment %'],
-                ['notices', 'Publish Website Notice'],
-                ['batches', 'Live Study Room & Batches'],
-                ['notes', 'Notes & Books Store'],
-              ] as const).map(([k, lbl]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setStaffTab(k)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-extrabold ${staffTab === k ? 'bg-[#0B1F4D] text-white' : 'bg-slate-100 text-slate-700'}`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-
-            {staffTab === 'fees' && (
-              <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
-                    <p className="font-bold text-slate-500">Registration Form Fee</p>
-                    <p className="mt-1 text-lg font-black text-[#0B1F4D]">₹{registrationFeeRupees}</p>
-                    <p className="text-[10px] text-slate-500">Standard Fixed Fee</p>
-                  </div>
-                  <div className="rounded-lg bg-white p-3 ring-1 ring-emerald-300">
-                    <label className="block font-bold text-emerald-800">
-                      Admission Form Fee (₹)
-                      <input
-                        type="number"
-                        min={0}
-                        max={50000}
-                        value={admissionFeeRupees}
-                        onChange={(e) => setAdmissionFeeRupees(Math.max(0, Number(e.target.value) || 0))}
-                        className="mt-1 w-full rounded-lg border border-emerald-300 px-2.5 py-1.5 text-sm font-black text-[#0B1F4D]"
-                      />
-                    </label>
-                    <p className="mt-1 text-[10px] text-emerald-700">Live updates Admission Form on website</p>
-                  </div>
-                  <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
-                    <p className="font-bold text-slate-500">Scholarship Form Fee</p>
-                    <p className="mt-1 text-lg font-black text-[#0B1F4D]">₹{scholarshipFeeRupees}</p>
-                    <p className="text-[10px] text-slate-500">Standard Fixed Fee</p>
-                  </div>
-                </div>
-                <label className="flex items-center gap-2 font-bold text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={paymentPercentActive}
-                    onChange={(e) => setPaymentPercentActive(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300"
-                  />
-                  Payment % Active ({PAYMENT_GATEWAY_PERCENT}% gateway fee applied on online payments)
-                </label>
-              </div>
-            )}
-
-            {staffTab === 'notices' && (
-              <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!customNoticeInput.trim()) return;
-                    setLocalNotices((prev) => [{ id: `ln-${Date.now()}`, title: customNoticeInput.trim(), date: 'Just now' }, ...prev]);
-                    setCustomNoticeInput('');
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    value={customNoticeInput}
-                    onChange={(e) => setCustomNoticeInput(e.target.value)}
-                    placeholder="Type new update for Academy website ticker..."
-                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-                  />
-                  <button type="submit" className="rounded-lg bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white">Post Live</button>
-                </form>
-                <p className="text-[11px] text-slate-500">Published notice turant website ke Latest Updates ticker mein dikhne lagega.</p>
-              </div>
-            )}
-
-            {staffTab === 'batches' && (
-              <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
-                <p className="font-bold text-[#0B1F4D]">Active Kids Academy Batches (RMS / Sainik / RIMC)</p>
-                <ul className="space-y-1.5 text-slate-700">
-                  <li>• Batch 01: RMS + Sainik Class 6th Live (Starts 10 Feb 2027)</li>
-                  <li>• Batch 02: Sainik + RMS Class 9th Live (Evening 5:30 PM)</li>
-                  <li>• Batch 03: RIMC Dehradun Foundation (Descriptive + Maths)</li>
-                </ul>
-                <button type="button" onClick={() => setActiveModal({ kind: 'live_study_room' })} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white">
-                  <Radio className="h-3.5 w-3.5" /> Start Live Study Room Class (No Recording)
-                </button>
-              </div>
-            )}
-
-            {staffTab === 'notes' && (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
-                <p className="font-bold text-[#0B1F4D]">{DEFAULT_STUDY_PRODUCTS.length} PDF Notes &amp; Printed Books active in Purchase Notes gallery.</p>
-                <p className="mt-1 text-slate-600">Full Academy Dashboard &amp; Website CMS login ke liye Institute Portal open karein:</p>
-                <a href="/login/center" className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white">
-                  Open Full Institute Staff Portal <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Gallery Lightbox */}
       {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
