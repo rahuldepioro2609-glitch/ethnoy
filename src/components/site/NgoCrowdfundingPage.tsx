@@ -52,6 +52,7 @@ interface CrowdfundingCampaign {
   daysLeft: number;
   suggestedAmount: string;
   featured: boolean;
+  badgeBakedIn?: boolean;
 }
 
 const PILLARS: Array<{
@@ -112,7 +113,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     badge: 'Education',
     badgeType: 'education',
     pillar: 'Education Support',
-    imageUrl: '/assets/gallery-classroom.jpg',
+    imageUrl: '/assets/cf-education.jpg',
     raisedAmount: 425000,
     goalAmount: 500000,
     percent: 85,
@@ -120,6 +121,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     daysLeft: 12,
     suggestedAmount: '1100',
     featured: true,
+    badgeBakedIn: true,
   },
   {
     id: 'cf-bicycle-girls',
@@ -127,7 +129,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     badge: 'Girl Education',
     badgeType: 'girl-education',
     pillar: 'Women Empowerment',
-    imageUrl: '/assets/hero-education.jpg',
+    imageUrl: '/assets/cf-bicycle.jpg',
     raisedAmount: 310000,
     goalAmount: 400000,
     percent: 78,
@@ -135,6 +137,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     daysLeft: 18,
     suggestedAmount: '1500',
     featured: true,
+    badgeBakedIn: true,
   },
   {
     id: 'cf-rural-health',
@@ -142,7 +145,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     badge: 'Health',
     badgeType: 'health',
     pillar: 'Health & Nutrition',
-    imageUrl: '/assets/gallery-health.jpg',
+    imageUrl: '/assets/cf-health.jpg',
     raisedAmount: 285000,
     goalAmount: 350000,
     percent: 81,
@@ -150,6 +153,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     daysLeft: 10,
     suggestedAmount: '1000',
     featured: true,
+    badgeBakedIn: true,
   },
   {
     id: 'cf-women-skill',
@@ -157,7 +161,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     badge: 'Skill Development',
     badgeType: 'skill',
     pillar: 'Livelihood & Skills',
-    imageUrl: '/assets/gallery-women.jpg',
+    imageUrl: '/assets/cf-women-skill.jpg',
     raisedAmount: 560000,
     goalAmount: 700000,
     percent: 80,
@@ -165,6 +169,7 @@ const CAMPAIGNS: CrowdfundingCampaign[] = [
     daysLeft: 15,
     suggestedAmount: '2100',
     featured: true,
+    badgeBakedIn: true,
   },
   {
     id: 'cf-nutrition-meals',
@@ -351,14 +356,11 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
         <div className="max-w-[1400px] mx-auto grid lg:grid-cols-12 items-center">
           {/* Left Student Photo with Curved Yellow Trim */}
           <div className="hidden lg:block lg:col-span-3 relative h-full min-h-[300px]">
-            <div className="relative h-full w-full overflow-hidden rounded-r-[160px] border-r-[6px] border-[#FACC15] shadow-md">
-              <img
-                src="/assets/mission-students.jpg"
-                alt="Support Real Change Together"
-                className="w-full h-full object-cover object-center"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-white/10" />
-            </div>
+            <img
+              src="/assets/cf-hero-student.jpg"
+              alt="Support Real Change Together"
+              className="w-full h-full object-cover object-left"
+            />
           </div>
 
           {/* Center Hero Content */}
@@ -402,26 +404,12 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
           </div>
 
           {/* Right Crowd Funding Coin Jar Visual */}
-          <div className="hidden lg:flex lg:col-span-3 items-center justify-center p-6 bg-gradient-to-l from-[#FEF3C7]/70 via-[#FFFBEB]/40 to-transparent h-full min-h-[300px]">
-            <div className="relative flex flex-col items-center">
-              {/* Sprout leaves */}
-              <div className="flex items-end justify-center -mb-2 z-10">
-                <Leaf className="w-9 h-9 text-[#16A34A] -rotate-45 drop-shadow-sm" />
-                <Leaf className="w-11 h-11 text-[#22C55E] rotate-12 -ml-3 drop-shadow-sm" />
-              </div>
-              {/* Glass Jar */}
-              <div className="relative w-44 h-48 rounded-b-[36px] rounded-t-2xl border-4 border-amber-200/90 bg-gradient-to-b from-white/80 via-amber-50/70 to-amber-200/80 shadow-xl flex flex-col items-center justify-between p-3 overflow-hidden">
-                <div className="w-32 h-3 rounded-full bg-amber-100 border border-amber-300/80" />
-                <div className="z-10 my-auto px-4 py-2.5 rounded-lg bg-[#FFFBEB] border-2 border-[#F59E0B] shadow-md text-center">
-                  <p className="text-lg font-black text-[#1E1B4B] leading-tight">Crowd</p>
-                  <p className="text-lg font-black text-[#1E1B4B] leading-tight">Funding</p>
-                </div>
-                {/* Coin stack layer */}
-                <div className="w-full h-12 rounded-b-[26px] bg-gradient-to-t from-[#B45309] via-[#D97706] to-[#F59E0B]/80 flex items-center justify-center gap-1 opacity-90">
-                  <span className="text-[10px] font-extrabold text-amber-100 tracking-wider uppercase">80G • Verified</span>
-                </div>
-              </div>
-            </div>
+          <div className="hidden lg:block lg:col-span-3 relative h-full min-h-[300px]">
+            <img
+              src="/assets/cf-hero-jar.jpg"
+              alt="Crowd Funding Coin Jar"
+              className="w-full h-full object-cover object-center"
+            />
           </div>
         </div>
       </section>
@@ -510,10 +498,12 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
-                    <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 text-slate-800 text-[11px] font-bold shadow-sm">
-                      {renderBadgeIcon(campaign.badgeType)}
-                      {campaign.badge}
-                    </span>
+                    {!campaign.badgeBakedIn && (
+                      <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 text-slate-800 text-[11px] font-bold shadow-sm">
+                        {renderBadgeIcon(campaign.badgeType)}
+                        {campaign.badge}
+                      </span>
+                    )}
                   </div>
 
                   <div className="p-4 flex-1 flex flex-col">
