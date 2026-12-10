@@ -5157,6 +5157,669 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     });
   }));
 
+  // =========================================================================
+  // 8. NGO LIVE MEET (Strictly Institute-Created & Host-Activated Sessions)
+  // =========================================================================
+
+  const LIVE_MEET_DB_ROLES = ['member', 'volunteer', 'employee', 'trainee', 'interviewer', 'candidate'] as const;
+  type LiveMeetDbRole = (typeof LIVE_MEET_DB_ROLES)[number];
+
+  const normalizeLiveMeetRole = (role: string): LiveMeetDbRole => {
+    const clean = role.trim().toLowerCase();
+    if (clean === 'internship') return 'trainee';
+    if ((LIVE_MEET_DB_ROLES as readonly string[]).includes(clean)) {
+      return clean as LiveMeetDbRole;
+    }
+    return 'candidate';
+  };
+
+  const liveMeetRoleInputSchema = z.enum(['member', 'volunteer', 'employee', 'trainee', 'internship', 'interviewer', 'candidate']);
+
+  const liveMeetCreateSchema = z.object({
+    title: z.string().trim().min(3, 'Meeting title must be at least 3 characters.').max(200),
+    description: z.string().trim().max(1000).optional().default(''),
+    hostName: z.string().trim().max(160).optional().default(''),
+    allowedRoles: z.array(liveMeetRoleInputSchema).min(1, 'Select at least one allowed role.').optional(),
+    passcode: z.string().trim().max(40).optional().default(''),
+    requireVerifiedId: z.boolean().optional().default(false),
+    scheduledAt: z.string().trim().max(60).optional().nullable(),
+    startNow: z.boolean().optional().default(false),
+  }).strict();
+
+  const liveMeetStatusSchema = z.object({
+    status: z.enum(['scheduled', 'live', 'ended', 'cancelled']),
+  }).strict();
+
+  const liveMeetJoinSchema = z.object({
+    roomCode: z.string().trim().min(4, 'Room code is required.').max(40),
+    role: liveMeetRoleInputSchema,
+    participantId: z.string().trim().min(2, 'Participant ID is required.').max(80),
+    participantName: z.string().trim().max(160).optional().default(''),
+    passcode: z.string().trim().max(40).optional().default(''),
+  }).strict();
+
+  const liveMeetHostLoginSchema = z.object({
+    identifier: z.string().trim().min(2, 'Enter your Organization Login ID, Registration No., or Email.').max(254),
+    password: z.string().min(1, 'Password is required.').max(200),
+  }).strict();
+
+  const liveMeetHostSecret = () =>
+    (process.env.SESSION_SECRET || process.env.JWT_SECRET || 'eltnoy-ngo-live-meet-host-secret').trim();
+
+  const signNgoLiveHostToken = (payload: { instituteId: string; loginId: string; name: string }): string => {
+    const body = Buffer.from(
+      JSON.stringify({ ...payload, exp: Date.now() + 6 * 60 * 60 * 1000 }),
+      'utf8',
+    ).toString('base64url');
+    const sig = createHmac('sha256', liveMeetHostSecret()).update(body).digest('base64url');
+    return `${body}.${sig}`;
+  };
+
+  const verifyNgoLiveHostToken = (
+    token: string | undefined,
+    expectedInstituteId: string,
+  ): { instituteId: string; loginId: string; name: string } | null => {
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.trim().split('.');
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
+    if (!body || !sig) return null;
+    const expectedSig = createHmac('sha256', liveMeetHostSecret()).update(body).digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    try {
+      const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
+        instituteId?: string;
+        loginId?: string;
+        name?: string;
+        exp?: number;
+      };
+      if (!parsed.instituteId || parsed.instituteId !== expectedInstituteId) return null;
+      if (!parsed.exp || parsed.exp < Date.now()) return null;
+      return {
+        instituteId: parsed.instituteId,
+        loginId: String(parsed.loginId || ''),
+        name: String(parsed.name || 'Host'),
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const formatPublicLiveMeet = (row: Record<string, unknown>) => ({
+    id: String(row.id),
+    roomCode: String(row.room_code),
+    title: String(row.title),
+    description: String(row.description || ''),
+    hostName: String(row.host_name || ''),
+    allowedRoles: Array.isArray(row.allowed_roles) ? row.allowed_roles.map(String) : [...LIVE_MEET_DB_ROLES],
+    requiresPasscode: Boolean(String(row.passcode || '').trim().length > 0),
+    requireVerifiedId: Boolean(row.require_verified_id),
+    status: String(row.status),
+    scheduledAt: row.scheduled_at ? new Date(String(row.scheduled_at)).toISOString() : null,
+    startedAt: row.started_at ? new Date(String(row.started_at)).toISOString() : null,
+    endedAt: row.ended_at ? new Date(String(row.ended_at)).toISOString() : null,
+    attendeeCount: Number(row.attendees_count ?? row.attendee_count ?? 0),
+    createdAt: row.created_at ? new Date(String(row.created_at)).toISOString() : null,
+  });
+
+  const formatAdminLiveMeet = (row: Record<string, unknown>) => ({
+    ...formatPublicLiveMeet(row),
+    passcode: String(row.passcode || ''),
+  });
+
+  const verifyNgoLiveMeetParticipant = async (
+    instituteId: string,
+    role: LiveMeetDbRole,
+    participantId: string,
+  ): Promise<{ verified: boolean; resolvedName: string | null; photoUrl: string | null }> => {
+    const cleanId = participantId.trim();
+    if (!cleanId) return { verified: false, resolvedName: null, photoUrl: null };
+    if (role === 'member') {
+      const { rows } = await database.query(
+        `SELECT applicant_name, photo_data_url
+         FROM ngo_memberships
+         WHERE institute_id = $1 AND lower(membership_code) = lower($2) AND status = 'approved'
+         LIMIT 1`,
+        [instituteId, cleanId],
+      );
+      if (rows[0]) {
+        return {
+          verified: true,
+          resolvedName: String(rows[0].applicant_name || ''),
+          photoUrl: rows[0].photo_data_url ? String(rows[0].photo_data_url) : null,
+        };
+      }
+      return { verified: false, resolvedName: null, photoUrl: null };
+    }
+    if (role === 'volunteer') {
+      const { rows } = await database.query(
+        `SELECT u.display_name
+         FROM volunteer_profiles vp
+         JOIN users u ON u.id = vp.user_id
+         WHERE vp.institute_id = $1
+           AND (lower(vp.volunteer_code) = lower($2) OR lower(u.login_id) = lower($2))
+         LIMIT 1`,
+        [instituteId, cleanId],
+      );
+      if (rows[0]) {
+        return { verified: true, resolvedName: String(rows[0].display_name || ''), photoUrl: null };
+      }
+      return { verified: false, resolvedName: null, photoUrl: null };
+    }
+    if (role === 'employee' || role === 'interviewer') {
+      const { rows } = await database.query(
+        `SELECT full_name
+         FROM ngo_staff_members
+         WHERE institute_id = $1
+           AND status = 'active'
+           AND (lower(staff_code) = lower($2) OR lower(username) = lower($2))
+         LIMIT 1`,
+        [instituteId, cleanId],
+      );
+      if (rows[0]) {
+        return { verified: true, resolvedName: String(rows[0].full_name || ''), photoUrl: null };
+      }
+      return { verified: false, resolvedName: null, photoUrl: null };
+    }
+    // candidate or trainee
+    const stuRes = await database.query(
+      `SELECT u.display_name
+       FROM student_profiles sp
+       JOIN users u ON u.id = sp.user_id
+       WHERE (sp.institute_id = $1 OR sp.institute_id IS NULL)
+         AND (lower(sp.student_code) = lower($2) OR lower(u.login_id) = lower($2))
+       LIMIT 1`,
+      [instituteId, cleanId],
+    );
+    if (stuRes.rows[0]) {
+      return { verified: true, resolvedName: String(stuRes.rows[0].display_name || ''), photoUrl: null };
+    }
+    const appRes = await database.query(
+      `SELECT applicant_name
+       FROM ngo_program_applications
+       WHERE institute_id = $1 AND lower(application_code) = lower($2)
+       LIMIT 1`,
+      [instituteId, cleanId],
+    );
+    if (appRes.rows[0]) {
+      return { verified: true, resolvedName: String(appRes.rows[0].applicant_name || ''), photoUrl: null };
+    }
+    return { verified: false, resolvedName: null, photoUrl: null };
+  };
+
+  const createLiveMeetingRecord = async (
+    instituteId: string,
+    createdBy: string | null,
+    input: z.infer<typeof liveMeetCreateSchema>,
+    fallbackHostName: string,
+  ) => {
+    const id = randomUUID();
+    const roomCode = generateUniqueCode('MEET');
+    const normalizedRoles = Array.from(
+      new Set((input.allowedRoles ?? [...LIVE_MEET_DB_ROLES]).map(normalizeLiveMeetRole)),
+    );
+    const status = input.startNow ? 'live' : 'scheduled';
+    const scheduledAtIso = input.scheduledAt && !Number.isNaN(Date.parse(input.scheduledAt))
+      ? new Date(input.scheduledAt).toISOString()
+      : null;
+    const hostName = input.hostName.trim() || fallbackHostName || 'Organization Host';
+    const { rows } = await database.query(
+      `INSERT INTO ngo_live_meetings (
+         id, institute_id, room_code, title, description, host_name,
+         allowed_roles, passcode, require_verified_id, status,
+         scheduled_at, started_at, created_by
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11, CASE WHEN $10 = 'live' THEN now() ELSE NULL END, $12)
+       RETURNING *, 0::int AS attendees_count`,
+      [
+        id,
+        instituteId,
+        roomCode,
+        input.title,
+        input.description,
+        hostName,
+        normalizedRoles,
+        input.passcode,
+        input.requireVerifiedId,
+        status,
+        scheduledAtIso,
+        createdBy,
+      ],
+    );
+    return rows[0] as Record<string, unknown>;
+  };
+
+  const updateLiveMeetingStatusRecord = async (
+    instituteId: string,
+    meetingId: string,
+    nextStatus: 'scheduled' | 'live' | 'ended' | 'cancelled',
+  ) => {
+    const { rows } = await database.query(
+      `UPDATE ngo_live_meetings
+       SET status = $3,
+           started_at = CASE WHEN $3 = 'live' THEN COALESCE(started_at, now()) ELSE started_at END,
+           ended_at = CASE WHEN $3 IN ('ended', 'cancelled') THEN now() WHEN $3 = 'live' THEN NULL ELSE ended_at END,
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING *, (SELECT COUNT(*)::int FROM ngo_live_meeting_attendees a WHERE a.meeting_id = ngo_live_meetings.id) AS attendees_count`,
+      [meetingId, instituteId, nextStatus],
+    );
+    return rows[0] as Record<string, unknown> | undefined;
+  };
+
+  // --- Institute Admin Live Meet Endpoints ---
+  router.get('/ngo/admin/live-meets', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT m.*,
+              (SELECT COUNT(*)::int FROM ngo_live_meeting_attendees a WHERE a.meeting_id = m.id) AS attendees_count
+       FROM ngo_live_meetings m
+       WHERE m.institute_id = $1
+       ORDER BY CASE m.status WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'ended' THEN 2 ELSE 3 END,
+                COALESCE(m.started_at, m.scheduled_at, m.created_at) DESC
+       LIMIT 100`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      meetings: rows.map((r) => formatAdminLiveMeet(r as Record<string, unknown>)),
+    });
+  }));
+
+  router.post('/ngo/admin/live-meets', ...adminGuard, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const parsed = liveMeetCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid Live Meet details.' });
+      return;
+    }
+    const row = await createLiveMeetingRecord(authUser.id, authUser.id, parsed.data, authUser.name || 'Organization Host');
+    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
+      actor: auditActor(request),
+      action: 'ngo_live_meet.created',
+      organizationId: authUser.id,
+      resourceId: String(row.id),
+      metadata: { room_code: String(row.room_code), status: String(row.status) },
+    }).catch(() => undefined);
+    response.status(201).json({
+      meeting: formatAdminLiveMeet(row),
+      message: parsed.data.startNow
+        ? `Live Meet started! Room Code: ${String(row.room_code)}`
+        : `Live Meet scheduled! Room Code: ${String(row.room_code)}`,
+    });
+  }));
+
+  router.patch('/ngo/admin/live-meets/:id/status', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const meetingId = String(request.params.id || '');
+    if (!UUID_RE.test(meetingId)) {
+      response.status(400).json({ error: 'Invalid Live Meet ID.' });
+      return;
+    }
+    const parsed = liveMeetStatusSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status.' });
+      return;
+    }
+    const updated = await updateLiveMeetingStatusRecord(instituteId, meetingId, parsed.data.status);
+    if (!updated) {
+      response.status(404).json({ error: 'Live Meet not found.' });
+      return;
+    }
+    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
+      actor: auditActor(request),
+      action: 'ngo_live_meet.status_changed',
+      organizationId: instituteId,
+      resourceId: meetingId,
+      metadata: { room_code: String(updated.room_code), status: parsed.data.status },
+    }).catch(() => undefined);
+    response.json({ meeting: formatAdminLiveMeet(updated) });
+  }));
+
+  router.get('/ngo/admin/live-meets/:id/attendees', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const meetingId = String(request.params.id || '');
+    if (!UUID_RE.test(meetingId)) {
+      response.status(400).json({ error: 'Invalid Live Meet ID.' });
+      return;
+    }
+    const check = await database.query(
+      'SELECT id, room_code, title, status FROM ngo_live_meetings WHERE id = $1 AND institute_id = $2 LIMIT 1',
+      [meetingId, instituteId],
+    );
+    if (!check.rows[0]) {
+      response.status(404).json({ error: 'Live Meet not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT id, participant_name, participant_id, role, is_verified, joined_at, left_at
+       FROM ngo_live_meeting_attendees
+       WHERE meeting_id = $1 AND institute_id = $2
+       ORDER BY joined_at DESC
+       LIMIT 300`,
+      [meetingId, instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      attendees: rows.map((r) => ({
+        id: String(r.id),
+        participantName: String(r.participant_name),
+        participantId: String(r.participant_id),
+        role: String(r.role),
+        isVerified: Boolean(r.is_verified),
+        joinedAt: r.joined_at ? new Date(String(r.joined_at)).toISOString() : null,
+        leftAt: r.left_at ? new Date(String(r.left_at)).toISOString() : null,
+      })),
+    });
+  }));
+
+  // --- Public NGO Website Live Meet Endpoints ---
+  router.get('/ngo/:username/live-meets', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT m.id, m.room_code, m.title, m.description, m.host_name, m.allowed_roles,
+              m.passcode, m.require_verified_id, m.status, m.scheduled_at, m.started_at, m.ended_at, m.created_at,
+              (SELECT COUNT(*)::int FROM ngo_live_meeting_attendees a WHERE a.meeting_id = m.id) AS attendees_count
+       FROM ngo_live_meetings m
+       WHERE m.institute_id = $1 AND m.status IN ('live', 'scheduled')
+       ORDER BY CASE m.status WHEN 'live' THEN 0 ELSE 1 END,
+                COALESCE(m.started_at, m.scheduled_at, m.created_at) ASC
+       LIMIT 30`,
+      [institute.instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      meetings: rows.map((r) => formatPublicLiveMeet(r as Record<string, unknown>)),
+    });
+  }));
+
+  router.get('/ngo/:username/live-meets/:roomCode/status', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const roomCode = String(request.params.roomCode || '').trim();
+    if (!roomCode || roomCode.length > 40) {
+      response.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT m.id, m.room_code, m.title, m.host_name, m.status, m.started_at, m.ended_at,
+              (SELECT COUNT(*)::int FROM ngo_live_meeting_attendees a WHERE a.meeting_id = m.id) AS attendees_count
+       FROM ngo_live_meetings m
+       WHERE m.institute_id = $1 AND lower(m.room_code) = lower($2)
+       LIMIT 1`,
+      [institute.instituteId, roomCode],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Live Meet room not found.' });
+      return;
+    }
+    const r = rows[0];
+    response.set('Cache-Control', 'no-store').json({
+      status: String(r.status),
+      roomCode: String(r.room_code),
+      title: String(r.title),
+      hostName: String(r.host_name || ''),
+      attendeeCount: Number(r.attendees_count ?? 0),
+      startedAt: r.started_at ? new Date(String(r.started_at)).toISOString() : null,
+      endedAt: r.ended_at ? new Date(String(r.ended_at)).toISOString() : null,
+    });
+  }));
+
+  router.post('/ngo/:username/live-meets/join', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = liveMeetJoinSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid join details.' });
+      return;
+    }
+    const d = parsed.data;
+    const normalizedRole = normalizeLiveMeetRole(d.role);
+
+    const { rows } = await database.query(
+      `SELECT m.*,
+              (SELECT COUNT(*)::int FROM ngo_live_meeting_attendees a WHERE a.meeting_id = m.id) AS attendees_count
+       FROM ngo_live_meetings m
+       WHERE m.institute_id = $1 AND lower(m.room_code) = lower($2)
+       LIMIT 1`,
+      [institute.instituteId, d.roomCode],
+    );
+    const meeting = rows[0] as Record<string, unknown> | undefined;
+    if (!meeting) {
+      response.status(404).json({
+        error: 'No Live Meet exists with this Room Code. Please wait for the organization to create and start a Live Meet.',
+      });
+      return;
+    }
+
+    const status = String(meeting.status);
+    if (status === 'scheduled') {
+      response.status(403).json({
+        error: 'This meeting is scheduled but has NOT been started by the host yet. Please wait until the host clicks Go Live.',
+      });
+      return;
+    }
+    if (status === 'ended') {
+      response.status(410).json({ error: 'This Live Meet has already ended.' });
+      return;
+    }
+    if (status === 'cancelled') {
+      response.status(410).json({ error: 'This Live Meet was cancelled by the organization.' });
+      return;
+    }
+    if (status !== 'live') {
+      response.status(403).json({ error: 'This Live Meet is not currently active.' });
+      return;
+    }
+
+    const allowedRoles = Array.isArray(meeting.allowed_roles)
+      ? meeting.allowed_roles.map((r) => normalizeLiveMeetRole(String(r)))
+      : [...LIVE_MEET_DB_ROLES];
+    if (!allowedRoles.includes(normalizedRole)) {
+      response.status(403).json({
+        error: `This Live Meet is not open for "${normalizedRole}" role. Allowed roles: ${allowedRoles.join(', ')}.`,
+      });
+      return;
+    }
+
+    const expectedPasscode = String(meeting.passcode || '').trim();
+    if (expectedPasscode) {
+      const actualBuf = Buffer.from(d.passcode.trim(), 'utf8');
+      const expectedBuf = Buffer.from(expectedPasscode, 'utf8');
+      if (actualBuf.length !== expectedBuf.length || !timingSafeEqual(actualBuf, expectedBuf)) {
+        response.status(403).json({ error: 'Incorrect meeting passcode. Please check with the organization host.' });
+        return;
+      }
+    }
+
+    const verification = await verifyNgoLiveMeetParticipant(institute.instituteId, normalizedRole, d.participantId);
+    if (Boolean(meeting.require_verified_id) && !verification.verified) {
+      response.status(403).json({
+        error: `Verified ${normalizedRole} ID is required for this Live Meet. "${d.participantId}" was not found in ${institute.instituteName}'s registered records.`,
+      });
+      return;
+    }
+
+    const finalName = (verification.resolvedName || d.participantName.trim() || `${normalizedRole.toUpperCase()} (${d.participantId.toUpperCase()})`).slice(0, 160);
+    const attendeeId = randomUUID();
+    await database.query(
+      `INSERT INTO ngo_live_meeting_attendees (
+         id, meeting_id, institute_id, participant_name, participant_id, role, is_verified
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        attendeeId,
+        String(meeting.id),
+        institute.instituteId,
+        finalName,
+        d.participantId.trim().toUpperCase(),
+        normalizedRole,
+        verification.verified,
+      ],
+    );
+
+    const attendeesRes = await database.query(
+      `SELECT id, participant_name, participant_id, role, is_verified, joined_at
+       FROM ngo_live_meeting_attendees
+       WHERE meeting_id = $1 AND institute_id = $2
+       ORDER BY joined_at DESC
+       LIMIT 100`,
+      [String(meeting.id), institute.instituteId],
+    );
+
+    response.status(201).json({
+      meeting: {
+        ...formatPublicLiveMeet(meeting),
+        attendeeCount: Number(meeting.attendees_count ?? 0) + 1,
+      },
+      participant: {
+        attendeeId,
+        name: finalName,
+        participantId: d.participantId.trim().toUpperCase(),
+        role: normalizedRole,
+        isVerified: verification.verified,
+        photoUrl: verification.photoUrl,
+      },
+      attendees: attendeesRes.rows.map((a) => ({
+        id: String(a.id),
+        name: String(a.participant_name),
+        participantId: String(a.participant_id),
+        role: String(a.role),
+        isVerified: Boolean(a.is_verified),
+        joinedAt: a.joined_at ? new Date(String(a.joined_at)).toISOString() : null,
+      })),
+    });
+  }));
+
+  router.post('/ngo/:username/live-meets/host-login', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = liveMeetHostLoginSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter your Organization credentials.' });
+      return;
+    }
+    const { identifier, password } = parsed.data;
+    const { rows } = await database.query(
+      `SELECT u.id, u.login_id, u.display_name, u.password_hash, u.registration_number, u.contact_email,
+              p.head_name, p.head_designation
+       FROM users u
+       LEFT JOIN institute_identity_profiles p ON p.institute_id = u.id
+       WHERE u.id = $1
+         AND u.role = 'center'
+         AND u.account_status = 'approved'
+         AND (
+           lower(u.login_id) = lower($2)
+           OR lower(COALESCE(u.contact_email, '')) = lower($2)
+           OR lower(COALESCE(u.registration_number, '')) = lower($2)
+         )
+       LIMIT 1`,
+      [institute.instituteId, identifier],
+    );
+    const user = rows[0];
+    if (!user || !(await bcrypt.compare(password, String(user.password_hash)))) {
+      response.status(401).json({
+        error: 'Invalid Organization Login ID / Registration No. or Password. Use your actual Institute / NGO dashboard credentials.',
+      });
+      return;
+    }
+
+    const hostName = String(user.head_name || user.display_name || institute.instituteName);
+    const hostDesignation = String(user.head_designation || 'Director');
+    const hostToken = signNgoLiveHostToken({
+      instituteId: institute.instituteId,
+      loginId: String(user.login_id),
+      name: hostName,
+    });
+
+    const meetingsRes = await database.query(
+      `SELECT m.*,
+              (SELECT COUNT(*)::int FROM ngo_live_meeting_attendees a WHERE a.meeting_id = m.id) AS attendees_count
+       FROM ngo_live_meetings m
+       WHERE m.institute_id = $1
+       ORDER BY CASE m.status WHEN 'live' THEN 0 WHEN 'scheduled' THEN 1 WHEN 'ended' THEN 2 ELSE 3 END,
+                COALESCE(m.started_at, m.scheduled_at, m.created_at) DESC
+       LIMIT 50`,
+      [institute.instituteId],
+    );
+
+    response.set('Cache-Control', 'no-store').json({
+      hostToken,
+      host: {
+        name: hostName,
+        designation: hostDesignation,
+        loginId: String(user.login_id),
+        registrationNumber: String(user.registration_number || ''),
+      },
+      meetings: meetingsRes.rows.map((r) => formatAdminLiveMeet(r as Record<string, unknown>)),
+    });
+  }));
+
+  router.post('/ngo/:username/live-meets/host-create', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const tokenHeader = String(request.headers['x-live-meet-host-token'] || '');
+    const host = verifyNgoLiveHostToken(tokenHeader, institute.instituteId);
+    if (!host) {
+      response.status(401).json({ error: 'Host session expired or invalid. Please sign in again as Organization Host.' });
+      return;
+    }
+    const parsed = liveMeetCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid Live Meet details.' });
+      return;
+    }
+    const row = await createLiveMeetingRecord(institute.instituteId, institute.instituteId, parsed.data, host.name);
+    response.status(201).json({
+      meeting: formatAdminLiveMeet(row),
+    });
+  }));
+
+  router.patch('/ngo/:username/live-meets/:id/host-status', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const tokenHeader = String(request.headers['x-live-meet-host-token'] || '');
+    const host = verifyNgoLiveHostToken(tokenHeader, institute.instituteId);
+    if (!host) {
+      response.status(401).json({ error: 'Host session expired or invalid. Please sign in again as Organization Host.' });
+      return;
+    }
+    const meetingId = String(request.params.id || '');
+    if (!UUID_RE.test(meetingId)) {
+      response.status(400).json({ error: 'Invalid Live Meet ID.' });
+      return;
+    }
+    const parsed = liveMeetStatusSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status.' });
+      return;
+    }
+    const updated = await updateLiveMeetingStatusRecord(institute.instituteId, meetingId, parsed.data.status);
+    if (!updated) {
+      response.status(404).json({ error: 'Live Meet not found.' });
+      return;
+    }
+    response.json({ meeting: formatAdminLiveMeet(updated) });
+  }));
+
   return router;
 }
 

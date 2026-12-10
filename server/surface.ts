@@ -1094,6 +1094,17 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('PATCH', '/api/ngo/admin/staff-reports/:id/review'),
   institution('POST', '/api/ngo/admin/certificates'),
   institution('POST', '/api/ngo/admin/notifications'),
+  // NGO Live Meet (Institute-created & host-activated; public join gated by active LIVE meeting)
+  institution('GET', '/api/ngo/admin/live-meets'),
+  institution('POST', '/api/ngo/admin/live-meets'),
+  institution('PATCH', '/api/ngo/admin/live-meets/:id/status'),
+  institution('GET', '/api/ngo/admin/live-meets/:id/attendees'),
+  entry('GET', '/api/ngo/:username/live-meets', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/:username/live-meets/:roomCode/status', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/ngo/:username/live-meets/join', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/ngo/:username/live-meets/host-login', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/ngo/:username/live-meets/host-create', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('PATCH', '/api/ngo/:username/live-meets/:id/host-status', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

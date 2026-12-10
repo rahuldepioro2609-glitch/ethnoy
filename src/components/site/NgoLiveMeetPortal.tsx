@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   Award,
   BarChart3,
@@ -23,6 +24,7 @@ import {
   HelpCircle,
   IdCard,
   Info,
+  KeyRound,
   LayoutGrid,
   Link2,
   Lock,
@@ -39,10 +41,11 @@ import {
   Play,
   PlusCircle,
   Radio,
+  RefreshCw,
   Search,
   Send,
+  ShieldCheck,
   Square,
-  Trash2,
   Trophy,
   User,
   UserCheck,
@@ -52,6 +55,7 @@ import {
   Volume2,
   Wifi,
   X,
+  XCircle,
 } from 'lucide-react';
 import type { NgoPageId } from './NgoSubPages';
 
@@ -65,26 +69,32 @@ export type LiveMeetRoleId =
 
 interface LiveMeetRoleConfig {
   id: LiveMeetRoleId;
+  dbRole: string;
   label: string;
   shortRole: string;
   portalLabel: string;
   placeholder: string;
-  sampleId: string;
-  meetingTitle: string;
-  meetingType: string;
-  meetingPurpose: string;
   rowBg: string;
   activeRing: string;
   iconColor: string;
 }
 
-interface ScheduledMeeting {
+interface BackendLiveMeeting {
   id: string;
+  roomCode: string;
   title: string;
-  date: string;
-  time: string;
-  code: string;
-  status: 'LIVE' | 'Scheduled';
+  description: string;
+  hostName: string;
+  allowedRoles: string[];
+  requiresPasscode: boolean;
+  passcode?: string;
+  requireVerifiedId: boolean;
+  status: 'scheduled' | 'live' | 'ended' | 'cancelled' | string;
+  scheduledAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  attendeeCount: number;
+  createdAt?: string | null;
 }
 
 interface ChatMessage {
@@ -123,7 +133,7 @@ interface AttendanceEntry {
   name: string;
   role: string;
   joinedAt: string;
-  status: 'Present' | 'Host' | 'Panelist';
+  status: 'Present' | 'Host' | 'Verified';
   handRaised?: boolean;
 }
 
@@ -138,108 +148,69 @@ type SyncEvent =
 const LIVE_MEET_ROLES: readonly LiveMeetRoleConfig[] = [
   {
     id: 'member',
+    dbRole: 'member',
     label: 'Member Login',
     shortRole: 'Member',
     portalLabel: 'Member Portal',
-    placeholder: 'Enter Your Member ID',
-    sampleId: 'GI-M000125',
-    meetingTitle: 'Monthly Member Review & Welfare Briefing',
-    meetingType: 'Member Interaction',
-    meetingPurpose: 'Annual Welfare & Membership Briefing',
+    placeholder: 'Enter Your Membership No.',
     rowBg: 'bg-emerald-50/90 border-emerald-200',
     activeRing: 'ring-emerald-500 bg-emerald-100/80',
     iconColor: 'text-emerald-700',
   },
   {
     id: 'volunteer',
+    dbRole: 'volunteer',
     label: 'Volunteer Login',
     shortRole: 'Volunteer',
     portalLabel: 'Volunteer Portal',
     placeholder: 'Enter Your Volunteer ID',
-    sampleId: 'GI-VOL0248',
-    meetingTitle: 'Volunteer Orientation – Field Coordination Meet',
-    meetingType: 'Volunteer Orientation',
-    meetingPurpose: 'Field Drive & Community Outreach Planning',
     rowBg: 'bg-orange-50/90 border-orange-200',
     activeRing: 'ring-orange-500 bg-orange-100/80',
     iconColor: 'text-orange-600',
   },
   {
     id: 'employee',
+    dbRole: 'employee',
     label: 'Employee Login',
     shortRole: 'Employee',
     portalLabel: 'Employee Portal',
-    placeholder: 'Enter Your Employee ID',
-    sampleId: 'GI-EMP0104',
-    meetingTitle: 'Staff Operations & Project Sync',
-    meetingType: 'Employee Review',
-    meetingPurpose: 'District Program Execution & KPI Review',
+    placeholder: 'Enter Your Staff / Employee ID',
     rowBg: 'bg-sky-50/90 border-sky-200',
     activeRing: 'ring-sky-500 bg-sky-100/80',
     iconColor: 'text-sky-700',
   },
   {
     id: 'internship',
+    dbRole: 'trainee',
     label: 'Internship Trainee Login',
     shortRole: 'Trainee',
     portalLabel: 'Trainee Portal',
-    placeholder: 'Enter Your Trainee ID',
-    sampleId: 'GI-INT0319',
-    meetingTitle: 'Internship Mentorship & Assessment Meet',
-    meetingType: 'Internship Review',
-    meetingPurpose: 'Weekly Project Evaluation & Mentorship',
+    placeholder: 'Enter Your Trainee / OTR ID',
     rowBg: 'bg-purple-50/90 border-purple-200',
     activeRing: 'ring-purple-500 bg-purple-100/80',
     iconColor: 'text-purple-700',
   },
   {
     id: 'interviewer',
+    dbRole: 'interviewer',
     label: 'Interviewer Login',
     shortRole: 'Interviewer',
     portalLabel: 'Interviewer Portal',
-    placeholder: 'Enter Your Interviewer ID',
-    sampleId: 'GI-PNL0012',
-    meetingTitle: 'Selection Panel – Candidate Evaluation',
-    meetingType: 'Panel Interview',
-    meetingPurpose: 'Volunteer & Scholarship Selection Panel',
+    placeholder: 'Enter Your Interviewer / Staff ID',
     rowBg: 'bg-pink-50/90 border-pink-200',
     activeRing: 'ring-pink-500 bg-pink-100/80',
     iconColor: 'text-pink-600',
   },
   {
     id: 'candidate',
+    dbRole: 'candidate',
     label: 'Candidate Login',
     shortRole: 'Candidate',
     portalLabel: 'Candidate Portal',
-    placeholder: 'Enter Your Candidate ID',
-    sampleId: 'GINDC026541',
-    meetingTitle: 'Volunteer Orientation – Candidate Interaction',
-    meetingType: 'Candidate Interaction',
-    meetingPurpose: 'Volunteer Selection Interview',
+    placeholder: 'Enter Your Candidate / Application ID',
     rowBg: 'bg-blue-50/90 border-blue-200',
     activeRing: 'ring-blue-500 bg-blue-100/80',
     iconColor: 'text-blue-700',
-  },
-];
-
-const NOTICE_ITEMS = [
-  {
-    badge: 'LIVE NOW',
-    badgeClass: 'bg-red-600 text-white',
-    title: 'Ongoing Live Meet : Monthly Review Meeting',
-    meta: 'Active Room • Code: GI-MEET-2026',
-  },
-  {
-    badge: 'Upcoming Live Meet',
-    badgeClass: 'bg-[#087A35] text-white',
-    title: 'Scholarship Program Briefing',
-    meta: '12 Dec 2026 | 04:00 PM',
-  },
-  {
-    badge: 'Upcoming Meet',
-    badgeClass: 'bg-indigo-700 text-white',
-    title: 'Volunteer Orientation',
-    meta: '15 Dec 2026 | 11:00 AM',
   },
 ];
 
@@ -274,6 +245,20 @@ function formatTimeNow(): string {
   });
 }
 
+function formatDateTime(iso: string | null): string {
+  if (!iso) return 'Not scheduled';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Not scheduled';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -297,21 +282,31 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
   const [view, setView] = useState<'gateway' | 'org-room' | 'participant-room'>('gateway');
 
+  // Real backend meetings list (fetched from PostgreSQL)
+  const [publicMeetings, setPublicMeetings] = useState<BackendLiveMeeting[]>([]);
+  const [meetingsLoading, setMeetingsLoading] = useState(true);
+  const [gatewayNotice, setGatewayNotice] = useState('');
+
   // Ticker state
   const [tickerPaused, setTickerPaused] = useState(false);
   const [tickerIndex, setTickerIndex] = useState(0);
 
-  // Left Card: Organization Login
+  // Left Card: Organization Host Login (authenticated against real Institute credentials)
   const [orgLoginId, setOrgLoginId] = useState('');
   const [orgPassword, setOrgPassword] = useState('');
   const [showOrgPassword, setShowOrgPassword] = useState(false);
   const [rememberOrg, setRememberOrg] = useState(true);
   const [orgLoginError, setOrgLoginError] = useState('');
   const [orgHelpNote, setOrgHelpNote] = useState('');
+  const [orgLoggingIn, setOrgLoggingIn] = useState(false);
+  const [hostToken, setHostToken] = useState('');
 
-  // Right Card: Participant Login
+  // Right Card: Participant Join (strictly gated by backend /live-meets/join)
   const [selectedRole, setSelectedRole] = useState<LiveMeetRoleId>('member');
+  const [selectedRoomCode, setSelectedRoomCode] = useState('');
   const [participantIdInput, setParticipantIdInput] = useState('');
+  const [participantNameInput, setParticipantNameInput] = useState('');
+  const [participantPasscodeInput, setParticipantPasscodeInput] = useState('');
   const [participantLoginError, setParticipantLoginError] = useState('');
   const [participantHelpNote, setParticipantHelpNote] = useState('');
   const [verifyingParticipant, setVerifyingParticipant] = useState(false);
@@ -320,7 +315,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const participantCardRef = useRef<HTMLDivElement | null>(null);
 
   // Deep-link invited room code (?page=live-meet&room=CODE)
-  const [invitedRoomCode, setInvitedRoomCode] = useState<string>('');
+  const [invitedRoomCode, setInvitedRoomCode] = useState('');
 
   // Active session info
   const [orgSessionUser, setOrgSessionUser] = useState({
@@ -328,37 +323,36 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     designation: org.managerDesignation || 'Director',
     orgId: org.registrationNumber || 'ORG-ADMIN',
   });
+  const [activeMeeting, setActiveMeeting] = useState<BackendLiveMeeting | null>(null);
   const [participantSession, setParticipantSession] = useState<{
     role: LiveMeetRoleConfig;
     id: string;
     name: string;
+    isVerified: boolean;
     photoUrl?: string;
   }>({
-    role: LIVE_MEET_ROLES[5],
-    id: 'GINDC026541',
-    name: 'Rahul Sharma',
+    role: LIVE_MEET_ROLES[0],
+    id: '',
+    name: '',
+    isVerified: false,
   });
 
   // Organization Room state
   const [orgSidebarTab, setOrgSidebarTab] = useState<'live' | 'schedule' | 'meetings' | 'attendings' | 'attendance' | 'reports'>('live');
-  const [orgParticipantFilter, setOrgParticipantFilter] = useState<'all' | 'speakers' | 'host'>('all');
-  const [orgParticipantSearch, setOrgParticipantSearch] = useState('');
   const [orgShowRightPanel, setOrgShowRightPanel] = useState(true);
   const [orgLiveStreamOn, setOrgLiveStreamOn] = useState(false);
-  const [orgMeetingCode, setOrgMeetingCode] = useState('GI-MEET-2026');
-  const [activeMeetingTitle, setActiveMeetingTitle] = useState('NGO Monthly Review Meeting');
-  const [orgJoinCodeModal, setOrgJoinCodeModal] = useState(false);
-  const [orgJoinCodeInput, setOrgJoinCodeInput] = useState('');
   const [orgActionBanner, setOrgActionBanner] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
-  const [orgScheduledMeetings, setOrgScheduledMeetings] = useState<ScheduledMeeting[]>([
-    { id: 'm1', title: 'NGO Monthly Review Meeting', date: '10 Dec 2026', time: '10:00 AM', code: 'GI-MEET-2026', status: 'LIVE' },
-    { id: 'm2', title: 'Scholarship Program Briefing', date: '12 Dec 2026', time: '04:00 PM', code: 'GI-SCH-2026', status: 'Scheduled' },
-    { id: 'm3', title: 'Volunteer Orientation', date: '15 Dec 2026', time: '11:00 AM', code: 'GI-VOL-2026', status: 'Scheduled' },
-  ]);
+  const [hostMeetings, setHostMeetings] = useState<BackendLiveMeeting[]>([]);
+  const [hostActionLoading, setHostActionLoading] = useState(false);
+
+  // Schedule / Create form inside Host Console
   const [newSchedTitle, setNewSchedTitle] = useState('');
-  const [newSchedDate, setNewSchedDate] = useState('2026-12-18');
+  const [newSchedDesc, setNewSchedDesc] = useState('');
+  const [newSchedDate, setNewSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newSchedTime, setNewSchedTime] = useState('11:00');
+  const [newSchedPasscode, setNewSchedPasscode] = useState('');
+  const [newSchedVerifyId, setNewSchedVerifyId] = useState(false);
 
   // Shared interactive room controls
   const [micOn, setMicOn] = useState(false);
@@ -372,59 +366,27 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const [participantChatOpen, setParticipantChatOpen] = useState(false);
   const [participantSidebarOpen, setParticipantSidebarOpen] = useState(true);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [remainingSeconds, setRemainingSeconds] = useState(1800); // 30:00
 
   // Recording (MediaRecorder)
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordings, setRecordings] = useState<RecordingItem[]>([
-    {
-      id: 'rec-sample-1',
-      title: 'Previous Monthly Review Briefing (Archive)',
-      roomCode: 'GI-MEET-2025',
-      recordedAt: '01 Dec 2026 • 10:00 AM',
-      durationLabel: '00:42:18',
-      sizeLabel: 'Cloud Archive',
-    },
-  ]);
+  const [recordings, setRecordings] = useState<RecordingItem[]>([]);
   const [previewRecording, setPreviewRecording] = useState<RecordingItem | null>(null);
 
   // Interactive Polls
   const [pollModalOpen, setPollModalOpen] = useState(false);
   const [newPollQuestion, setNewPollQuestion] = useState('');
   const [newPollOptions, setNewPollOptions] = useState(['Yes, proceed', 'Need more discussion', 'Schedule follow-up']);
-  const [polls, setPolls] = useState<LivePoll[]>([
-    {
-      id: 'poll-1',
-      question: 'Which outreach camp should we prioritize next week?',
-      active: true,
-      createdBy: org.managerName || 'Host',
-      options: [
-        { id: 'opt-1', label: 'Free Health & Eye Checkup Camp', votes: 18 },
-        { id: 'opt-2', label: 'Rural Scholarship Registration Drive', votes: 29 },
-        { id: 'opt-3', label: 'Women Skill Development Workshop', votes: 14 },
-      ],
-    },
-  ]);
+  const [polls, setPolls] = useState<LivePoll[]>([]);
   const [votedPolls, setVotedPolls] = useState<Record<string, string>>({});
 
-  // Attendance register
-  const [attendanceList, setAttendanceList] = useState<AttendanceEntry[]>([
-    { id: 'att-host', name: org.managerName || 'Director', role: org.managerDesignation || 'Director', joinedAt: '10:00 AM', status: 'Host' },
-    { id: 'att-1', name: 'Dr. Neha Sharma', role: 'Vice President', joinedAt: '10:02 AM', status: 'Panelist' },
-    { id: 'att-2', name: 'Rakesh Verma', role: 'Program Head', joinedAt: '10:03 AM', status: 'Panelist' },
-    { id: 'att-3', name: 'Priya Singh', role: 'Project Manager', joinedAt: '10:05 AM', status: 'Panelist' },
-    { id: 'att-4', name: 'Amit Chauhan', role: 'Volunteer Coordinator', joinedAt: '10:06 AM', status: 'Panelist' },
-  ]);
+  // Attendance register (real joined participants)
+  const [attendanceList, setAttendanceList] = useState<AttendanceEntry[]>([]);
   const [attendanceSearch, setAttendanceSearch] = useState('');
 
   // Chat messages
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { id: 'c1', sender: 'Suman Gupta', time: '10:15 AM', text: 'Please share the project report.' },
-    { id: 'c2', sender: 'Rohit Meena', time: '10:17 AM', text: 'Next meeting date?' },
-    { id: 'c3', sender: 'Anita Joshi', time: '10:18 AM', text: 'The scholarship campaign is ready. We can launch next week.' },
-  ]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
   // Media refs
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -444,6 +406,62 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     [selectedRole],
   );
 
+  const liveMeetings = useMemo(
+    () => publicMeetings.filter((m) => m.status === 'live'),
+    [publicMeetings],
+  );
+
+  const scheduledMeetings = useMemo(
+    () => publicMeetings.filter((m) => m.status === 'scheduled'),
+    [publicMeetings],
+  );
+
+  const selectedMeetingObj = useMemo(
+    () => publicMeetings.find((m) => m.roomCode.toLowerCase() === selectedRoomCode.trim().toLowerCase()) ?? null,
+    [publicMeetings, selectedRoomCode],
+  );
+
+  const orgMeetingCode = activeMeeting?.roomCode || '';
+  const activeMeetingTitle = activeMeeting?.title || 'No Active Live Room';
+
+  // Fetch real public meetings from backend
+  const fetchPublicMeetings = useCallback(async () => {
+    if (!org.siteSlug) {
+      setPublicMeetings([]);
+      setMeetingsLoading(false);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets`, {
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { meetings?: BackendLiveMeeting[] };
+        const list = Array.isArray(data.meetings) ? data.meetings : [];
+        setPublicMeetings(list);
+        // Auto-select first LIVE meeting if user hasn't typed a room code
+        setSelectedRoomCode((prev) => {
+          if (prev.trim()) return prev;
+          const firstLive = list.find((m) => m.status === 'live');
+          return firstLive ? firstLive.roomCode : '';
+        });
+      }
+    } catch {
+      // Keep existing list if temporary network blip
+    } finally {
+      setMeetingsLoading(false);
+    }
+  }, [org.siteSlug]);
+
+  useEffect(() => {
+    void fetchPublicMeetings();
+    if (view !== 'gateway') return;
+    const interval = window.setInterval(() => {
+      void fetchPublicMeetings();
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [fetchPublicMeetings, view]);
+
   // Restore Remember Me + read ?room=CODE invite query param on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -457,9 +475,31 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     const roomParam = (params.get('room') || '').trim().toUpperCase();
     if (roomParam) {
       setInvitedRoomCode(roomParam);
-      setOrgMeetingCode(roomParam);
+      setSelectedRoomCode(roomParam);
     }
   }, [rememberKey]);
+
+  // Build real dynamic ticker items from backend meetings
+  const tickerItems = useMemo(() => {
+    if (publicMeetings.length === 0) {
+      return [
+        {
+          badge: 'NO LIVE MEET',
+          badgeClass: 'bg-slate-600 text-white',
+          title: 'No Live Meet is currently active',
+          meta: 'Waiting for organization host to create & start a session',
+        },
+      ];
+    }
+    return publicMeetings.map((m) => ({
+      badge: m.status === 'live' ? 'LIVE NOW' : 'UPCOMING',
+      badgeClass: m.status === 'live' ? 'bg-red-600 text-white' : 'bg-[#087A35] text-white',
+      title: m.title,
+      meta: m.status === 'live'
+        ? `Room: ${m.roomCode} • ${m.attendeeCount} joined`
+        : `${formatDateTime(m.scheduledAt)} • Code: ${m.roomCode}`,
+    }));
+  }, [publicMeetings]);
 
   // BroadcastChannel real-time cross-tab sync between Host & Participant tabs
   const postSync = useCallback((event: SyncEvent) => {
@@ -501,9 +541,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       } else if (msg.type === 'participant-join') {
         setAttendanceList((prev) => (prev.some((a) => a.id === msg.entry.id) ? prev : [...prev, msg.entry]));
         setOrgActionBanner(`${msg.entry.name} (${msg.entry.role}) joined the meeting.`);
-      } else if (msg.type === 'room-update') {
-        setActiveMeetingTitle(msg.title);
-        setOrgMeetingCode(msg.code);
       }
     };
     return () => {
@@ -514,19 +551,18 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
   // Gateway ticker auto-rotate
   useEffect(() => {
-    if (tickerPaused || view !== 'gateway') return;
+    if (tickerPaused || view !== 'gateway' || tickerItems.length <= 1) return;
     const timer = window.setInterval(() => {
-      setTickerIndex((i) => (i + 1) % NOTICE_ITEMS.length);
+      setTickerIndex((i) => (i + 1) % tickerItems.length);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [tickerPaused, view]);
+  }, [tickerPaused, view, tickerItems.length]);
 
-  // Meeting timers
+  // Meeting timer
   useEffect(() => {
     if (view === 'gateway') return;
     const timer = window.setInterval(() => {
-      if (view === 'org-room') setElapsedSeconds((s) => s + 1);
-      if (view === 'participant-room') setRemainingSeconds((s) => (s > 0 ? s - 1 : 0));
+      setElapsedSeconds((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(timer);
   }, [view]);
@@ -540,7 +576,70 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     return () => window.clearInterval(timer);
   }, [isRecording]);
 
-  // Real Camera stream management (never leaves a black box on permission failure)
+  const stopScreenShare = useCallback(() => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+    }
+    if (screenVideoRef.current) {
+      screenVideoRef.current.srcObject = null;
+    }
+    setScreenSharing(false);
+  }, []);
+
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    setIsRecording(false);
+  }, []);
+
+  const handleLeaveMeeting = useCallback(
+    (exitNotice?: string) => {
+      stopRecording();
+      stopScreenShare();
+      setCamOn(false);
+      setMicOn(false);
+      setHandRaised(false);
+      setPollModalOpen(false);
+      setMediaNotice('');
+      setOrgActionBanner('');
+      if (exitNotice) setGatewayNotice(exitNotice);
+      setView('gateway');
+      void fetchPublicMeetings();
+    },
+    [stopRecording, stopScreenShare, fetchPublicMeetings],
+  );
+
+  // Poll meeting status every 10s while inside Participant Room; auto-exit if host ends/cancels
+  useEffect(() => {
+    if (view !== 'participant-room' || !activeMeeting?.roomCode || !org.siteSlug) return;
+    const checkStatus = async () => {
+      try {
+        const res = await fetch(
+          `/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets/${encodeURIComponent(activeMeeting.roomCode)}/status`,
+          { cache: 'no-store' },
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { status?: string; attendeeCount?: number };
+        if (data.status === 'ended' || data.status === 'cancelled') {
+          handleLeaveMeeting(
+            data.status === 'ended'
+              ? `The host has ended "${activeMeeting.title}" (${activeMeeting.roomCode}).`
+              : `The host cancelled "${activeMeeting.title}" (${activeMeeting.roomCode}).`,
+          );
+        }
+      } catch {
+        // Ignore transient errors
+      }
+    };
+    const timer = window.setInterval(() => {
+      void checkStatus();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [view, activeMeeting, org.siteSlug, handleLeaveMeeting]);
+
+  // Real Camera stream management
   useEffect(() => {
     let cancelled = false;
     const stopCam = () => {
@@ -594,7 +693,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     };
   }, [camOn, view]);
 
-  // Re-attach camera stream if video element mounts after stream became live
   useEffect(() => {
     if (camLive && camStreamRef.current && localVideoRef.current && localVideoRef.current.srcObject !== camStreamRef.current) {
       localVideoRef.current.srcObject = camStreamRef.current;
@@ -669,7 +767,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       .catch(() => {
         if (cancelled) return;
         setMicLive(false);
-        setMediaNotice('Microphone permission denied or unavailable. Unmute after allowing mic access in browser settings.');
+        setMediaNotice('Microphone permission denied or unavailable.');
       });
 
     return () => {
@@ -678,24 +776,12 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     };
   }, [micOn, view]);
 
-  // Attach screen-share stream to screenVideoRef whenever screenSharing turns on
   useEffect(() => {
     if (screenSharing && screenStreamRef.current && screenVideoRef.current) {
       screenVideoRef.current.srcObject = screenStreamRef.current;
       screenVideoRef.current.play().catch(() => undefined);
     }
   }, [screenSharing, orgSidebarTab, view]);
-
-  const stopScreenShare = useCallback(() => {
-    if (screenStreamRef.current) {
-      screenStreamRef.current.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-    }
-    if (screenVideoRef.current) {
-      screenVideoRef.current.srcObject = null;
-    }
-    setScreenSharing(false);
-  }, []);
 
   const handleToggleScreenShare = async () => {
     if (screenSharing) {
@@ -724,14 +810,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       setMediaNotice('Screen share was cancelled or permission was denied.');
     }
   };
-
-  // Real browser MediaRecorder (Start / Stop Recording)
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-    setIsRecording(false);
-  }, []);
 
   const handleToggleRecording = () => {
     if (isRecording) {
@@ -773,10 +851,11 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
         const blob = new Blob(recordedChunksRef.current, { type: mimeType || 'video/webm' });
         const blobUrl = URL.createObjectURL(blob);
         const dur = formatDuration(recordingStartSecRef.current || 1);
+        const code = orgMeetingCode || 'LIVE';
         const newRec: RecordingItem = {
           id: `rec-${Date.now()}`,
-          title: `${activeMeetingTitle} (${orgMeetingCode})`,
-          roomCode: orgMeetingCode,
+          title: `${activeMeetingTitle} (${code})`,
+          roomCode: code,
           recordedAt: `Today • ${formatTimeNow()}`,
           durationLabel: dur,
           sizeLabel: formatBytes(blob.size),
@@ -799,7 +878,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     recordingStartSecRef.current = recordingSeconds;
   }, [recordingSeconds]);
 
-  // Clean up all streams on unmount
   useEffect(() => {
     return () => {
       stopScreenShare();
@@ -809,6 +887,10 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
   const handleCopyInviteLink = async (codeOverride?: string) => {
     const code = codeOverride || orgMeetingCode;
+    if (!code) {
+      setOrgActionBanner('Create or start a Live Meet first to get an invite link.');
+      return;
+    }
     const url =
       typeof window !== 'undefined'
         ? `${window.location.origin}${window.location.pathname}?page=live-meet&room=${encodeURIComponent(code)}`
@@ -834,101 +916,298 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     window.setTimeout(() => setHighlightParticipantCard(false), 2200);
   };
 
-  const handleOrgLogin = (e: React.FormEvent) => {
+  // REAL Organization Host Login -> Backend bcrypt check + signed hostToken
+  const handleOrgLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setOrgLoginError('');
+    setGatewayNotice('');
     const idVal = orgLoginId.trim();
     const passVal = orgPassword.trim();
     if (!idVal) {
-      setOrgLoginError('Please enter your Organization ID / Registration No.');
+      setOrgLoginError('Please enter your Organization Login ID, Registration No., or Email.');
       return;
     }
     if (!passVal) {
-      setOrgLoginError('Please enter your Password.');
+      setOrgLoginError('Please enter your Organization Password.');
       return;
     }
-    try {
-      if (rememberOrg) {
-        window.localStorage.setItem(rememberKey, idVal);
-      } else {
-        window.localStorage.removeItem(rememberKey);
-      }
-    } catch {
-      // Ignore storage errors
+    if (!org.siteSlug) {
+      setOrgLoginError('Organization site slug is missing.');
+      return;
     }
-    const hostName = org.managerName || org.orgName;
-    const hostDesig = org.managerDesignation || 'Director';
-    setOrgSessionUser({
-      name: hostName,
-      designation: hostDesig,
-      orgId: idVal,
-    });
-    setAttendanceList((prev) => [
-      { id: 'att-host', name: hostName, role: hostDesig, joinedAt: formatTimeNow(), status: 'Host' },
-      ...prev.filter((a) => a.id !== 'att-host'),
-    ]);
-    setElapsedSeconds(0);
-    setMicOn(false);
-    setCamOn(false);
-    setMediaNotice('');
-    setView('org-room');
+    setOrgLoggingIn(true);
+    try {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets/host-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: idVal, password: passVal }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        hostToken?: string;
+        host?: { name?: string; designation?: string; loginId?: string; registrationNumber?: string };
+        meetings?: BackendLiveMeeting[];
+      };
+      if (!res.ok || !data.hostToken) {
+        setOrgLoginError(data.error || 'Invalid Organization credentials.');
+        return;
+      }
+
+      try {
+        if (rememberOrg) {
+          window.localStorage.setItem(rememberKey, idVal);
+        } else {
+          window.localStorage.removeItem(rememberKey);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      const hostName = data.host?.name || org.managerName || org.orgName;
+      const hostDesig = data.host?.designation || org.managerDesignation || 'Director';
+      const meetingsList = Array.isArray(data.meetings) ? data.meetings : [];
+
+      setHostToken(data.hostToken);
+      setOrgSessionUser({
+        name: hostName,
+        designation: hostDesig,
+        orgId: data.host?.loginId || idVal,
+      });
+      setHostMeetings(meetingsList);
+      const firstLive = meetingsList.find((m) => m.status === 'live') ?? null;
+      setActiveMeeting(firstLive);
+      setOrgSidebarTab(firstLive ? 'live' : 'meetings');
+      setAttendanceList([
+        { id: 'att-host', name: hostName, role: hostDesig, joinedAt: formatTimeNow(), status: 'Host' },
+      ]);
+      setElapsedSeconds(0);
+      setMicOn(false);
+      setCamOn(false);
+      setMediaNotice('');
+      setOrgActionBanner(
+        firstLive
+          ? `Connected to active Live Meet (${firstLive.roomCode}).`
+          : 'Signed in as Organization Host. Create or start a Live Meet so participants can join.',
+      );
+      setView('org-room');
+    } catch {
+      setOrgLoginError('Unable to reach server. Please try again.');
+    } finally {
+      setOrgLoggingIn(false);
+    }
   };
 
+  // Host Console: Create or Schedule a Live Meet in PostgreSQL
+  const handleHostCreateMeeting = async (startNow: boolean, customTitle?: string) => {
+    const title = (customTitle ?? newSchedTitle).trim();
+    if (!title) {
+      setOrgActionBanner('Please enter a meeting title.');
+      return;
+    }
+    if (!hostToken || !org.siteSlug) {
+      setOrgActionBanner('Host session expired. Please sign in again.');
+      return;
+    }
+    setHostActionLoading(true);
+    try {
+      const scheduledIso =
+        !startNow && newSchedDate
+          ? new Date(`${newSchedDate}T${newSchedTime || '11:00'}:00`).toISOString()
+          : null;
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets/host-create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-live-meet-host-token': hostToken,
+        },
+        body: JSON.stringify({
+          title,
+          description: newSchedDesc.trim(),
+          hostName: orgSessionUser.name,
+          passcode: newSchedPasscode.trim(),
+          requireVerifiedId: newSchedVerifyId,
+          scheduledAt: scheduledIso,
+          startNow,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; meeting?: BackendLiveMeeting };
+      if (!res.ok || !data.meeting) {
+        setOrgActionBanner(data.error || 'Could not create Live Meet.');
+        return;
+      }
+      const created = data.meeting;
+      setHostMeetings((prev) => [created, ...prev]);
+      setNewSchedTitle('');
+      setNewSchedDesc('');
+      setNewSchedPasscode('');
+      if (startNow) {
+        setActiveMeeting(created);
+        setElapsedSeconds(0);
+        setOrgSidebarTab('live');
+        postSync({ type: 'room-update', title: created.title, code: created.roomCode });
+        setOrgActionBanner(`Live Meet started! Room Code: ${created.roomCode} — Participants can now join.`);
+      } else {
+        setOrgSidebarTab('meetings');
+        setOrgActionBanner(`Meeting scheduled! Room Code: ${created.roomCode} — Click "Go Live" when ready.`);
+      }
+      void fetchPublicMeetings();
+    } catch {
+      setOrgActionBanner('Network error while creating Live Meet.');
+    } finally {
+      setHostActionLoading(false);
+    }
+  };
+
+  // Host Console: Update Meeting Status (live / ended / cancelled) in PostgreSQL
+  const handleHostUpdateStatus = async (meeting: BackendLiveMeeting, nextStatus: 'live' | 'ended' | 'cancelled') => {
+    if (!hostToken || !org.siteSlug) return;
+    setHostActionLoading(true);
+    try {
+      const res = await fetch(
+        `/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets/${encodeURIComponent(meeting.id)}/host-status`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-live-meet-host-token': hostToken,
+          },
+          body: JSON.stringify({ status: nextStatus }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as { error?: string; meeting?: BackendLiveMeeting };
+      if (!res.ok || !data.meeting) {
+        setOrgActionBanner(data.error || 'Could not update meeting status.');
+        return;
+      }
+      const updated = data.meeting;
+      setHostMeetings((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+      if (nextStatus === 'live') {
+        setActiveMeeting(updated);
+        setElapsedSeconds(0);
+        setOrgSidebarTab('live');
+        setOrgActionBanner(`"${updated.title}" (${updated.roomCode}) is now LIVE! Participants can join.`);
+      } else {
+        if (activeMeeting?.id === updated.id) {
+          setActiveMeeting(null);
+        }
+        setOrgActionBanner(
+          nextStatus === 'ended'
+            ? `Ended "${updated.title}" (${updated.roomCode}). Connected participants will be removed.`
+            : `Cancelled "${updated.title}" (${updated.roomCode}).`,
+        );
+      }
+      void fetchPublicMeetings();
+    } catch {
+      setOrgActionBanner('Network error while updating meeting status.');
+    } finally {
+      setHostActionLoading(false);
+    }
+  };
+
+  // REAL Participant Join -> Strictly validated by backend `/api/ngo/:slug/live-meets/join`
   const handleParticipantLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setParticipantLoginError('');
+    setGatewayNotice('');
+
+    const roomCode = selectedRoomCode.trim().toUpperCase();
     const rawId = participantIdInput.trim();
+
+    if (!roomCode) {
+      setParticipantLoginError(
+        liveMeetings.length === 0
+          ? 'No Live Meet is active right now. Participants cannot attend until the organization creates and starts a Live Meet.'
+          : 'Please select an active Live Meet or enter the Room Code.',
+      );
+      return;
+    }
     if (!rawId) {
       setParticipantLoginError(`Please ${activeRoleConfig.placeholder.toLowerCase()}.`);
       return;
     }
-
-    let resolvedName = `${activeRoleConfig.shortRole} (${rawId.toUpperCase()})`;
-    let resolvedPhoto: string | undefined;
-
-    if (activeRoleConfig.id === 'member' && org.siteSlug) {
-      setVerifyingParticipant(true);
-      try {
-        const res = await fetch(
-          `/api/ngo/${encodeURIComponent(org.siteSlug)}/memberships/verify?code=${encodeURIComponent(rawId)}`,
-        );
-        if (res.ok) {
-          const data = (await res.json()) as { member?: { applicantName?: string; photoDataUrl?: string } };
-          if (data.member?.applicantName) {
-            resolvedName = data.member.applicantName;
-            resolvedPhoto = data.member.photoDataUrl || undefined;
-          }
-        }
-      } catch {
-        // Fallback to entered ID if offline
-      } finally {
-        setVerifyingParticipant(false);
-      }
-    } else if (activeRoleConfig.id === 'candidate' && rawId.toUpperCase() === 'GINDC026541') {
-      resolvedName = 'Rahul Sharma';
+    if (!org.siteSlug) {
+      setParticipantLoginError('Organization site slug is unavailable.');
+      return;
     }
 
-    const cleanId = rawId.toUpperCase();
-    setParticipantSession({
-      role: activeRoleConfig,
-      id: cleanId,
-      name: resolvedName,
-      photoUrl: resolvedPhoto,
-    });
-    const newEntry: AttendanceEntry = {
-      id: `att-${cleanId}-${Date.now()}`,
-      name: resolvedName,
-      role: `${activeRoleConfig.shortRole} • ${cleanId}`,
-      joinedAt: formatTimeNow(),
-      status: 'Present',
-    };
-    setAttendanceList((prev) => [...prev, newEntry]);
-    postSync({ type: 'participant-join', entry: newEntry });
-    setRemainingSeconds(1800);
-    setMicOn(false);
-    setCamOn(false);
-    setMediaNotice('');
-    setView('participant-room');
+    setVerifyingParticipant(true);
+    try {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomCode,
+          role: activeRoleConfig.dbRole,
+          participantId: rawId,
+          participantName: participantNameInput.trim(),
+          passcode: participantPasscodeInput.trim(),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        meeting?: BackendLiveMeeting;
+        participant?: {
+          attendeeId: string;
+          name: string;
+          participantId: string;
+          role: string;
+          isVerified: boolean;
+          photoUrl?: string | null;
+        };
+        attendees?: Array<{
+          id: string;
+          name: string;
+          participantId: string;
+          role: string;
+          isVerified: boolean;
+          joinedAt: string | null;
+        }>;
+      };
+
+      if (!res.ok || !data.meeting || !data.participant) {
+        setParticipantLoginError(
+          data.error || 'Could not join Live Meet. Ensure the host has started this session.',
+        );
+        return;
+      }
+
+      setActiveMeeting(data.meeting);
+      setParticipantSession({
+        role: activeRoleConfig,
+        id: data.participant.participantId,
+        name: data.participant.name,
+        isVerified: data.participant.isVerified,
+        photoUrl: data.participant.photoUrl || undefined,
+      });
+
+      const serverAttendees: AttendanceEntry[] = (data.attendees ?? []).map((a) => ({
+        id: a.id,
+        name: a.name,
+        role: `${a.role} • ${a.participantId}`,
+        joinedAt: a.joinedAt ? new Date(a.joinedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : formatTimeNow(),
+        status: a.isVerified ? 'Verified' : 'Present',
+      }));
+      setAttendanceList(serverAttendees);
+      postSync({
+        type: 'participant-join',
+        entry: {
+          id: data.participant.attendeeId,
+          name: data.participant.name,
+          role: `${activeRoleConfig.shortRole} • ${data.participant.participantId}`,
+          joinedAt: formatTimeNow(),
+          status: data.participant.isVerified ? 'Verified' : 'Present',
+        },
+      });
+      setElapsedSeconds(0);
+      setMicOn(false);
+      setCamOn(false);
+      setMediaNotice('');
+      setView('participant-room');
+    } catch {
+      setParticipantLoginError('Network error while verifying Live Meet access. Please try again.');
+    } finally {
+      setVerifyingParticipant(false);
+    }
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -989,7 +1268,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     const rows = attendanceList.map(
       (a) => `"${a.name.replace(/"/g, '""')}","${a.role.replace(/"/g, '""')}","${a.joinedAt}","${a.status}","${a.handRaised ? 'Yes' : 'No'}"`,
     );
-    downloadTextFile(`ngo-attendance-${orgMeetingCode.toLowerCase()}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8');
+    downloadTextFile(`ngo-attendance-${(orgMeetingCode || 'live').toLowerCase()}.csv`, [header, ...rows].join('\n'), 'text/csv;charset=utf-8');
     setOrgActionBanner(`Attendance CSV exported (${attendanceList.length} records).`);
   };
 
@@ -997,7 +1276,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     const lines = [
       `${org.orgName} — Live Meet Session Report`,
       `Meeting Title: ${activeMeetingTitle}`,
-      `Room Code: ${orgMeetingCode}`,
+      `Room Code: ${orgMeetingCode || 'N/A'}`,
       `Host: ${orgSessionUser.name} (${orgSessionUser.designation})`,
       `Elapsed Duration: ${formatDuration(elapsedSeconds)}`,
       `Participants Recorded: ${attendanceList.length}`,
@@ -1007,49 +1286,10 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       '',
       '--- Attendance ---',
       ...attendanceList.map((a, i) => `${i + 1}. ${a.name} (${a.role}) — ${a.status} @ ${a.joinedAt}`),
-      '',
-      '--- Poll Summary ---',
-      ...polls.map((p) => {
-        const total = p.options.reduce((acc, o) => acc + o.votes, 0);
-        return `Q: ${p.question} (${total} votes)\n` + p.options.map((o) => `  - ${o.label}: ${o.votes}`).join('\n');
-      }),
     ];
-    downloadTextFile(`ngo-live-meet-report-${orgMeetingCode.toLowerCase()}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
+    downloadTextFile(`ngo-live-meet-report-${(orgMeetingCode || 'live').toLowerCase()}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
     setOrgActionBanner('Session report downloaded.');
   };
-
-  const handleLeaveMeeting = () => {
-    stopRecording();
-    stopScreenShare();
-    setCamOn(false);
-    setMicOn(false);
-    setHandRaised(false);
-    setPollModalOpen(false);
-    setMediaNotice('');
-    setOrgActionBanner('');
-    setView('gateway');
-  };
-
-  const orgRoster = useMemo(
-    () => [
-      { name: orgSessionUser.name, role: orgSessionUser.designation, isHost: true, isSpeaker: true, mic: micOn, cam: camLive, photo: '/assets/team-dharmendra.jpg' },
-      { name: 'Dr. Neha Sharma', role: 'Vice President', isHost: false, isSpeaker: true, mic: false, cam: true, photo: '/assets/team-ankit.jpg' },
-      { name: 'Rakesh Verma', role: 'Program Head', isHost: false, isSpeaker: true, mic: false, cam: true, photo: '/assets/team-mahendra.jpg' },
-      { name: 'Priya Singh', role: 'Project Manager', isHost: false, isSpeaker: true, mic: false, cam: true, photo: '/assets/team-deevan.jpg' },
-      { name: 'Amit Chauhan', role: 'Volunteer Coordinator', isHost: false, isSpeaker: true, mic: false, cam: true, photo: '/assets/team-ankit.jpg' },
-    ],
-    [orgSessionUser, micOn, camLive],
-  );
-
-  const filteredOrgRoster = useMemo(() => {
-    const q = orgParticipantSearch.trim().toLowerCase();
-    return orgRoster.filter((p) => {
-      if (orgParticipantFilter === 'host' && !p.isHost) return false;
-      if (orgParticipantFilter === 'speakers' && !p.isSpeaker) return false;
-      if (q && !p.name.toLowerCase().includes(q) && !p.role.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [orgRoster, orgParticipantFilter, orgParticipantSearch]);
 
   const filteredAttendance = useMemo(() => {
     const q = attendanceSearch.trim().toLowerCase();
@@ -1062,7 +1302,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const activePoll = polls[0] ?? null;
 
   // =========================================================================
-  // STAGE 2: ORGANIZATION LIVE MEET PLATFORM
+  // STAGE 2: ORGANIZATION HOST CONSOLE & LIVE ROOM
   // =========================================================================
   if (view === 'org-room') {
     return (
@@ -1079,12 +1319,16 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-black tracking-wide">
-                  <Play className="w-3 h-3 fill-white" /> LIVE MEET
+                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-white text-[11px] font-black tracking-wide ${
+                  activeMeeting?.status === 'live' ? 'bg-red-600' : 'bg-slate-600'
+                }`}>
+                  <Play className="w-3 h-3 fill-white" /> {activeMeeting?.status === 'live' ? 'LIVE MEET' : 'HOST CONSOLE'}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/15 text-emerald-200 text-[10px] font-mono font-bold">
-                  {orgMeetingCode}
-                </span>
+                {orgMeetingCode && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/15 text-emerald-200 text-[10px] font-mono font-bold">
+                    {orgMeetingCode}
+                  </span>
+                )}
                 {isRecording && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black animate-pulse">
                     REC {formatDuration(recordingSeconds)}
@@ -1096,19 +1340,18 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-200 font-semibold mt-0.5">NGO Online Meeting Platform</p>
+              <p className="text-[11px] text-slate-200 font-semibold mt-0.5">Verified Organization Host Room</p>
             </div>
           </div>
 
           {/* Top Quick Toolbar */}
           <div className="hidden xl:flex items-center gap-2 text-[11px] font-bold text-slate-100">
             {[
-              { label: camOn ? 'Cam On' : 'Video Meet', icon: camOn ? Video : VideoOff, onClick: () => setCamOn((v) => !v), active: camOn },
-              { label: micOn ? 'Mic On' : 'Audio Meet', icon: micOn ? Mic : Phone, onClick: () => setMicOn((v) => !v), active: micOn },
-              { label: screenSharing ? 'Stop Share' : 'Screen Share', icon: screenSharing ? MonitorOff : MonitorUp, onClick: handleToggleScreenShare, active: screenSharing },
+              { label: camOn ? 'Cam On' : 'Video', icon: camOn ? Video : VideoOff, onClick: () => setCamOn((v) => !v), active: camOn },
+              { label: micOn ? 'Mic On' : 'Audio', icon: micOn ? Mic : Phone, onClick: () => setMicOn((v) => !v), active: micOn },
+              { label: screenSharing ? 'Stop Share' : 'Share Screen', icon: screenSharing ? MonitorOff : MonitorUp, onClick: handleToggleScreenShare, active: screenSharing },
               { label: isRecording ? 'Stop REC' : 'Record', icon: isRecording ? Square : Radio, onClick: handleToggleRecording, active: isRecording },
               { label: 'Polls', icon: BarChart3, onClick: () => setPollModalOpen(true), active: pollModalOpen },
-              { label: 'Raise Hand', icon: Hand, onClick: handleToggleHandRaise, active: handRaised },
               { label: copiedInvite ? 'Copied!' : 'Copy Invite', icon: copiedInvite ? Check : Link2, onClick: () => handleCopyInviteLink(), active: copiedInvite },
             ].map((item) => {
               const Icon = item.icon;
@@ -1130,31 +1373,18 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
           {/* Host Profile */}
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => handleCopyInviteLink()}
-              className="xl:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold"
-            >
-              {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedInvite ? 'Copied' : 'Invite'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setOrgActionBanner(`Room Code: ${orgMeetingCode} • Logged in as ${orgSessionUser.orgId}`)}
-              className="relative p-2 rounded-full bg-white/10 hover:bg-white/20"
-              aria-label="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-[9px] font-black flex items-center justify-center">
-                {attendanceList.filter((a) => a.handRaised).length || 1}
-              </span>
-            </button>
-            <div className="flex items-center gap-2 bg-white/10 rounded-full pl-1.5 pr-3 py-1">
-              <img
-                src="/assets/team-dharmendra.jpg"
-                alt={orgSessionUser.name}
-                className="w-8 h-8 rounded-full object-cover border border-emerald-400"
-              />
+            {orgMeetingCode && (
+              <button
+                type="button"
+                onClick={() => handleCopyInviteLink()}
+                className="xl:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold"
+              >
+                {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedInvite ? 'Copied' : 'Invite'}
+              </button>
+            )}
+            <div className="flex items-center gap-2 bg-white/10 rounded-full pl-2.5 pr-3 py-1">
+              <ShieldCheck className="w-5 h-5 text-emerald-400" />
               <div className="leading-tight text-left">
                 <p className="text-xs font-extrabold text-white">{orgSessionUser.name}</p>
                 <p className="text-[10px] text-emerald-300 font-semibold">{orgSessionUser.designation}</p>
@@ -1190,9 +1420,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           <aside className="lg:col-span-2 bg-[#0D2140] rounded-2xl border border-white/10 p-3 flex flex-col justify-between gap-4">
             <nav className="space-y-1.5">
               {[
-                { id: 'live' as const, label: 'Live Meet', icon: Video },
-                { id: 'schedule' as const, label: 'Schedule Meet', icon: Calendar },
-                { id: 'meetings' as const, label: 'My Meetings', icon: LayoutGrid },
+                { id: 'live' as const, label: 'Live Stage', icon: Video },
+                { id: 'meetings' as const, label: `My Meetings (${hostMeetings.length})`, icon: LayoutGrid },
+                { id: 'schedule' as const, label: 'Create / Schedule', icon: Calendar },
                 { id: 'attendings' as const, label: `Recordings (${recordings.length})`, icon: Play },
                 { id: 'attendance' as const, label: `Attendance (${attendanceList.length})`, icon: UserCheck },
                 { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
@@ -1218,21 +1448,46 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             </nav>
 
             <div className="rounded-xl bg-gradient-to-b from-[#173058] to-[#0E2240] border border-white/10 p-3.5 text-center">
-              <Users className="w-8 h-8 mx-auto text-emerald-300 mb-1.5" />
-              <p className="text-xs font-black text-amber-300">NGO Collaboration</p>
+              <ShieldCheck className="w-7 h-7 mx-auto text-emerald-300 mb-1.5" />
+              <p className="text-xs font-black text-amber-300">Host-Gated Access</p>
               <p className="text-[11px] text-slate-200 mt-1 leading-snug">
-                Meet, Plan, Execute for Greater Impact
+                Participants can only join rooms you set to LIVE.
               </p>
-              <div className="mt-2.5 h-1.5 rounded-full bg-gradient-to-r from-orange-500 via-white to-emerald-500" />
             </div>
           </aside>
 
           {/* Center Video Stage or Sub-Tab View */}
           <main className={`${orgShowRightPanel ? 'lg:col-span-7' : 'lg:col-span-10'} flex flex-col gap-3`}>
             {orgSidebarTab === 'live' ? (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1">
-                {/* Primary Host Speaker / Screen Share Video */}
-                <div className="md:col-span-9 relative rounded-2xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#13294B] to-[#0B1E38] min-h-[340px] flex items-center justify-center">
+              !activeMeeting ? (
+                <div className="flex-1 rounded-2xl border border-white/15 bg-[#0E2240] p-8 flex flex-col items-center justify-center text-center gap-4 min-h-[340px]">
+                  <VideoOff className="w-12 h-12 text-amber-300" />
+                  <div>
+                    <h3 className="text-lg font-black text-white">No Live Meet Started Yet</h3>
+                    <p className="text-xs text-slate-300 mt-1 max-w-md">
+                      Start an instant Live Meet or go live with a scheduled session from &ldquo;My Meetings&rdquo;. Until a session is LIVE, participants cannot join.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      disabled={hostActionLoading}
+                      onClick={() => void handleHostCreateMeeting(true, `${org.orgName} Live Meet`)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 px-4 py-2.5 text-xs font-extrabold text-white"
+                    >
+                      <Play className="w-4 h-4 fill-white" /> Start Instant Live Meet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrgSidebarTab('schedule')}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#087A35] hover:bg-[#06622A] px-4 py-2.5 text-xs font-extrabold text-white"
+                    >
+                      <Calendar className="w-4 h-4" /> Create / Schedule Custom Meet
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="relative rounded-2xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#13294B] to-[#0B1E38] min-h-[360px] flex-1 flex items-center justify-center">
                   {screenSharing ? (
                     <video
                       ref={screenVideoRef}
@@ -1250,46 +1505,29 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <>
-                      <img
-                        src="/assets/team-dharmendra.jpg"
-                        alt={orgSessionUser.name}
-                        className="w-full h-full object-cover object-top"
-                      />
-                      <div className="absolute top-3 left-3 bg-white/95 text-[#0B2545] rounded-xl px-3 py-1.5 flex items-center gap-2 shadow-md">
-                        <img src={org.logoSrc} alt={org.orgName} className="w-6 h-6 object-contain" />
-                        <span className="text-[11px] font-black text-[#087A35]">{org.orgName.toUpperCase()}</span>
+                    <div className="flex flex-col items-center justify-center text-center p-6 gap-3">
+                      <div className="w-24 h-24 rounded-full bg-white/10 border-2 border-emerald-400 flex items-center justify-center">
+                        <img src={org.logoSrc} alt={org.orgName} className="w-16 h-16 object-contain" />
                       </div>
-                    </>
+                      <div>
+                        <p className="text-lg font-black text-white">{orgSessionUser.name}</p>
+                        <p className="text-xs text-emerald-300 font-bold">{orgSessionUser.designation} • {org.orgName}</p>
+                        <p className="text-[11px] text-slate-300 mt-1">Camera is off. Click &ldquo;Start Video&rdquo; or &ldquo;Share Screen&rdquo; below.</p>
+                      </div>
+                    </div>
                   )}
 
-                  {/* Picture-in-picture self webcam when screen sharing + cam on */}
                   {screenSharing && camOn && camLive && (
                     <div className="absolute bottom-16 right-3 w-36 h-24 rounded-xl overflow-hidden border-2 border-emerald-400 shadow-lg bg-black">
                       <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
                     </div>
                   )}
 
-                  {screenSharing && (
-                    <div className="absolute top-3 right-3 flex items-center gap-2">
-                      <span className="bg-emerald-600 text-white px-3 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1.5 shadow">
-                        <MonitorUp className="w-3.5 h-3.5" /> Presenting Screen
-                      </span>
-                      <button
-                        type="button"
-                        onClick={stopScreenShare}
-                        className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded-full text-[11px] font-extrabold shadow"
-                      >
-                        Stop
-                      </button>
-                    </div>
-                  )}
-
-                  {handRaised && (
-                    <div className="absolute top-14 right-3 bg-amber-400 text-[#0B2545] px-3 py-1 rounded-full text-[11px] font-black flex items-center gap-1 shadow">
-                      <Hand className="w-3.5 h-3.5" /> Hand Raised
-                    </div>
-                  )}
+                  <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-sm text-white rounded-xl px-3 py-1.5 flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                    <span className="text-xs font-black">{activeMeeting.title}</span>
+                    <span className="font-mono text-[11px] text-emerald-300">{activeMeeting.roomCode}</span>
+                  </div>
 
                   <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-black/70 backdrop-blur-sm rounded-xl px-3.5 py-2">
                     <div className="flex items-center gap-2.5">
@@ -1299,83 +1537,45 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                         } transition-transform`}
                       />
                       <div>
-                        <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name}</p>
+                        <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name} (Host)</p>
                         <p className="text-[11px] text-slate-200">
-                          {orgSessionUser.designation}, {org.orgName}
-                          {micOn && micLive && (
-                            <span className="ml-2 text-emerald-300 font-bold">
-                              • Mic Live ({micLevel > 12 ? 'Speaking' : 'Quiet'})
-                            </span>
-                          )}
+                          {micOn && micLive ? `Mic Live (${micLevel > 12 ? 'Speaking' : 'Quiet'})` : 'Mic Muted'}
                         </p>
                       </div>
                     </div>
                     <Pin className="w-4 h-4 text-emerald-300" />
                   </div>
                 </div>
-
-                {/* Right Vertical Strip of 4 Co-Panelists */}
-                <div className="md:col-span-3 grid grid-cols-2 md:grid-cols-1 gap-2.5">
-                  {orgRoster.slice(1).map((person) => (
-                    <div
-                      key={person.name}
-                      className="relative rounded-xl overflow-hidden border border-white/15 bg-[#102544] min-h-[100px]"
-                    >
-                      <img src={person.photo} alt={person.name} className="w-full h-full object-cover object-top" />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2 flex items-end justify-between">
-                        <div>
-                          <p className="text-[11px] font-extrabold text-white leading-tight">{person.name}</p>
-                          <p className="text-[9px] text-slate-200">{person.role}</p>
-                        </div>
-                        <span className="w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center shrink-0">
-                          <MicOff className="w-3 h-3 text-white" />
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              )
             ) : orgSidebarTab === 'schedule' ? (
               <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-black flex items-center gap-2">
-                    <Calendar className="w-5 h-5 text-[#087A35]" /> Schedule a New Live Meeting
+                    <Calendar className="w-5 h-5 text-[#087A35]" /> Create or Schedule Live Meet
                   </h3>
                   <button
                     type="button"
-                    onClick={() => setOrgSidebarTab('live')}
+                    onClick={() => setOrgSidebarTab('meetings')}
                     className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B2545] text-xs font-extrabold"
                   >
-                    Back to Live Room
+                    View My Meetings
                   </button>
                 </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newSchedTitle.trim()) return;
-                    const code = `GI-${Math.floor(1000 + Math.random() * 9000)}`;
-                    const created: ScheduledMeeting = {
-                      id: `m-${Date.now()}`,
-                      title: newSchedTitle.trim(),
-                      date: newSchedDate,
-                      time: newSchedTime,
-                      code,
-                      status: 'Scheduled',
-                    };
-                    setOrgScheduledMeetings((prev) => [created, ...prev]);
-                    setNewSchedTitle('');
-                    setOrgActionBanner(`Meeting scheduled! Room Code: ${code} — click "Copy Invite" in My Meetings.`);
-                    setOrgSidebarTab('meetings');
-                  }}
-                  className="grid sm:grid-cols-3 gap-3"
-                >
+                <div className="grid sm:grid-cols-2 gap-3">
                   <input
                     type="text"
                     required
                     value={newSchedTitle}
                     onChange={(e) => setNewSchedTitle(e.target.value)}
-                    placeholder="Meeting Title (e.g., District Review)"
-                    className="sm:col-span-3 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                    placeholder="Meeting Title * (e.g., Monthly Member Review)"
+                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                  <textarea
+                    rows={2}
+                    value={newSchedDesc}
+                    onChange={(e) => setNewSchedDesc(e.target.value)}
+                    placeholder="Agenda / Instructions (optional)"
+                    className="sm:col-span-2 rounded-xl border border-slate-300 px-3.5 py-2 text-xs"
                   />
                   <input
                     type="date"
@@ -1389,13 +1589,41 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                     onChange={(e) => setNewSchedTime(e.target.value)}
                     className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                   />
+                  <input
+                    type="text"
+                    value={newSchedPasscode}
+                    onChange={(e) => setNewSchedPasscode(e.target.value)}
+                    placeholder="Optional Passcode (e.g., 2026)"
+                    className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                  <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newSchedVerifyId}
+                      onChange={(e) => setNewSchedVerifyId(e.target.checked)}
+                      className="rounded accent-[#087A35]"
+                    />
+                    Require Verified NGO Member / Volunteer / Staff ID
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
                   <button
-                    type="submit"
-                    className="rounded-xl bg-[#087A35] hover:bg-[#06622A] text-white text-sm font-extrabold px-4 py-2.5"
+                    type="button"
+                    disabled={hostActionLoading}
+                    onClick={() => void handleHostCreateMeeting(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-extrabold px-4 py-2.5"
                   >
-                    Create Schedule
+                    <Play className="w-3.5 h-3.5 fill-white" /> Create &amp; Start LIVE Now
                   </button>
-                </form>
+                  <button
+                    type="button"
+                    disabled={hostActionLoading}
+                    onClick={() => void handleHostCreateMeeting(false)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#087A35] hover:bg-[#06622A] disabled:opacity-60 text-white text-xs font-extrabold px-4 py-2.5"
+                  >
+                    <Calendar className="w-3.5 h-3.5" /> Save as Scheduled
+                  </button>
+                </div>
               </div>
             ) : orgSidebarTab === 'meetings' ? (
               <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-4">
@@ -1403,143 +1631,153 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   <h3 className="text-lg font-black flex items-center gap-2">
                     <LayoutGrid className="w-5 h-5 text-[#087A35]" /> My Meetings — {org.orgName}
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setOrgSidebarTab('schedule')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-50 text-[#087A35] border border-emerald-200 text-xs font-extrabold"
-                    >
-                      + Schedule New
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOrgSidebarTab('live')}
-                      className="px-3 py-1.5 rounded-lg bg-[#087A35] text-white text-xs font-extrabold"
-                    >
-                      Back to Live Room
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOrgSidebarTab('schedule')}
+                    className="px-3 py-1.5 rounded-lg bg-[#087A35] text-white text-xs font-extrabold"
+                  >
+                    + Create / Schedule New
+                  </button>
                 </div>
-                <div className="space-y-2.5">
-                  {orgScheduledMeetings.map((m) => (
-                    <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-black text-[#0B2545]">{m.title}</p>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                            m.status === 'LIVE' ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-800'
-                          }`}>
-                            {m.status}
-                          </span>
+                {hostMeetings.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                    No meetings created yet. Click &ldquo;+ Create / Schedule New&rdquo; to start a Live Meet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {hostMeetings.map((m) => (
+                      <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-black text-[#0B2545]">{m.title}</p>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                              m.status === 'live'
+                                ? 'bg-red-100 text-red-700'
+                                : m.status === 'scheduled'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-slate-200 text-slate-600'
+                            }`}>
+                              {m.status}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-0.5">
+                            Code: <span className="font-mono font-bold text-[#087A35]">{m.roomCode}</span>
+                            {m.passcode ? ` • Passcode: ${m.passcode}` : ''}
+                            {m.scheduledAt ? ` • ${formatDateTime(m.scheduledAt)}` : ''}
+                            {' • '}{m.attendeeCount} joined
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          {m.date} • {m.time} • Code: <span className="font-mono font-bold text-[#087A35]">{m.code}</span>
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {(m.status === 'live' || m.status === 'scheduled') && (
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyInviteLink(m.roomCode)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700"
+                            >
+                              <Copy className="w-3.5 h-3.5" /> Invite
+                            </button>
+                          )}
+                          {m.status === 'scheduled' && (
+                            <button
+                              type="button"
+                              disabled={hostActionLoading}
+                              onClick={() => void handleHostUpdateStatus(m, 'live')}
+                              className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold"
+                            >
+                              Go Live
+                            </button>
+                          )}
+                          {m.status === 'live' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMeeting(m);
+                                  setOrgSidebarTab('live');
+                                }}
+                                className="px-3.5 py-1.5 rounded-lg bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold"
+                              >
+                                Open Stage
+                              </button>
+                              <button
+                                type="button"
+                                disabled={hostActionLoading}
+                                onClick={() => void handleHostUpdateStatus(m, 'ended')}
+                                className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-black text-white text-xs font-extrabold"
+                              >
+                                End Meet
+                              </button>
+                            </>
+                          )}
+                          {m.status === 'scheduled' && (
+                            <button
+                              type="button"
+                              disabled={hostActionLoading}
+                              onClick={() => void handleHostUpdateStatus(m, 'cancelled')}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
+                              aria-label="Cancel meeting"
+                            >
+                              <XCircle className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyInviteLink(m.code)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-bold text-slate-700"
-                        >
-                          <Copy className="w-3.5 h-3.5" /> Invite
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOrgMeetingCode(m.code);
-                            setActiveMeetingTitle(m.title);
-                            postSync({ type: 'room-update', title: m.title, code: m.code });
-                            setOrgSidebarTab('live');
-                            setOrgActionBanner(`Switched active room to "${m.title}" (${m.code}).`);
-                          }}
-                          className="px-3.5 py-1.5 rounded-lg bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold"
-                        >
-                          {m.status === 'LIVE' ? 'Open Live' : 'Start Room'}
-                        </button>
-                        {m.status !== 'LIVE' && (
-                          <button
-                            type="button"
-                            onClick={() => setOrgScheduledMeetings((prev) => prev.filter((item) => item.id !== m.id))}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50"
-                            aria-label="Delete meeting"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : orgSidebarTab === 'attendings' ? (
               <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-black flex items-center gap-2">
-                    <Play className="w-5 h-5 text-purple-600" /> Meeting Recordings ({recordings.length})
+                    <Play className="w-5 h-5 text-purple-600" /> Session Recordings ({recordings.length})
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOrgSidebarTab('live');
-                        handleToggleRecording();
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold text-white ${
-                        isRecording ? 'bg-red-600' : 'bg-purple-600 hover:bg-purple-700'
-                      }`}
-                    >
-                      {isRecording ? <Square className="w-3.5 h-3.5" /> : <Radio className="w-3.5 h-3.5" />}
-                      {isRecording ? 'Stop Recording' : 'Start New Recording'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOrgSidebarTab('live')}
-                      className="px-3 py-1.5 rounded-lg bg-[#087A35] text-white text-xs font-extrabold"
-                    >
-                      Back to Live Room
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrgSidebarTab('live');
+                      handleToggleRecording();
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold text-white ${
+                      isRecording ? 'bg-red-600' : 'bg-purple-600 hover:bg-purple-700'
+                    }`}
+                  >
+                    {isRecording ? <Square className="w-3.5 h-3.5" /> : <Radio className="w-3.5 h-3.5" />}
+                    {isRecording ? 'Stop Recording' : 'Start Recording'}
+                  </button>
                 </div>
-                <p className="text-xs text-slate-600">
-                  Turn ON your Camera, Mic, or Share Screen and click <strong>Record</strong> to save a downloadable <code className="font-mono">.webm</code> recording of your NGO meeting.
-                </p>
-                <div className="space-y-2.5">
-                  {recordings.map((rec) => (
-                    <div key={rec.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-black text-[#0B2545]">{rec.title}</p>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          {rec.recordedAt} • Duration: <span className="font-mono font-bold">{rec.durationLabel}</span> • {rec.sizeLabel}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {rec.blobUrl ? (
-                          <>
+                {recordings.length === 0 ? (
+                  <p className="text-xs text-slate-500">No recordings captured in this session yet. Turn ON camera/mic/screen and click Record.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {recordings.map((rec) => (
+                      <div key={rec.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-black text-[#0B2545]">{rec.title}</p>
+                          <p className="text-xs text-slate-600 mt-0.5">{rec.recordedAt} • {rec.durationLabel} • {rec.sizeLabel}</p>
+                        </div>
+                        {rec.blobUrl && (
+                          <div className="flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => setPreviewRecording(rec)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-extrabold"
                             >
                               <Play className="w-3.5 h-3.5" /> Play
                             </button>
                             <a
                               href={rec.blobUrl}
                               download={`${rec.roomCode.toLowerCase()}-recording.webm`}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold"
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087A35] text-white text-xs font-extrabold"
                             >
                               <Download className="w-3.5 h-3.5" /> Download
                             </a>
-                          </>
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-bold">
-                            Sample Archive
-                          </span>
+                          </div>
                         )}
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : orgSidebarTab === 'attendance' ? (
               <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-4">
@@ -1547,22 +1785,13 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   <h3 className="text-lg font-black flex items-center gap-2">
                     <UserCheck className="w-5 h-5 text-[#087A35]" /> Live Attendance Register ({attendanceList.length})
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleExportAttendanceCsv}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Export CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOrgSidebarTab('live')}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B2545] text-xs font-extrabold"
-                    >
-                      Back to Live Room
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportAttendanceCsv}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Export CSV
+                  </button>
                 </div>
                 <div className="relative max-w-sm">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1598,13 +1827,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                           <td className="px-3.5 py-2.5 text-slate-600">{entry.role}</td>
                           <td className="px-3.5 py-2.5 font-mono text-slate-600">{entry.joinedAt}</td>
                           <td className="px-3.5 py-2.5">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              entry.status === 'Host'
-                                ? 'bg-red-100 text-red-700'
-                                : entry.status === 'Panelist'
-                                  ? 'bg-sky-100 text-sky-800'
-                                  : 'bg-emerald-100 text-emerald-800'
-                            }`}>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
                               {entry.status}
                             </span>
                           </td>
@@ -1618,30 +1841,21 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-black flex items-center gap-2">
-                    <BarChart3 className="w-5 h-5 text-[#087A35]" /> Live Session Analytics &amp; Reports
+                    <BarChart3 className="w-5 h-5 text-[#087A35]" /> Live Session Report
                   </h3>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleDownloadReport}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold"
-                    >
-                      <Download className="w-3.5 h-3.5" /> Download Report
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOrgSidebarTab('live')}
-                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#0B2545] text-xs font-extrabold"
-                    >
-                      Back to Live Room
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadReport}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download Report
+                  </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { label: 'Duration', value: formatDuration(elapsedSeconds), tone: 'bg-emerald-50 border-emerald-200 text-[#087A35]' },
-                    { label: 'Participants', value: String(attendanceList.length), tone: 'bg-sky-50 border-sky-200 text-sky-800' },
-                    { label: 'Chat Messages', value: String(chatMessages.length), tone: 'bg-purple-50 border-purple-200 text-purple-800' },
+                    { label: 'Joined', value: String(attendanceList.length), tone: 'bg-sky-50 border-sky-200 text-sky-800' },
+                    { label: 'Chat', value: String(chatMessages.length), tone: 'bg-purple-50 border-purple-200 text-purple-800' },
                     { label: 'Recordings', value: String(recordings.length), tone: 'bg-amber-50 border-amber-200 text-amber-800' },
                   ].map((stat) => (
                     <div key={stat.label} className={`rounded-xl border p-3.5 ${stat.tone}`}>
@@ -1650,56 +1864,19 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                     </div>
                   ))}
                 </div>
-                <div className="rounded-xl border border-slate-200 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-black text-[#0B2545]">Live Poll Results ({polls.length})</h4>
-                    <button
-                      type="button"
-                      onClick={() => setPollModalOpen(true)}
-                      className="text-xs font-extrabold text-[#087A35] hover:underline"
-                    >
-                      + Launch Poll
-                    </button>
-                  </div>
-                  {polls.map((poll) => {
-                    const total = poll.options.reduce((s, o) => s + o.votes, 0) || 1;
-                    return (
-                      <div key={poll.id} className="space-y-1.5 border-t border-slate-100 pt-2.5 first:border-t-0 first:pt-0">
-                        <p className="text-xs font-extrabold text-[#0B2545]">{poll.question}</p>
-                        {poll.options.map((opt) => {
-                          const pct = Math.round((opt.votes / total) * 100);
-                          return (
-                            <div key={opt.id} className="text-[11px]">
-                              <div className="flex justify-between font-semibold text-slate-700">
-                                <span>{opt.label}</span>
-                                <span>{opt.votes} ({pct}%)</span>
-                              </div>
-                              <div className="h-2 rounded-full bg-slate-100 overflow-hidden mt-0.5">
-                                <div className="h-full bg-[#087A35] rounded-full" style={{ width: `${pct}%` }} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
-                </div>
               </div>
             )}
 
             {/* Dark Meeting Control Bar */}
             <div className="rounded-2xl bg-[#0E203C] border border-white/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div>
-                  <p className="text-xs sm:text-sm font-black text-white">{activeMeetingTitle}</p>
-                  <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                    <span className="px-2 py-0.5 rounded bg-red-600 text-[10px] font-black">LIVE</span>
-                    <span className="font-mono text-xs text-slate-200">{formatDuration(elapsedSeconds)}</span>
-                    <span className="font-mono text-[11px] text-emerald-300">{orgMeetingCode}</span>
-                    <span className="text-xs text-slate-300 flex items-center gap-1">
-                      <Users className="w-3.5 h-3.5" /> {attendanceList.length} Active
-                    </span>
-                  </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-white">{activeMeetingTitle}</p>
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                  <span className={`px-2 py-0.5 rounded text-[10px] font-black ${activeMeeting?.status === 'live' ? 'bg-red-600' : 'bg-slate-600'}`}>
+                    {activeMeeting?.status === 'live' ? 'LIVE' : 'STANDBY'}
+                  </span>
+                  <span className="font-mono text-xs text-slate-200">{formatDuration(elapsedSeconds)}</span>
+                  {orgMeetingCode && <span className="font-mono text-[11px] text-emerald-300">{orgMeetingCode}</span>}
                 </div>
               </div>
 
@@ -1744,30 +1921,22 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   {isRecording ? <Square className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
                   <span>{isRecording ? 'Stop REC' : 'Record'}</span>
                 </button>
+                {activeMeeting?.status === 'live' && (
+                  <button
+                    type="button"
+                    disabled={hostActionLoading}
+                    onClick={() => void handleHostUpdateStatus(activeMeeting, 'ended')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-[#0B2545] text-xs font-black shadow"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" /> End Meet for All
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setPollModalOpen(true)}
-                  className="flex flex-col items-center px-3 py-1.5 rounded-xl bg-[#193258] hover:bg-[#224375] text-[10px] font-bold text-slate-100"
-                >
-                  <BarChart3 className="w-4 h-4" />
-                  <span>Polls</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleToggleHandRaise}
-                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
-                    handRaised ? 'bg-amber-400 text-[#0B2545]' : 'bg-[#193258] text-slate-100 hover:bg-[#224375]'
-                  }`}
-                >
-                  <Hand className="w-4 h-4" />
-                  <span>Raise Hand</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleLeaveMeeting}
+                  onClick={() => handleLeaveMeeting()}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow"
                 >
-                  <LogOut className="w-4 h-4" /> Leave Meeting
+                  <LogOut className="w-4 h-4" /> Exit Console
                 </button>
               </div>
             </div>
@@ -1776,79 +1945,49 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           {/* Right Panel: Participants + Meeting Chat */}
           {orgShowRightPanel && (
             <aside className="lg:col-span-3 flex flex-col gap-3">
-              {/* Participants Card */}
               <div className="bg-white text-[#0B2545] rounded-2xl p-3.5 shadow-md flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-black">Participants ({attendanceList.length})</h4>
+                  <h4 className="text-sm font-black">Live Roster ({attendanceList.length})</h4>
                   <button type="button" onClick={() => setOrgShowRightPanel(false)} className="text-slate-400 hover:text-slate-700">
                     <X className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={orgParticipantSearch}
-                    onChange={(e) => setOrgParticipantSearch(e.target.value)}
-                    placeholder="Search participant..."
-                    className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#087A35]"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-extrabold">
-                  {[
-                    { id: 'all' as const, label: `All (${orgRoster.length})` },
-                    { id: 'speakers' as const, label: `Speakers (${orgRoster.length})` },
-                    { id: 'host' as const, label: 'Host (1)' },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setOrgParticipantFilter(f.id)}
-                      className={`py-1 rounded-lg transition ${
-                        orgParticipantFilter === f.id ? 'bg-[#087A35] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {filteredOrgRoster.map((p) => (
-                    <div key={p.name} className="flex items-center justify-between gap-2 text-xs">
+                  {attendanceList.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-2 min-w-0">
-                        <img src={p.photo} alt={p.name} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                        <span className="w-7 h-7 rounded-full bg-emerald-100 text-[#087A35] flex items-center justify-center shrink-0 font-black">
+                          {p.name.charAt(0).toUpperCase()}
+                        </span>
                         <div className="min-w-0">
-                          <p className="font-extrabold text-[#0B2545] truncate">
-                            {p.name}{' '}
-                            {p.isHost && <span className="text-red-600 text-[10px]">(Host)</span>}
-                          </p>
+                          <p className="font-extrabold text-[#0B2545] truncate">{p.name}</p>
                           <p className="text-[10px] text-slate-500 truncate">{p.role}</p>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {p.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-slate-400" />}
-                        {p.cam ? <Video className="w-3.5 h-3.5 text-emerald-600" /> : <VideoOff className="w-3.5 h-3.5 text-slate-400" />}
-                      </div>
+                      <span className="text-[10px] font-bold text-emerald-700 shrink-0">{p.status}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Meeting Chat Card */}
               <div className="bg-white text-[#0B2545] rounded-2xl p-3.5 shadow-md flex-1 flex flex-col">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
                   <h4 className="text-sm font-black">Meeting Chat ({chatMessages.length})</h4>
                   <MessageSquare className="w-4 h-4 text-[#087A35]" />
                 </div>
                 <div className="flex-1 space-y-2.5 max-h-44 overflow-y-auto pr-1 mb-2.5">
-                  {chatMessages.map((msg) => (
-                    <div key={msg.id} className="text-xs">
-                      <p className="font-extrabold text-[#0B2545]">
-                        {msg.sender} <span className="text-[10px] font-medium text-slate-400">{msg.time}</span>
-                      </p>
-                      <p className="text-slate-700 leading-snug">{msg.text}</p>
-                    </div>
-                  ))}
+                  {chatMessages.length === 0 ? (
+                    <p className="text-xs text-slate-400">No messages yet.</p>
+                  ) : (
+                    chatMessages.map((msg) => (
+                      <div key={msg.id} className="text-xs">
+                        <p className="font-extrabold text-[#0B2545]">
+                          {msg.sender} <span className="text-[10px] font-medium text-slate-400">{msg.time}</span>
+                        </p>
+                        <p className="text-slate-700 leading-snug">{msg.text}</p>
+                      </div>
+                    ))
+                  )}
                 </div>
                 <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
                   <input
@@ -1871,67 +2010,34 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           )}
         </div>
 
-        {/* Bottom 6 Action Cards Strip */}
+        {/* Bottom Action Cards Strip */}
         <footer className="bg-slate-50 text-[#0B2545] px-4 py-3 border-t border-slate-200">
-          <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             {[
               {
-                title: 'Create Meeting',
-                sub: 'Start a new live meeting',
+                title: 'Start Instant Meet',
+                sub: 'Go LIVE right now',
                 icon: PlusCircle,
-                iconBg: 'bg-emerald-600',
-                onClick: () => {
-                  const code = `GI-LIVE-${Math.floor(1000 + Math.random() * 9000)}`;
-                  const title = `Instant NGO Live Meet (${code})`;
-                  setOrgMeetingCode(code);
-                  setActiveMeetingTitle(title);
-                  setElapsedSeconds(0);
-                  setOrgScheduledMeetings((prev) => [
-                    { id: `m-${Date.now()}`, title, date: 'Today', time: formatTimeNow(), code, status: 'LIVE' },
-                    ...prev,
-                  ]);
-                  postSync({ type: 'room-update', title, code });
-                  setOrgSidebarTab('live');
-                  setOrgActionBanner(`New live meeting started! Room Code: ${code}`);
-                },
+                iconBg: 'bg-red-600',
+                onClick: () => void handleHostCreateMeeting(true, `${org.orgName} Live Meet`),
               },
               {
                 title: 'Schedule Meeting',
-                sub: 'Plan for later',
+                sub: 'Plan date & passcode',
                 icon: Calendar,
                 iconBg: 'bg-sky-600',
                 onClick: () => setOrgSidebarTab('schedule'),
               },
               {
-                title: 'Join with Code',
-                sub: 'Enter meeting code',
-                icon: Code2,
-                iconBg: 'bg-indigo-600',
-                onClick: () => setOrgJoinCodeModal(true),
-              },
-              {
                 title: 'Live Stream',
-                sub: orgLiveStreamOn ? 'Streaming ON' : 'Stream to public',
+                sub: orgLiveStreamOn ? 'Streaming ON' : 'Toggle badge',
                 icon: Radio,
-                iconBg: 'bg-red-600',
-                onClick: () => {
-                  setOrgLiveStreamOn((v) => {
-                    const next = !v;
-                    setOrgActionBanner(next ? `Public Live Stream started for room ${orgMeetingCode}.` : 'Public Live Stream stopped.');
-                    return next;
-                  });
-                },
+                iconBg: 'bg-amber-600',
+                onClick: () => setOrgLiveStreamOn((v) => !v),
               },
               {
-                title: 'Recordings',
-                sub: `${recordings.length} saved clips`,
-                icon: Play,
-                iconBg: 'bg-purple-600',
-                onClick: () => setOrgSidebarTab('attendings'),
-              },
-              {
-                title: 'Reports',
-                sub: 'Attendance & analytics',
+                title: 'Session Reports',
+                sub: 'Attendance & CSV',
                 icon: BarChart3,
                 iconBg: 'bg-green-600',
                 onClick: () => setOrgSidebarTab('reports'),
@@ -1958,42 +2064,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           </div>
         </footer>
 
-        {/* Join with Code Modal */}
-        {orgJoinCodeModal && (
-          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-            <div className="bg-white text-[#0B2545] rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
-              <div className="flex items-center justify-between">
-                <h4 className="text-base font-black">Join Meeting with Code</h4>
-                <button type="button" onClick={() => setOrgJoinCodeModal(false)}>
-                  <X className="w-4 h-4 text-slate-500" />
-                </button>
-              </div>
-              <input
-                type="text"
-                value={orgJoinCodeInput}
-                onChange={(e) => setOrgJoinCodeInput(e.target.value)}
-                placeholder="Enter Code (e.g., GI-MEET-2026)"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const cleanCode = orgJoinCodeInput.trim().toUpperCase() || orgMeetingCode;
-                  const match = orgScheduledMeetings.find((m) => m.code.toUpperCase() === cleanCode);
-                  setOrgMeetingCode(cleanCode);
-                  if (match) setActiveMeetingTitle(match.title);
-                  setOrgJoinCodeModal(false);
-                  setOrgSidebarTab('live');
-                  setOrgActionBanner(`Connected to room ${cleanCode}.`);
-                }}
-                className="w-full rounded-xl bg-[#087A35] hover:bg-[#06622A] text-white py-2.5 text-sm font-extrabold"
-              >
-                Join Room
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Interactive Polls Modal */}
         {pollModalOpen && (
           <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
@@ -2006,7 +2076,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>
-
               <form onSubmit={handleCreatePoll} className="space-y-2.5 rounded-xl bg-slate-50 p-3.5 border border-slate-200">
                 <p className="text-xs font-black text-[#087A35]">Create New Poll</p>
                 <input
@@ -2036,44 +2105,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   Launch Live Poll
                 </button>
               </form>
-
-              <div className="space-y-3">
-                {polls.map((poll) => {
-                  const total = poll.options.reduce((s, o) => s + o.votes, 0) || 1;
-                  const chosen = votedPolls[poll.id];
-                  return (
-                    <div key={poll.id} className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-                      <p className="text-xs font-black text-[#0B2545]">{poll.question}</p>
-                      <div className="space-y-1.5">
-                        {poll.options.map((opt) => {
-                          const pct = Math.round((opt.votes / total) * 100);
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              disabled={Boolean(chosen)}
-                              onClick={() => handleVotePoll(poll.id, opt.id)}
-                              className={`w-full text-left rounded-lg border px-3 py-2 text-xs transition ${
-                                chosen === opt.id
-                                  ? 'border-[#087A35] bg-emerald-50 font-extrabold'
-                                  : 'border-slate-200 hover:border-emerald-300'
-                              }`}
-                            >
-                              <div className="flex justify-between">
-                                <span>{opt.label}</span>
-                                <span className="font-mono text-slate-600">{opt.votes} ({pct}%)</span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-slate-100 mt-1 overflow-hidden">
-                                <div className="h-full bg-[#087A35]" style={{ width: `${pct}%` }} />
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
           </div>
         )}
@@ -2097,24 +2128,10 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   }
 
   // =========================================================================
-  // STAGE 3: PARTICIPANT LIVE MEETING ROOM
+  // STAGE 3: PARTICIPANT LIVE MEETING ROOM (ONLY REACHABLE AFTER BACKEND /join)
   // =========================================================================
-  if (view === 'participant-room') {
+  if (view === 'participant-room' && activeMeeting) {
     const pRole = participantSession.role;
-    const panelMembers = [
-      { label: 'Panel Member 1', photo: '/assets/team-ankit.jpg' },
-      { label: 'Panel Member 2', photo: '/assets/team-mahendra.jpg' },
-      { label: 'Panel Member 3', photo: '/assets/team-deevan.jpg' },
-      { label: 'Observer', photo: '/assets/team-dharmendra.jpg' },
-    ];
-    const participantRoster = [
-      { name: 'Interviewer (Panel)', tag: '(Host)', mic: true },
-      { name: 'Panel Member 1', tag: '', mic: false },
-      { name: 'Panel Member 2', tag: '', mic: false },
-      { name: 'Panel Member 3', tag: '', mic: false },
-      { name: 'Observer', tag: '', mic: false },
-      { name: `You (${pRole.shortRole})`, tag: '', mic: micOn },
-    ];
 
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#F4F7FC] to-[#E8F5EC] flex flex-col rounded-3xl overflow-hidden shadow-2xl">
@@ -2131,9 +2148,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             <div className="flex items-center gap-2">
               <Video className="w-7 h-7 text-white shrink-0" />
               <div>
-                <p className="text-sm sm:text-lg font-black leading-none">Live Meeting Room</p>
+                <p className="text-sm sm:text-lg font-black leading-none">{activeMeeting.title}</p>
                 <p className="text-xs font-extrabold text-amber-300 mt-0.5">
-                  {pRole.shortRole} Meeting • <span className="font-mono">{orgMeetingCode}</span>
+                  {pRole.shortRole} Session • <span className="font-mono">{activeMeeting.roomCode}</span>
                 </p>
               </div>
             </div>
@@ -2144,7 +2161,12 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               <User className="w-4 h-4" /> {pRole.portalLabel}
             </span>
             <div className="text-right leading-tight">
-              <p className="text-xs sm:text-sm font-black">Welcome, {participantSession.name}</p>
+              <p className="text-xs sm:text-sm font-black">
+                {participantSession.name}
+                {participantSession.isVerified && (
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-400 text-[#0B2545] text-[9px] font-black">VERIFIED</span>
+                )}
+              </p>
               <p className="text-[11px] font-mono text-amber-200">
                 {pRole.shortRole} ID: {participantSession.id}
               </p>
@@ -2169,20 +2191,20 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             <div className="flex flex-wrap items-center justify-between gap-2 bg-[#1D1652] rounded-xl px-3 py-2 text-white">
               <div className="flex flex-wrap items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600 text-[11px] font-black">
-                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" /> Live Meet
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" /> LIVE NOW
                 </span>
-                <p className="text-xs sm:text-sm font-extrabold">{pRole.meetingTitle}</p>
+                <p className="text-xs sm:text-sm font-extrabold">{activeMeeting.title}</p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
                 <span className="inline-flex items-center gap-1 text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" /> Good Connection
+                  <Wifi className="w-3.5 h-3.5" /> Connected
                 </span>
                 <span className="inline-flex items-center gap-1 text-amber-300 font-mono">
-                  <Clock className="w-3.5 h-3.5" /> Time Left: {formatDuration(remainingSeconds)}
+                  <Clock className="w-3.5 h-3.5" /> {formatDuration(elapsedSeconds)}
                 </span>
                 <button
                   type="button"
-                  onClick={handleLeaveMeeting}
+                  onClick={() => handleLeaveMeeting()}
                   className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold"
                 >
                   <LogOut className="w-3.5 h-3.5" /> Leave Meet
@@ -2190,7 +2212,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               </div>
             </div>
 
-            {/* Active Screen Share Stage if Participant is Sharing */}
             {screenSharing && (
               <div className="relative rounded-xl overflow-hidden border-2 border-emerald-400 bg-black h-64 sm:h-72">
                 <video ref={screenVideoRef} autoPlay muted playsInline className="w-full h-full object-contain" />
@@ -2209,29 +2230,26 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               </div>
             )}
 
-            {/* Top 2 Large Video Feeds: Interviewer (Panel) + You */}
+            {/* Host Stage + Participant Self Video */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
-              {/* Interviewer / Host Feed */}
-              <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-[#1B2A4A] min-h-[250px]">
-                <img
-                  src="/assets/team-dharmendra.jpg"
-                  alt="Interviewer Panel"
-                  className="w-full h-full object-cover object-top"
-                />
-                <div className="absolute top-3 right-3 bg-white/95 rounded-lg px-2.5 py-1 flex items-center gap-1.5 shadow">
-                  <img src={org.logoSrc} alt={org.orgName} className="w-5 h-5 object-contain" />
-                  <span className="text-[10px] font-black text-[#087A35]">{org.orgName}</span>
+              <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-gradient-to-br from-[#1B2A4A] to-[#0E172E] min-h-[280px] flex flex-col items-center justify-center p-6 text-center text-white">
+                <div className="w-20 h-20 rounded-full bg-white p-2 shadow-lg flex items-center justify-center mb-3">
+                  <img src={org.logoSrc} alt={org.orgName} className="w-full h-full object-contain" />
                 </div>
+                <p className="text-base font-black">{activeMeeting.hostName || org.managerName || org.orgName}</p>
+                <p className="text-xs text-emerald-300 font-bold mt-0.5">Organization Host • {org.orgName}</p>
+                {activeMeeting.description && (
+                  <p className="text-xs text-slate-300 mt-2 max-w-sm">{activeMeeting.description}</p>
+                )}
                 <div className="absolute bottom-2.5 left-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
                   <span className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center">
                     <Mic className="w-3 h-3 text-white" />
                   </span>
-                  Interviewer (Panel)
+                  Host ({activeMeeting.hostName || 'Organization'})
                 </div>
               </div>
 
-              {/* Participant (You) Feed */}
-              <div className="relative rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#1C2A4D] to-[#121C36] min-h-[250px] flex items-center justify-center">
+              <div className="relative rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#1C2A4D] to-[#121C36] min-h-[280px] flex items-center justify-center">
                 {camOn && camLive ? (
                   <video
                     ref={localVideoRef}
@@ -2247,11 +2265,13 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <img
-                    src="/assets/mission-students.png"
-                    alt={participantSession.name}
-                    className="w-full h-full object-cover object-top"
-                  />
+                  <div className="flex flex-col items-center text-center text-white p-6">
+                    <div className="w-20 h-20 rounded-full bg-emerald-500/20 border-2 border-emerald-400 flex items-center justify-center text-2xl font-black mb-2">
+                      {participantSession.name.charAt(0).toUpperCase()}
+                    </div>
+                    <p className="text-sm font-black">{participantSession.name}</p>
+                    <p className="text-xs text-slate-300 mt-0.5">Camera off • Click Start Video below</p>
+                  </div>
                 )}
                 {handRaised && (
                   <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-amber-400 text-[#0B2545] text-[11px] font-black flex items-center gap-1">
@@ -2269,30 +2289,11 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 </div>
               </div>
             </div>
-
-            {/* Bottom 4 Panelist Tiles */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {panelMembers.map((pm) => (
-                <div
-                  key={pm.label}
-                  className="relative rounded-xl overflow-hidden border border-white/20 bg-[#1B2548] h-28 sm:h-32"
-                >
-                  <img src={pm.photo} alt={pm.label} className="w-full h-full object-cover object-top" />
-                  <div className="absolute bottom-1.5 left-1.5 bg-black/70 text-white px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1">
-                    <span className="w-4 h-4 rounded-full bg-red-600 flex items-center justify-center">
-                      <MicOff className="w-2.5 h-2.5 text-white" />
-                    </span>
-                    {pm.label}
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
 
           {/* Right Info, Live Poll & Participants Sidebar */}
           {participantSidebarOpen && (
             <aside className="lg:col-span-3 flex flex-col gap-3">
-              {/* Meeting Information Card */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-md overflow-hidden">
                 <div className="bg-gradient-to-r from-[#2D146B] to-[#432096] text-white px-4 py-2.5 flex items-center gap-2">
                   <Info className="w-4 h-4 text-amber-300" />
@@ -2302,32 +2303,28 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   <div className="flex items-center gap-2">
                     <Code2 className="w-4 h-4 text-indigo-700 shrink-0" />
                     <span className="font-bold text-slate-600 w-16">Room:</span>
-                    <span className="font-mono font-black text-[#087A35]">{orgMeetingCode}</span>
+                    <span className="font-mono font-black text-[#087A35]">{activeMeeting.roomCode}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-indigo-700 shrink-0" />
-                    <span className="font-bold text-slate-600 w-16">Date:</span>
-                    <span className="font-extrabold">15 Dec 2026</span>
+                    <User className="w-4 h-4 text-indigo-700 shrink-0" />
+                    <span className="font-bold text-slate-600 w-16">Host:</span>
+                    <span className="font-extrabold">{activeMeeting.hostName || org.orgName}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="w-4 h-4 text-indigo-700 shrink-0" />
-                    <span className="font-bold text-slate-600 w-16">Time:</span>
-                    <span className="font-extrabold">11:00 AM – 11:30 AM</span>
+                    <span className="font-bold text-slate-600 w-16">Started:</span>
+                    <span className="font-extrabold">{formatDateTime(activeMeeting.startedAt)}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Users className="w-4 h-4 text-indigo-700 shrink-0" />
-                    <span className="font-bold text-slate-600 w-16">Type:</span>
-                    <span className="font-extrabold">{pRole.meetingType}</span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <FileText className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
-                    <span className="font-bold text-slate-600 w-16 shrink-0">Purpose:</span>
-                    <span className="font-extrabold">{pRole.meetingPurpose}</span>
-                  </div>
+                  {activeMeeting.description && (
+                    <div className="flex items-start gap-2">
+                      <FileText className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                      <span className="font-bold text-slate-600 w-16 shrink-0">Agenda:</span>
+                      <span className="font-semibold">{activeMeeting.description}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Active Live Poll Card */}
               {activePoll && (
                 <div className="bg-white rounded-2xl border border-emerald-200 shadow-md p-3.5 space-y-2">
                   <div className="flex items-center justify-between">
@@ -2370,33 +2367,24 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 </div>
               )}
 
-              {/* Participants Card */}
               <div className="bg-white rounded-2xl border border-indigo-200 shadow-md overflow-hidden">
                 <div className="bg-gradient-to-r from-[#2D146B] to-[#432096] text-white px-4 py-2.5 flex items-center gap-2">
                   <Users className="w-4 h-4 text-amber-300" />
-                  <h4 className="text-sm font-black">Participants ({participantRoster.length})</h4>
+                  <h4 className="text-sm font-black">Attendees ({attendanceList.length})</h4>
                 </div>
-                <div className="divide-y divide-slate-100 px-4 py-2 text-xs">
-                  {participantRoster.map((item) => (
-                    <div key={item.name} className="py-2 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-slate-100 text-[#0B2545] flex items-center justify-center shrink-0">
-                          <User className="w-3.5 h-3.5" />
-                        </span>
-                        <span className="font-bold text-[#0B2545] truncate">
-                          {item.name} {item.tag && <span className="text-rose-600 font-extrabold">{item.tag}</span>}
-                        </span>
+                <div className="divide-y divide-slate-100 px-4 py-2 text-xs max-h-48 overflow-y-auto">
+                  {attendanceList.map((item) => (
+                    <div key={item.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#0B2545] truncate">{item.name}</p>
+                        <p className="text-[10px] text-slate-500 truncate">{item.role}</p>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {item.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-red-500" />}
-                        <Video className="w-3.5 h-3.5 text-indigo-700" />
-                      </div>
+                      <span className="text-[10px] font-bold text-emerald-700 shrink-0">{item.status}</span>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Optional Chat Drawer */}
               {participantChatOpen && (
                 <div className="bg-white rounded-2xl border border-indigo-200 shadow-md p-3.5 flex flex-col">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
@@ -2406,14 +2394,18 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                     </button>
                   </div>
                   <div className="space-y-2 max-h-36 overflow-y-auto mb-2">
-                    {chatMessages.map((msg) => (
-                      <div key={msg.id} className="text-[11px]">
-                        <p className="font-extrabold text-[#0B2545]">
-                          {msg.sender} <span className="text-[10px] font-normal text-slate-400">{msg.time}</span>
-                        </p>
-                        <p className="text-slate-600">{msg.text}</p>
-                      </div>
-                    ))}
+                    {chatMessages.length === 0 ? (
+                      <p className="text-[11px] text-slate-400">No messages yet.</p>
+                    ) : (
+                      chatMessages.map((msg) => (
+                        <div key={msg.id} className="text-[11px]">
+                          <p className="font-extrabold text-[#0B2545]">
+                            {msg.sender} <span className="text-[10px] font-normal text-slate-400">{msg.time}</span>
+                          </p>
+                          <p className="text-slate-600">{msg.text}</p>
+                        </div>
+                      ))
+                    )}
                   </div>
                   <form onSubmit={handleSendChat} className="flex gap-1.5">
                     <input
@@ -2468,13 +2460,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             </button>
             <button
               type="button"
-              onClick={() => setParticipantSidebarOpen((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#2F2B5A] hover:bg-[#3E3975] text-white text-xs font-extrabold"
-            >
-              <Users className="w-4 h-4" /> Participants ({participantRoster.length})
-            </button>
-            <button
-              type="button"
               onClick={() => {
                 setParticipantSidebarOpen(true);
                 setParticipantChatOpen((v) => !v);
@@ -2494,7 +2479,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             </button>
             <button
               type="button"
-              onClick={handleLeaveMeeting}
+              onClick={() => handleLeaveMeeting()}
               className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow"
             >
               <LogOut className="w-4 h-4" /> Leave Meet
@@ -2506,7 +2491,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   }
 
   // =========================================================================
-  // STAGE 1: LIVE MEET GATEWAY PAGE
+  // STAGE 1: LIVE MEET GATEWAY PAGE (STRICTLY BACKEND-DRIVEN)
   // =========================================================================
   return (
     <div className="bg-gradient-to-b from-[#F4FAF6] via-white to-[#EEF7F1] min-h-screen rounded-3xl overflow-hidden border border-emerald-100 shadow-lg">
@@ -2521,13 +2506,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               </h1>
               <p className="text-[11px] font-bold text-[#0B2545]">{org.tagline}</p>
             </div>
-          </div>
-
-          <div className="hidden lg:flex items-center gap-2.5 text-[11px] font-bold text-slate-700">
-            <span className="px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200">Government of India</span>
-            <span className="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[#0B2545]">NITI Aayog</span>
-            <span className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[#0B2545]">Ministry of MSME</span>
-            <span className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C]">NGO DARPAN</span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -2550,6 +2528,20 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
         </div>
       </div>
 
+      {/* Host-Ended / System Notice Banner */}
+      {gatewayNotice && (
+        <div className="max-w-7xl mx-auto px-4 pt-3">
+          <div className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-950 font-bold">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" /> {gatewayNotice}
+            </span>
+            <button type="button" onClick={() => setGatewayNotice('')} aria-label="Dismiss">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Invited Room Deep-Link Banner */}
       {invitedRoomCode && (
         <div className="max-w-7xl mx-auto px-4 pt-3">
@@ -2557,7 +2549,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             <div className="flex items-center gap-2 text-[#0B2545] font-bold">
               <CheckCircle2 className="w-4 h-4 text-[#087A35] shrink-0" />
               <span>
-                You are invited to Live Meet Room <span className="font-mono font-black text-[#087A35]">{invitedRoomCode}</span>. Login below as Organization Host or Participant to join immediately.
+                Invited Room Code: <span className="font-mono font-black text-[#087A35]">{invitedRoomCode}</span>. Join is allowed once the organization host starts this session.
               </span>
             </div>
             <button
@@ -2565,24 +2557,24 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               onClick={handleFocusParticipantJoin}
               className="px-3 py-1 rounded-lg bg-[#087A35] text-white font-extrabold"
             >
-              Join Now
+              Enter Details
             </button>
           </div>
         </div>
       )}
 
-      {/* Live Meeting Notice Ticker Bar */}
+      {/* Live Meeting Notice Ticker Bar (Strictly Real Meetings) */}
       <div className="max-w-7xl mx-auto px-4 pt-3">
         <div className="bg-white rounded-full border border-amber-300 shadow-sm px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
             <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white text-xs font-extrabold shrink-0">
-              <Volume2 className="w-3.5 h-3.5" /> Live Meeting Notice
+              <Volume2 className="w-3.5 h-3.5" /> Live Meet Status
             </span>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-              {NOTICE_ITEMS.map((item, idx) => (
+              {tickerItems.map((item, idx) => (
                 <div
-                  key={item.title}
-                  className={`flex items-center gap-1.5 ${idx === tickerIndex ? 'opacity-100' : 'hidden md:flex opacity-85'}`}
+                  key={`${item.title}-${idx}`}
+                  className={`flex items-center gap-1.5 ${idx === tickerIndex % tickerItems.length ? 'opacity-100' : 'hidden md:flex opacity-85'}`}
                 >
                   <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${item.badgeClass}`}>
                     {item.badge}
@@ -2597,35 +2589,47 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => setTickerIndex((i) => (i - 1 + NOTICE_ITEMS.length) % NOTICE_ITEMS.length)}
+              onClick={() => void fetchPublicMeetings()}
               className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
-              aria-label="Previous notice"
+              aria-label="Refresh meetings"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <RefreshCw className={`w-3.5 h-3.5 ${meetingsLoading ? 'animate-spin' : ''}`} />
             </button>
-            <button
-              type="button"
-              onClick={() => setTickerPaused((v) => !v)}
-              className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
-              aria-label={tickerPaused ? 'Resume ticker' : 'Pause ticker'}
-            >
-              {tickerPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setTickerIndex((i) => (i + 1) % NOTICE_ITEMS.length)}
-              className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
-              aria-label="Next notice"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+            {tickerItems.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTickerIndex((i) => (i - 1 + tickerItems.length) % tickerItems.length)}
+                  className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
+                  aria-label="Previous notice"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTickerPaused((v) => !v)}
+                  className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
+                  aria-label={tickerPaused ? 'Resume ticker' : 'Pause ticker'}
+                >
+                  {tickerPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTickerIndex((i) => (i + 1) % tickerItems.length)}
+                  className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
+                  aria-label="Next notice"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
 
       {/* Main 3-Column Gateway Layout */}
       <div className="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* LEFT CARD: Organization Login */}
+        {/* LEFT CARD: Organization Host Login (Real Institute Credentials) */}
         <div className="lg:col-span-4 bg-gradient-to-b from-[#EAF4FF] via-white to-white rounded-3xl border-2 border-sky-200 shadow-lg p-6 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-orange-500 to-transparent opacity-80 rounded-bl-full" />
           <div className="flex items-start gap-3 mb-5">
@@ -2633,9 +2637,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               <Building2 className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="text-xl font-black text-[#0B2545] leading-tight">Organization Login</h2>
+              <h2 className="text-xl font-black text-[#0B2545] leading-tight">Organization Host Login</h2>
               <p className="text-xs font-semibold text-slate-600 mt-1">
-                For Registered Institutions / Partners / CSR / Donors / Collaborators
+                Sign in with your Institute / NGO Admin credentials to create, start, or end Live Meets.
               </p>
             </div>
           </div>
@@ -2653,14 +2657,14 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             )}
 
             <div>
-              <label className="sr-only">Organization ID / Registration No.</label>
+              <label className="sr-only">Organization Login ID / Registration No. / Email</label>
               <div className="relative">
                 <Building2 className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={orgLoginId}
                   onChange={(e) => setOrgLoginId(e.target.value)}
-                  placeholder="Organization ID / Registration No."
+                  placeholder="Institute Login ID / Reg. No. / Email"
                   className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-3 text-sm font-medium text-[#0B2545] focus:outline-none focus:border-[#087A35] focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
@@ -2674,7 +2678,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   type={showOrgPassword ? 'text' : 'password'}
                   value={orgPassword}
                   onChange={(e) => setOrgPassword(e.target.value)}
-                  placeholder="Password"
+                  placeholder="Institute Dashboard Password"
                   className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-3 text-sm font-medium text-[#0B2545] focus:outline-none focus:border-[#087A35] focus:ring-2 focus:ring-emerald-100"
                 />
                 <button
@@ -2700,60 +2704,113 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               </label>
               <button
                 type="button"
-                onClick={() => setOrgHelpNote(`Use your registered Organization ID (${org.registrationNumber || 'ORG-ID'}) and NGO password to open the Organization Live Meet console.`)}
+                onClick={() =>
+                  setOrgHelpNote(
+                    'Use your real ELTNOY Institute / NGO Admin Login ID (or registered email) and password. You can also manage Live Meets from your Institute Dashboard → NGO → Live Meet.',
+                  )
+                }
                 className="font-bold text-blue-700 hover:underline"
               >
-                Forgot Password?
+                Need Help?
               </button>
             </div>
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087A35] to-[#15803D] hover:brightness-105 text-white py-3 text-sm font-black shadow-md transition"
+              disabled={orgLoggingIn}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087A35] to-[#15803D] hover:brightness-105 disabled:opacity-60 text-white py-3 text-sm font-black shadow-md transition"
             >
-              <LogIn className="w-4 h-4" /> Login to Organization
+              <LogIn className="w-4 h-4" /> {orgLoggingIn ? 'Verifying Host...' : 'Login as Organization Host'}
             </button>
-
-            <div className="text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setOrgLoginId(org.registrationNumber || 'GROW/2024/000487');
-                  setOrgPassword('demo1234');
-                  setOrgLoginError('');
-                }}
-                className="text-[11px] font-bold text-[#087A35] hover:underline"
-              >
-                Fill Demo Host Credentials
-              </button>
-            </div>
           </form>
         </div>
 
-        {/* CENTER COLUMN: NGO Branding + Meeting Room Pill + 5 Quick Icons + Youth Banner */}
-        <div className="lg:col-span-4 flex flex-col items-center text-center pt-2">
+        {/* CENTER COLUMN: NGO Branding + Live Status Board */}
+        <div className="lg:col-span-4 flex flex-col items-center text-center pt-2 space-y-4">
           <img src={org.logoSrc} alt={org.orgName} className="w-20 h-20 object-contain" />
-          <h2 className="mt-2 text-2xl sm:text-3xl font-black text-[#0B2545] tracking-tight">
-            {org.orgName.toUpperCase()}
-          </h2>
-          <p className="text-xs font-bold text-[#087A35] mt-1">{org.tagline}</p>
+          <div>
+            <h2 className="text-2xl sm:text-3xl font-black text-[#0B2545] tracking-tight">
+              {org.orgName.toUpperCase()}
+            </h2>
+            <p className="text-xs font-bold text-[#087A35] mt-1">{org.tagline}</p>
+          </div>
 
-          <button
-            type="button"
-            onClick={handleFocusParticipantJoin}
-            className="mt-3 inline-flex items-center gap-2 px-6 py-2 rounded-full bg-gradient-to-r from-[#087A35] to-[#16A34A] hover:brightness-105 text-white text-sm font-black shadow-md transition"
-          >
-            <Video className="w-4 h-4" /> Meeting Room
-          </button>
+          {/* Real Active & Scheduled Sessions Panel */}
+          <div className="w-full rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm text-left space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-black uppercase tracking-wide text-[#0B2545] flex items-center gap-1.5">
+                <Radio className={`w-4 h-4 ${liveMeetings.length > 0 ? 'text-red-600 animate-pulse' : 'text-slate-400'}`} />
+                Live &amp; Upcoming Sessions
+              </h3>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                liveMeetings.length > 0 ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'
+              }`}>
+                {liveMeetings.length} LIVE
+              </span>
+            </div>
+
+            {meetingsLoading ? (
+              <p className="text-xs text-slate-500 py-3 text-center">Checking active meetings…</p>
+            ) : liveMeetings.length === 0 && scheduledMeetings.length === 0 ? (
+              <div className="rounded-xl bg-slate-50 border border-dashed border-slate-200 p-4 text-center space-y-1.5">
+                <VideoOff className="w-7 h-7 text-slate-400 mx-auto" />
+                <p className="text-xs font-extrabold text-slate-700">No Live Meet Active Right Now</p>
+                <p className="text-[11px] text-slate-500">
+                  Participants can only join after {org.orgName} creates and starts a Live Meet from the Institute Dashboard or Host Login.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                {liveMeetings.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRoomCode(m.roomCode);
+                      setParticipantLoginError('');
+                      handleFocusParticipantJoin();
+                    }}
+                    className={`w-full text-left rounded-xl border p-3 transition ${
+                      selectedRoomCode.toUpperCase() === m.roomCode.toUpperCase()
+                        ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200'
+                        : 'border-red-200 bg-red-50/30 hover:bg-red-50/60'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-black">● LIVE NOW</span>
+                      <span className="font-mono text-[11px] font-extrabold text-[#087A35]">{m.roomCode}</span>
+                    </div>
+                    <p className="text-xs font-black text-[#0B2545] mt-1">{m.title}</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Host: {m.hostName || org.orgName} • {m.attendeeCount} joined
+                      {m.requiresPasscode ? ' • Passcode Required' : ''}
+                    </p>
+                  </button>
+                ))}
+                {scheduledMeetings.map((m) => (
+                  <div key={m.id} className="rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black">SCHEDULED</span>
+                      <span className="font-mono text-[11px] font-bold text-slate-600">{m.roomCode}</span>
+                    </div>
+                    <p className="text-xs font-black text-[#0B2545] mt-1">{m.title}</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      {formatDateTime(m.scheduledAt)} • Waiting for host to Go Live
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* 5 Feature Circles */}
-          <div className="grid grid-cols-5 gap-2 mt-5 w-full">
+          <div className="grid grid-cols-5 gap-2 w-full">
             {[
-              { label: 'Manage Membership', icon: Users, bg: 'bg-emerald-100 text-emerald-700', page: 'member-portal' as NgoPageId },
-              { label: 'Join Live Meets', icon: Calendar, bg: 'bg-green-100 text-green-700', page: 'live-meet' as NgoPageId },
-              { label: 'Download Certificates', icon: Award, bg: 'bg-blue-100 text-blue-700', page: 'member-portal' as NgoPageId },
-              { label: 'Participate in Programs', icon: HeartHandshake, bg: 'bg-orange-100 text-orange-600', page: 'projects' as NgoPageId },
-              { label: 'Access Resources', icon: BookOpen, bg: 'bg-sky-100 text-sky-700', page: 'downloads' as NgoPageId },
+              { label: 'Membership', icon: Users, bg: 'bg-emerald-100 text-emerald-700', page: 'member-portal' as NgoPageId },
+              { label: 'Live Meets', icon: Calendar, bg: 'bg-green-100 text-green-700', page: 'live-meet' as NgoPageId },
+              { label: 'Certificates', icon: Award, bg: 'bg-blue-100 text-blue-700', page: 'member-portal' as NgoPageId },
+              { label: 'Programs', icon: HeartHandshake, bg: 'bg-orange-100 text-orange-600', page: 'projects' as NgoPageId },
+              { label: 'Resources', icon: BookOpen, bg: 'bg-sky-100 text-sky-700', page: 'downloads' as NgoPageId },
             ].map((feat) => {
               const Icon = feat.icon;
               return (
@@ -2773,17 +2830,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               );
             })}
           </div>
-
-          <div className="mt-5 w-full rounded-2xl overflow-hidden border border-emerald-200 shadow-sm bg-white">
-            <img
-              src="/assets/mission-students.png"
-              alt="Live Meet Community"
-              className="w-full h-44 object-cover object-top"
-            />
-          </div>
         </div>
 
-        {/* RIGHT CARD: Member / Volunteer / Employees / Internship Trainee / Interviewer / Candidate Login */}
+        {/* RIGHT CARD: Participant Join (Strictly Gated by Active Live Meet) */}
         <div
           ref={participantCardRef}
           className={`lg:col-span-4 bg-white rounded-3xl border-2 border-[#087A35] shadow-lg overflow-hidden transition ${
@@ -2793,16 +2842,19 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           <div className="bg-gradient-to-r from-[#064E23] via-[#087A35] to-[#0B662E] text-white px-5 py-4 flex items-center gap-3">
             <Users className="w-8 h-8 shrink-0 text-emerald-200" />
             <h2 className="text-sm sm:text-base font-black leading-snug">
-              Member / Volunteer / Employees / Internship Trainee / Interviewer / Candidate Login
+              Member / Volunteer / Employee / Trainee / Interviewer / Candidate Join
             </h2>
           </div>
 
-          <form onSubmit={handleParticipantLogin} className="p-5 space-y-3.5">
-            <div className="text-center">
-              <span className="inline-block px-4 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-extrabold text-[#087A35]">
-                Select Your Login Type
-              </span>
-            </div>
+          <form onSubmit={handleParticipantLogin} className="p-5 space-y-3">
+            {liveMeetings.length === 0 && !invitedRoomCode && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs font-bold text-amber-900 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>
+                  No Live Meet is currently LIVE. You can only join once the organization creates and starts a Live Meet.
+                </span>
+              </div>
+            )}
 
             {participantLoginError && (
               <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">
@@ -2815,37 +2867,78 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               </div>
             )}
 
-            <div className="space-y-2">
+            {/* Active Meeting Selector / Room Code */}
+            <div>
+              <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                Live Room Code *
+              </label>
+              {liveMeetings.length > 0 ? (
+                <select
+                  value={selectedRoomCode}
+                  onChange={(e) => {
+                    setSelectedRoomCode(e.target.value);
+                    setParticipantLoginError('');
+                  }}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-[#0B2545] focus:outline-none focus:border-[#087A35]"
+                >
+                  {liveMeetings.map((m) => (
+                    <option key={m.id} value={m.roomCode}>
+                      ● LIVE: {m.title} ({m.roomCode})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="relative">
+                  <Code2 className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={selectedRoomCode}
+                    onChange={(e) => setSelectedRoomCode(e.target.value.toUpperCase())}
+                    placeholder="Enter Room Code shared by host (e.g., MEET-2026-XXXXXX)"
+                    className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-mono font-bold text-[#0B2545] uppercase focus:outline-none focus:border-[#087A35]"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
               {LIVE_MEET_ROLES.map((role) => {
                 const active = selectedRole === role.id;
+                const roleAllowed =
+                  !selectedMeetingObj || selectedMeetingObj.allowedRoles.includes(role.dbRole);
                 return (
                   <label
                     key={role.id}
-                    className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl border cursor-pointer transition ${
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition ${
                       role.rowBg
-                    } ${active ? `ring-2 ${role.activeRing}` : 'hover:brightness-95'}`}
+                    } ${active ? `ring-2 ${role.activeRing}` : 'hover:brightness-95'} ${
+                      !roleAllowed ? 'opacity-50' : ''
+                    }`}
                   >
-                    <input
-                      type="radio"
-                      name="liveMeetRole"
-                      checked={active}
-                      onChange={() => {
-                        setSelectedRole(role.id);
-                        setParticipantLoginError('');
-                      }}
-                      className="w-4 h-4 accent-[#087A35]"
-                    />
-                    <UserCheck className={`w-4 h-4 shrink-0 ${role.iconColor}`} />
-                    <span className="text-xs sm:text-sm font-extrabold text-[#0B2545]">
-                      {role.label}
+                    <span className="flex items-center gap-2.5">
+                      <input
+                        type="radio"
+                        name="liveMeetRole"
+                        checked={active}
+                        onChange={() => {
+                          setSelectedRole(role.id);
+                          setParticipantLoginError('');
+                        }}
+                        className="w-4 h-4 accent-[#087A35]"
+                      />
+                      <UserCheck className={`w-4 h-4 shrink-0 ${role.iconColor}`} />
+                      <span className="text-xs font-extrabold text-[#0B2545]">{role.label}</span>
                     </span>
+                    {!roleAllowed && (
+                      <span className="text-[10px] font-bold text-rose-700">Not allowed</span>
+                    )}
                   </label>
                 );
               })}
             </div>
 
-            <div className="relative pt-1">
-              <IdCard className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5" />
+            <div className="relative">
+              <IdCard className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 ref={participantInputRef}
                 type="text"
@@ -2856,35 +2949,54 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               />
             </div>
 
+            <div className="relative">
+              <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={participantNameInput}
+                onChange={(e) => setParticipantNameInput(e.target.value)}
+                placeholder="Your Full Name (auto-filled for verified IDs)"
+                className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-[#0B2545] focus:outline-none focus:border-[#087A35]"
+              />
+            </div>
+
+            {(selectedMeetingObj?.requiresPasscode || !selectedMeetingObj) && (
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={participantPasscodeInput}
+                  onChange={(e) => setParticipantPasscodeInput(e.target.value)}
+                  placeholder={selectedMeetingObj?.requiresPasscode ? 'Meeting Passcode * (Required)' : 'Meeting Passcode (if set by host)'}
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs font-semibold text-[#0B2545] focus:outline-none focus:border-[#087A35]"
+                />
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={verifyingParticipant}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087A35] to-[#15803D] hover:brightness-105 disabled:opacity-60 text-white py-3 text-sm font-black shadow-md transition"
+              disabled={verifyingParticipant || (liveMeetings.length === 0 && !selectedRoomCode.trim())}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#087A35] to-[#15803D] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed text-white py-3 text-sm font-black shadow-md transition"
             >
-              <LogIn className="w-4 h-4" /> {verifyingParticipant ? 'Entering Meeting Room...' : 'Login'}
+              <LogIn className="w-4 h-4" />
+              {verifyingParticipant
+                ? 'Verifying Live Meet...'
+                : liveMeetings.length === 0 && !selectedRoomCode.trim()
+                  ? 'Waiting for Host to Start Live Meet'
+                  : 'Join Live Meet'}
             </button>
 
-            <div className="flex items-center justify-between text-xs pt-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setParticipantIdInput(activeRoleConfig.sampleId);
-                  setParticipantLoginError('');
-                }}
-                className="font-bold text-[#087A35] hover:underline"
-              >
-                Use Sample {activeRoleConfig.shortRole} ID
-              </button>
+            <div className="text-right text-xs pt-0.5">
               <button
                 type="button"
                 onClick={() =>
                   setParticipantHelpNote(
-                    `Example ${activeRoleConfig.shortRole} ID: ${activeRoleConfig.sampleId}. Members can find their Membership No. on their Certificate or ID Card.`,
+                    'Ask the organization host for the active Room Code (and Passcode, if set). Members can find their Membership No. on their Certificate or Member ID Card.',
                   )
                 }
                 className="font-bold text-blue-700 hover:underline"
               >
-                Forgot {activeRoleConfig.shortRole} ID?
+                How to join?
               </button>
             </div>
           </form>

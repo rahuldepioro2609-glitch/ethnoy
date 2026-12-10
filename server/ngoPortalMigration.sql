@@ -519,3 +519,42 @@ CREATE TABLE IF NOT EXISTS ngo_member_sessions (
 CREATE INDEX IF NOT EXISTS ngo_member_sessions_member_idx
   ON ngo_member_sessions(member_id, expires_at DESC);
 
+-- 24. NGO Live Meet Sessions & Attendance (Strictly Institute-Created & Host-Activated)
+CREATE TABLE IF NOT EXISTS ngo_live_meetings (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  room_code text NOT NULL UNIQUE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 200),
+  description text NOT NULL DEFAULT '',
+  host_name text NOT NULL DEFAULT '',
+  allowed_roles text[] NOT NULL DEFAULT ARRAY['member', 'volunteer', 'employee', 'trainee', 'interviewer', 'candidate']::text[],
+  passcode text NOT NULL DEFAULT '',
+  require_verified_id boolean NOT NULL DEFAULT false,
+  status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'live', 'ended', 'cancelled')),
+  scheduled_at timestamptz,
+  started_at timestamptz,
+  ended_at timestamptz,
+  created_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_live_meetings_institute_idx
+  ON ngo_live_meetings(institute_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_live_meetings_code_idx
+  ON ngo_live_meetings(lower(room_code));
+
+CREATE TABLE IF NOT EXISTS ngo_live_meeting_attendees (
+  id text PRIMARY KEY,
+  meeting_id text NOT NULL REFERENCES ngo_live_meetings(id) ON DELETE CASCADE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  participant_name text NOT NULL CHECK (char_length(btrim(participant_name)) BETWEEN 2 AND 160),
+  participant_id text NOT NULL CHECK (char_length(btrim(participant_id)) BETWEEN 2 AND 80),
+  role text NOT NULL CHECK (role IN ('member', 'volunteer', 'employee', 'trainee', 'interviewer', 'candidate')),
+  is_verified boolean NOT NULL DEFAULT false,
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  left_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS ngo_live_meeting_attendees_meeting_idx
+  ON ngo_live_meeting_attendees(meeting_id, joined_at DESC);
+
+

@@ -8,18 +8,24 @@ import {
   Briefcase,
   CheckCircle2,
   ClipboardList,
+  Copy,
   GraduationCap,
   Heart,
   HeartHandshake,
   Mail,
   Megaphone,
+  Play,
   Plus,
+  Radio,
   RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Trash2,
   Users,
+  Video,
+  XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { formatInrFromPaise } from '../../utils/subscription';
@@ -188,8 +194,45 @@ interface AdminStaffReport {
   created_at: string;
 }
 
+interface AdminLiveMeeting {
+  id: string;
+  roomCode: string;
+  title: string;
+  description: string;
+  hostName: string;
+  allowedRoles: string[];
+  passcode: string;
+  requiresPasscode: boolean;
+  requireVerifiedId: boolean;
+  status: 'scheduled' | 'live' | 'ended' | 'cancelled' | string;
+  scheduledAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  attendeeCount: number;
+  createdAt: string | null;
+}
+
+interface AdminLiveMeetingAttendee {
+  id: string;
+  participantName: string;
+  participantId: string;
+  role: string;
+  isVerified: boolean;
+  joinedAt: string | null;
+}
+
+const ALL_LIVE_MEET_ROLES = [
+  { id: 'member', label: 'Members' },
+  { id: 'volunteer', label: 'Volunteers' },
+  { id: 'employee', label: 'Employees / Staff' },
+  { id: 'trainee', label: 'Internship Trainees' },
+  { id: 'interviewer', label: 'Interviewers' },
+  { id: 'candidate', label: 'Candidates' },
+] as const;
+
 type AdminNgoTab =
   | 'overview'
+  | 'live-meet'
   | 'applications'
   | 'students'
   | 'volunteers'
@@ -205,6 +248,20 @@ type AdminNgoTab =
 
 export const NgoAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminNgoTab>('overview');
+  const [liveMeets, setLiveMeets] = useState<AdminLiveMeeting[]>([]);
+  const [liveMeetSaving, setLiveMeetSaving] = useState(false);
+  const [liveMeetForm, setLiveMeetForm] = useState({
+    title: '',
+    description: '',
+    hostName: '',
+    scheduledAt: '',
+    passcode: '',
+    requireVerifiedId: false,
+    allowedRoles: ['member', 'volunteer', 'employee', 'trainee', 'interviewer', 'candidate'] as string[],
+  });
+  const [expandedAttendeesId, setExpandedAttendeesId] = useState<string | null>(null);
+  const [attendeesByMeeting, setAttendeesByMeeting] = useState<Record<string, AdminLiveMeetingAttendee[]>>({});
+  const [attendeesLoading, setAttendeesLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -285,7 +342,7 @@ export const NgoAdminPortal: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes, memRes] = await Promise.all([
+      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes, memRes, liveRes] = await Promise.all([
         apiRequest<{ overview: NgoOverview }>('/api/ngo/admin/overview'),
         apiRequest<{ applications: AdminApplication[] }>('/api/ngo/admin/applications'),
         apiRequest<{ students: AdminStudent[] }>('/api/ngo/admin/students'),
@@ -297,6 +354,7 @@ export const NgoAdminPortal: React.FC = () => {
         apiRequest<{ updates: AdminUpdate[] }>('/api/ngo/admin/updates').catch(() => ({ updates: [] })),
         apiRequest<{ staff: AdminStaffMember[]; reports: AdminStaffReport[] }>('/api/ngo/admin/staff').catch(() => ({ staff: [], reports: [] })),
         apiRequest<{ memberships: NgoMemberRecord[] }>('/api/ngo/admin/memberships').catch(() => ({ memberships: [] })),
+        apiRequest<{ meetings: AdminLiveMeeting[] }>('/api/ngo/admin/live-meets').catch(() => ({ meetings: [] })),
       ]);
       setOverview(ovRes.overview);
       setApplications(appRes.applications ?? []);
@@ -311,12 +369,95 @@ export const NgoAdminPortal: React.FC = () => {
       setStories(storyRes.stories ?? []);
       setUpdates(updRes.updates ?? []);
       setMemberships(memRes.memberships ?? []);
+      setLiveMeets(liveRes.meetings ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load NGO admin portal.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleCreateLiveMeet = async (startNow: boolean) => {
+    if (!liveMeetForm.title.trim()) {
+      setError('Meeting title is required.');
+      return;
+    }
+    if (liveMeetForm.allowedRoles.length === 0) {
+      setError('Select at least one allowed participant role.');
+      return;
+    }
+    setLiveMeetSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ meeting: AdminLiveMeeting; message?: string }>('/api/ngo/admin/live-meets', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: liveMeetForm.title.trim(),
+          description: liveMeetForm.description.trim(),
+          hostName: liveMeetForm.hostName.trim(),
+          scheduledAt: liveMeetForm.scheduledAt ? new Date(liveMeetForm.scheduledAt).toISOString() : null,
+          passcode: liveMeetForm.passcode.trim(),
+          requireVerifiedId: liveMeetForm.requireVerifiedId,
+          allowedRoles: liveMeetForm.allowedRoles,
+          startNow,
+        }),
+      });
+      setNotice(res.message || `Live Meet created (${res.meeting.roomCode}).`);
+      setLiveMeetForm((prev) => ({
+        ...prev,
+        title: '',
+        description: '',
+        scheduledAt: '',
+        passcode: '',
+      }));
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not create Live Meet.');
+    } finally {
+      setLiveMeetSaving(false);
+    }
+  };
+
+  const handleUpdateLiveMeetStatus = async (id: string, status: 'live' | 'ended' | 'cancelled') => {
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/ngo/admin/live-meets/${encodeURIComponent(id)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setNotice(
+        status === 'live'
+          ? 'Meeting is now LIVE! Participants can now join from your NGO website.'
+          : status === 'ended'
+            ? 'Live Meet ended. New participants can no longer join.'
+            : 'Meeting cancelled.',
+      );
+      await loadAll();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update meeting status.');
+    }
+  };
+
+  const handleToggleAttendees = async (meetingId: string) => {
+    if (expandedAttendeesId === meetingId) {
+      setExpandedAttendeesId(null);
+      return;
+    }
+    setExpandedAttendeesId(meetingId);
+    setAttendeesLoading(true);
+    try {
+      const res = await apiRequest<{ attendees: AdminLiveMeetingAttendee[] }>(
+        `/api/ngo/admin/live-meets/${encodeURIComponent(meetingId)}/attendees`,
+      );
+      setAttendeesByMeeting((prev) => ({ ...prev, [meetingId]: res.attendees ?? [] }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not load attendees.');
+    } finally {
+      setAttendeesLoading(false);
+    }
+  };
 
   useEffect(() => {
     void loadAll();
@@ -627,6 +768,7 @@ export const NgoAdminPortal: React.FC = () => {
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {([
           { id: 'overview', label: 'Overview', icon: ShieldCheck },
+          { id: 'live-meet', label: `Live Meet (${liveMeets.filter((m) => m.status === 'live').length} Live / ${liveMeets.length})`, icon: Video },
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
@@ -1518,6 +1660,276 @@ export const NgoAdminPortal: React.FC = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* LIVE MEET CONTROL CENTER */}
+      {activeTab === 'live-meet' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-xs space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
+                  <Video className="h-5 w-5 text-[#087A35]" /> Create or Start NGO Live Meet
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  No Member, Volunteer, Staff, Trainee, or Candidate can attend Live Meet on your NGO website until you create a session here and set it to <strong>LIVE</strong>.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 border border-red-200 px-3 py-1 text-[11px] font-extrabold text-red-700">
+                <Radio className="h-3.5 w-3.5" /> {liveMeets.filter((m) => m.status === 'live').length} Active Live Now
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <input
+                required
+                value={liveMeetForm.title}
+                onChange={(e) => setLiveMeetForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="Meeting Title * (e.g. Monthly Member Review)"
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs sm:col-span-2"
+              />
+              <input
+                value={liveMeetForm.hostName}
+                onChange={(e) => setLiveMeetForm((f) => ({ ...f, hostName: e.target.value }))}
+                placeholder="Host Name (optional)"
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="datetime-local"
+                value={liveMeetForm.scheduledAt}
+                onChange={(e) => setLiveMeetForm((f) => ({ ...f, scheduledAt: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                value={liveMeetForm.passcode}
+                onChange={(e) => setLiveMeetForm((f) => ({ ...f, passcode: e.target.value }))}
+                placeholder="Optional Room Passcode (e.g. 2026)"
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={liveMeetForm.requireVerifiedId}
+                  onChange={(e) => setLiveMeetForm((f) => ({ ...f, requireVerifiedId: e.target.checked }))}
+                  className="rounded border-slate-300 accent-[#087A35]"
+                />
+                Require Verified NGO ID
+              </label>
+            </div>
+
+            <textarea
+              rows={2}
+              value={liveMeetForm.description}
+              onChange={(e) => setLiveMeetForm((f) => ({ ...f, description: e.target.value }))}
+              placeholder="Meeting agenda or instructions for participants (optional)…"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+
+            <div>
+              <p className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500 mb-2">Allowed Participant Roles</p>
+              <div className="flex flex-wrap gap-2">
+                {ALL_LIVE_MEET_ROLES.map((r) => {
+                  const checked = liveMeetForm.allowedRoles.includes(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() =>
+                        setLiveMeetForm((f) => ({
+                          ...f,
+                          allowedRoles: checked
+                            ? f.allowedRoles.filter((x) => x !== r.id)
+                            : [...f.allowedRoles, r.id],
+                        }))
+                      }
+                      className={`rounded-full px-3 py-1 text-xs font-bold border transition ${
+                        checked
+                          ? 'bg-emerald-50 border-[#087A35] text-[#087A35]'
+                          : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
+                      }`}
+                    >
+                      {checked ? '✓ ' : ''}{r.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={liveMeetSaving}
+                onClick={() => void handleCreateLiveMeet(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 px-4 py-2 text-xs font-extrabold text-white shadow-xs"
+              >
+                <Play className="h-3.5 w-3.5 fill-white" /> {liveMeetSaving ? 'Creating…' : 'Create & Start LIVE Now'}
+              </button>
+              <button
+                type="button"
+                disabled={liveMeetSaving}
+                onClick={() => void handleCreateLiveMeet(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#087A35] hover:bg-[#06622A] disabled:opacity-60 px-4 py-2 text-xs font-extrabold text-white shadow-xs"
+              >
+                <Plus className="h-3.5 w-3.5" /> Schedule for Later
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-base font-extrabold text-[#102B55]">Your NGO Live Meet Sessions ({liveMeets.length})</h3>
+            {liveMeets.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
+                No Live Meets created yet. Participants on your NGO website will see &ldquo;No Live Meet Active&rdquo; until you create and start a session above.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {liveMeets.map((m) => {
+                  const isLive = m.status === 'live';
+                  const isScheduled = m.status === 'scheduled';
+                  const attendees = attendeesByMeeting[m.id] ?? [];
+                  return (
+                    <article
+                      key={m.id}
+                      className={`rounded-xl border p-4 space-y-3 ${
+                        isLive ? 'border-red-300 bg-red-50/30' : 'border-slate-200 bg-slate-50/40'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                                isLive
+                                  ? 'bg-red-600 text-white'
+                                  : isScheduled
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : m.status === 'ended'
+                                      ? 'bg-slate-200 text-slate-700'
+                                      : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {isLive ? '● LIVE NOW' : m.status}
+                            </span>
+                            <span className="font-mono text-xs font-extrabold text-[#087A35] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                              {m.roomCode}
+                            </span>
+                            {m.passcode && (
+                              <span className="font-mono text-[11px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                                Passcode: {m.passcode}
+                              </span>
+                            )}
+                            {m.requireVerifiedId && (
+                              <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded">
+                                Verified ID Only
+                              </span>
+                            )}
+                          </div>
+                          <h4 className="text-sm font-black text-[#102B55]">{m.title}</h4>
+                          {m.description && <p className="text-xs text-slate-600">{m.description}</p>}
+                          <p className="text-[11px] text-slate-500">
+                            Host: <strong>{m.hostName || 'Organization'}</strong>
+                            {m.scheduledAt ? ` · Scheduled: ${new Date(m.scheduledAt).toLocaleString('en-IN')}` : ''}
+                            {' · '}Allowed: {m.allowedRoles.join(', ')}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isScheduled && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateLiveMeetStatus(m.id, 'live')}
+                              className="inline-flex items-center gap-1 rounded-lg bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs font-extrabold text-white"
+                            >
+                              <Play className="h-3.5 w-3.5 fill-white" /> Go Live
+                            </button>
+                          )}
+                          {isLive && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateLiveMeetStatus(m.id, 'ended')}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-black px-3 py-1.5 text-xs font-extrabold text-white"
+                            >
+                              <Square className="h-3 w-3 fill-white" /> End Meet
+                            </button>
+                          )}
+                          {(isScheduled || isLive) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const shareUrl = `${window.location.origin}/?page=live-meet&room=${encodeURIComponent(m.roomCode)}`;
+                                navigator.clipboard?.writeText(shareUrl).catch(() => undefined);
+                                setNotice(`Room Code ${m.roomCode} copied! Share with participants.`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                            >
+                              <Copy className="h-3.5 w-3.5" /> Copy Code
+                            </button>
+                          )}
+                          {isScheduled && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateLiveMeetStatus(m.id, 'cancelled')}
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700"
+                            >
+                              <XCircle className="h-3.5 w-3.5" /> Cancel
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleAttendees(m.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-extrabold text-[#087A35]"
+                          >
+                            <Users className="h-3.5 w-3.5" /> Attendees ({m.attendeeCount})
+                          </button>
+                        </div>
+                      </div>
+
+                      {expandedAttendeesId === m.id && (
+                        <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                          <p className="text-xs font-extrabold text-[#102B55]">Joined Attendees ({attendees.length})</p>
+                          {attendeesLoading ? (
+                            <p className="text-xs text-slate-500">Loading attendees…</p>
+                          ) : attendees.length === 0 ? (
+                            <p className="text-xs text-slate-500">No participants have joined this session yet.</p>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 text-slate-500">
+                                  <tr>
+                                    <th className="py-1.5 pr-3">Participant</th>
+                                    <th className="py-1.5 pr-3">ID</th>
+                                    <th className="py-1.5 pr-3">Role</th>
+                                    <th className="py-1.5 pr-3">Verification</th>
+                                    <th className="py-1.5">Joined At</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {attendees.map((a) => (
+                                    <tr key={a.id}>
+                                      <td className="py-1.5 pr-3 font-bold text-slate-900">{a.participantName}</td>
+                                      <td className="py-1.5 pr-3 font-mono text-slate-600">{a.participantId}</td>
+                                      <td className="py-1.5 pr-3 capitalize text-slate-700">{a.role}</td>
+                                      <td className="py-1.5 pr-3">
+                                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${a.isVerified ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'}`}>
+                                          {a.isVerified ? 'Verified' : 'Guest ID'}
+                                        </span>
+                                      </td>
+                                      <td className="py-1.5 text-slate-500">{a.joinedAt ? new Date(a.joinedAt).toLocaleTimeString('en-IN') : '—'}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>
