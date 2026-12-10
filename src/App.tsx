@@ -10,6 +10,7 @@ import { PublicHome } from './components/PublicHome';
 import { MetricsBanner } from './components/MetricsBanner';
 import { ThreeColumnDataGrid } from './components/ThreeColumnDataGrid';
 import { CertificateCheckPage } from './components/CertificateCheckPage';
+import { VisitorEnquiryPage } from './components/VisitorEnquiryPage';
 import React, { useState, useEffect } from 'react';
 import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
@@ -655,6 +656,10 @@ export default function App() {
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {
     return <CertificateCheckPage initialCode={new URLSearchParams(window.location.search).get('code') ?? ''} onHome={() => navigate('/')} />;
+  }
+
+  if (/^\/visitor-enquiry\/?$/.test(pathname)) {
+    return <VisitorEnquiryPage onHome={() => navigate('/')} />;
   }
 
   if (pathname === '/sign-out/institute' || pathname === '/sign-out/student') {

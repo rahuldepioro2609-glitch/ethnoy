@@ -13,8 +13,10 @@ import {
   CalendarDays,
   CalendarCheck,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Globe,
+  Megaphone,
   ClipboardList,
   CreditCard,
   Download,
@@ -86,6 +88,7 @@ import { SubscriptionPaymentsQueue } from './admin/SubscriptionPaymentsQueue';
 import { RegistrationReviewPanel } from './admin/RegistrationReviewPanel';
 import { SuperAdminInstituteHubPanel } from './admin/SuperAdminInstituteHubPanel';
 import { SuperAdminEltnoyWalletPanel } from './admin/SuperAdminEltnoyWalletPanel';
+import { MarketingEnquiryRegisterPanel } from './admin/MarketingEnquiryRegisterPanel';
 import type { SubscriptionStatus } from '../utils/subscription';
 import { NotificationBell } from './NotificationBell';
 import { SettingsSupportSection } from './workspace/settings/SettingsSupportSection';
@@ -675,7 +678,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'institute-hub' | 'eltnoy-wallet' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'eltnoy-wallet' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -1382,6 +1385,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     ? [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'institute-hub', label: 'Institutes 360° Hub', icon: Building2 },
+      { id: 'marketing-enquiries', label: 'Enquiry Register', icon: ClipboardList },
       { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
       { id: 'institutes', label: 'Institute approvals', icon: Building2 },
       { id: 'institute-wallet', label: 'Institute wallet', icon: Wallet },
@@ -1423,7 +1427,43 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     setError(null);
     setNotice(null);
   };
+  const [marketingMenuOpen, setMarketingMenuOpen] = useState(true);
   const renderAdminNavItems = () => visibleNavTabs.map((item) => {
+    if (item.id === 'marketing-enquiries') {
+      const active = tab === 'marketing-enquiries';
+      return (
+        <div key="marketing-management-group" className="space-y-1">
+          <button
+            type="button"
+            onClick={() => setMarketingMenuOpen((open) => !open)}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${
+              active ? 'bg-white/15 font-bold text-white' : 'font-semibold text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            <Megaphone className="h-4 w-4 shrink-0 text-amber-300" />
+            <span className="min-w-0 flex-1">{t('Marketing Management')}</span>
+            <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${marketingMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {marketingMenuOpen && (
+            <div className="ml-4 space-y-1 border-l border-white/15 pl-2.5">
+              <button
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => openAdminTab('marketing-enquiries')}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs transition ${
+                  active
+                    ? 'bg-brand-600 font-bold text-white shadow-sm'
+                    : 'font-semibold text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1">{t('Enquiry Register')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      );
+    }
     const Icon = item.icon;
     const active = tab === item.id;
     return (
@@ -2385,6 +2425,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && user.isSuperAdmin && tab === 'subscription-payments' && <SubscriptionPaymentsQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'website-management' && <WebsiteQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'institute-hub' && <SuperAdminInstituteHubPanel user={user} onDataChanged={() => void refresh()} />}
+        {user.role === 'official' && user.isSuperAdmin && tab === 'marketing-enquiries' && <MarketingEnquiryRegisterPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'eltnoy-wallet' && <SuperAdminEltnoyWalletPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'profile-requests' && <ProfileRequestQueue />}
             {user.role === 'official' && tab === 'notices' && (

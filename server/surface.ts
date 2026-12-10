@@ -917,6 +917,11 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/institutes/:id/ngo-subscription'),
   superAdmin('PATCH', '/api/admin/ngo-staff/:staffId/status'),
   superAdmin('PATCH', '/api/admin/ngo-staff-reports/:reportId/review'),
+  // Marketing Management: Visitor / Free Demo Enquiry Register (server/marketingEnquiries.ts).
+  entry('POST', '/api/public/marketing/enquiries', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  superAdmin('GET', '/api/admin/marketing/enquiries'),
+  superAdmin('POST', '/api/admin/marketing/enquiries'),
+  superAdmin('PATCH', '/api/admin/marketing/enquiries/:id'),
   superAdmin('GET', '/api/admin/eltnoy-wallet'),
   superAdmin('POST', '/api/admin/institutes/:id/credits'),
   superAdmin('PATCH', '/api/admin/institute-withdrawals/:id'),
@@ -1092,7 +1097,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry']),
   exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute']),

@@ -434,3 +434,39 @@ ON CONFLICT (id) DO UPDATE SET
   validity_months = EXCLUDED.validity_months,
   audience = EXCLUDED.audience,
   updated_at = NOW();
+
+-- 22. Marketing Management: Public Visitor / Free Demo Enquiry Register
+CREATE TABLE IF NOT EXISTS marketing_enquiries (
+  id uuid PRIMARY KEY,
+  enquiry_code text NOT NULL UNIQUE,
+  visitor_name text NOT NULL,
+  phone text NOT NULL,
+  email text NOT NULL DEFAULT '',
+  organization_type text NOT NULL,
+  plan_interest text NOT NULL,
+  start_timeline text[] NOT NULL DEFAULT ARRAY[]::text[],
+  address text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  state text NOT NULL DEFAULT '',
+  pin_code text NOT NULL DEFAULT '',
+  latitude double precision,
+  longitude double precision,
+  demo_date date,
+  demo_time text NOT NULL DEFAULT '',
+  is_free_demo boolean NOT NULL DEFAULT TRUE,
+  source text NOT NULL DEFAULT 'whatsapp_link',
+  visitor_notes text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'new'
+    CHECK (status IN ('new', 'contacted', 'demo_scheduled', 'follow_up', 'converted', 'lost')),
+  follow_up_date date,
+  next_follow_up_date date,
+  reminder_note text NOT NULL DEFAULT '',
+  report_notes text NOT NULL DEFAULT '',
+  updated_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS marketing_enquiries_created_idx
+  ON marketing_enquiries(created_at DESC);
+CREATE INDEX IF NOT EXISTS marketing_enquiries_followup_idx
+  ON marketing_enquiries(next_follow_up_date, status);

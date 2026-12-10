@@ -67,6 +67,8 @@ export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (/^\/sign-out\/student\/?$/.test(pathname)) return 'exam';
   // Settings & Support: public certificate check (owner decision 2026-11-29).
   if (/^\/verify-certificate\/?$/.test(pathname)) return 'marketing';
+  // Marketing Management: public shareable visitor / free demo enquiry form.
+  if (/^\/visitor-enquiry\/?$/.test(pathname)) return 'marketing';
   // My Website: institute public websites (one shared template) live on the public site at /i/<username>.
   if (/^\/i\/[^/]+\/?$/.test(pathname)) return 'marketing';
   // NGO Volunteer & Staff Portals: separate login & dashboard on the exam surface.
