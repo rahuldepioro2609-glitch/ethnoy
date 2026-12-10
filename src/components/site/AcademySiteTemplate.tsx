@@ -5,11 +5,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight, Award, BarChart3, BookMarked, BookOpen, Brain, Briefcase,
-  Building2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
+  Building2, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   CreditCard, Download, Eraser, ExternalLink, FileText, Globe, GraduationCap,
   Hand, Headphones, Home, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
-  Menu, MessageSquare, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
-  Printer, QrCode, Radio, ShieldAlert, ShoppingBag,
+  Menu, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
+  Printer, QrCode, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
   Smartphone, Sparkles, Target, Trophy, UserCheck, Users, Video, VideoOff,
   Wallet, X,
 } from 'lucide-react';
@@ -120,6 +120,10 @@ const DEFAULT_RESULTS = [
   { roll: 'SS4279', name: 'Ananya Verma', batch: 'Sainik 2026', badge: 'Selected in Sainik', initials: 'AV', tone: 'bg-blue-700' },
   { roll: 'RMS3011', name: 'Rudra Pratap', batch: 'RMS 2026', badge: 'Selected in RMS', initials: 'RP', tone: 'bg-emerald-700' },
   { roll: 'RIMC1042', name: 'Devansh Singh', batch: 'RIMC 2026', badge: 'RIMC Qualified', initials: 'DS', tone: 'bg-purple-700' },
+  { roll: 'SS5190', name: 'Kavya Chauhan', batch: 'Sainik 2026', badge: 'Selected in Sainik', initials: 'KC', tone: 'bg-rose-700' },
+  { roll: 'RIMC1189', name: 'Yashvardhan Rao', batch: 'RIMC 2026', badge: 'RIMC Qualified', initials: 'YR', tone: 'bg-teal-700' },
+  { roll: 'RMS3418', name: 'Pranav Tomar', batch: 'RMS 2026', badge: 'Selected in RMS', initials: 'PT', tone: 'bg-indigo-700' },
+  { roll: 'SS6024', name: 'Aditi Rathore', batch: 'Sainik 2026', badge: 'Selected in Sainik', initials: 'AR', tone: 'bg-sky-700' },
 ];
 
 const DEFAULT_FACULTY = [
@@ -934,10 +938,173 @@ export const AcademySiteTemplate: React.FC<{
           })}
         </section>
 
-        {/* 6. OUR COURSES + WHY CHOOSE + DIRECTOR'S MESSAGE (3-Column Signature Section) */}
+        {/* 3-CARD HIGHLIGHT STRIP: RIMC DEHRADUN + RMS + SAINIK SCHOOL */}
+        <section aria-label="Core Defence Entrance Coaching Programs" className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <a
+            href="https://rimc.gov.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-center gap-4 rounded-2xl bg-gradient-to-r from-[#064E3B] via-[#047857] to-[#059669] px-5 py-4 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg"
+          >
+            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-[#F5C542] bg-emerald-950/55 shadow-inner">
+              <Award className="h-6 w-6 text-[#FFE159]" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-serif text-xl font-black leading-tight text-white group-hover:text-amber-200">RIMC Dehradun</h2>
+              <p className="mt-0.5 text-xs font-semibold text-emerald-100">Rashtriya Indian Military College (Class 8th Entry)</p>
+            </div>
+          </a>
+
+          <a
+            href="https://www.rashtriyamilitaryschools.edu.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-center gap-4 rounded-2xl bg-gradient-to-r from-[#7F0D14] via-[#A3161E] to-[#B91C1C] px-5 py-4 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg"
+          >
+            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-[#F5C542] bg-amber-950/45 shadow-inner">
+              <ShieldCheck className="h-6 w-6 text-[#FFE159]" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-serif text-xl font-black leading-tight text-white group-hover:text-amber-200">RMS</h2>
+              <p className="mt-0.5 text-xs font-semibold text-rose-100">Rashtriya Military School (CET Class 6th &amp; 9th)</p>
+            </div>
+          </a>
+
+          <a
+            href="https://exams.nta.ac.in/AISSEE/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-center gap-4 rounded-2xl bg-gradient-to-r from-[#0A2463] via-[#133B99] to-[#1D4ED8] px-5 py-4 text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg"
+          >
+            <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full border-2 border-[#F5C542] bg-slate-900/50 shadow-inner">
+              <School className="h-6 w-6 text-[#FFE159]" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-serif text-xl font-black leading-tight text-white group-hover:text-amber-200">Sainik School</h2>
+              <p className="mt-0.5 text-xs font-semibold text-sky-100">AISSEE Entrance Exam Preparation</p>
+            </div>
+          </a>
+        </section>
+
+        {/* HORIZONTAL AUTO-SCROLLING RESULTS MARQUEE */}
+        <section id="academy-results" className="scroll-mt-24 overflow-hidden rounded-2xl border-2 border-[#F5C542]/70 bg-gradient-to-r from-[#081A40] via-[#123273] to-[#081A40] p-5 text-white shadow-lg">
+          <style>{`
+            @keyframes academy-results-marquee {
+              0% { transform: translateX(0); }
+              100% { transform: translateX(-50%); }
+            }
+            .academy-marquee-track {
+              display: flex;
+              width: max-content;
+              animation: academy-results-marquee 30s linear infinite;
+            }
+            .academy-marquee:hover .academy-marquee-track {
+              animation-play-state: paused;
+            }
+          `}</style>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Trophy className="h-6 w-6 text-amber-300" />
+              <div>
+                <h2 className="font-serif text-xl font-black text-amber-300 sm:text-2xl">Our Proud Selections &amp; Results</h2>
+                <p className="text-xs text-sky-100">Consistent selections in RIMC Dehradun, Rashtriya Military Schools &amp; Sainik Schools</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openFormModal('scholarship')}
+              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-[#081A40] shadow-xs transition hover:bg-amber-300"
+            >
+              Apply for Scholarship Test (₹{scholarshipFeeRupees})
+            </button>
+          </div>
+
+          <div className="academy-marquee relative mt-4 overflow-hidden py-1">
+            <div className="academy-marquee-track gap-4 pr-4">
+              {[...DEFAULT_RESULTS, ...DEFAULT_RESULTS].map((r, idx) => (
+                <div
+                  key={`${r.roll}-${idx}`}
+                  className="flex w-[270px] shrink-0 items-center gap-3.5 rounded-xl border-2 border-amber-300/60 bg-white p-3.5 text-slate-900 shadow-md"
+                >
+                  <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-full ${r.tone} font-serif text-base font-black text-white ring-4 ring-amber-300`}>
+                    {r.initials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-black text-[#0B1F4D]">{r.name}</p>
+                    <p className="text-[11px] font-bold text-slate-600">Roll No.: {r.roll}</p>
+                    <p className="text-[11px] font-semibold text-slate-500">Batch: {r.batch}</p>
+                    <span className="mt-1 inline-block rounded-full bg-rose-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                      {r.badge}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* DIRECTOR'S MESSAGE + LATEST NEWS SIGNATURE HORIZONTAL BANNER */}
+        <section aria-label="Director Message and Latest News" className="rounded-2xl bg-[#071D49] p-3 shadow-lg">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+            {/* Left (~68%): Director Portrait + Name Ribbon + Gold-Bordered Message Box */}
+            <div className="flex flex-col gap-4 rounded-2xl border-2 border-[#F5C542] bg-white p-4 shadow-md md:flex-row md:items-center lg:col-span-8">
+              <div className="flex shrink-0 items-center gap-0">
+                <div className="relative z-10 flex h-28 w-24 shrink-0 flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-[#F5C542] bg-gradient-to-b from-[#E2E8F0] via-[#F8FAFC] to-[#CBD5E1] shadow-md">
+                  <div className="absolute right-0 top-0 h-full w-2.5 bg-gradient-to-b from-[#FF9933] via-white to-[#138808] opacity-85" />
+                  <div className="grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br from-[#0B1F4D] to-[#1D4ED8] font-serif text-xl font-black text-amber-300 ring-2 ring-amber-400 shadow-sm">
+                    {initialsOf(directorName)}
+                  </div>
+                  <span className="mt-1 rounded bg-[#0B1F4D] px-1.5 py-0.5 text-[8px] font-extrabold uppercase tracking-wider text-amber-300">
+                    {directorTitle}
+                  </span>
+                </div>
+                <div className="-ml-3 rounded-r-2xl bg-gradient-to-r from-[#071A47] to-[#12337A] py-3 pl-5 pr-5 text-white shadow-md [clip-path:polygon(0_0,100%_0,92%_100%,0_100%)]">
+                  <p className="font-serif text-base font-black leading-tight text-[#FFE159]">{directorName}</p>
+                  <div className="my-1 h-px w-24 bg-[#F5C542]/70" />
+                  <p className="text-xs font-extrabold leading-tight text-white">{directorTitle}</p>
+                  <p className="mt-0.5 text-xs font-bold leading-tight text-sky-100">{academyName}</p>
+                </div>
+              </div>
+
+              <div className="relative flex-1 rounded-2xl border-2 border-[#F5C542] bg-gradient-to-b from-[#FFFDF7] to-white px-5 pb-4 pt-6 shadow-xs">
+                <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 -skew-x-12 rounded-md border-b-2 border-[#F5C542] bg-gradient-to-r from-[#071A47] via-[#0F2C6B] to-[#071A47] px-5 py-1 shadow-md">
+                  <span className="block skew-x-12 whitespace-nowrap font-serif text-xs font-black tracking-wide text-white">
+                    Director&apos;s Message
+                  </span>
+                </div>
+                <span aria-hidden="true" className="absolute left-2.5 top-2 font-serif text-3xl font-black leading-none text-[#F5B700]">&ldquo;</span>
+                <p className="pl-3 text-xs font-black text-[#0B1F4D]">Dear Students,</p>
+                <p className="mt-1 pl-3 pr-3 text-xs font-semibold leading-5 text-slate-700">
+                  RIMC, RMS and Sainik School are not just entrance exams, they are gateways to discipline, leadership and a glorious future. At <strong className="text-[#0B1F4D]">{academyName}</strong>, we are committed to provide quality guidance, expert mentorship and a complete online learning ecosystem to help you achieve your dream.
+                </p>
+                <span aria-hidden="true" className="absolute bottom-1 right-3 font-serif text-3xl font-black leading-none text-[#F5B700]">&rdquo;</span>
+              </div>
+            </div>
+
+            {/* Right (~32%): Latest News Card with Purple-Magenta Header Pill */}
+            <div className="overflow-hidden rounded-2xl border-2 border-[#F5C542] bg-white shadow-md lg:col-span-4">
+              <div className="flex items-center">
+                <div className="inline-flex items-center gap-2 rounded-br-2xl bg-gradient-to-r from-[#86198F] via-[#7E22CE] to-[#6B21A8] px-5 py-2 text-xs font-black tracking-wide text-white shadow-sm">
+                  <Megaphone className="h-4 w-4 text-amber-300" />
+                  <span>Latest News</span>
+                </div>
+              </div>
+              <ul className="space-y-2.5 px-4 pb-4 pt-3">
+                {tickerNotices.slice(0, 4).map((note, idx) => (
+                  <li key={`${note}-${idx}`} className="flex items-start gap-2.5 text-xs font-bold leading-snug text-[#0B1F4D]">
+                    <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-[#1E3A8A]" />
+                    <span>{note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        {/* OUR COURSES + WHY CHOOSE (Balanced 2-Column Signature Section) */}
         <section id="academy-courses" className="scroll-mt-24 grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left: Our Courses */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h2 className="flex items-center gap-2 font-serif text-xl font-black text-[#0B1F4D]">
                 <GraduationCap className="h-5 w-5 text-amber-600" /> Our Courses
@@ -945,7 +1112,7 @@ export const AcademySiteTemplate: React.FC<{
               <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-800">Kids Academy</span>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3 lg:grid-cols-1">
+            <div className="mt-4 grid grid-cols-1 gap-3.5">
               {[
                 {
                   title: 'RMS Entrance Exam',
@@ -991,8 +1158,8 @@ export const AcademySiteTemplate: React.FC<{
             </div>
           </div>
 
-          {/* Center: Why Choose The Cadet Campus */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+          {/* Right: Why Choose The Cadet Campus */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
             <h2 className="border-b border-slate-100 pb-3 font-serif text-lg font-black text-[#0B1F4D]">
               Why Choose {academyName}?
             </h2>
@@ -1005,30 +1172,9 @@ export const AcademySiteTemplate: React.FC<{
               ))}
             </ul>
           </div>
-
-          {/* Right: Director's Message */}
-          <div className="flex flex-col justify-between rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-[#FFFDF4] to-[#FEF7E0] p-5 shadow-xs lg:col-span-3">
-            <div>
-              <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F4D] px-3 py-1 text-xs font-extrabold text-amber-300">
-                <MessageSquare className="h-3.5 w-3.5" /> Director&apos;s Message
-              </div>
-              <p className="mt-3 text-xs leading-6 text-slate-700">
-                &ldquo;Dear Students &amp; Parents, RMS, Sainik School, and RIMC Dehradun are not just schools — they are gateways to discipline, leadership, and a glorious future in the nation&apos;s service. At <strong>{academyName}</strong>, our mission is to provide quality guidance, expert mentorship, and a complete online learning ecosystem to help every child achieve their dream.&rdquo;
-              </p>
-            </div>
-            <div className="mt-4 flex items-center gap-3 border-t border-amber-200 pt-3">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#0B1F4D] to-blue-800 font-serif text-sm font-black text-amber-300 ring-2 ring-amber-400">
-                {initialsOf(directorName)}
-              </div>
-              <div>
-                <p className="font-serif text-sm font-black text-[#0B1F4D]">{directorName}</p>
-                <p className="text-[11px] font-bold text-slate-600">{directorTitle} · {academyName}</p>
-              </div>
-            </div>
-          </div>
         </section>
 
-        {/* 7. 7 ACADEMIC PILLARS STRIP */}
+        {/* 7 ACADEMIC PILLARS STRIP */}
         <section className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:grid-cols-4 lg:grid-cols-7">
           {[
             { icon: BookOpen, label: 'Detailed Syllabus', color: 'text-orange-600 bg-orange-50' },
@@ -1049,45 +1195,6 @@ export const AcademySiteTemplate: React.FC<{
               </div>
             );
           })}
-        </section>
-
-
-        {/* 9. OUR RESULTS SHOWCASE */}
-        <section id="academy-results" className="scroll-mt-24 rounded-2xl bg-gradient-to-r from-[#081A40] via-[#123273] to-[#081A40] p-6 text-white shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Trophy className="h-6 w-6 text-amber-300" />
-              <div>
-                <h2 className="font-serif text-2xl font-black text-amber-300">Our Proud Selections &amp; Results</h2>
-                <p className="text-xs text-sky-100">Consistent selections in Rashtriya Military Schools, Sainik Schools &amp; RIMC Dehradun</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => openFormModal('scholarship')}
-              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-[#081A40] hover:bg-amber-300"
-            >
-              Apply for Scholarship Test (₹{scholarshipFeeRupees})
-            </button>
-          </div>
-
-          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {DEFAULT_RESULTS.map((r) => (
-              <div key={r.roll} className="flex items-center gap-3.5 rounded-xl border border-amber-300/35 bg-white p-3.5 text-slate-900 shadow-sm">
-                <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-full ${r.tone} font-serif text-base font-black text-white ring-4 ring-amber-300`}>
-                  {r.initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-black text-[#0B1F4D]">{r.name}</p>
-                  <p className="text-[11px] font-bold text-slate-600">Roll No.: {r.roll}</p>
-                  <p className="text-[11px] font-semibold text-slate-500">Batch: {r.batch}</p>
-                  <span className="mt-1 inline-block rounded-full bg-rose-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                    {r.badge}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
         </section>
 
         {/* 10. ADMISSIONS, REGISTRATION, SCHOLARSHIP & JOB FORMS HUB (ALL OPEN ON THIS WEBSITE + PAYMENT % ACTIVE) */}
