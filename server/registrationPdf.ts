@@ -911,3 +911,93 @@ export async function sendVolunteerRegistrationDetailsEmail(
     return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
   }
 }
+
+export interface MembershipRenewalEmailPayload {
+  to: string;
+  memberName: string;
+  membershipCode: string;
+  categoryLabel: string;
+  expiredAtText: string;
+  organizationName: string;
+  renewUrl: string;
+}
+
+export async function sendMembershipRenewalReminderEmail(
+  payload: MembershipRenewalEmailPayload,
+): Promise<{ status: 'sent' | 'not_configured' | 'failed'; reason?: string }> {
+  const env = process.env;
+  const from = env.RESEND_FROM?.trim() || 'onboarding@resend.dev';
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+  const companyName = DEFAULT_COMPANY_NAME;
+  const safeOrg = payload.organizationName.replace(/[<>&]/g, '');
+  const safeName = payload.memberName.replace(/[<>&]/g, '');
+  const safeCode = payload.membershipCode.replace(/[<>&]/g, '');
+  const safeCategory = payload.categoryLabel.replace(/[<>&]/g, '');
+  const safeExpired = payload.expiredAtText.replace(/[<>&]/g, '');
+  const safeRenewUrl = payload.renewUrl.replace(/["'<>]/g, '');
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.to],
+    subject: `${safeOrg} — Membership Certificate Expired (${safeCode}) • Renew Now`,
+    text: [
+      `Dear ${payload.memberName},`,
+      '',
+      `Your ${payload.categoryLabel} certificate (${payload.membershipCode}) with ${payload.organizationName} expired on ${payload.expiredAtText}.`,
+      '',
+      `Renew your membership now to automatically extend your Certificate & ID Card validity:`,
+      payload.renewUrl,
+      '',
+      `— ${payload.organizationName} (${companyName})`,
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#087A35;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${safeOrg}</div>
+        <div style="font-size:12px;color:#d1fae5;margin-top:2px;">Membership Validity Renewal Notice</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Your <strong>${safeCategory}</strong> certificate validity with <strong>${safeOrg}</strong> has expired on <strong>${safeExpired}</strong>.</p>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 16px;margin:16px 0;">
+          <div style="font-size:11px;text-transform:uppercase;color:#166534;font-weight:700;">Membership No.</div>
+          <div style="font-size:20px;font-family:monospace;font-weight:900;color:#064e3b;margin-top:4px;">${safeCode}</div>
+        </div>
+        <p style="font-size:13px;color:#334155;">Click below to sign in to your Member Dashboard and renew your membership. Your Certificate &amp; ID Card validity date will be extended immediately upon renewal.</p>
+        <p style="margin:20px 0;">
+          <a href="${safeRenewUrl}" style="display:inline-block;background:#087A35;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px;font-size:14px;">Renew Membership Now</a>
+        </p>
+        <p style="font-size:11px;color:#64748b;margin-bottom:0;">If the button does not work, open: ${safeRenewUrl}</p>
+      </div>
+    </div>`,
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) {
+        return { status: 'sent' };
+      }
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}

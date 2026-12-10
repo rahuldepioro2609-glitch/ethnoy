@@ -52,7 +52,7 @@ import {
   type OtrFieldErrors,
 } from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
+import { generateRegistrationConfirmationPdf, sendMembershipRenewalReminderEmail, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
 
 export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
   { fullName: 'Deevan Singh Dhakad', designation: 'National President / मुख्य संरक्षक', displayOrder: 1 },
@@ -4560,6 +4560,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       logoUrl: org?.logoUrl || undefined,
       tagline: org?.tagline || undefined,
       siteSlug: org?.siteSlug || undefined,
+      renewalCount: Number(row.renewal_count ?? 0),
+      lastRenewedAt: row.last_renewed_at ? new Date(String(row.last_renewed_at)).toISOString() : null,
     };
   };
 
@@ -5042,5 +5044,171 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     response.json({ ok: true, message: 'Password updated successfully.' });
   }));
 
+  const memberRenewSchema = z.object({
+    category: z.enum(['basic', 'general', 'active', 'silver', 'gold', 'platinum', 'lifetime']).optional(),
+    paymentMode: z.string().trim().max(40).optional().default(''),
+    utrNumber: z.string().trim().max(60).optional().default(''),
+  });
+
+  const applyMemberRenewal = async (existingRow: Record<string, unknown>, payload: z.infer<typeof memberRenewSchema>) => {
+    const nextCatId = payload.category || String(existingRow.category || 'general');
+    const currentExpires = existingRow.expires_at ? new Date(String(existingRow.expires_at)) : null;
+    const baseDate = currentExpires && !Number.isNaN(currentExpires.getTime()) && currentExpires.getTime() > Date.now()
+      ? currentExpires
+      : new Date();
+    const validity = computeMembershipValidity(nextCatId, baseDate);
+    const existingAppData = (existingRow.application_data && typeof existingRow.application_data === 'object'
+      ? existingRow.application_data
+      : {}) as Record<string, unknown>;
+    const prevRenewals = Array.isArray(existingAppData.renewals) ? existingAppData.renewals : [];
+    const nextAppData = {
+      ...existingAppData,
+      paymentMode: payload.paymentMode || existingAppData.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'UPI / Online'),
+      renewals: [
+        ...prevRenewals,
+        {
+          renewedAt: new Date().toISOString(),
+          category: validity.category.id,
+          feePaise: validity.category.feePaise,
+          utrNumber: payload.utrNumber || null,
+          newExpiresAt: validity.expiresAtIso,
+        },
+      ],
+    };
+    const { rows } = await database.query(
+      `UPDATE ngo_memberships
+       SET category = $2,
+           fee_paise = $3,
+           utr_number = COALESCE(NULLIF($4, ''), utr_number),
+           expires_at = $5,
+           is_lifetime = $6,
+           validity_label = $7,
+           application_data = $8::jsonb,
+           renewal_count = renewal_count + 1,
+           last_renewed_at = now(),
+           renewal_reminder_sent_at = NULL,
+           renewal_reminder_for_expires_at = NULL,
+           updated_at = now()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        String(existingRow.id),
+        validity.category.id,
+        validity.category.feePaise,
+        payload.utrNumber || '',
+        validity.expiresAtIso,
+        validity.isLifetime,
+        validity.validityLabel,
+        JSON.stringify(nextAppData),
+      ],
+    );
+    return rows[0] as Record<string, unknown>;
+  };
+
+  // Member Portal: Renew membership (extends validity date from current expiry or today)
+  router.post('/ngo/member/renew', asyncRoute(async (request, response) => {
+    const session = await resolveMemberFromSession(request);
+    if (!session) {
+      response.status(401).json({ error: 'Session expired. Please sign in again.' });
+      return;
+    }
+    const parsed = memberRenewSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid renewal request.' });
+      return;
+    }
+    const updatedRow = await applyMemberRenewal(session.row, parsed.data);
+    const orgMeta = await resolveInstituteOrgMeta(
+      String(session.row.institute_id),
+      session.row.org_display_name ? String(session.row.org_display_name) : 'Organization',
+    );
+    response.json({
+      member: formatMembershipRow(updatedRow, orgMeta),
+      message: 'Membership renewed! Your certificate and ID card validity has been extended.',
+    });
+  }));
+
+  // NGO Admin: Renew a member's certificate validity
+  router.post('/ngo/admin/memberships/:id/renew', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const membershipId = String(request.params.id || '');
+    if (!UUID_RE.test(membershipId)) {
+      response.status(400).json({ error: 'Invalid membership ID.' });
+      return;
+    }
+    const parsed = memberRenewSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid renewal request.' });
+      return;
+    }
+    const existing = await database.query(
+      'SELECT * FROM ngo_memberships WHERE id = $1 AND institute_id = $2 LIMIT 1',
+      [membershipId, instituteId],
+    );
+    if (!existing.rows[0]) {
+      response.status(404).json({ error: 'Membership not found.' });
+      return;
+    }
+    const updatedRow = await applyMemberRenewal(existing.rows[0] as Record<string, unknown>, parsed.data);
+    const orgMeta = await resolveInstituteOrgMeta(instituteId);
+    response.json({
+      member: formatMembershipRow(updatedRow, orgMeta),
+      message: 'Membership validity extended successfully.',
+    });
+  }));
+
   return router;
+}
+
+// Background sweep: sends a one-time renewal email to expired non-lifetime NGO Members (NEVER to Volunteers)
+export async function runMembershipExpiryRenewalSweep(database: NgoDbPool = pool): Promise<{ checked: number; emailed: number }> {
+  const { rows } = await database.query(
+    `SELECT m.id, m.membership_code, m.category, m.applicant_name, m.email, m.expires_at,
+            u.display_name AS org_name, w.slug AS site_slug, w.custom_domain, w.custom_domain_status
+     FROM ngo_memberships m
+     JOIN users u ON u.id = m.institute_id
+     LEFT JOIN institute_websites w ON w.institute_id = m.institute_id
+     WHERE m.is_lifetime = false
+       AND m.status = 'approved'
+       AND m.expires_at IS NOT NULL
+       AND m.expires_at <= now()
+       AND m.email IS NOT NULL
+       AND m.email <> ''
+       AND (m.renewal_reminder_for_expires_at IS NULL OR m.renewal_reminder_for_expires_at < m.expires_at)
+     ORDER BY m.expires_at ASC
+     LIMIT 25`,
+  );
+  let emailed = 0;
+  const baseOrigin = (process.env.PUBLIC_SITE_ORIGIN?.trim() || 'https://eltnoy.com').replace(/\/+$/, '');
+  for (const r of rows) {
+    const cat = getMembershipCategory(String(r.category || 'general'));
+    const expiredIso = new Date(String(r.expires_at)).toISOString();
+    const expiredAtText = new Date(expiredIso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const customDomain = r.custom_domain && String(r.custom_domain_status || '') === 'active' ? String(r.custom_domain) : '';
+    const slug = r.site_slug ? String(r.site_slug) : 'growindia';
+    const renewUrl = customDomain
+      ? `https://${customDomain}/?page=member-portal&renew=1`
+      : `${baseOrigin}/i/${encodeURIComponent(slug)}?page=member-portal&renew=1`;
+    const result = await sendMembershipRenewalReminderEmail({
+      to: String(r.email),
+      memberName: String(r.applicant_name || 'Member'),
+      membershipCode: String(r.membership_code),
+      categoryLabel: cat.label,
+      expiredAtText,
+      organizationName: String(r.org_name || 'Organization'),
+      renewUrl,
+    });
+    if (result.status === 'sent') {
+      emailed += 1;
+      await database.query(
+        `UPDATE ngo_memberships
+         SET renewal_reminder_sent_at = now(),
+             renewal_reminder_for_expires_at = $2,
+             updated_at = now()
+         WHERE id = $1`,
+        [String(r.id), r.expires_at],
+      ).catch(() => {});
+    }
+  }
+  return { checked: rows.length, emailed };
 }

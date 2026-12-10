@@ -500,7 +500,11 @@ ALTER TABLE ngo_memberships
   ADD COLUMN IF NOT EXISTS photo_data_url text,
   ADD COLUMN IF NOT EXISTS password_hash text,
   ADD COLUMN IF NOT EXISTS last_login_at timestamptz,
-  ADD COLUMN IF NOT EXISTS login_count integer NOT NULL DEFAULT 0;
+  ADD COLUMN IF NOT EXISTS login_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS renewal_reminder_sent_at timestamptz,
+  ADD COLUMN IF NOT EXISTS renewal_reminder_for_expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS renewal_count integer NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS last_renewed_at timestamptz;
 
 CREATE INDEX IF NOT EXISTS ngo_memberships_institute_code_idx
   ON ngo_memberships(institute_id, lower(membership_code));

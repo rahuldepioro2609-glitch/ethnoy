@@ -336,4 +336,6 @@ export interface NgoMemberRecord {
   logoUrl?: string;
   tagline?: string;
   siteSlug?: string;
+  renewalCount?: number;
+  lastRenewedAt?: string | null;
 }

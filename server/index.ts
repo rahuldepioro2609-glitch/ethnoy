@@ -91,7 +91,7 @@ import { createInstituteWebsiteRouter } from './instituteWebsite.js';
 import { activateSubscriptionWithCoupon, createInstituteSubscriptionRouter, recordRegistrationSubscriptionPayment } from './instituteSubscription.js';
 import { createRegistrationReviewRouter } from './registrationReview.js';
 import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './formFeeCoupons.js';
-import { createNgoPortalRouter } from './ngoPortal.js';
+import { createNgoPortalRouter, runMembershipExpiryRenewalSweep } from './ngoPortal.js';
 import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js';
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
@@ -4030,6 +4030,10 @@ app.use('/api', createRegistrationReviewRouter());
 app.use('/api', createFormFeeCouponsRouter());
 // NGO Portal Phase 1: public NGO pages/enquiries, student & volunteer portals, and tenant-isolated admin operations.
 app.use('/api', createNgoPortalRouter());
+if (process.env.NODE_ENV !== 'test') {
+  setTimeout(() => { void runMembershipExpiryRenewalSweep().catch(() => {}); }, 15_000);
+  setInterval(() => { void runMembershipExpiryRenewalSweep().catch(() => {}); }, 30 * 60 * 1000);
+}
 // Super Admin Institute 360 Hub: unified view of every institute's profile, exams, forms, papers, wallet, NGO donations & notices.
 app.use('/api', createSuperAdminInstituteHubRouter());
 // Marketing Management: Public Visitor / Free Demo Enquiry Register.

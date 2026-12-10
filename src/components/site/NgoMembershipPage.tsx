@@ -9,6 +9,7 @@ import {
   LogIn,
   LogOut,
   QrCode,
+  RefreshCw,
   Save,
   Search,
   ShieldCheck,
@@ -34,7 +35,7 @@ interface NgoMembershipPageProps {
   org: NgoOrgPrintMeta;
 }
 
-type DashboardTab = 'documents' | 'profile' | 'photo' | 'password';
+type DashboardTab = 'documents' | 'profile' | 'photo' | 'password' | 'renew';
 
 export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   mode,
@@ -77,7 +78,17 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   // Member Login & Dashboard state
   const [portalLoading, setPortalLoading] = useState(false);
   const [loggedInMember, setLoggedInMember] = useState<NgoMemberRecord | null>(null);
-  const [dashboardTab, setDashboardTab] = useState<DashboardTab>('documents');
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('renew') === '1') {
+      return 'renew';
+    }
+    return 'documents';
+  });
+  const [renewCategory, setRenewCategory] = useState<NgoMembershipCategoryId>('general');
+  const [renewUtr, setRenewUtr] = useState('');
+  const [renewing, setRenewing] = useState(false);
+  const [renewMsg, setRenewMsg] = useState('');
+  const [renewErr, setRenewErr] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginSubmitting, setLoginSubmitting] = useState(false);
@@ -138,6 +149,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
       pinCode: member.pinCode || '',
     });
     setPendingPhoto(member.photoDataUrl || '');
+    setRenewCategory(member.category);
   };
 
   useEffect(() => {
@@ -411,6 +423,41 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
       setPasswordErr(err instanceof Error ? err.message : 'Password change failed.');
     } finally {
       setPasswordSaving(false);
+    }
+  };
+
+  const handleRenewMembership = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!loggedInMember) return;
+    const chosenCat = getMembershipCategory(renewCategory);
+    if (chosenCat.feeInr > 0 && renewUtr.trim().length < 4) {
+      setRenewErr('Please enter your UPI / Transaction Reference (UTR) number to renew.');
+      return;
+    }
+    setRenewing(true);
+    setRenewErr('');
+    setRenewMsg('');
+    try {
+      const res = await fetch('/api/ngo/member/renew', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          category: renewCategory,
+          paymentMode: chosenCat.feeInr === 0 ? 'Free' : 'UPI / Online',
+          utrNumber: renewUtr.trim(),
+        }),
+      });
+      const data = (await res.json()) as { member?: NgoMemberRecord; message?: string; error?: string };
+      if (!res.ok || !data.member) throw new Error(data.error || 'Renewal failed.');
+      setLoggedInMember(data.member);
+      syncProfileForm(data.member);
+      setRenewUtr('');
+      setRenewMsg(data.message || 'Membership renewed! Your Certificate & ID Card validity date has been extended.');
+    } catch (err) {
+      setRenewErr(err instanceof Error ? err.message : 'Renewal failed.');
+    } finally {
+      setRenewing(false);
     }
   };
 
@@ -1129,6 +1176,26 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                 </button>
               </div>
 
+              {loggedInMember.isExpired && (
+                <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-black text-amber-900">
+                      Your Membership Certificate Validity Has Expired
+                    </p>
+                    <p className="text-xs text-amber-800 mt-0.5">
+                      Expired on <strong>{formatMembershipDate(loggedInMember.expiresAt)}</strong>. Renew now to immediately extend your Certificate &amp; ID Card validity date.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDashboardTab('renew')}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087A35] hover:bg-[#06622A] text-white text-xs font-extrabold shadow-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Renew Now
+                  </button>
+                </div>
+              )}
+
               {/* Dashboard Sub-Tabs */}
               <div className="flex flex-wrap gap-2">
                 {([
@@ -1136,6 +1203,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                   { id: 'profile', label: 'Personal Information', icon: User },
                   { id: 'photo', label: 'Update Photo', icon: Camera },
                   { id: 'password', label: 'Change Password', icon: KeyRound },
+                  ...(!loggedInMember.isLifetime ? [{ id: 'renew' as const, label: loggedInMember.isExpired ? 'Renew Membership (Expired)' : 'Renew / Extend Validity', icon: RefreshCw }] : []),
                 ] as const).map((t) => {
                   const Icon = t.icon;
                   const active = dashboardTab === t.id;
@@ -1429,6 +1497,82 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     >
                       {passwordSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
                       {passwordSaving ? 'Updating Password...' : 'Update Password'}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* Dashboard Tab 5: Renew Membership (Members Only) */}
+              {dashboardTab === 'renew' && !loggedInMember.isLifetime && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-2xl">
+                  <h3 className="text-base font-black text-[#0B2545] flex items-center gap-2 mb-1">
+                    <RefreshCw className="w-4 h-4 text-[#087A35]" /> Renew Membership &amp; Extend Certificate Validity
+                  </h3>
+                  <p className="text-xs text-slate-600 mb-4">
+                    Current Valid Upto: <strong>{formatMembershipDate(loggedInMember.expiresAt)}</strong>. Renewing extends your Certificate &amp; ID Card validity automatically.
+                  </p>
+                  <form onSubmit={handleRenewMembership} className="space-y-4">
+                    {renewMsg && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800">
+                        {renewMsg}
+                      </div>
+                    )}
+                    {renewErr && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-bold text-rose-700">
+                        {renewErr}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Renewal Plan</label>
+                      <select
+                        value={renewCategory}
+                        onChange={(e) => setRenewCategory(e.target.value as NgoMembershipCategoryId)}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white font-semibold"
+                      >
+                        {NGO_MEMBERSHIP_CATEGORIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label} — {c.validityLabel} ({c.feeDisplay})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {(() => {
+                      const chosen = getMembershipCategory(renewCategory);
+                      const base = loggedInMember.expiresAt && new Date(loggedInMember.expiresAt).getTime() > Date.now()
+                        ? new Date(loggedInMember.expiresAt)
+                        : new Date();
+                      const preview = computeMembershipValidity(renewCategory, base);
+                      return (
+                        <div className="rounded-xl border p-3.5 text-xs space-y-1" style={{ borderColor: chosen.cardTheme.outerBorder, backgroundColor: chosen.cardTheme.softBg }}>
+                          <p className="font-extrabold" style={{ color: chosen.cardTheme.accentText }}>
+                            New Valid Upto: {preview.isLifetime ? 'Lifetime' : formatMembershipDate(preview.expiresAtIso)}
+                          </p>
+                          <p className="text-slate-600">
+                            Renewal Fee: <strong>{chosen.feeDisplay}</strong> • Border Colour: <strong>{chosen.cardTheme.colorLabel}</strong>
+                          </p>
+                        </div>
+                      );
+                    })()}
+                    {getMembershipCategory(renewCategory).feeInr > 0 && (
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">UPI / Payment Reference (UTR No.)</label>
+                        <input
+                          type="text"
+                          required
+                          value={renewUtr}
+                          onChange={(e) => setRenewUtr(e.target.value)}
+                          placeholder="Enter 12-digit UTR / Transaction ID"
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={renewing}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#087A35] hover:bg-[#06622A] disabled:opacity-60 text-white text-xs font-extrabold shadow-xs"
+                    >
+                      {renewing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                      {renewing ? 'Renewing...' : 'Confirm Renewal & Extend Validity'}
                     </button>
                   </form>
                 </div>
