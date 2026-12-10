@@ -26,6 +26,7 @@ import { formatInrFromPaise } from '../../utils/subscription';
 import {
   NGO_MEMBERSHIP_CATEGORIES,
   formatMembershipDate,
+  getMembershipCategory,
   type NgoMemberRecord,
   type NgoMembershipCategoryId,
 } from '../../utils/ngoMembership';
@@ -1312,7 +1313,7 @@ export const NgoAdminPortal: React.FC = () => {
         <div className="space-y-5">
           {/* Direct Issue Member Form */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="text-base font-extrabold text-[#1E1B4B]">Issue New Membership (5 Categories • Auto Issue &amp; Expiry Date)</h2>
+            <h2 className="text-base font-extrabold text-[#1E1B4B]">Issue New Membership (7 Payment Tiers • Auto Border Colour, Issue &amp; Expiry Date)</h2>
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -1356,7 +1357,7 @@ export const NgoAdminPortal: React.FC = () => {
               >
                 {NGO_MEMBERSHIP_CATEGORIES.map((cat) => (
                   <option key={cat.id} value={cat.id}>
-                    {cat.label} ({cat.validityLabel} • ₹{cat.feeInr})
+                    {cat.label} ({cat.validityLabel} • {cat.feeDisplay} • {cat.cardTheme.colorLabel})
                   </option>
                 ))}
               </select>
@@ -1457,7 +1458,13 @@ export const NgoAdminPortal: React.FC = () => {
                           <p className="text-[11px] text-slate-500">{m.mobile} • {m.email}</p>
                         </td>
                         <td className="py-2.5 pr-3 font-semibold text-slate-700">
-                          {m.categoryLabel} <span className="text-slate-500">({m.validityLabel})</span>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className="inline-block h-2.5 w-2.5 rounded-full border border-black/15"
+                              style={{ backgroundColor: getMembershipCategory(m.category).cardTheme.dotHex }}
+                            />
+                            {m.categoryLabel} <span className="text-slate-500">({m.validityLabel})</span>
+                          </span>
                         </td>
                         <td className="py-2.5 pr-3 font-semibold text-slate-700">{formatMembershipDate(m.issuedAt)}</td>
                         <td className="py-2.5 pr-3 font-bold text-[#087A35]">

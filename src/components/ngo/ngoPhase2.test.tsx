@@ -172,8 +172,10 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
       assert.match(html, /Start a Crowd Funding Campaign/);
     }
     if (page === 'become-member') {
-      assert.match(html, /5 Membership Categories/);
-      assert.match(html, /Lifetime Patron Member/);
+      assert.match(html, /Basic Member/);
+      assert.match(html, /Gold Member/);
+      assert.match(html, /Platinum Member/);
+      assert.match(html, /Lifetime Member/);
     }
     if (page === 'verify-member') {
       assert.match(html, /Member ID Verification Search/);

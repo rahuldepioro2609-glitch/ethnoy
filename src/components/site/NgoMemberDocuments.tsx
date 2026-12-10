@@ -17,6 +17,7 @@ import { generateQrSvgMarkup } from '../../utils/qrCode';
 import {
   buildMemberVerifyUrl,
   formatMembershipDate,
+  getMembershipCategory,
   type NgoMemberRecord,
 } from '../../utils/ngoMembership';
 
@@ -75,6 +76,12 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 }) => {
   const certRef = useRef<HTMLDivElement | null>(null);
   const idCardRef = useRef<HTMLDivElement | null>(null);
+
+  const categoryConfig = useMemo(
+    () => getMembershipCategory(member.category),
+    [member.category],
+  );
+  const theme = categoryConfig.cardTheme;
 
   const verifyUrl = useMemo(
     () => buildMemberVerifyUrl(org.siteSlug, member.membershipCode),
@@ -143,18 +150,30 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base sm:text-lg font-extrabold text-[#0B2545] flex items-center gap-2">
-                <Award className="w-5 h-5 text-[#087A35]" />
+                <Award className="w-5 h-5" style={{ color: theme.outerBorder }} />
                 Official Membership Certificate
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border"
+                  style={{
+                    backgroundColor: theme.softBg,
+                    borderColor: theme.outerBorder,
+                    color: theme.accentText,
+                  }}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: theme.dotHex }} />
+                  {theme.colorLabel} ({theme.colorLabelHi}) Border
+                </span>
               </h3>
               <p className="text-xs text-slate-600">
-                Membership No. <span className="font-mono font-bold text-[#087A35]">{member.membershipCode}</span> • Scan QR to verify on organization portal
+                Membership No. <span className="font-mono font-bold" style={{ color: theme.accentText }}>{member.membershipCode}</span> • {member.categoryLabel} ({categoryConfig.feeDisplay})
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => openPrintWindow(certRef.current, `Membership-Certificate-${member.membershipCode}`, true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087A35] hover:bg-[#06632B] text-white text-xs font-extrabold shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90"
+                style={{ backgroundColor: theme.outerBorder }}
               >
                 <Printer className="w-3.5 h-3.5" /> Print / Save PDF
               </button>
@@ -178,34 +197,36 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
           <div className="overflow-x-auto pb-2">
             <div
               ref={certRef}
-              className="min-w-[820px] max-w-[1000px] mx-auto relative rounded-2xl border-[6px] border-[#0D6E2E] bg-gradient-to-b from-[#FFFFFF] via-[#FCFDF9] to-[#F4FAF5] p-1.5 shadow-xl overflow-hidden"
+              className="min-w-[820px] max-w-[1000px] mx-auto relative rounded-2xl p-1.5 shadow-xl overflow-hidden"
+              style={{
+                border: `7px solid ${theme.outerBorder}`,
+                backgroundColor: theme.softBg,
+              }}
             >
-              <div className="rounded-xl border-2 border-[#D4AF37] bg-white/95 px-7 py-6 relative overflow-hidden">
-                {/* Decorative corner accents */}
-                <div className="pointer-events-none absolute top-0 left-0 w-24 h-24 bg-gradient-to-br from-[#0D6E2E]/15 to-transparent" />
-                <div className="pointer-events-none absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-[#D4AF37]/20 to-transparent" />
-
+              <div
+                className="rounded-xl bg-white/95 px-7 py-6 relative overflow-hidden"
+                style={{ border: `2.5px solid ${theme.innerBorder}` }}
+              >
                 {/* Top Institutional Header */}
-                <div className="flex items-center justify-between gap-4 border-b border-emerald-100 pb-3">
+                <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-3">
                   <div className="text-center text-[10px] font-bold text-slate-700 leading-tight px-2">
                     <p className="text-xs font-extrabold text-[#0B2545]">भारत सरकार</p>
                     <p>Government of India</p>
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <img
-                      src={org.logoSrc}
-                      alt={orgName}
-                      className="w-12 h-12 object-contain"
-                    />
+                    <img src={org.logoSrc} alt={orgName} className="w-12 h-12 object-contain" />
                     <div className="text-center">
-                      <h2 className="text-2xl font-black tracking-tight text-[#0D6E2E] leading-none">
+                      <h2
+                        className="text-2xl font-black tracking-tight leading-none"
+                        style={{ color: theme.outerBorder }}
+                      >
                         {orgName.toUpperCase()}
                       </h2>
                       <p className="text-[11px] font-extrabold text-[#0B2545] tracking-wide mt-1">
                         EDUCATION AND SOCIAL WELFARE FOUNDATION
                       </p>
-                      <p className="text-[10px] font-bold text-[#087A35] mt-0.5">
+                      <p className="text-[10px] font-bold mt-0.5" style={{ color: theme.accentText }}>
                         Education &nbsp;|&nbsp; Empowerment &nbsp;|&nbsp; Equality &nbsp;|&nbsp; Opportunity
                       </p>
                     </div>
@@ -227,7 +248,10 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 {/* Registered NGO Pill + Registration Strip */}
                 <div className="text-center mt-2.5">
-                  <span className="inline-block px-5 py-1 rounded-full bg-[#0D6E2E] text-white text-[11px] font-bold tracking-wide shadow-xs">
+                  <span
+                    className="inline-block px-5 py-1 rounded-full text-[11px] font-bold tracking-wide shadow-xs"
+                    style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                  >
                     A Registered Non-Profit Organization
                   </span>
                   <p className="text-[11px] font-semibold text-slate-700 mt-1.5">
@@ -237,22 +261,46 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 {/* Ribbon Title */}
                 <div className="flex justify-center mt-4">
-                  <div className="px-10 py-2 rounded-full bg-gradient-to-r from-[#095323] via-[#0D6E2E] to-[#095323] border-2 border-[#D4AF37] shadow-md">
-                    <h3 className="text-2xl sm:text-3xl font-serif italic font-bold text-white tracking-wide">
+                  <div
+                    className="px-10 py-2 rounded-full shadow-md"
+                    style={{
+                      background: theme.headerGradient,
+                      border: `2px solid ${theme.innerBorder}`,
+                    }}
+                  >
+                    <h3
+                      className="text-2xl sm:text-3xl font-serif italic font-bold tracking-wide"
+                      style={{ color: theme.pillText }}
+                    >
                       Membership Certificate
                     </h3>
                   </div>
                 </div>
 
-                {/* Center Body with Gold Seal (Left) + Member Name (Center) + QR Box (Right) */}
+                {/* Center Body with Tier Seal (Left) + Member Name (Center) + QR Box (Right) */}
                 <div className="grid grid-cols-12 items-center gap-4 mt-5">
-                  {/* Left Gold Seal */}
+                  {/* Left Tier Seal */}
                   <div className="col-span-2 flex justify-center">
-                    <div className="w-24 h-24 rounded-full bg-gradient-to-br from-[#FDE047] via-[#D4AF37] to-[#A16207] p-1.5 shadow-lg flex items-center justify-center">
-                      <div className="w-full h-full rounded-full bg-gradient-to-b from-[#0D6E2E] to-[#064E20] border-2 border-[#FDE047] flex flex-col items-center justify-center text-center px-1">
-                        <ShieldCheck className="w-5 h-5 text-[#FDE047] mb-0.5" />
-                        <span className="text-[10px] font-extrabold text-white leading-tight">Registered</span>
-                        <span className="text-[10px] font-extrabold text-[#FDE047] leading-tight">Member</span>
+                    <div
+                      className="w-24 h-24 rounded-full p-1.5 shadow-lg flex items-center justify-center"
+                      style={{
+                        background: `linear-gradient(135deg, ${theme.innerBorder}, ${theme.outerBorder})`,
+                      }}
+                    >
+                      <div
+                        className="w-full h-full rounded-full flex flex-col items-center justify-center text-center px-1"
+                        style={{
+                          background: theme.headerGradient,
+                          border: `2px solid ${theme.innerBorder}`,
+                        }}
+                      >
+                        <ShieldCheck className="w-5 h-5 mb-0.5" style={{ color: '#FDE047' }} />
+                        <span className="text-[10px] font-extrabold text-white leading-tight">
+                          {categoryConfig.shortLabel}
+                        </span>
+                        <span className="text-[10px] font-extrabold text-[#FDE047] leading-tight">
+                          Member
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -260,24 +308,36 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   {/* Center Certification Text */}
                   <div className="col-span-8 text-center px-2">
                     <p className="text-sm font-serif italic text-slate-700">This is to Certify that</p>
-                    <p className="mt-1.5 text-3xl sm:text-4xl font-serif italic font-bold text-[#0B2545] border-b-2 border-[#D4AF37]/70 pb-1.5 inline-block px-6">
+                    <p
+                      className="mt-1.5 text-3xl sm:text-4xl font-serif italic font-bold text-[#0B2545] pb-1.5 inline-block px-6"
+                      style={{ borderBottom: `2px solid ${theme.innerBorder}` }}
+                    >
                       {member.applicantName}
                     </p>
                     <p className="mt-3 text-xs sm:text-sm text-slate-700 leading-relaxed max-w-xl mx-auto">
-                      has been enrolled as a <span className="font-bold text-[#0B2545]">{member.categoryLabel}</span> of{' '}
-                      <span className="font-extrabold text-[#0B2545]">{orgName}</span> and is hereby recognized for his/her commitment to the mission of education, empowerment and social welfare for a better and inclusive India.
+                      has been enrolled as a{' '}
+                      <span className="font-bold" style={{ color: theme.accentText }}>
+                        {member.categoryLabel}
+                      </span>{' '}
+                      of <span className="font-extrabold text-[#0B2545]">{orgName}</span> and is hereby recognized for his/her commitment to the mission of education, empowerment and social welfare for a better and inclusive India.
                     </p>
                   </div>
 
                   {/* Right QR Verification Box */}
                   <div className="col-span-2 flex flex-col items-center">
-                    <div className="rounded-xl border-2 border-[#D4AF37] bg-white p-2 shadow-sm flex flex-col items-center">
+                    <div
+                      className="rounded-xl bg-white p-2 shadow-sm flex flex-col items-center"
+                      style={{ border: `2px solid ${theme.outerBorder}` }}
+                    >
                       <div
                         className="w-[88px] h-[88px] [&>svg]:w-full [&>svg]:h-full"
                         dangerouslySetInnerHTML={{ __html: qrSvg }}
                       />
                       <p className="text-[10px] font-bold text-slate-600 mt-1">Member ID</p>
-                      <span className="mt-0.5 px-2.5 py-0.5 rounded-full bg-[#0D6E2E] text-white font-mono text-[10px] font-extrabold">
+                      <span
+                        className="mt-0.5 px-2.5 py-0.5 rounded-full font-mono text-[10px] font-extrabold"
+                        style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                      >
                         {member.membershipCode}
                       </span>
                     </div>
@@ -286,25 +346,24 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 {/* Bottom Details + Round Stamp + Manager Signature */}
                 <div className="grid grid-cols-12 items-end gap-4 mt-6 pt-3">
-                  {/* Left Metadata Table */}
                   <div className="col-span-5 space-y-1.5 text-xs">
                     <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-[#B45309] shrink-0" />
+                      <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
                       <span className="w-28 font-bold text-slate-600">Membership No.</span>
                       <span className="font-extrabold font-mono text-[#0B2545]">: {member.membershipCode}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-[#B45309] shrink-0" />
+                      <Calendar className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
                       <span className="w-28 font-bold text-slate-600">Date of Issue</span>
                       <span className="font-extrabold text-[#0B2545]">: {issueDateText}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Calendar className="w-4 h-4 text-[#B45309] shrink-0" />
+                      <Calendar className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
                       <span className="w-28 font-bold text-slate-600">Valid Upto</span>
-                      <span className="font-extrabold text-[#0D6E2E]">: {validUptoText}</span>
+                      <span className="font-extrabold" style={{ color: theme.accentText }}>: {validUptoText}</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <User className="w-4 h-4 text-[#B45309] shrink-0" />
+                      <User className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
                       <span className="w-28 font-bold text-slate-600">Member Type</span>
                       <span className="font-extrabold text-[#0B2545]">: {member.categoryLabel}</span>
                     </div>
@@ -312,12 +371,17 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                   {/* Center Round Official Seal */}
                   <div className="col-span-3 flex justify-center">
-                    <div className="w-24 h-24 rounded-full border-2 border-dashed border-[#1E3A8A] bg-blue-50/30 flex flex-col items-center justify-center text-center p-2">
-                      <p className="text-[8px] font-black uppercase tracking-wider text-[#1E3A8A] leading-tight">
+                    <div
+                      className="w-24 h-24 rounded-full border-2 border-dashed flex flex-col items-center justify-center text-center p-2"
+                      style={{ borderColor: theme.outerBorder, backgroundColor: theme.softBg }}
+                    >
+                      <p className="text-[8px] font-black uppercase tracking-wider leading-tight" style={{ color: theme.accentText }}>
                         {orgName.slice(0, 18)}
                       </p>
                       <img src={org.logoSrc} alt="Seal" className="w-8 h-8 object-contain my-0.5 opacity-90" />
-                      <p className="text-[7px] font-extrabold uppercase text-[#1E3A8A]">Verified Official Seal</p>
+                      <p className="text-[7px] font-extrabold uppercase" style={{ color: theme.accentText }}>
+                        {categoryConfig.shortLabel} Verified
+                      </p>
                     </div>
                   </div>
 
@@ -335,7 +399,14 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
                 {/* Footer Slogan Bar */}
                 <div className="mt-5 flex justify-center">
-                  <div className="px-8 py-1.5 rounded-full bg-gradient-to-r from-[#095323] via-[#0D6E2E] to-[#095323] border border-[#D4AF37] text-white text-xs font-serif font-semibold tracking-wide shadow-xs">
+                  <div
+                    className="px-8 py-1.5 rounded-full text-xs font-serif font-semibold tracking-wide shadow-xs"
+                    style={{
+                      background: theme.headerGradient,
+                      border: `1.5px solid ${theme.innerBorder}`,
+                      color: theme.pillText,
+                    }}
+                  >
                     Together for an Educated, Empowered and Inclusive India
                   </div>
                 </div>
@@ -351,18 +422,30 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-base sm:text-lg font-extrabold text-[#0B2545] flex items-center gap-2">
-                <Users className="w-5 h-5 text-[#087A35]" />
+                <Users className="w-5 h-5" style={{ color: theme.outerBorder }} />
                 Official Member ID Card (Front &amp; Back)
+                <span
+                  className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border"
+                  style={{
+                    backgroundColor: theme.softBg,
+                    borderColor: theme.outerBorder,
+                    color: theme.accentText,
+                  }}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: theme.dotHex }} />
+                  {theme.colorLabel} Card
+                </span>
               </h3>
               <p className="text-xs text-slate-600">
-                Same Membership No. <span className="font-mono font-bold text-[#087A35]">{member.membershipCode}</span> &amp; Scannable Verification QR
+                Same Membership No. <span className="font-mono font-bold" style={{ color: theme.accentText }}>{member.membershipCode}</span> &amp; Scannable Verification QR
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => openPrintWindow(idCardRef.current, `Member-ID-Card-${member.membershipCode}`, false)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087A35] hover:bg-[#06632B] text-white text-xs font-extrabold shadow-sm transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90"
+                style={{ backgroundColor: theme.outerBorder }}
               >
                 <Printer className="w-3.5 h-3.5" /> Print / Save PDF ID Card
               </button>
@@ -385,21 +468,28 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
           <div ref={idCardRef} className="grid md:grid-cols-2 gap-6 max-w-4xl mx-auto">
             {/* ID CARD FRONT */}
-            <div className="rounded-3xl border-2 border-[#0D6E2E]/30 bg-white shadow-xl overflow-hidden flex flex-col">
-              {/* Top Green-Gold-Saffron Wave */}
-              <div className="h-4 bg-gradient-to-r from-[#095323] via-[#15803D] to-[#F59E0B]" />
+            <div
+              className="rounded-3xl bg-white shadow-xl overflow-hidden flex flex-col"
+              style={{ border: `4px solid ${theme.outerBorder}` }}
+            >
+              <div className="h-4" style={{ background: theme.headerGradient }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
                   <img src={org.logoSrc} alt={orgName} className="w-10 h-10 object-contain" />
                   <div className="text-left">
-                    <p className="text-lg font-black text-[#0D6E2E] leading-none">{orgName.toUpperCase()}</p>
+                    <p className="text-lg font-black leading-none" style={{ color: theme.outerBorder }}>
+                      {orgName.toUpperCase()}
+                    </p>
                     <p className="text-[9px] font-extrabold text-[#0B2545] mt-0.5">
                       EDUCATION AND SOCIAL WELFARE FOUNDATION
                     </p>
                   </div>
                 </div>
                 <div className="mt-2">
-                  <span className="inline-block px-3.5 py-0.5 rounded-full bg-[#0D6E2E] text-white text-[10px] font-bold">
+                  <span
+                    className="inline-block px-3.5 py-0.5 rounded-full text-[10px] font-bold"
+                    style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                  >
                     A Registered Non-Profit Organization
                   </span>
                 </div>
@@ -408,7 +498,14 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </div>
 
                 <div className="mt-3">
-                  <span className="inline-block px-7 py-1 rounded-full bg-gradient-to-r from-[#095323] to-[#0D6E2E] border-2 border-[#D4AF37] text-white text-sm font-black tracking-wider shadow-xs">
+                  <span
+                    className="inline-block px-7 py-1 rounded-full text-sm font-black tracking-wider shadow-xs"
+                    style={{
+                      background: theme.headerGradient,
+                      border: `2px solid ${theme.innerBorder}`,
+                      color: theme.pillText,
+                    }}
+                  >
                     MEMBER ID CARD
                   </span>
                 </div>
@@ -416,24 +513,36 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
 
               {/* Photo + QR Side by Side */}
               <div className="px-5 py-2 flex items-center justify-center gap-5">
-                <div className="w-28 h-32 rounded-2xl border-[3px] border-[#D4AF37] bg-slate-100 overflow-hidden shadow-sm flex items-center justify-center shrink-0">
+                <div
+                  className="w-28 h-32 rounded-2xl bg-slate-100 overflow-hidden shadow-sm flex items-center justify-center shrink-0"
+                  style={{ border: `3.5px solid ${theme.photoBorder}` }}
+                >
                   {member.photoDataUrl ? (
                     <img src={member.photoDataUrl} alt={member.applicantName} className="w-full h-full object-cover" />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-[#0B2545] to-[#0D6E2E] text-white flex flex-col items-center justify-center">
-                      <span className="text-3xl font-black">{initials}</span>
-                      <span className="text-[9px] uppercase tracking-wider text-emerald-200 mt-1">Member</span>
+                    <div
+                      className="w-full h-full text-white flex flex-col items-center justify-center"
+                      style={{ background: theme.headerGradient }}
+                    >
+                      <span className="text-3xl font-black" style={{ color: theme.pillText }}>{initials}</span>
+                      <span className="text-[9px] uppercase tracking-wider opacity-85 mt-1">
+                        {categoryConfig.shortLabel}
+                      </span>
                     </div>
                   )}
                 </div>
 
                 <div className="flex flex-col items-center">
                   <div
-                    className="w-[86px] h-[86px] p-1 rounded-lg border border-slate-200 bg-white [&>svg]:w-full [&>svg]:h-full"
+                    className="w-[86px] h-[86px] p-1 rounded-lg bg-white [&>svg]:w-full [&>svg]:h-full"
+                    style={{ border: `1.5px solid ${theme.outerBorder}` }}
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
                   <p className="text-[10px] font-bold text-slate-600 mt-1">Member ID</p>
-                  <span className="px-3 py-0.5 rounded-full bg-[#0D6E2E] text-white font-mono text-[11px] font-extrabold">
+                  <span
+                    className="px-3 py-0.5 rounded-full font-mono text-[11px] font-extrabold"
+                    style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                  >
                     {member.membershipCode}
                   </span>
                 </div>
@@ -442,7 +551,14 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
               {/* Member Name & Category Pill */}
               <div className="px-5 text-center mt-2">
                 <h4 className="text-xl font-black text-[#0B2545]">{member.applicantName}</h4>
-                <span className="inline-block mt-1 px-4 py-0.5 rounded-full bg-[#0D6E2E] text-white text-xs font-bold">
+                <span
+                  className="inline-block mt-1 px-4 py-0.5 rounded-full text-xs font-bold"
+                  style={{
+                    backgroundColor: theme.pillBg,
+                    color: theme.pillText,
+                    border: `1.5px solid ${theme.innerBorder}`,
+                  }}
+                >
                   {member.categoryLabel}
                 </span>
               </div>
@@ -460,7 +576,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
                   <div className="flex">
                     <span className="w-24 font-bold text-slate-600">Valid Upto</span>
-                    <span className="font-extrabold text-[#0D6E2E]">: {validUptoText}</span>
+                    <span className="font-extrabold" style={{ color: theme.accentText }}>: {validUptoText}</span>
                   </div>
                   <div className="flex">
                     <span className="w-24 font-bold text-slate-600">Date of Birth</span>
@@ -470,6 +586,12 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                     <span className="w-24 font-bold text-slate-600">Member Type</span>
                     <span className="font-extrabold text-[#0B2545]">: {member.categoryLabel}</span>
                   </div>
+                  {member.bloodGroup && (
+                    <div className="flex">
+                      <span className="w-24 font-bold text-slate-600">Blood Group</span>
+                      <span className="font-extrabold text-rose-700">: {member.bloodGroup}</span>
+                    </div>
+                  )}
                 </div>
                 <div className="col-span-4 text-center">
                   <p className="font-serif italic text-lg text-[#1E3A8A] leading-none">
@@ -482,17 +604,22 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </div>
               </div>
 
-              <div className="h-3 bg-gradient-to-r from-[#F59E0B] via-[#15803D] to-[#095323]" />
+              <div className="h-3" style={{ background: theme.headerGradient }} />
             </div>
 
             {/* ID CARD BACK */}
-            <div className="rounded-3xl border-2 border-[#0D6E2E]/30 bg-white shadow-xl overflow-hidden flex flex-col">
-              <div className="h-4 bg-gradient-to-r from-[#095323] via-[#15803D] to-[#F59E0B]" />
+            <div
+              className="rounded-3xl bg-white shadow-xl overflow-hidden flex flex-col"
+              style={{ border: `4px solid ${theme.outerBorder}` }}
+            >
+              <div className="h-4" style={{ background: theme.headerGradient }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
                   <img src={org.logoSrc} alt={orgName} className="w-10 h-10 object-contain" />
                   <div className="text-left">
-                    <p className="text-lg font-black text-[#0D6E2E] leading-none">{orgName.toUpperCase()}</p>
+                    <p className="text-lg font-black leading-none" style={{ color: theme.outerBorder }}>
+                      {orgName.toUpperCase()}
+                    </p>
                     <p className="text-[9px] font-extrabold text-[#0B2545] mt-0.5">
                       EDUCATION AND SOCIAL WELFARE FOUNDATION
                     </p>
@@ -500,22 +627,32 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </div>
 
                 <div className="mt-4">
-                  <span className="inline-block px-7 py-1 rounded-full bg-gradient-to-r from-[#095323] to-[#0D6E2E] border-2 border-[#D4AF37] text-white text-sm font-extrabold">
+                  <span
+                    className="inline-block px-7 py-1 rounded-full text-sm font-extrabold"
+                    style={{
+                      background: theme.headerGradient,
+                      border: `2px solid ${theme.innerBorder}`,
+                      color: theme.pillText,
+                    }}
+                  >
                     Member Guidelines
                   </span>
                 </div>
               </div>
 
               {/* Guidelines Box */}
-              <div className="mx-5 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-4 space-y-2.5 text-xs text-slate-700">
+              <div
+                className="mx-5 rounded-2xl p-4 space-y-2.5 text-xs text-slate-700"
+                style={{ backgroundColor: theme.softBg, border: `1px solid ${theme.innerBorder}` }}
+              >
                 {[
-                  `This card identifies you as a registered member of ${orgName}.`,
+                  `This card identifies you as a registered ${member.categoryLabel} of ${orgName}.`,
                   'The card is non-transferable and must be used only by the registered member.',
                   'Please inform the foundation in case of loss or changes in your details.',
                   'As a member, you are encouraged to participate in foundation programs, campaigns and social initiatives.',
                 ].map((line) => (
                   <div key={line} className="flex items-start gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#0D6E2E] shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" style={{ color: theme.outerBorder }} />
                     <span className="leading-snug font-medium">{line}</span>
                   </div>
                 ))}
@@ -525,26 +662,27 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
               <div className="mx-5 mt-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3 flex-1">
                 <div className="space-y-1.5 text-[11px] font-semibold text-slate-700">
                   <p className="flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-[#0D6E2E] shrink-0" />
+                    <Mail className="w-3.5 h-3.5 shrink-0" style={{ color: theme.outerBorder }} />
                     <span className="break-all">{email}</span>
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-[#0D6E2E] shrink-0" />
+                    <Globe className="w-3.5 h-3.5 shrink-0" style={{ color: theme.outerBorder }} />
                     <span className="break-all">{website}</span>
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-[#0D6E2E] shrink-0" />
+                    <Phone className="w-3.5 h-3.5 shrink-0" style={{ color: theme.outerBorder }} />
                     <span>{phone}</span>
                   </p>
                   <p className="flex items-start gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#0D6E2E] shrink-0 mt-0.5" />
+                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: theme.outerBorder }} />
                     <span>{address}</span>
                   </p>
                 </div>
 
                 <div className="flex flex-col items-center shrink-0 border-l border-slate-200 pl-3">
                   <div
-                    className="w-[74px] h-[74px] p-1 rounded-lg bg-white border border-slate-200 [&>svg]:w-full [&>svg]:h-full"
+                    className="w-[74px] h-[74px] p-1 rounded-lg bg-white [&>svg]:w-full [&>svg]:h-full"
+                    style={{ border: `1.5px solid ${theme.outerBorder}` }}
                     dangerouslySetInnerHTML={{ __html: qrSvgSmall }}
                   />
                   <p className="text-[9px] font-extrabold text-[#0B2545] text-center mt-1 leading-tight">
@@ -553,9 +691,9 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </div>
               </div>
 
-              {/* Green Footer */}
-              <div className="mt-4 bg-gradient-to-r from-[#095323] via-[#0D6E2E] to-[#095323] px-4 py-3 text-center">
-                <p className="text-xs font-serif italic font-bold text-white">
+              {/* Tier-Colored Footer */}
+              <div className="mt-4 px-4 py-3 text-center" style={{ background: theme.headerGradient }}>
+                <p className="text-xs font-serif italic font-bold" style={{ color: theme.pillText }}>
                   Together for an Educated, Empowered and Inclusive India
                 </p>
               </div>

@@ -1,9 +1,25 @@
 export type NgoMembershipCategoryId =
-  | 'student'
+  | 'basic'
   | 'general'
-  | 'professional'
-  | 'institutional'
+  | 'active'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
   | 'lifetime';
+
+export interface NgoMembershipCardTheme {
+  colorLabel: string;
+  colorLabelHi: string;
+  outerBorder: string;
+  innerBorder: string;
+  headerGradient: string;
+  pillBg: string;
+  pillText: string;
+  accentText: string;
+  softBg: string;
+  photoBorder: string;
+  dotHex: string;
+}
 
 export interface NgoMembershipCategoryConfig {
   id: NgoMembershipCategoryId;
@@ -14,22 +30,36 @@ export interface NgoMembershipCategoryConfig {
   isLifetime: boolean;
   feeInr: number;
   feePaise: number;
+  feeDisplay: string;
   description: string;
-  badgeColor: string;
+  cardTheme: NgoMembershipCardTheme;
 }
 
 export const NGO_MEMBERSHIP_CATEGORIES: readonly NgoMembershipCategoryConfig[] = [
   {
-    id: 'student',
-    label: 'Student Member',
-    shortLabel: 'Student',
-    validityLabel: '6 Months',
-    validityMonths: 6,
+    id: 'basic',
+    label: 'Basic Member',
+    shortLabel: 'Basic',
+    validityLabel: '3 Months',
+    validityMonths: 3,
     isLifetime: false,
-    feeInr: 250,
-    feePaise: 25000,
-    description: 'For school and college students participating in education & youth drives.',
-    badgeColor: 'text-emerald-700 border-emerald-200 bg-emerald-50/70',
+    feeInr: 0,
+    feePaise: 0,
+    feeDisplay: 'Free (निःशुल्क)',
+    description: 'Introductory free membership for new supporters and community volunteers.',
+    cardTheme: {
+      colorLabel: 'Grey',
+      colorLabelHi: 'ग्रे',
+      outerBorder: '#4B5563',
+      innerBorder: '#9CA3AF',
+      headerGradient: 'linear-gradient(90deg, #374151 0%, #4B5563 50%, #6B7280 100%)',
+      pillBg: '#4B5563',
+      pillText: '#FFFFFF',
+      accentText: '#374151',
+      softBg: '#F3F4F6',
+      photoBorder: '#9CA3AF',
+      dotHex: '#6B7280',
+    },
   },
   {
     id: 'general',
@@ -38,55 +68,160 @@ export const NGO_MEMBERSHIP_CATEGORIES: readonly NgoMembershipCategoryConfig[] =
     validityLabel: '1 Year',
     validityMonths: 12,
     isLifetime: false,
-    feeInr: 500,
-    feePaise: 50000,
-    description: 'For individuals committed to social welfare, education & community upliftment.',
-    badgeColor: 'text-blue-700 border-blue-200 bg-blue-50/70',
+    feeInr: 100,
+    feePaise: 10000,
+    feeDisplay: '₹100',
+    description: 'Annual membership for individuals supporting education and social welfare.',
+    cardTheme: {
+      colorLabel: 'Green',
+      colorLabelHi: 'ग्रीन',
+      outerBorder: '#0D6E2E',
+      innerBorder: '#D4AF37',
+      headerGradient: 'linear-gradient(90deg, #095323 0%, #0D6E2E 50%, #15803D 100%)',
+      pillBg: '#0D6E2E',
+      pillText: '#FFFFFF',
+      accentText: '#0D6E2E',
+      softBg: '#ECFDF5',
+      photoBorder: '#15803D',
+      dotHex: '#15803D',
+    },
   },
   {
-    id: 'professional',
-    label: 'Professional Member',
-    shortLabel: 'Professional',
+    id: 'active',
+    label: 'Active Member',
+    shortLabel: 'Active',
     validityLabel: '2 Years',
     validityMonths: 24,
     isLifetime: false,
-    feeInr: 1500,
-    feePaise: 150000,
-    description: 'For educators, doctors, lawyers, corporate professionals & domain mentors.',
-    badgeColor: 'text-purple-700 border-purple-200 bg-purple-50/70',
+    feeInr: 250,
+    feePaise: 25000,
+    feeDisplay: '₹250',
+    description: 'Two-year active membership for field contributors and campaign supporters.',
+    cardTheme: {
+      colorLabel: 'Blue',
+      colorLabelHi: 'ब्लू',
+      outerBorder: '#1E40AF',
+      innerBorder: '#3B82F6',
+      headerGradient: 'linear-gradient(90deg, #1E3A8A 0%, #1E40AF 50%, #2563EB 100%)',
+      pillBg: '#1E40AF',
+      pillText: '#FFFFFF',
+      accentText: '#1E40AF',
+      softBg: '#EFF6FF',
+      photoBorder: '#2563EB',
+      dotHex: '#2563EB',
+    },
   },
   {
-    id: 'institutional',
-    label: 'Institutional Member',
-    shortLabel: 'Institutional',
+    id: 'silver',
+    label: 'Silver Member',
+    shortLabel: 'Silver',
     validityLabel: '3 Years',
     validityMonths: 36,
     isLifetime: false,
-    feeInr: 5000,
-    feePaise: 500000,
-    description: 'For schools, colleges, coaching institutes, NGOs & social organizations.',
-    badgeColor: 'text-amber-700 border-amber-200 bg-amber-50/70',
+    feeInr: 500,
+    feePaise: 50000,
+    feeDisplay: '₹500',
+    description: 'Three-year silver tier for dedicated contributors and social ambassadors.',
+    cardTheme: {
+      colorLabel: 'Silver',
+      colorLabelHi: 'सिल्वर',
+      outerBorder: '#64748B',
+      innerBorder: '#CBD5E1',
+      headerGradient: 'linear-gradient(90deg, #475569 0%, #64748B 50%, #94A3B8 100%)',
+      pillBg: '#475569',
+      pillText: '#FFFFFF',
+      accentText: '#475569',
+      softBg: '#F1F5F9',
+      photoBorder: '#94A3B8',
+      dotHex: '#94A3B8',
+    },
+  },
+  {
+    id: 'gold',
+    label: 'Gold Member',
+    shortLabel: 'Gold',
+    validityLabel: '5 Years',
+    validityMonths: 60,
+    isLifetime: false,
+    feeInr: 1000,
+    feePaise: 100000,
+    feeDisplay: '₹1,000',
+    description: 'Five-year gold membership with priority recognition in NGO initiatives.',
+    cardTheme: {
+      colorLabel: 'Gold',
+      colorLabelHi: 'गोल्ड',
+      outerBorder: '#B45309',
+      innerBorder: '#F59E0B',
+      headerGradient: 'linear-gradient(90deg, #92400E 0%, #B45309 50%, #D97706 100%)',
+      pillBg: '#B45309',
+      pillText: '#FFFBEB',
+      accentText: '#B45309',
+      softBg: '#FFFBEB',
+      photoBorder: '#F59E0B',
+      dotHex: '#D97706',
+    },
+  },
+  {
+    id: 'platinum',
+    label: 'Platinum Member',
+    shortLabel: 'Platinum',
+    validityLabel: '10 Years',
+    validityMonths: 120,
+    isLifetime: false,
+    feeInr: 2500,
+    feePaise: 250000,
+    feeDisplay: '₹2,500',
+    description: 'Ten-year platinum membership for senior patrons and institutional partners.',
+    cardTheme: {
+      colorLabel: 'Purple',
+      colorLabelHi: 'पर्पल',
+      outerBorder: '#6B21A8',
+      innerBorder: '#A855F7',
+      headerGradient: 'linear-gradient(90deg, #4C1D95 0%, #6B21A8 50%, #7E22CE 100%)',
+      pillBg: '#6B21A8',
+      pillText: '#FFFFFF',
+      accentText: '#6B21A8',
+      softBg: '#FAF5FF',
+      photoBorder: '#9333EA',
+      dotHex: '#7E22CE',
+    },
   },
   {
     id: 'lifetime',
-    label: 'Lifetime Patron Member',
+    label: 'Lifetime Member',
     shortLabel: 'Lifetime',
     validityLabel: 'Lifetime',
     validityMonths: null,
     isLifetime: true,
-    feeInr: 11000,
-    feePaise: 1100000,
-    description: 'Permanent patron membership with lifelong recognition & priority advisory access.',
-    badgeColor: 'text-rose-700 border-rose-200 bg-rose-50/70',
+    feeInr: 5000,
+    feePaise: 500000,
+    feeDisplay: '₹5,000',
+    description: 'Permanent lifetime patron membership with Gold & Black royal identity.',
+    cardTheme: {
+      colorLabel: 'Gold & Black',
+      colorLabelHi: 'गोल्ड एवं ब्लैक',
+      outerBorder: '#111827',
+      innerBorder: '#D4AF37',
+      headerGradient: 'linear-gradient(90deg, #09090B 0%, #1F2937 50%, #111827 100%)',
+      pillBg: '#111827',
+      pillText: '#FDE047',
+      accentText: '#111827',
+      softBg: '#FEFCE8',
+      photoBorder: '#D4AF37',
+      dotHex: '#111827',
+    },
   },
 ] as const;
 
 export function getMembershipCategory(id: string | null | undefined): NgoMembershipCategoryConfig {
   const normalized = String(id || '').trim().toLowerCase();
-  return (
-    NGO_MEMBERSHIP_CATEGORIES.find((cat) => cat.id === normalized) ||
-    NGO_MEMBERSHIP_CATEGORIES[1]
-  );
+  const direct = NGO_MEMBERSHIP_CATEGORIES.find((cat) => cat.id === normalized);
+  if (direct) return direct;
+  // Backward compatibility for legacy records
+  if (normalized === 'student') return NGO_MEMBERSHIP_CATEGORIES[0];
+  if (normalized === 'professional') return NGO_MEMBERSHIP_CATEGORIES[2];
+  if (normalized === 'institutional') return NGO_MEMBERSHIP_CATEGORIES[3];
+  return NGO_MEMBERSHIP_CATEGORIES[1];
 }
 
 export function computeMembershipValidity(
@@ -132,7 +267,6 @@ export function formatMembershipDate(input: string | Date | null | undefined): s
   if (!input) return '—';
   const raw = typeof input === 'string' ? input.trim() : input.toISOString();
   if (!raw) return '—';
-  // If already human formatted like "05 Nov 1989", return as is
   if (/^\d{1,2}\s+[A-Za-z]{3}\s+\d{4}$/.test(raw)) return raw;
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return raw;
@@ -169,6 +303,11 @@ export interface NgoMemberRecord {
   categoryLabel: string;
   validityLabel: string;
   applicantName: string;
+  fatherName?: string;
+  gender?: string;
+  bloodGroup?: string;
+  occupation?: string;
+  qualification?: string;
   mobile: string;
   email: string;
   dateOfBirth?: string | null;
@@ -176,6 +315,8 @@ export interface NgoMemberRecord {
   address?: string;
   city?: string;
   state?: string;
+  pinCode?: string;
+  paymentMode?: string;
   status: 'pending' | 'under_review' | 'approved' | 'rejected';
   feePaise: number;
   utrNumber?: string | null;

@@ -489,7 +489,7 @@ END $$;
 
 ALTER TABLE ngo_memberships
   ADD CONSTRAINT ngo_memberships_category_check
-  CHECK (category IN ('student', 'general', 'professional', 'institutional', 'lifetime'));
+  CHECK (category IN ('basic', 'general', 'active', 'silver', 'gold', 'platinum', 'lifetime', 'student', 'professional', 'institutional'));
 
 ALTER TABLE ngo_memberships
   ADD COLUMN IF NOT EXISTS issued_at timestamptz,
