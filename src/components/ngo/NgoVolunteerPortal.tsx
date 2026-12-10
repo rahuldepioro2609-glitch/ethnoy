@@ -21,12 +21,14 @@ import {
   Heart,
   HeartHandshake,
   Home,
+  IdCard,
   Laptop,
   Lock,
   LogOut,
   Mail,
   MapPin,
   Phone,
+  Printer,
   QrCode,
   RefreshCw,
   Send,
@@ -66,6 +68,18 @@ interface VolunteerProfile {
   preferred_location: string;
   availability: string;
   verification_status: string;
+  institute_name?: string | null;
+  institute_slug?: string | null;
+}
+
+interface VolunteerPaymentInfo {
+  id: string;
+  donation_code: string;
+  amount_paise: number;
+  utr_number: string;
+  status: string;
+  purpose: string;
+  created_at: string;
 }
 
 interface VolunteerAssignment {
@@ -113,7 +127,7 @@ interface SubmittedPaymentReceipt {
   status: string;
 }
 
-type VolunteerTab = 'profile' | 'assignments' | 'certificates' | 'notifications';
+type VolunteerTab = 'overview' | 'assignments' | 'id_card' | 'certificates' | 'notifications' | 'profile';
 
 const VOLUNTEER_FORM_FEE_INR = 500;
 const VOLUNTEER_FORM_FEE_PAISE = VOLUNTEER_FORM_FEE_INR * 100;
@@ -175,11 +189,17 @@ export const NgoVolunteerPortal: React.FC<{
   const [authMode, setAuthMode] = useState<'login' | 'register'>(initialMode);
   const [checkingSession, setCheckingSession] = useState(!embedded);
   const [profile, setProfile] = useState<VolunteerProfile | null>(null);
+  const [paymentInfo, setPaymentInfo] = useState<VolunteerPaymentInfo | null>(null);
   const [assignments, setAssignments] = useState<VolunteerAssignment[]>([]);
   const [totalHours, setTotalHours] = useState(0);
   const [certificates, setCertificates] = useState<VolunteerCertificate[]>([]);
   const [notifications, setNotifications] = useState<VolunteerNotification[]>([]);
-  const [activeTab, setActiveTab] = useState<VolunteerTab>('profile');
+  const [activeTab, setActiveTab] = useState<VolunteerTab>('overview');
+  const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
+  const [logHoursInput, setLogHoursInput] = useState('0');
+  const [logStatusInput, setLogStatusInput] = useState<'assigned' | 'in_progress' | 'completed'>('in_progress');
+  const [logNotesInput, setLogNotesInput] = useState('');
+  const [savingLogId, setSavingLogId] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -301,12 +321,14 @@ export const NgoVolunteerPortal: React.FC<{
   const loadWorkspace = useCallback(async () => {
     setCheckingSession(true);
     try {
-      const profRes = await apiRequest<{ profile: VolunteerProfile | null }>('/api/ngo/volunteer/profile');
+      const profRes = await apiRequest<{ profile: VolunteerProfile | null; payment?: VolunteerPaymentInfo | null }>('/api/ngo/volunteer/profile');
       if (!profRes.profile) {
         setProfile(null);
+        setPaymentInfo(null);
         return;
       }
       setProfile(profRes.profile);
+      setPaymentInfo(profRes.payment ?? null);
       hydrateEdit(profRes.profile);
       const [asgRes, actRes, certRes, notifRes] = await Promise.all([
         apiRequest<{ assignments: VolunteerAssignment[] }>('/api/ngo/volunteer/assignments'),
@@ -320,10 +342,44 @@ export const NgoVolunteerPortal: React.FC<{
       setNotifications(notifRes.notifications ?? []);
     } catch {
       setProfile(null);
+      setPaymentInfo(null);
     } finally {
       setCheckingSession(false);
     }
   }, []);
+
+  const handleSaveAssignmentLog = async (assignmentId: string) => {
+    setSavingLogId(assignmentId);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest(`/api/ngo/volunteer/assignments/${encodeURIComponent(assignmentId)}/log`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hoursLogged: Number(logHoursInput) || 0,
+          status: logStatusInput,
+          activityNotes: logNotesInput.trim(),
+        }),
+      });
+      setEditingAssignmentId(null);
+      setNotice('Activity hours and notes updated successfully.');
+      await loadWorkspace();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update activity log.');
+    } finally {
+      setSavingLogId(null);
+    }
+  };
+
+  const handleMarkNotificationRead = async (notifId: string) => {
+    try {
+      await apiRequest(`/api/ngo/volunteer/notifications/${encodeURIComponent(notifId)}/read`, { method: 'PUT' });
+      setNotifications((prev) => prev.map((n) => (n.id === notifId ? { ...n, is_read: true } : n)));
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     if (!embedded) {
@@ -1217,8 +1273,49 @@ export const NgoVolunteerPortal: React.FC<{
         ) : (
           /* AUTHENTICATED VOLUNTEER DASHBOARD */
           <div className="space-y-5">
+            {/* Hero Welcome Banner */}
+            <div className="rounded-3xl bg-gradient-to-r from-[#240B52] via-[#3B1278] to-[#065F2A] p-6 text-white shadow-lg print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-full bg-white/15 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-200">
+                      {profile.institute_name || orgName || 'Registered NGO Volunteer'}
+                    </span>
+                    <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                      profile.verification_status === 'verified'
+                        ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-300/30'
+                        : 'bg-amber-400/20 text-amber-200 border border-amber-300/30'
+                    }`}>
+                      {profile.verification_status === 'verified' ? 'Verified Volunteer' : `Status: ${profile.verification_status}`}
+                    </span>
+                  </div>
+                  <h2 className="mt-2 text-2xl font-black tracking-tight">Welcome, {profile.display_name}</h2>
+                  <p className="mt-0.5 text-xs text-purple-100/90">
+                    Volunteer ID: <span className="font-mono font-bold text-white">{profile.volunteer_code}</span>
+                    {profile.city || profile.state ? ` · ${[profile.city, profile.state].filter(Boolean).join(', ')}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('id_card')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#240B52] px-4 py-2 text-xs font-extrabold shadow-sm hover:bg-purple-50 transition"
+                  >
+                    <IdCard className="h-4 w-4" /> Digital ID Card
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('assignments')}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 px-4 py-2 text-xs font-extrabold shadow-sm transition"
+                  >
+                    <Clock className="h-4 w-4" /> Log Hours
+                  </button>
+                </div>
+              </div>
+            </div>
+
             {/* Summary Strip */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 print:hidden">
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                 <p className="text-xs font-bold text-slate-500">Volunteer ID</p>
                 <p className="mt-1 font-mono text-lg font-black text-[#240B52]">{profile.volunteer_code}</p>
@@ -1232,7 +1329,7 @@ export const NgoVolunteerPortal: React.FC<{
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                 <p className="text-xs font-bold text-slate-500">Service Hours Logged</p>
                 <p className="mt-1 text-2xl font-black text-[#15803D]">{totalHours} hrs</p>
-                <p className="mt-0.5 text-xs text-slate-500">Verified activity hours</p>
+                <p className="mt-0.5 text-xs text-slate-500">Synced with Super Admin</p>
               </div>
               <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
                 <p className="text-xs font-bold text-slate-500">Issued Certificates</p>
@@ -1242,13 +1339,15 @@ export const NgoVolunteerPortal: React.FC<{
             </div>
 
             {/* Tabs */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 print:hidden">
               <div className="flex flex-wrap gap-2">
                 {([
-                  { id: 'profile', label: 'Profile & Skills', icon: UserRound },
+                  { id: 'overview', label: 'Overview', icon: Home },
                   { id: 'assignments', label: `Assignments (${assignments.length})`, icon: ClipboardList },
+                  { id: 'id_card', label: 'Digital ID Card', icon: IdCard },
                   { id: 'certificates', label: `Certificates (${certificates.length})`, icon: Award },
-                  { id: 'notifications', label: `Notifications (${notifications.length})`, icon: Bell },
+                  { id: 'notifications', label: `Notifications (${notifications.filter((n) => !n.is_read).length || notifications.length})`, icon: Bell },
+                  { id: 'profile', label: 'Profile & Skills', icon: UserRound },
                 ] as const).map((t) => {
                   const Icon = t.icon;
                   return (
@@ -1273,6 +1372,143 @@ export const NgoVolunteerPortal: React.FC<{
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </button>
             </div>
+
+            {/* OVERVIEW TAB */}
+            {activeTab === 'overview' && (
+              <div className="grid gap-5 lg:grid-cols-2">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                  <h3 className="text-sm font-extrabold text-[#1E1B4B] flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-emerald-600" /> Verification &amp; Registration Fee Status
+                  </h3>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">Account Verification</span>
+                      <span className={`rounded-full px-2.5 py-0.5 font-bold uppercase ${
+                        profile.verification_status === 'verified' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                      }`}>
+                        {profile.verification_status}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-slate-600">Registration Payment (₹{VOLUNTEER_FORM_FEE_INR})</span>
+                      <span className={`rounded-full px-2.5 py-0.5 font-bold uppercase ${
+                        paymentInfo?.status === 'verified'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : paymentInfo
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {paymentInfo ? paymentInfo.status.replace('_', ' ') : 'Not Recorded'}
+                      </span>
+                    </div>
+                    {paymentInfo && (
+                      <div className="pt-1 border-t border-slate-200 text-[11px] text-slate-500 flex flex-wrap justify-between gap-2">
+                        <span>Ref: <strong className="font-mono text-slate-700">{paymentInfo.donation_code}</strong></span>
+                        <span>UTR: <strong className="font-mono text-slate-700">{paymentInfo.utr_number}</strong></span>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    Your profile, logged hours, and certificates are centrally synced with your NGO Admin and ELTNOY Super Admin.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-extrabold text-[#1E1B4B]">Recent Assignments</h3>
+                    <button type="button" onClick={() => setActiveTab('assignments')} className="text-xs font-bold text-[#5B21B6] hover:underline">
+                      Manage All →
+                    </button>
+                  </div>
+                  {assignments.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
+                      No projects assigned yet. Once your NGO or Super Admin assigns a field project, it will appear here.
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {assignments.slice(0, 3).map((a) => (
+                        <div key={a.id} className="rounded-xl border border-slate-100 bg-slate-50 p-3 flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-extrabold text-[#1E1B4B]">{a.project_title}</p>
+                            <p className="text-[11px] text-slate-500">{a.role_title} · {a.hours_logged} hrs logged</p>
+                          </div>
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-800">{a.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* DIGITAL ID CARD TAB */}
+            {activeTab === 'id_card' && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#1E1B4B]">Official Digital Volunteer ID Card</h2>
+                    <p className="text-xs text-slate-500">Print or save as PDF for field events and outreach programs.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#2E1065] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#3B1278]"
+                  >
+                    <Printer className="h-4 w-4" /> Print ID Card
+                  </button>
+                </div>
+
+                <div className="mx-auto max-w-md overflow-hidden rounded-3xl border-2 border-[#240B52] bg-white shadow-xl">
+                  <div className="bg-gradient-to-r from-[#240B52] via-[#5B21B6] to-[#087A35] px-6 py-5 text-white">
+                    <div className="flex items-center justify-between">
+                      <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">
+                        Official Volunteer ID
+                      </span>
+                      <span className="font-mono text-xs font-bold">{profile.volunteer_code}</span>
+                    </div>
+                    <p className="mt-2 text-lg font-black">{profile.institute_name || orgName || 'Registered NGO'}</p>
+                  </div>
+                  <div className="space-y-4 p-6">
+                    <div className="flex items-center gap-4">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#240B52] text-2xl font-black text-emerald-300">
+                        {(profile.display_name || 'V').slice(0, 1).toUpperCase()}
+                      </div>
+                      <div>
+                        <p className="text-lg font-black text-slate-900">{profile.display_name}</p>
+                        <p className="text-xs font-bold text-[#5B21B6]">{profile.occupation || 'Community Volunteer'}</p>
+                        <p className="text-xs text-slate-500">{[profile.city, profile.state].filter(Boolean).join(', ') || 'India'}</p>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-xs">
+                      <div>
+                        <p className="text-slate-400">Volunteer Code</p>
+                        <p className="font-mono font-bold text-slate-900">{profile.volunteer_code}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400">Verification</p>
+                        <p className="font-bold uppercase text-emerald-700">{profile.verification_status}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400">Availability</p>
+                        <p className="font-semibold text-slate-800">{profile.availability || 'Flexible'}</p>
+                      </div>
+                      <div>
+                        <p className="text-slate-400">Service Hours</p>
+                        <p className="font-bold text-slate-900">{totalHours} hrs</p>
+                      </div>
+                      <div className="col-span-2">
+                        <p className="text-slate-400">Registered Email</p>
+                        <p className="font-semibold text-slate-800 break-all">{profile.contact_email || profile.login_id}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+                      <span>ELTNOY Verified Volunteer</span>
+                      <span className="font-semibold text-emerald-700">Active Member</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* PROFILE & SKILLS TAB */}
             {activeTab === 'profile' && (
@@ -1331,30 +1567,111 @@ export const NgoVolunteerPortal: React.FC<{
             {/* ASSIGNMENTS TAB */}
             {activeTab === 'assignments' && (
               <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <h2 className="text-base font-extrabold text-[#1E1B4B]">Assigned Projects &amp; Field Activities</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold text-[#1E1B4B]">Assigned Projects &amp; Field Activity Log</h2>
+                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                    Total Logged: {totalHours} hrs
+                  </span>
+                </div>
                 {assignments.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
                     No projects assigned yet. Once verified by your organization, assignments will appear here.
                   </p>
                 ) : (
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {assignments.map((a) => (
-                      <article key={a.id} className="rounded-xl border border-slate-200 p-4">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <h3 className="text-sm font-extrabold text-[#1E1B4B]">{a.project_title}</h3>
-                            <p className="text-xs font-semibold text-[#5B21B6]">{a.role_title}</p>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {assignments.map((a) => {
+                      const isEditing = editingAssignmentId === a.id;
+                      return (
+                        <article key={a.id} className="rounded-xl border border-slate-200 p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h3 className="text-sm font-extrabold text-[#1E1B4B]">{a.project_title}</h3>
+                              <p className="text-xs font-semibold text-[#5B21B6]">{a.role_title}</p>
+                            </div>
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold capitalize text-emerald-800">{a.status.replace('_', ' ')}</span>
                           </div>
-                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold capitalize text-emerald-800">{a.status}</span>
-                        </div>
-                        <div className="mt-2.5 flex flex-wrap gap-3 text-xs text-slate-600">
-                          {a.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-slate-400" />{a.location}</span>}
-                          <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5 text-slate-400" />{a.hours_logged} hrs logged</span>
-                          <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5 text-slate-400" />{new Date(a.created_at).toLocaleDateString('en-IN')}</span>
-                        </div>
-                        {a.activity_notes && <p className="mt-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">{a.activity_notes}</p>}
-                      </article>
-                    ))}
+                          <div className="flex flex-wrap gap-3 text-xs text-slate-600">
+                            {a.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-slate-400" />{a.location}</span>}
+                            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700"><Clock className="h-3.5 w-3.5" />{a.hours_logged} hrs logged</span>
+                            <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5 text-slate-400" />{new Date(a.created_at).toLocaleDateString('en-IN')}</span>
+                          </div>
+                          {a.activity_notes && !isEditing && (
+                            <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">{a.activity_notes}</p>
+                          )}
+
+                          {isEditing ? (
+                            <div className="space-y-2.5 rounded-xl border border-purple-200 bg-purple-50/40 p-3">
+                              <div className="grid grid-cols-2 gap-2">
+                                <label className="text-[11px] font-bold text-slate-700">
+                                  Total Hours
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={500}
+                                    step="0.5"
+                                    value={logHoursInput}
+                                    onChange={(e) => setLogHoursInput(e.target.value)}
+                                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  />
+                                </label>
+                                <label className="text-[11px] font-bold text-slate-700">
+                                  Status
+                                  <select
+                                    value={logStatusInput}
+                                    onChange={(e) => setLogStatusInput(e.target.value as 'assigned' | 'in_progress' | 'completed')}
+                                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                                  >
+                                    <option value="assigned">Assigned</option>
+                                    <option value="in_progress">In Progress</option>
+                                    <option value="completed">Completed</option>
+                                  </select>
+                                </label>
+                              </div>
+                              <label className="block text-[11px] font-bold text-slate-700">
+                                Field Activity Notes
+                                <textarea
+                                  rows={2}
+                                  value={logNotesInput}
+                                  onChange={(e) => setLogNotesInput(e.target.value)}
+                                  placeholder="Share what work was completed..."
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-normal"
+                                />
+                              </label>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  disabled={savingLogId === a.id}
+                                  onClick={() => void handleSaveAssignmentLog(a.id)}
+                                  className="rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#166534] disabled:opacity-60"
+                                >
+                                  {savingLogId === a.id ? 'Saving…' : 'Save Log'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingAssignmentId(null)}
+                                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAssignmentId(a.id);
+                                setLogHoursInput(String(a.hours_logged ?? 0));
+                                setLogStatusInput((a.status === 'completed' || a.status === 'in_progress' ? a.status : 'in_progress'));
+                                setLogNotesInput(a.activity_notes || '');
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-purple-200 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#5B21B6] hover:bg-purple-100"
+                            >
+                              <Clock className="h-3.5 w-3.5" /> Update Hours &amp; Notes
+                            </button>
+                          )}
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1363,7 +1680,18 @@ export const NgoVolunteerPortal: React.FC<{
             {/* CERTIFICATES TAB */}
             {activeTab === 'certificates' && (
               <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <h2 className="text-base font-extrabold text-[#1E1B4B]">Issued Volunteer Certificates</h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-extrabold text-[#1E1B4B]">Issued Volunteer Certificates</h2>
+                  {certificates.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => window.print()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 print:hidden"
+                    >
+                      <Printer className="h-3.5 w-3.5" /> Print
+                    </button>
+                  )}
+                </div>
                 {certificates.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
                     No volunteer certificates issued yet.
@@ -1371,13 +1699,23 @@ export const NgoVolunteerPortal: React.FC<{
                 ) : (
                   <div className="grid gap-3 md:grid-cols-2">
                     {certificates.map((c) => (
-                      <article key={c.id} className="rounded-xl border border-purple-200 bg-purple-50/40 p-4">
+                      <article key={c.id} className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-2">
                         <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#5B21B6]">
                           <ShieldCheck className="h-4 w-4 text-[#15803D]" /> {c.certificate_type} Certificate
                         </div>
-                        <h3 className="mt-1 text-base font-black text-[#1E1B4B]">{c.title}</h3>
-                        <p className="mt-1 font-mono text-xs font-bold text-slate-700">Code: {c.certificate_code}</p>
-                        <p className="mt-1 text-xs text-slate-500">Issued {new Date(c.issued_at).toLocaleDateString('en-IN')}</p>
+                        <h3 className="text-base font-black text-[#1E1B4B]">{c.title}</h3>
+                        <p className="font-mono text-xs font-bold text-slate-700">Code: {c.certificate_code}</p>
+                        <div className="flex items-center justify-between pt-1">
+                          <p className="text-xs text-slate-500">Issued {new Date(c.issued_at).toLocaleDateString('en-IN')}</p>
+                          <a
+                            href={`/verify-certificate?code=${encodeURIComponent(c.certificate_code)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#087A35] hover:underline"
+                          >
+                            Verify Online <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
                       </article>
                     ))}
                   </div>
@@ -1396,10 +1734,26 @@ export const NgoVolunteerPortal: React.FC<{
                 ) : (
                   <ul className="space-y-2.5">
                     {notifications.map((n) => (
-                      <li key={n.id} className="rounded-xl border border-slate-200 p-4">
-                        <p className="text-sm font-extrabold text-[#1E1B4B]">{n.title}</p>
-                        <p className="mt-1 text-xs text-slate-600">{n.body}</p>
-                        <p className="mt-1 text-[11px] text-slate-400">{new Date(n.created_at).toLocaleString('en-IN')}</p>
+                      <li
+                        key={n.id}
+                        className={`rounded-xl border p-4 flex items-start justify-between gap-3 ${
+                          n.is_read ? 'border-slate-200 bg-white' : 'border-purple-200 bg-purple-50/50'
+                        }`}
+                      >
+                        <div>
+                          <p className="text-sm font-extrabold text-[#1E1B4B]">{n.title}</p>
+                          <p className="mt-1 text-xs text-slate-600">{n.body}</p>
+                          <p className="mt-1 text-[11px] text-slate-400">{new Date(n.created_at).toLocaleString('en-IN')}</p>
+                        </div>
+                        {!n.is_read && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkNotificationRead(n.id)}
+                            className="shrink-0 rounded-lg border border-purple-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#5B21B6] hover:bg-purple-50"
+                          >
+                            Mark Read
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>

@@ -5,6 +5,7 @@ import {
   Award,
   Bell,
   BookOpen,
+  Briefcase,
   CheckCircle2,
   ClipboardList,
   GraduationCap,
@@ -144,11 +145,47 @@ interface AdminUpdate {
   is_published: boolean;
 }
 
+interface AdminStaffMember {
+  id: string;
+  staff_code: string;
+  username: string;
+  full_name: string;
+  email: string;
+  mobile: string;
+  designation: string;
+  department: string;
+  location: string;
+  role_label: string;
+  status: string;
+  status_reason: string;
+  last_login_at: string | null;
+  login_count: number;
+  reports_count: number;
+  created_at: string;
+}
+
+interface AdminStaffReport {
+  id: string;
+  staff_id: string;
+  staff_name: string;
+  staff_code: string;
+  designation: string;
+  title: string;
+  category: string;
+  summary: string;
+  location: string;
+  beneficiaries_count: number;
+  status: string;
+  review_notes: string;
+  created_at: string;
+}
+
 type AdminNgoTab =
   | 'overview'
   | 'applications'
   | 'students'
   | 'volunteers'
+  | 'staff'
   | 'partnerships'
   | 'donations'
   | 'team'
@@ -167,12 +204,26 @@ export const NgoAdminPortal: React.FC = () => {
   const [applications, setApplications] = useState<AdminApplication[]>([]);
   const [students, setStudents] = useState<AdminStudent[]>([]);
   const [volunteers, setVolunteers] = useState<AdminVolunteer[]>([]);
+  const [staffMembers, setStaffMembers] = useState<AdminStaffMember[]>([]);
+  const [staffReports, setStaffReports] = useState<AdminStaffReport[]>([]);
   const [enquiries, setEnquiries] = useState<AdminEnquiry[]>([]);
   const [donations, setDonations] = useState<AdminDonation[]>([]);
   const [totalVerifiedDonationPaise, setTotalVerifiedDonationPaise] = useState(0);
   const [teamMembers, setTeamMembers] = useState<AdminTeamMember[]>([]);
   const [stories, setStories] = useState<AdminStory[]>([]);
   const [updates, setUpdates] = useState<AdminUpdate[]>([]);
+  const [staffForm, setStaffForm] = useState({
+    fullName: '',
+    username: '',
+    email: '',
+    mobile: '',
+    designation: 'Field Coordinator',
+    department: 'Operations',
+    location: '',
+    roleLabel: 'staff' as 'staff' | 'coordinator' | 'manager' | 'accountant',
+    password: '',
+  });
+  const [staffSaving, setStaffSaving] = useState(false);
 
   const [programFilter, setProgramFilter] = useState<string>('all');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -213,7 +264,7 @@ export const NgoAdminPortal: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes] = await Promise.all([
+      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes] = await Promise.all([
         apiRequest<{ overview: NgoOverview }>('/api/ngo/admin/overview'),
         apiRequest<{ applications: AdminApplication[] }>('/api/ngo/admin/applications'),
         apiRequest<{ students: AdminStudent[] }>('/api/ngo/admin/students'),
@@ -223,11 +274,14 @@ export const NgoAdminPortal: React.FC = () => {
         apiRequest<{ teamMembers: AdminTeamMember[] }>('/api/ngo/admin/team').catch(() => ({ teamMembers: [] })),
         apiRequest<{ stories: AdminStory[] }>('/api/ngo/admin/stories').catch(() => ({ stories: [] })),
         apiRequest<{ updates: AdminUpdate[] }>('/api/ngo/admin/updates').catch(() => ({ updates: [] })),
+        apiRequest<{ staff: AdminStaffMember[]; reports: AdminStaffReport[] }>('/api/ngo/admin/staff').catch(() => ({ staff: [], reports: [] })),
       ]);
       setOverview(ovRes.overview);
       setApplications(appRes.applications ?? []);
       setStudents(stuRes.students ?? []);
       setVolunteers(volRes.volunteers ?? []);
+      setStaffMembers(staffRes.staff ?? []);
+      setStaffReports(staffRes.reports ?? []);
       setEnquiries(enqRes.enquiries ?? []);
       setDonations(donRes.donations ?? []);
       setTotalVerifiedDonationPaise(donRes.totalVerifiedPaise ?? 0);
@@ -553,6 +607,7 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
+          { id: 'staff', label: `Staff (${staffMembers.length})`, icon: Briefcase },
           { id: 'partnerships', label: `Partnerships (${partnerships.length})`, icon: HeartHandshake },
           { id: 'donations', label: `Donations (${donations.length})`, icon: Heart },
           { id: 'team', label: `Team (${teamMembers.length})`, icon: Users },
@@ -1089,6 +1144,143 @@ export const NgoAdminPortal: React.FC = () => {
               <Send className="h-4 w-4" /> Send Notification
             </button>
           </form>
+        </div>
+      )}
+
+      {activeTab === 'staff' && (
+        <div className="space-y-5">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setStaffSaving(true);
+              setError(null);
+              setNotice(null);
+              try {
+                const res = await apiRequest<{ staff?: { staff_code?: string } }>('/api/ngo/admin/staff', {
+                  method: 'POST',
+                  body: JSON.stringify(staffForm),
+                });
+                setNotice(`Staff account created (${res.staff?.staff_code || 'active'}). They can now sign in at /ngo/staff.`);
+                setStaffForm({
+                  fullName: '', username: '', email: '', mobile: '',
+                  designation: 'Field Coordinator', department: 'Operations', location: '', roleLabel: 'staff', password: '',
+                });
+                await loadAll();
+              } catch (caught) {
+                setError(caught instanceof Error ? caught.message : 'Could not create staff account.');
+              } finally {
+                setStaffSaving(false);
+              }
+            }}
+            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+          >
+            <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E1B4B]">
+              <Briefcase className="h-5 w-5 text-orange-600" /> Create NGO Staff Login Account
+            </h3>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <input required placeholder="Full Name *" value={staffForm.fullName} onChange={(e) => setStaffForm((f) => ({ ...f, fullName: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input required placeholder="Username *" value={staffForm.username} onChange={(e) => setStaffForm((f) => ({ ...f, username: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input required type="email" placeholder="Email *" value={staffForm.email} onChange={(e) => setStaffForm((f) => ({ ...f, email: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input required placeholder="Mobile *" value={staffForm.mobile} onChange={(e) => setStaffForm((f) => ({ ...f, mobile: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input placeholder="Designation" value={staffForm.designation} onChange={(e) => setStaffForm((f) => ({ ...f, designation: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input placeholder="Department" value={staffForm.department} onChange={(e) => setStaffForm((f) => ({ ...f, department: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <select value={staffForm.roleLabel} onChange={(e) => setStaffForm((f) => ({ ...f, roleLabel: e.target.value as typeof staffForm.roleLabel }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs">
+                <option value="staff">Staff</option>
+                <option value="coordinator">Coordinator</option>
+                <option value="manager">Manager</option>
+                <option value="accountant">Accountant</option>
+              </select>
+              <input required type="password" minLength={8} placeholder="Password (min 8 chars) *" value={staffForm.password} onChange={(e) => setStaffForm((f) => ({ ...f, password: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+            </div>
+            <button type="submit" disabled={staffSaving} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-orange-700 disabled:opacity-60">
+              <Plus className="h-4 w-4" /> {staffSaving ? 'Creating…' : 'Create Active Staff Account'}
+            </button>
+          </form>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-base font-extrabold text-[#1E1B4B]">NGO Staff Directory ({staffMembers.length})</h3>
+            {staffMembers.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No staff accounts yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {staffMembers.map((s) => (
+                  <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+                    <div>
+                      <p className="font-extrabold text-slate-900">{s.full_name} <span className="font-mono text-[11px] text-orange-700">({s.staff_code})</span></p>
+                      <p className="text-slate-600">@{s.username} · {s.email} · {s.designation} ({s.role_label})</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">Logins: {s.login_count} · Reports: {s.reports_count}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${s.status === 'active' ? 'bg-emerald-100 text-emerald-800' : s.status === 'pending' ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800'}`}>{s.status}</span>
+                      {s.status !== 'active' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/api/ngo/admin/staff/${encodeURIComponent(s.id)}`, { method: 'PATCH', body: JSON.stringify({ status: 'active' }) });
+                            setNotice(`Staff ${s.full_name} activated.`);
+                            await loadAll();
+                          }}
+                          className="rounded-lg bg-[#087A35] px-3 py-1 text-xs font-bold text-white hover:bg-[#06622A]"
+                        >
+                          Approve / Activate
+                        </button>
+                      )}
+                      {s.status !== 'suspended' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiRequest(`/api/ngo/admin/staff/${encodeURIComponent(s.id)}`, { method: 'PATCH', body: JSON.stringify({ status: 'suspended' }) });
+                            setNotice(`Staff ${s.full_name} suspended.`);
+                            await loadAll();
+                          }}
+                          className="rounded-lg border border-rose-300 bg-white px-3 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                        >
+                          Suspend
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-base font-extrabold text-[#1E1B4B]">Staff Daily Field Reports ({staffReports.length})</h3>
+            {staffReports.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">No staff reports submitted yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {staffReports.map((r) => (
+                  <div key={r.id} className="rounded-xl border border-slate-200 p-3.5 text-xs space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-extrabold text-slate-900">{r.title}</p>
+                        <p className="text-slate-500">{r.staff_name} ({r.staff_code}) · {r.category} · Beneficiaries: {r.beneficiaries_count}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${r.status === 'reviewed' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{r.status}</span>
+                        {r.status !== 'reviewed' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiRequest(`/api/ngo/admin/staff-reports/${encodeURIComponent(r.id)}/review`, { method: 'PATCH', body: JSON.stringify({ status: 'reviewed', reviewNotes: 'Reviewed by NGO Admin' }) });
+                              setNotice(`Report ${r.title} marked reviewed.`);
+                              await loadAll();
+                            }}
+                            className="rounded-lg bg-[#087A35] px-3 py-1 text-[11px] font-bold text-white"
+                          >
+                            Mark Reviewed
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-slate-700">{r.summary}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </section>

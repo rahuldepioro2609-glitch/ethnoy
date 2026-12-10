@@ -5,6 +5,7 @@
 
 import { InstituteSitePage } from './components/site/InstituteSitePage';
 import { NgoVolunteerPortal } from './components/ngo/NgoVolunteerPortal';
+import { NgoStaffPortal } from './components/ngo/NgoStaffPortal';
 import { PublicHome } from './components/PublicHome';
 import { MetricsBanner } from './components/MetricsBanner';
 import { ThreeColumnDataGrid } from './components/ThreeColumnDataGrid';
@@ -644,6 +645,12 @@ export default function App() {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
     const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
     return <NgoVolunteerPortal onBack={() => navigate(backPath)} />;
+  }
+
+  if (/^\/ngo\/staff\/?$/.test(pathname)) {
+    const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
+    return <NgoStaffPortal onBack={() => navigate(backPath)} />;
   }
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {

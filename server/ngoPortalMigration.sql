@@ -351,3 +351,63 @@ CREATE TABLE IF NOT EXISTS ngo_latest_updates (
 );
 CREATE INDEX IF NOT EXISTS ngo_latest_updates_institute_idx
   ON ngo_latest_updates(institute_id, is_published, published_date DESC, created_at DESC);
+
+-- 18. Q. ngo_staff_members (Dedicated NGO Staff accounts managed by Institute Admin & Super Admin)
+CREATE TABLE IF NOT EXISTS ngo_staff_members (
+  id text PRIMARY KEY,
+  staff_code text NOT NULL UNIQUE,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  username text NOT NULL UNIQUE,
+  full_name text NOT NULL CHECK (char_length(btrim(full_name)) BETWEEN 2 AND 160),
+  email text NOT NULL CHECK (char_length(btrim(email)) BETWEEN 5 AND 254),
+  mobile text NOT NULL DEFAULT '',
+  designation text NOT NULL DEFAULT 'Field Coordinator',
+  department text NOT NULL DEFAULT 'Operations',
+  location text NOT NULL DEFAULT '',
+  role_label text NOT NULL DEFAULT 'staff' CHECK (role_label IN ('staff', 'coordinator', 'manager', 'accountant')),
+  password_hash text NOT NULL,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'active', 'suspended')),
+  status_reason text NOT NULL DEFAULT '',
+  last_login_at timestamptz,
+  login_count integer NOT NULL DEFAULT 0 CHECK (login_count >= 0),
+  approved_by text REFERENCES users(id) ON DELETE SET NULL,
+  approved_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_staff_members_institute_idx
+  ON ngo_staff_members(institute_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_staff_members_email_idx
+  ON ngo_staff_members(lower(email));
+
+-- 19. R. ngo_staff_sessions (Dedicated httpOnly cookie sessions for NGO Staff Portal)
+CREATE TABLE IF NOT EXISTS ngo_staff_sessions (
+  token_hash text PRIMARY KEY,
+  staff_id text NOT NULL REFERENCES ngo_staff_members(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_staff_sessions_staff_idx
+  ON ngo_staff_sessions(staff_id, expires_at DESC);
+
+-- 20. S. ngo_staff_reports (Daily field & office activity reports submitted by NGO Staff, visible to Institute & Super Admin)
+CREATE TABLE IF NOT EXISTS ngo_staff_reports (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  staff_id text NOT NULL REFERENCES ngo_staff_members(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 200),
+  category text NOT NULL DEFAULT 'field_visit' CHECK (category IN ('field_visit', 'office_work', 'event', 'outreach', 'support')),
+  summary text NOT NULL CHECK (char_length(btrim(summary)) BETWEEN 5 AND 2000),
+  location text NOT NULL DEFAULT '',
+  beneficiaries_count integer NOT NULL DEFAULT 0 CHECK (beneficiaries_count >= 0),
+  status text NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'reviewed')),
+  review_notes text NOT NULL DEFAULT '',
+  reviewed_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_staff_reports_institute_idx
+  ON ngo_staff_reports(institute_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS ngo_staff_reports_staff_idx
+  ON ngo_staff_reports(staff_id, created_at DESC);

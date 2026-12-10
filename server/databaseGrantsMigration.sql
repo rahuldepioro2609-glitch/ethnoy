@@ -287,6 +287,9 @@ BEGIN
     ('ngo_team_members',                   'SELECT, INSERT',         ARRAY['full_name', 'designation', 'photo_url', 'bio', 'display_order', 'is_active', 'removed_at', 'updated_at']),
     ('ngo_success_stories',                'SELECT, INSERT',         ARRAY['title', 'summary', 'student_name', 'image_url', 'video_url', 'display_order', 'is_published', 'published_at', 'removed_at', 'updated_at']),
     ('ngo_latest_updates',                 'SELECT, INSERT',         ARRAY['title', 'category', 'summary', 'badge_text', 'link_url', 'published_date', 'is_published', 'removed_at', 'updated_at']),
+    ('ngo_staff_members',                  'SELECT, INSERT',         ARRAY['full_name', 'mobile', 'email', 'designation', 'department', 'location', 'role_label', 'password_hash', 'status', 'status_reason', 'last_login_at', 'login_count', 'approved_by', 'approved_at', 'updated_at']),
+    ('ngo_staff_sessions',                 'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('ngo_staff_reports',                  'SELECT, INSERT',         ARRAY['status', 'review_notes', 'reviewed_by', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

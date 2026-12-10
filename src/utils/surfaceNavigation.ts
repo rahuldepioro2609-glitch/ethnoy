@@ -69,8 +69,9 @@ export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (/^\/verify-certificate\/?$/.test(pathname)) return 'marketing';
   // My Website: institute public websites (one shared template) live on the public site at /i/<username>.
   if (/^\/i\/[^/]+\/?$/.test(pathname)) return 'marketing';
-  // NGO Volunteer Portal: separate volunteer login & dashboard on the exam surface.
+  // NGO Volunteer & Staff Portals: separate login & dashboard on the exam surface.
   if (/^\/ngo\/volunteer\/?$/.test(pathname)) return 'exam';
+  if (/^\/ngo\/staff\/?$/.test(pathname)) return 'exam';
   // SM-1 Platform Staff sign-in and dashboard (src/utils/staffAccess.ts) belong to the Admin surface.
   if (/^\/(?:login|dashboard)\/platform-staff\/*$/.test(pathname)) return 'admin';
   const role = pathname.match(/^\/(?:login|dashboard)\/(candidate|center|official)(?:\/|$)/)?.[1] as PortalRole | undefined;

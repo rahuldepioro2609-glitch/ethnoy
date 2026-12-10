@@ -208,6 +208,8 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'ngo_volunteer.assignment_created': { category: 'operations', resourceType: 'ngo_volunteer_assignment', retention: 'operational', metadata: { volunteer_code: 'string', status: 'string' }, required: ['status'] },
   'ngo_certificate.issued': { category: 'review', resourceType: 'ngo_certificate', retention: 'governance', metadata: { certificate_code: 'string', certificate_type: 'string', recipient_role: 'string' }, required: ['certificate_code', 'certificate_type'] },
   'ngo_notification.sent': { category: 'operations', resourceType: 'ngo_notification', retention: 'operational', metadata: { category: 'string' }, required: ['category'] },
+  'ngo_staff.created': { category: 'operations', resourceType: 'ngo_staff_member', retention: 'governance', metadata: { staff_code: 'string', role_label: 'string' }, required: ['staff_code'] },
+  'ngo_staff.status_changed': { category: 'review', resourceType: 'ngo_staff_member', retention: 'governance', metadata: { new_status: 'string' }, required: ['new_status'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

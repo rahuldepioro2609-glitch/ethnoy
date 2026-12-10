@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Bell,
   BookOpen,
+  Briefcase,
   Building2,
   CheckCircle2,
   ClipboardList,
@@ -270,6 +271,8 @@ interface HubDetailResponse {
       occupation: string;
       availability: string;
       verificationStatus: string;
+      assignmentsCount?: number;
+      totalHoursLogged?: number;
       payment?: {
         id: string;
         donationCode: string;
@@ -279,6 +282,41 @@ interface HubDetailResponse {
         purpose: string;
       } | null;
       createdAt: string | null;
+    }>;
+    staff?: Array<{
+      id: string;
+      staffCode: string;
+      username: string;
+      fullName: string;
+      email: string;
+      mobile: string;
+      designation: string;
+      department: string;
+      location: string;
+      roleLabel: string;
+      status: string;
+      statusReason: string;
+      lastLoginAt: string | null;
+      loginCount: number;
+      reportsCount: number;
+      approvedAt: string | null;
+      createdAt: string | null;
+    }>;
+    staffReports?: Array<{
+      id: string;
+      staffId: string;
+      staffName: string;
+      staffCode: string;
+      designation: string;
+      title: string;
+      category: string;
+      summary: string;
+      location: string;
+      beneficiariesCount: number;
+      status: string;
+      reviewNotes: string;
+      createdAt: string | null;
+      updatedAt: string | null;
     }>;
     partnerships?: Array<{
       id: string;
@@ -633,6 +671,69 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         body: JSON.stringify({ decision, ...(donationId ? { donationId } : {}) }),
       });
       return res.message || `Partnership ${name} payment ${decision}d.`;
+    });
+  };
+
+  const [newStaffForm, setNewStaffForm] = useState({
+    fullName: '',
+    username: '',
+    email: '',
+    mobile: '',
+    designation: 'Field Coordinator',
+    department: 'Operations',
+    location: '',
+    roleLabel: 'staff' as 'staff' | 'coordinator' | 'manager' | 'accountant',
+    password: '',
+  });
+  const [assignVolUserId, setAssignVolUserId] = useState<string | null>(null);
+  const [assignVolForm, setAssignVolForm] = useState({ projectTitle: '', roleTitle: 'Field Volunteer', location: '' });
+
+  const createNgoStaffAccount = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    void runAction('ngo-staff-create', async () => {
+      const res = await apiRequest<{ staff?: { staff_code?: string } }>(`/api/admin/institutes/${encodeURIComponent(detail.institute.id)}/ngo-staff`, {
+        method: 'POST',
+        body: JSON.stringify(newStaffForm),
+      });
+      setNewStaffForm({
+        fullName: '', username: '', email: '', mobile: '',
+        designation: 'Field Coordinator', department: 'Operations', location: '', roleLabel: 'staff', password: '',
+      });
+      return `NGO Staff account created (${res.staff?.staff_code || 'active'}). Ready to login at /ngo/staff.`;
+    });
+  };
+
+  const updateNgoStaffStatus = (staffId: string, status: 'active' | 'suspended', fullName: string) => {
+    void runAction(`ngo-staff-${staffId}-${status}`, async () => {
+      await apiRequest(`/api/admin/ngo-staff/${encodeURIComponent(staffId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      return `Staff ${fullName} marked ${status}.`;
+    });
+  };
+
+  const reviewNgoStaffReport = (reportId: string, title: string) => {
+    void runAction(`ngo-staff-report-${reportId}`, async () => {
+      await apiRequest(`/api/admin/ngo-staff-reports/${encodeURIComponent(reportId)}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'reviewed', reviewNotes: 'Reviewed by Super Admin' }),
+      });
+      return `Staff report ${title} marked reviewed.`;
+    });
+  };
+
+  const submitVolunteerAssignment = (e: React.FormEvent, userId: string, volunteerName: string) => {
+    e.preventDefault();
+    void runAction(`ngo-vol-assign-${userId}`, async () => {
+      await apiRequest(`/api/admin/ngo-volunteers/${encodeURIComponent(userId)}/assignments`, {
+        method: 'POST',
+        body: JSON.stringify(assignVolForm),
+      });
+      setAssignVolUserId(null);
+      setAssignVolForm({ projectTitle: '', roleTitle: 'Field Volunteer', location: '' });
+      return `Assigned ${assignVolForm.projectTitle} to ${volunteerName}.`;
     });
   };
 
@@ -1900,44 +2001,172 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       ) : (
                         <div className="mt-3 space-y-2">
                           {detail.ngo.volunteers.slice(0, 30).map((v) => (
-                            <div key={v.userId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
-                              <div>
-                                <p className="font-bold text-slate-900">{v.displayName} <span className="font-mono text-[10px] text-slate-500">({v.volunteerCode})</span></p>
-                                <p className="text-slate-500">{v.occupation || '—'} · {[v.city, v.state].filter(Boolean).join(', ') || '—'}</p>
-                                {v.payment && (
-                                  <p className="mt-0.5 font-mono text-[10px] font-bold text-emerald-800">
-                                    Fee: {formatInr(v.payment.amountPaise)} · UTR: {v.payment.utrNumber} ({v.payment.status.replace(/_/g, ' ')})
+                            <div key={v.userId} className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="font-bold text-slate-900">{v.displayName} <span className="font-mono text-[10px] text-slate-500">({v.volunteerCode})</span></p>
+                                  <p className="text-slate-500">{v.occupation || '—'} · {[v.city, v.state].filter(Boolean).join(', ') || '—'}</p>
+                                  <p className="text-[10px] font-semibold text-indigo-700">
+                                    Tasks: {v.assignmentsCount ?? 0} · Hours Logged: {v.totalHoursLogged ?? 0} hrs
                                   </p>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(v.verificationStatus)}`}>{v.verificationStatus}</span>
-                                {v.verificationStatus !== 'verified' && (
+                                  {v.payment && (
+                                    <p className="mt-0.5 font-mono text-[10px] font-bold text-emerald-800">
+                                      Fee: {formatInr(v.payment.amountPaise)} · UTR: {v.payment.utrNumber} ({v.payment.status.replace(/_/g, ' ')})
+                                    </p>
+                                  )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(v.verificationStatus)}`}>{v.verificationStatus}</span>
                                   <button
                                     type="button"
-                                    disabled={busyKey !== null}
-                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'verified', v.displayName, v.payment?.id)}
-                                    className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                    onClick={() => setAssignVolUserId(assignVolUserId === v.userId ? null : v.userId)}
+                                    className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100"
                                   >
-                                    Approve Payment
+                                    Assign Task
                                   </button>
-                                )}
-                                {v.verificationStatus !== 'rejected' && (
-                                  <button
-                                    type="button"
-                                    disabled={busyKey !== null}
-                                    onClick={() => decideNgoVerification('volunteers', v.userId, 'rejected', v.displayName, v.payment?.id)}
-                                    className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
-                                  >
-                                    Reject
-                                  </button>
-                                )}
+                                  {v.verificationStatus !== 'verified' && (
+                                    <button
+                                      type="button"
+                                      disabled={busyKey !== null}
+                                      onClick={() => decideNgoVerification('volunteers', v.userId, 'verified', v.displayName, v.payment?.id)}
+                                      className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                    >
+                                      Approve Payment
+                                    </button>
+                                  )}
+                                  {v.verificationStatus !== 'rejected' && (
+                                    <button
+                                      type="button"
+                                      disabled={busyKey !== null}
+                                      onClick={() => decideNgoVerification('volunteers', v.userId, 'rejected', v.displayName, v.payment?.id)}
+                                      className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                    >
+                                      Reject
+                                    </button>
+                                  )}
+                                </div>
                               </div>
+                              {assignVolUserId === v.userId && (
+                                <form onSubmit={(e) => submitVolunteerAssignment(e, v.userId, v.displayName)} className="grid gap-2 rounded-lg border border-indigo-200 bg-white p-2.5 sm:grid-cols-4">
+                                  <input required placeholder="Project Title *" value={assignVolForm.projectTitle} onChange={(e) => setAssignVolForm((f) => ({ ...f, projectTitle: e.target.value }))} className="rounded border border-slate-300 px-2 py-1 text-[11px] sm:col-span-2" />
+                                  <input placeholder="Role" value={assignVolForm.roleTitle} onChange={(e) => setAssignVolForm((f) => ({ ...f, roleTitle: e.target.value }))} className="rounded border border-slate-300 px-2 py-1 text-[11px]" />
+                                  <input placeholder="Location" value={assignVolForm.location} onChange={(e) => setAssignVolForm((f) => ({ ...f, location: e.target.value }))} className="rounded border border-slate-300 px-2 py-1 text-[11px]" />
+                                  <div className="sm:col-span-4 flex gap-2">
+                                    <button type="submit" disabled={busyKey !== null} className="rounded bg-indigo-700 px-3 py-1 text-[11px] font-bold text-white hover:bg-indigo-600 disabled:opacity-50">Save Assignment</button>
+                                    <button type="button" onClick={() => setAssignVolUserId(null)} className="rounded border border-slate-300 px-3 py-1 text-[11px] font-semibold text-slate-600">Cancel</button>
+                                  </div>
+                                </form>
+                              )}
                             </div>
                           ))}
                         </div>
                       )}
                     </div>
+                  </div>
+
+                  {/* NGO Staff Login Accounts & Field Reports (Super Admin Control) */}
+                  <div className="rounded-2xl border border-orange-200 bg-white p-5 shadow-sm space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
+                        <Briefcase className="h-4 w-4 text-orange-600" /> NGO Staff Accounts ({(detail.ngo.staff ?? []).length}) &amp; Field Reports ({(detail.ngo.staffReports ?? []).length})
+                      </h3>
+                      <span className="text-[10px] font-bold text-orange-700">All Staff Login &amp; Report Data Synced to Super Admin</span>
+                    </div>
+
+                    <form onSubmit={createNgoStaffAccount} className="grid gap-2 rounded-xl border border-orange-100 bg-orange-50/40 p-3 sm:grid-cols-4">
+                      <input required placeholder="Full Name *" value={newStaffForm.fullName} onChange={(e) => setNewStaffForm((f) => ({ ...f, fullName: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <input required placeholder="Username *" value={newStaffForm.username} onChange={(e) => setNewStaffForm((f) => ({ ...f, username: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <input required type="email" placeholder="Email *" value={newStaffForm.email} onChange={(e) => setNewStaffForm((f) => ({ ...f, email: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <input required placeholder="Mobile *" value={newStaffForm.mobile} onChange={(e) => setNewStaffForm((f) => ({ ...f, mobile: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <input placeholder="Designation" value={newStaffForm.designation} onChange={(e) => setNewStaffForm((f) => ({ ...f, designation: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <input placeholder="Department" value={newStaffForm.department} onChange={(e) => setNewStaffForm((f) => ({ ...f, department: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <select value={newStaffForm.roleLabel} onChange={(e) => setNewStaffForm((f) => ({ ...f, roleLabel: e.target.value as typeof newStaffForm.roleLabel }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs">
+                        <option value="staff">Staff</option>
+                        <option value="coordinator">Coordinator</option>
+                        <option value="manager">Manager</option>
+                        <option value="accountant">Accountant</option>
+                      </select>
+                      <input required type="password" minLength={8} placeholder="Password (min 8 chars) *" value={newStaffForm.password} onChange={(e) => setNewStaffForm((f) => ({ ...f, password: e.target.value }))} className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                      <div className="sm:col-span-4">
+                        <button type="submit" disabled={busyKey !== null} className="rounded-lg bg-orange-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50">
+                          + Create Active Staff Login
+                        </button>
+                      </div>
+                    </form>
+
+                    {(detail.ngo.staff ?? []).length === 0 ? (
+                      <p className="text-xs text-slate-500">No NGO staff accounts created or requested yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(detail.ngo.staff ?? []).map((st) => (
+                          <div key={st.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                            <div>
+                              <p className="font-bold text-slate-900">
+                                {st.fullName} <span className="font-mono text-[10px] text-orange-700">({st.staffCode})</span>
+                              </p>
+                              <p className="text-slate-600">@{st.username} · {st.email} · {st.mobile}</p>
+                              <p className="text-[10px] text-slate-500">
+                                {st.designation} ({st.roleLabel}) · Logins: {st.loginCount} · Reports: {st.reportsCount}
+                                {st.lastLoginAt ? ` · Last Login: ${new Date(st.lastLoginAt).toLocaleDateString('en-IN')}` : ''}
+                              </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${statusPillClass(st.status)}`}>{st.status}</span>
+                              {st.status !== 'active' && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() => updateNgoStaffStatus(st.id, 'active', st.fullName)}
+                                  className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                >
+                                  Approve / Activate
+                                </button>
+                              )}
+                              {st.status !== 'suspended' && (
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={() => updateNgoStaffStatus(st.id, 'suspended', st.fullName)}
+                                  className="rounded-md border border-rose-300 bg-white px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                >
+                                  Suspend
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {(detail.ngo.staffReports ?? []).length > 0 && (
+                      <div className="pt-3 border-t border-slate-100 space-y-2">
+                        <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">Submitted Staff Field Reports</h4>
+                        {(detail.ngo.staffReports ?? []).slice(0, 20).map((rep) => (
+                          <div key={rep.id} className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="font-bold text-slate-900">{rep.title}</p>
+                                <p className="text-[11px] text-slate-500">{rep.staffName} ({rep.staffCode}) · {rep.category} · Beneficiaries: {rep.beneficiariesCount}</p>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${statusPillClass(rep.status)}`}>{rep.status}</span>
+                                {rep.status !== 'reviewed' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => reviewNgoStaffReport(rep.id, rep.title)}
+                                    className="rounded-md bg-emerald-700 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
+                                  >
+                                    Mark Reviewed
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            <p className="text-slate-700">{rep.summary}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   {/* Partnership Applications with Approve Payment Gate */}

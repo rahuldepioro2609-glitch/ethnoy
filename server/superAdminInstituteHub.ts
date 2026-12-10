@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
@@ -371,6 +372,9 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ngoEnquiriesRes,
       ngoDonationsRes,
       examApplicationsRes,
+      ngoStaffRes,
+      ngoStaffReportsRes,
+      volunteerAssignmentsAggRes,
     ] = await Promise.all([
       safeQuery(
         database,
@@ -551,6 +555,40 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           WHERE ie.institute_id = $1
           ORDER BY CASE WHEN a.status IN ('submitted', 'under_review') THEN 0 ELSE 1 END, a.created_at DESC
           LIMIT 300`,
+        [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT s.id, s.staff_code, s.username, s.full_name, s.email, s.mobile,
+                s.designation, s.department, s.location, s.role_label, s.status, s.status_reason,
+                s.last_login_at, s.login_count, s.approved_at, s.created_at,
+                (SELECT COUNT(*)::int FROM ngo_staff_reports r WHERE r.staff_id = s.id) AS reports_count
+           FROM ngo_staff_members s
+          WHERE s.institute_id = $1
+          ORDER BY CASE WHEN s.status = 'pending' THEN 0 WHEN s.status = 'active' THEN 1 ELSE 2 END, s.created_at DESC
+          LIMIT 200`,
+        [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT r.id, r.staff_id, s.full_name AS staff_name, s.staff_code, s.designation,
+                r.title, r.category, r.summary, r.location, r.beneficiaries_count,
+                r.status, r.review_notes, r.created_at, r.updated_at
+           FROM ngo_staff_reports r
+           JOIN ngo_staff_members s ON s.id = r.staff_id
+          WHERE r.institute_id = $1
+          ORDER BY CASE WHEN r.status = 'submitted' THEN 0 ELSE 1 END, r.created_at DESC
+          LIMIT 150`,
+        [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT volunteer_user_id,
+                COUNT(*)::int AS assignments_count,
+                COALESCE(SUM(hours_logged), 0)::numeric AS total_hours_logged
+           FROM ngo_volunteer_assignments
+          WHERE institute_id = $1
+          GROUP BY volunteer_user_id`,
         [instituteId],
       ),
     ]);
@@ -827,8 +865,10 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         volunteers: volunteersRes.rows.map((row) => {
           const code = String(row.volunteer_code).toLowerCase();
           const email = row.contact_email ? String(row.contact_email).toLowerCase() : '';
+          const uid = String(row.user_id);
+          const agg = volunteerAssignmentsAggRes.rows.find((a) => String(a.volunteer_user_id) === uid);
           return {
-            userId: String(row.user_id),
+            userId: uid,
             volunteerCode: String(row.volunteer_code),
             displayName: String(row.display_name),
             contactEmail: row.contact_email ? String(row.contact_email) : null,
@@ -838,6 +878,8 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             occupation: String(row.occupation ?? ''),
             availability: String(row.availability ?? ''),
             verificationStatus: String(row.verification_status),
+            assignmentsCount: Number(agg?.assignments_count ?? 0),
+            totalHoursLogged: Number(agg?.total_hours_logged ?? 0),
             payment: pickPayment(
               (d) =>
                 d.purpose.toLowerCase().includes(code) ||
@@ -847,6 +889,41 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             createdAt: iso(row.created_at),
           };
         }),
+        staff: ngoStaffRes.rows.map((row) => ({
+          id: String(row.id),
+          staffCode: String(row.staff_code),
+          username: String(row.username),
+          fullName: String(row.full_name),
+          email: String(row.email),
+          mobile: String(row.mobile ?? ''),
+          designation: String(row.designation ?? ''),
+          department: String(row.department ?? ''),
+          location: String(row.location ?? ''),
+          roleLabel: String(row.role_label ?? 'staff'),
+          status: String(row.status),
+          statusReason: String(row.status_reason ?? ''),
+          lastLoginAt: iso(row.last_login_at),
+          loginCount: Number(row.login_count ?? 0),
+          reportsCount: Number(row.reports_count ?? 0),
+          approvedAt: iso(row.approved_at),
+          createdAt: iso(row.created_at),
+        })),
+        staffReports: ngoStaffReportsRes.rows.map((row) => ({
+          id: String(row.id),
+          staffId: String(row.staff_id),
+          staffName: String(row.staff_name ?? ''),
+          staffCode: String(row.staff_code ?? ''),
+          designation: String(row.designation ?? ''),
+          title: String(row.title),
+          category: String(row.category),
+          summary: String(row.summary),
+          location: String(row.location ?? ''),
+          beneficiariesCount: Number(row.beneficiaries_count ?? 0),
+          status: String(row.status),
+          reviewNotes: String(row.review_notes ?? ''),
+          createdAt: iso(row.created_at),
+          updatedAt: iso(row.updated_at),
+        })),
         partnerships: partnershipRows.map((row) => {
           const email = String(row.email ?? '').toLowerCase();
           const mobile = String(row.mobile ?? '').trim();
@@ -1445,6 +1522,188 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         createdAt: iso(r.created_at),
       })),
     });
+  }));
+
+  // ---------------------------------------------------------------------------
+  // Super Admin: NGO Staff & Volunteer Assignment Control
+  // ---------------------------------------------------------------------------
+  const superAdminCreateStaffSchema = z.object({
+    fullName: z.string().trim().min(2).max(120),
+    username: z.string().trim().min(3).max(60).regex(/^[a-z0-9._-]+$/i, 'Invalid username format.'),
+    email: z.string().trim().email().max(160),
+    mobile: z.string().trim().min(7).max(20),
+    designation: z.string().trim().max(100).optional().default('Staff Member'),
+    department: z.string().trim().max(100).optional().default('Operations'),
+    location: z.string().trim().max(120).optional().default(''),
+    roleLabel: z.enum(['staff', 'coordinator', 'manager', 'accountant']).optional().default('staff'),
+    password: z.string().min(8).max(128),
+  });
+
+  router.post('/admin/institutes/:id/ngo-staff', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const instituteId = String(request.params.id || '');
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
+    const parsed = superAdminCreateStaffSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid staff details.' });
+      return;
+    }
+    const d = parsed.data;
+    const dup = await database.query(
+      `SELECT id FROM ngo_staff_members WHERE institute_id = $1 AND (lower(username) = lower($2) OR lower(email) = lower($3)) LIMIT 1`,
+      [instituteId, d.username, d.email],
+    );
+    if (dup.rows.length > 0) {
+      response.status(409).json({ error: 'Staff username or email already exists for this NGO.' });
+      return;
+    }
+    const staffId = randomUUID();
+    const year = new Date().getUTCFullYear();
+    const staffCode = `STF-${year}-${randomBytes(3).toString('hex').toUpperCase()}`;
+    const passwordHash = await bcrypt.hash(d.password, 10);
+    const actorId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `INSERT INTO ngo_staff_members (
+         id, staff_code, institute_id, username, full_name, email, mobile,
+         designation, department, location, role_label, password_hash, status, approved_by, approved_at
+       ) VALUES ($1, $2, $3, lower($4), $5, lower($6), $7, $8, $9, $10, $11, $12, 'active', $13, now())
+       RETURNING id, staff_code, username, full_name, email, mobile, designation, department, location, role_label, status, created_at`,
+      [
+        staffId, staffCode, instituteId, d.username, d.fullName, d.email, d.mobile,
+        d.designation, d.department, d.location, d.roleLabel, passwordHash, actorId,
+      ],
+    );
+    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
+      actor: auditActor(request),
+      action: 'ngo_staff.created',
+      resourceId: staffId,
+      metadata: { staff_code: staffCode, role_label: d.roleLabel },
+    });
+    response.status(201).json({ staff: rows[0] });
+  }));
+
+  const superAdminStaffStatusSchema = z.object({
+    status: z.enum(['pending', 'active', 'suspended']),
+    statusReason: z.string().trim().max(300).optional().default(''),
+  });
+
+  router.patch('/admin/ngo-staff/:staffId/status', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const staffId = String(request.params.staffId || '');
+    if (!UUID_RE.test(staffId)) {
+      response.status(400).json({ error: 'Invalid staff ID.' });
+      return;
+    }
+    const parsed = superAdminStaffStatusSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status update.' });
+      return;
+    }
+    const actorId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `UPDATE ngo_staff_members
+       SET status = $2,
+           status_reason = $3,
+           approved_by = CASE WHEN $2 = 'active' THEN $4 ELSE approved_by END,
+           approved_at = CASE WHEN $2 = 'active' THEN COALESCE(approved_at, now()) ELSE approved_at END,
+           updated_at = now()
+       WHERE id = $1
+       RETURNING id, institute_id, staff_code, status, status_reason, approved_at`,
+      [staffId, parsed.data.status, parsed.data.statusReason, actorId],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Staff member not found.' });
+      return;
+    }
+    if (parsed.data.status === 'suspended') {
+      await database.query('UPDATE ngo_staff_sessions SET revoked_at = now() WHERE staff_id = $1 AND revoked_at IS NULL', [staffId]);
+    }
+    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
+      actor: auditActor(request),
+      action: 'ngo_staff.status_changed',
+      resourceId: staffId,
+      metadata: { new_status: parsed.data.status },
+    });
+    response.json({ staff: rows[0] });
+  }));
+
+  const superAdminStaffReportReviewSchema = z.object({
+    status: z.enum(['submitted', 'reviewed']).default('reviewed'),
+    reviewNotes: z.string().trim().max(1000).optional().default(''),
+  });
+
+  router.patch('/admin/ngo-staff-reports/:reportId/review', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const reportId = String(request.params.reportId || '');
+    if (!UUID_RE.test(reportId)) {
+      response.status(400).json({ error: 'Invalid report ID.' });
+      return;
+    }
+    const parsed = superAdminStaffReportReviewSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid review payload.' });
+      return;
+    }
+    const actorId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `UPDATE ngo_staff_reports
+       SET status = $2, review_notes = $3, reviewed_by = $4, updated_at = now()
+       WHERE id = $1
+       RETURNING id, status, review_notes, updated_at`,
+      [reportId, parsed.data.status, parsed.data.reviewNotes, actorId],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Staff report not found.' });
+      return;
+    }
+    response.json({ report: rows[0] });
+  }));
+
+  const superAdminVolunteerAssignSchema = z.object({
+    projectTitle: z.string().trim().min(2).max(180),
+    roleTitle: z.string().trim().max(120).optional().default('Field Volunteer'),
+    location: z.string().trim().max(160).optional().default(''),
+  });
+
+  router.post('/admin/ngo-volunteers/:userId/assignments', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const userId = String(request.params.userId || '');
+    if (!UUID_RE.test(userId)) {
+      response.status(400).json({ error: 'Invalid volunteer user ID.' });
+      return;
+    }
+    const parsed = superAdminVolunteerAssignSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid assignment payload.' });
+      return;
+    }
+    const volRes = await database.query(
+      `SELECT institute_id FROM volunteer_profiles WHERE user_id = $1 LIMIT 1`,
+      [userId],
+    );
+    const instituteId = volRes.rows[0]?.institute_id ? String(volRes.rows[0].institute_id) : null;
+    if (!instituteId) {
+      response.status(404).json({ error: 'Volunteer profile not found or not linked to an NGO.' });
+      return;
+    }
+    const assignmentId = randomUUID();
+    const { rows } = await database.query(
+      `INSERT INTO ngo_volunteer_assignments (id, institute_id, volunteer_user_id, project_title, role_title, location, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'assigned')
+       RETURNING id, project_title, role_title, location, status, hours_logged, created_at`,
+      [assignmentId, instituteId, userId, parsed.data.projectTitle, parsed.data.roleTitle, parsed.data.location],
+    );
+    await database.query(
+      `INSERT INTO ngo_notifications (id, institute_id, user_id, title, body, category)
+       VALUES ($1, $2, $3, $4, $5, 'assignment')`,
+      [
+        randomUUID(),
+        instituteId,
+        userId,
+        `New Assignment: ${parsed.data.projectTitle}`,
+        `You have been assigned as ${parsed.data.roleTitle}${parsed.data.location ? ` at ${parsed.data.location}` : ''}.`,
+      ],
+    );
+    response.status(201).json({ assignment: rows[0] });
   }));
 
   return router;

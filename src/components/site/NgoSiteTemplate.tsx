@@ -375,6 +375,8 @@ export const NgoSiteTemplate: React.FC<{
     ? (() => { try { return new URL(candidatePortal).origin; } catch { return ''; } })()
     : '';
   const volunteerPortalHref = `${volunteerPortalOrigin}/ngo/volunteer${siteSlug ? `?site=${encodeURIComponent(siteSlug)}` : ''}`;
+  const volunteerLoginHref = `${volunteerPortalOrigin}/ngo/volunteer?mode=login${siteSlug ? `&site=${encodeURIComponent(siteSlug)}` : ''}`;
+  const staffPortalHref = `${volunteerPortalOrigin}/ngo/staff${siteSlug ? `?site=${encodeURIComponent(siteSlug)}` : ''}`;
 
   interface NavSubTab {
     label: string;
@@ -962,7 +964,7 @@ export const NgoSiteTemplate: React.FC<{
             {/* Right Action Buttons: Staff Login (Orange) + Member Login (Forest Green) + Donate Now */}
             <div className="ml-auto flex shrink-0 items-center gap-2">
               <a
-                href="/login/center"
+                href={staffPortalHref}
                 {...applyTargetProps}
                 className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
               >
@@ -1017,14 +1019,15 @@ export const NgoSiteTemplate: React.FC<{
                     </button>
                     <a
                       role="menuitem"
-                      href={volunteerPortalHref}
+                      href={volunteerLoginHref}
+                      {...applyTargetProps}
                       onClick={() => setLoginMenuOpen(false)}
                       className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-emerald-50/70"
                     >
                       <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
                       <span>
-                        <span className="block text-xs font-extrabold">Volunteer Portal Login</span>
-                        <span className="block text-[11px] text-slate-500">Assignments &amp; volunteer certificates</span>
+                        <span className="block text-xs font-extrabold">Volunteer Login &amp; Dashboard</span>
+                        <span className="block text-[11px] text-slate-500">ID card, tasks, hours &amp; certificates</span>
                       </span>
                     </a>
                   </div>
