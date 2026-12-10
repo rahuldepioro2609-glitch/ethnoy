@@ -157,7 +157,7 @@ export default function App() {
   // Display-only "signed in on a sibling portal" hint (utils/portalHint.ts). Never a credential.
   const [portalHint, setPortalHint] = useState<PortalHint | null>(() => readPortalHintFromBrowser());
 
-  const navigate = (path: string) => {
+  const navigate = (path: string, options?: { replace?: boolean }) => {
     const cleanPath = path.split(/[?#]/, 1)[0] || '/';
     if (surfaceHostnames) {
       const targetSurface = cleanPath === '/'
@@ -166,12 +166,20 @@ export default function App() {
       if (targetSurface && targetSurface !== 'admin') {
         const targetUrl = urlForSurface(`${window.location.origin}${path}`, targetSurface, surfaceHostnames);
         if (targetUrl) {
-          window.location.assign(targetUrl);
+          if (options?.replace) {
+            window.location.replace(targetUrl);
+          } else {
+            window.location.assign(targetUrl);
+          }
           return;
         }
       }
     }
-    window.history.pushState({}, '', path);
+    if (options?.replace) {
+      window.history.replaceState({}, '', path);
+    } else {
+      window.history.pushState({}, '', path);
+    }
     setPathname(path);
     window.scrollTo({ top: 0 });
   };
@@ -323,17 +331,21 @@ export default function App() {
       .finally(() => setAuthLoading(false));
   }, []);
 
-  const navigateToCandidatePublicSite = () => {
+  const navigateToCandidatePublicSite = (replace = false) => {
     const originSite = readCandidateOriginSite();
     const targetPath = originSite ? `/i/${encodeURIComponent(originSite)}` : '/';
     if (surfaceHostnames) {
       const marketingUrl = urlForSurface(`${window.location.origin}${targetPath}`, 'marketing', surfaceHostnames);
       if (marketingUrl && new URL(marketingUrl).host !== window.location.host) {
-        window.location.assign(marketingUrl);
+        if (replace) {
+          window.location.replace(marketingUrl);
+        } else {
+          window.location.assign(marketingUrl);
+        }
         return;
       }
     }
-    navigate(targetPath);
+    navigate(targetPath, { replace });
   };
 
   const handleLogout = async (returnToMarketing = false) => {
@@ -349,11 +361,11 @@ export default function App() {
         const targetPath = originSite ? `/i/${encodeURIComponent(originSite)}` : '/';
         const marketingHome = urlForSurface(`${window.location.origin}${targetPath}`, 'marketing', surfaceHostnames);
         if (marketingHome) {
-          window.location.assign(marketingHome);
+          window.location.replace(marketingHome);
           return;
         }
       }
-      navigate(originSite ? `/i/${encodeURIComponent(originSite)}` : '/');
+      navigate(originSite ? `/i/${encodeURIComponent(originSite)}` : '/', { replace: true });
     } catch (error) {
       setSystemAlert(error instanceof Error ? error.message : 'Could not sign out. Please try again.');
     }
@@ -401,7 +413,7 @@ export default function App() {
         setPortalHint(null);
         setLoggedInUser(null);
         setSessionNotice('You were automatically signed out after 15 minutes of inactivity. Please sign in again.');
-        navigate(`/login/${activeRole}`);
+        navigate(`/login/${activeRole}`, { replace: true });
       } else if (idleMs >= INACTIVITY_WARNING_MS) {
         setInactivityWarning(true);
       } else {
@@ -539,7 +551,7 @@ export default function App() {
   // keep the Admin host on Admin sign-in instead of public pages.
   useEffect(() => {
     if (!navigationPlan) return;
-    if (navigationPlan.action === 'redirect') window.location.assign(navigationPlan.url);
+    if (navigationPlan.action === 'redirect') window.location.replace(navigationPlan.url);
     else if (navigationPlan.action === 'admin_home') {
       window.history.replaceState({}, '', ADMIN_HOME_PATH);
       setPathname(ADMIN_HOME_PATH);
@@ -557,13 +569,13 @@ export default function App() {
   useEffect(() => {
     if (authLoading || platformStaffPage || !pathname.startsWith('/dashboard/')) return;
     if (!dashboardRole || !loggedInUser || loggedInUser.accountRole !== dashboardRole) {
-      navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : `/login/${dashboardRole ?? 'candidate'}`);
+      navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : `/login/${dashboardRole ?? 'candidate'}`, { replace: true });
     }
   }, [authLoading, dashboardRole, loggedInUser, pathname, platformStaffPage]);
 
   useEffect(() => {
     if (!authLoading && loggedInUser && !platformStaffPage && pathname.startsWith('/login')) {
-      navigate(`/dashboard/${loggedInUser.accountRole}`);
+      navigate(`/dashboard/${loggedInUser.accountRole}`, { replace: true });
     }
   }, [authLoading, loggedInUser, pathname, platformStaffPage]);
 
@@ -607,11 +619,11 @@ export default function App() {
     }
     setLoggedInUser({ ...user, accountRole: user.role, role: roleLabels[user.role] });
     if (user.role === 'candidate' && pendingServiceAction) {
-      navigate('/');
+      navigate('/', { replace: true });
       pendingServiceAction();
       setPendingServiceAction(null);
     } else {
-      navigate(`/dashboard/${user.role}`);
+      navigate(`/dashboard/${user.role}`, { replace: true });
     }
   };
 
@@ -728,7 +740,7 @@ export default function App() {
                 <LayoutDashboard className="h-4 w-4" /> Go to dashboard
               </a>
             </div>
-            <button type="button" onClick={() => navigate('/')} className="mt-4 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800 hover:underline">
+            <button type="button" onClick={() => navigate('/', { replace: true })} className="mt-4 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800 hover:underline">
               Return to home page
             </button>
           </section>
@@ -740,7 +752,7 @@ export default function App() {
         role={loginRole}
         surfaceHostnames={surfaceHostnames}
         initialNotice={sessionNotice}
-        onBack={() => (loginRole === 'candidate' ? navigateToCandidatePublicSite() : navigate('/'))}
+        onBack={() => (loginRole === 'candidate' ? navigateToCandidatePublicSite(true) : navigate('/', { replace: true }))}
         onLogin={handlePortalLogin}
       />
     );
@@ -827,6 +839,7 @@ export default function App() {
         onOpenResultsPortal={handleOpenResults}
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
+        onOpenPricing={() => navigate('/visitor-enquiry')}
         instituteReturn={activeRemoteSession}
         examinations={publishedExams}
         activeNavTab={activeNavTab}

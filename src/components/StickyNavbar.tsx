@@ -37,6 +37,7 @@ interface StickyNavbarProps {
   onOpenResultsPortal: () => void;
   onOpenAnswerKeyPortal: () => void;
   onOpenInstituteDashboard: () => void;
+  onOpenPricing?: () => void;
   /**
    * Shown under the logo when this browser is signed in on a sibling portal (display-only hint,
    * utils/portalHint.ts). `href` always points at that portal's dashboard.
@@ -59,6 +60,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onSignOut,
   onSelectExamFilter,
   onOpenInstituteDashboard,
+  onOpenPricing,
   instituteReturn,
   activeNavTab,
   setActiveNavTab,
@@ -408,7 +410,8 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               type="button"
               onClick={() => {
                 setActiveNavTab('Pricing');
-                onOpenInstituteDashboard();
+                if (onOpenPricing) onOpenPricing();
+                else onOpenInstituteDashboard();
               }}
               className={`rounded-full px-3 py-1.5 transition ${
                 activeNavTab === 'Pricing' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
