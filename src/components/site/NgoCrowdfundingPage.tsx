@@ -1,22 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Award,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   Clock,
+  CreditCard,
+  GraduationCap,
   Heart,
   HeartHandshake,
-  IndianRupee,
+  Leaf,
   Loader2,
   Megaphone,
-  Share2,
+  MousePointerClick,
+  Rocket,
   ShieldCheck,
   Sparkles,
   Stethoscope,
   Target,
   Users,
-  Utensils,
+  Wrench,
 } from 'lucide-react';
 import type { NgoPageId } from './NgoSubPages';
 
@@ -27,160 +30,211 @@ interface NgoCrowdfundingPageProps {
   onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
 }
 
-type CampaignCategory =
+type PillarKey =
   | 'All'
-  | 'Education'
-  | 'Health'
-  | 'Food & Nutrition'
+  | 'Education Support'
+  | 'Health & Nutrition'
   | 'Women Empowerment'
-  | 'Emergency Relief';
+  | 'Livelihood & Skills'
+  | 'Community Development';
 
 interface CrowdfundingCampaign {
   id: string;
   title: string;
-  category: Exclude<CampaignCategory, 'All'>;
-  location: string;
-  summary: string;
+  badge: string;
+  badgeType: 'education' | 'girl-education' | 'health' | 'skill' | 'community';
+  pillar: Exclude<PillarKey, 'All'>;
   imageUrl: string;
   raisedAmount: number;
   goalAmount: number;
+  percent: number;
   supporters: number;
   daysLeft: number;
   suggestedAmount: string;
-  tag: string;
+  featured: boolean;
 }
+
+const PILLARS: Array<{
+  key: Exclude<PillarKey, 'All'>;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  iconColor: string;
+  bgClass: string;
+}> = [
+  {
+    key: 'Education Support',
+    label: 'Education Support',
+    icon: GraduationCap,
+    iconColor: 'text-[#6B21A8]',
+    bgClass: 'bg-purple-50 border-purple-200',
+  },
+  {
+    key: 'Health & Nutrition',
+    label: 'Health & Nutrition',
+    icon: Heart,
+    iconColor: 'text-[#E11D48]',
+    bgClass: 'bg-rose-50 border-rose-200',
+  },
+  {
+    key: 'Women Empowerment',
+    label: 'Women Empowerment',
+    icon: Users,
+    iconColor: 'text-[#C026D3]',
+    bgClass: 'bg-fuchsia-50 border-fuchsia-200',
+  },
+  {
+    key: 'Livelihood & Skills',
+    label: 'Livelihood & Skills',
+    icon: Leaf,
+    iconColor: 'text-[#65A30D]',
+    bgClass: 'bg-lime-50 border-lime-200',
+  },
+  {
+    key: 'Community Development',
+    label: 'Community Development',
+    icon: HeartHandshake,
+    iconColor: 'text-[#7E22CE]',
+    bgClass: 'bg-violet-50 border-violet-200',
+  },
+];
+
+const HERO_STATS = [
+  { value: '₹ 2,48,75,000+', label: 'Total Funds Raised', icon: Users },
+  { value: '28+', label: 'Active Campaigns', icon: Target },
+  { value: '18,450+', label: 'Supporters', icon: Users },
+  { value: '34+', label: 'Projects Completed', icon: HeartHandshake },
+];
 
 const CAMPAIGNS: CrowdfundingCampaign[] = [
   {
-    id: 'cf-school-kits',
-    title: 'School Kits & Digital Study Support for 500 Rural Students',
-    category: 'Education',
-    location: 'Gwalior & Morena, Madhya Pradesh',
-    summary:
-      'Provide notebooks, school bags, uniforms, and foundational coaching support to first-generation learners from underserved rural families.',
-    imageUrl: '/assets/gallery-books.jpg',
-    raisedAmount: 342500,
+    id: 'cf-education-children',
+    title: 'Support Education for Underprivileged Children',
+    badge: 'Education',
+    badgeType: 'education',
+    pillar: 'Education Support',
+    imageUrl: '/assets/gallery-classroom.jpg',
+    raisedAmount: 425000,
     goalAmount: 500000,
-    supporters: 218,
-    daysLeft: 18,
+    percent: 85,
+    supporters: 412,
+    daysLeft: 12,
     suggestedAmount: '1100',
-    tag: '80G Tax Benefit',
+    featured: true,
   },
   {
-    id: 'cf-mobile-health',
-    title: 'Free Rural Health Check-Up & Medicine Distribution Camp',
-    category: 'Health',
-    location: 'Chambal & Bundelkhand Region',
-    summary:
-      'Fund doctor-led outreach camps, basic diagnostic screenings, maternal care counseling, and free essential medicines for 1,200 villagers.',
-    imageUrl: '/assets/gallery-health.jpg',
-    raisedAmount: 278000,
+    id: 'cf-bicycle-girls',
+    title: 'Bicycle for Rural Girls (Education Access Project)',
+    badge: 'Girl Education',
+    badgeType: 'girl-education',
+    pillar: 'Women Empowerment',
+    imageUrl: '/assets/hero-education.jpg',
+    raisedAmount: 310000,
     goalAmount: 400000,
-    supporters: 164,
-    daysLeft: 14,
+    percent: 78,
+    supporters: 256,
+    daysLeft: 18,
     suggestedAmount: '1500',
-    tag: 'Verified Camp',
+    featured: true,
+  },
+  {
+    id: 'cf-rural-health',
+    title: 'Rural Health & Medical Camp',
+    badge: 'Health',
+    badgeType: 'health',
+    pillar: 'Health & Nutrition',
+    imageUrl: '/assets/gallery-health.jpg',
+    raisedAmount: 285000,
+    goalAmount: 350000,
+    percent: 81,
+    supporters: 238,
+    daysLeft: 10,
+    suggestedAmount: '1000',
+    featured: true,
+  },
+  {
+    id: 'cf-women-skill',
+    title: 'Women Skill Training & Livelihood Project',
+    badge: 'Skill Development',
+    badgeType: 'skill',
+    pillar: 'Livelihood & Skills',
+    imageUrl: '/assets/gallery-women.jpg',
+    raisedAmount: 560000,
+    goalAmount: 700000,
+    percent: 80,
+    supporters: 485,
+    daysLeft: 15,
+    suggestedAmount: '2100',
+    featured: true,
   },
   {
     id: 'cf-nutrition-meals',
-    title: 'Daily Nutritious Meals for Underprivileged Children',
-    category: 'Food & Nutrition',
-    location: 'Urban Slums & Semi-Urban Clusters',
-    summary:
-      'Sponsor warm, hygienic, nutrient-rich midday meals and ration kits for children and elderly families facing daily food insecurity.',
+    title: 'Daily Nutritious Meals & Ration Support Drive',
+    badge: 'Health & Food',
+    badgeType: 'health',
+    pillar: 'Health & Nutrition',
     imageUrl: '/assets/emergency/food-water.jpg',
     raisedAmount: 196000,
     goalAmount: 300000,
-    supporters: 142,
+    percent: 65,
+    supporters: 174,
     daysLeft: 21,
     suggestedAmount: '500',
-    tag: 'High Impact',
+    featured: false,
   },
   {
-    id: 'cf-women-livelihood',
-    title: 'Sewing Machines & Skill Micro-Grants for Rural Women',
-    category: 'Women Empowerment',
-    location: 'Gwalior, Shivpuri & Datia',
-    summary:
-      'Equip 100 trained women with sewing machines, tailoring toolkits, and self-help group mentorship to build independent household income.',
-    imageUrl: '/assets/gallery-women.jpg',
-    raisedAmount: 415000,
-    goalAmount: 600000,
-    supporters: 247,
-    daysLeft: 11,
-    suggestedAmount: '2100',
-    tag: 'Livelihood Mission',
-  },
-  {
-    id: 'cf-smart-classroom',
-    title: 'Community Learning Centre & Youth Computer Lab',
-    category: 'Education',
-    location: 'Block-Level Learning Hubs, MP',
-    summary:
-      'Set up solar-backed learning desks, basic computer terminals, and career-readiness workshops for school dropouts and youth.',
-    imageUrl: '/assets/gallery-classroom.jpg',
-    raisedAmount: 265000,
-    goalAmount: 450000,
-    supporters: 131,
-    daysLeft: 25,
-    suggestedAmount: '2500',
-    tag: 'Digital India',
-  },
-  {
-    id: 'cf-emergency-relief',
-    title: 'Emergency Flood & Disaster Relief Family Kits',
-    category: 'Emergency Relief',
-    location: 'Flood-Affected Villages Across North India',
-    summary:
-      'Keep rapid-response hygiene kits, dry rations, clean drinking water packs, and tarpaulin shelters ready for sudden calamity relief.',
-    imageUrl: '/assets/emergency/flood-relief.jpg',
-    raisedAmount: 318000,
-    goalAmount: 450000,
-    supporters: 195,
-    daysLeft: 9,
+    id: 'cf-community-green',
+    title: 'Rural Community Development & Green Village Drive',
+    badge: 'Community',
+    badgeType: 'community',
+    pillar: 'Community Development',
+    imageUrl: '/assets/gallery-plantation.jpg',
+    raisedAmount: 240000,
+    goalAmount: 350000,
+    percent: 69,
+    supporters: 192,
+    daysLeft: 19,
     suggestedAmount: '1000',
-    tag: 'Rapid Response',
+    featured: false,
   },
 ];
 
-const CATEGORIES: CampaignCategory[] = [
-  'All',
-  'Education',
-  'Health',
-  'Food & Nutrition',
-  'Women Empowerment',
-  'Emergency Relief',
-];
-
-const HOW_IT_WORKS = [
+const HOW_IT_WORKS_STEPS = [
   {
-    step: '01',
-    title: 'Pick a Cause or Start a Fundraiser',
-    desc: 'Support any verified grassroots campaign or submit your own community fundraiser proposal.',
-    icon: Target,
+    number: '1',
+    title: 'Choose a Campaign',
+    desc: 'Select a cause you want to support.',
+    icon: MousePointerClick,
   },
   {
-    step: '02',
-    title: 'Share With Friends & Network',
-    desc: 'Amplify the campaign across WhatsApp, family groups, alumni circles, and workplace teams.',
-    icon: Megaphone,
+    number: '2',
+    title: 'Donate Securely',
+    desc: 'Make a contribution of any amount.',
+    icon: CreditCard,
   },
   {
-    step: '03',
-    title: '100% Transparent Contributions',
-    desc: 'Every contribution goes directly to the registered NGO account with instant receipt & 80G eligibility.',
-    icon: ShieldCheck,
+    number: '3',
+    title: 'Track the Impact',
+    desc: 'See real-time progress and updates.',
+    icon: BarChart3,
   },
   {
-    step: '04',
-    title: 'Verified Ground Impact Updates',
-    desc: 'Receive utilisation updates, field photographs, and beneficiary milestones as targets are reached.',
-    icon: Award,
+    number: '4',
+    title: 'Create Your Campaign (For NGO / Institution)',
+    desc: 'Raise funds for your own social project on our platform.',
+    icon: Rocket,
   },
 ];
 
 function formatInr(amount: number): string {
-  return `₹${amount.toLocaleString('en-IN')}`;
+  return `₹ ${amount.toLocaleString('en-IN')}`;
+}
+
+function renderBadgeIcon(type: CrowdfundingCampaign['badgeType']) {
+  if (type === 'education') return <GraduationCap className="w-3.5 h-3.5 text-[#6B21A8]" />;
+  if (type === 'girl-education') return <Users className="w-3.5 h-3.5 text-[#DB2777]" />;
+  if (type === 'health') return <Heart className="w-3.5 h-3.5 text-[#E11D48]" />;
+  if (type === 'skill') return <Wrench className="w-3.5 h-3.5 text-[#7E22CE]" />;
+  return <HeartHandshake className="w-3.5 h-3.5 text-[#087A35]" />;
 }
 
 export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
@@ -189,12 +243,12 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   logoSrc,
   onNavigatePage,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<CampaignCategory>('All');
-  const [copiedCampaignId, setCopiedCampaignId] = useState<string | null>(null);
+  const [selectedPillar, setSelectedPillar] = useState<PillarKey>('All');
+  const [showAllCampaigns, setShowAllCampaigns] = useState(false);
 
   const [campaignTitle, setCampaignTitle] = useState('');
-  const [campaignCategory, setCampaignCategory] = useState<Exclude<CampaignCategory, 'All'>>('Education');
-  const [targetAmount, setTargetAmount] = useState('50000');
+  const [campaignCategory, setCampaignCategory] = useState<Exclude<PillarKey, 'All'>>('Education Support');
+  const [targetAmount, setTargetAmount] = useState('100000');
   const [durationDays, setDurationDays] = useState('30 Days');
   const [organizerName, setOrganizerName] = useState('');
   const [organizerPhone, setOrganizerPhone] = useState('');
@@ -207,39 +261,36 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   const [submitError, setSubmitError] = useState('');
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
 
-  const filteredCampaigns = useMemo(() => {
-    if (selectedCategory === 'All') return CAMPAIGNS;
-    return CAMPAIGNS.filter((item) => item.category === selectedCategory);
-  }, [selectedCategory]);
-
-  const totals = useMemo(() => {
-    const raised = CAMPAIGNS.reduce((sum, c) => sum + c.raisedAmount, 0);
-    const supporters = CAMPAIGNS.reduce((sum, c) => sum + c.supporters, 0);
-    return { raised, supporters, activeCount: CAMPAIGNS.length };
-  }, []);
-
-  const handleShareCampaign = (campaign: CrowdfundingCampaign) => {
-    const shareText = `Support "${campaign.title}" with ${orgName}. Every contribution counts!`;
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      const shareUrl = typeof window !== 'undefined' ? window.location.href : '';
-      navigator.clipboard.writeText(shareUrl ? `${shareText} ${shareUrl}` : shareText).catch(() => undefined);
+  const visibleCampaigns = useMemo(() => {
+    if (selectedPillar !== 'All') {
+      return CAMPAIGNS.filter((c) => c.pillar === selectedPillar);
     }
-    setCopiedCampaignId(campaign.id);
-    window.setTimeout(() => {
-      setCopiedCampaignId((prev) => (prev === campaign.id ? null : prev));
-    }, 2200);
+    return showAllCampaigns ? CAMPAIGNS : CAMPAIGNS.filter((c) => c.featured);
+  }, [selectedPillar, showAllCampaigns]);
+
+  const scrollToForm = () => {
+    const el = document.getElementById('start-fundraiser');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   const handleStartCampaignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError('');
 
-    if (!campaignTitle.trim() || !organizerName.trim() || !organizerPhone.trim() || !organizerEmail.trim() || !campaignStory.trim()) {
+    if (
+      !campaignTitle.trim() ||
+      !organizerName.trim() ||
+      !organizerPhone.trim() ||
+      !organizerEmail.trim() ||
+      !campaignStory.trim()
+    ) {
       setSubmitError('Please fill in all required campaign and organizer details.');
       return;
     }
     if (!declarationAccepted) {
-      setSubmitError('Please confirm the crowdfunding verification declaration before submitting.');
+      setSubmitError('Please confirm the crowd funding verification declaration before submitting.');
       return;
     }
 
@@ -253,11 +304,11 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
           fullName: organizerName.trim(),
           email: organizerEmail.trim(),
           phone: organizerPhone.trim(),
-          subject: `Crowdfunding Campaign Proposal [${refId}]: ${campaignTitle.trim()}`,
+          subject: `Crowd Funding Campaign Proposal [${refId}]: ${campaignTitle.trim()}`,
           message: [
             `Reference ID: ${refId}`,
             `Category: ${campaignCategory}`,
-            `Target Amount: ₹${targetAmount || '50000'}`,
+            `Target Amount: ₹${targetAmount || '100000'}`,
             `Duration: ${durationDays}`,
             `Location: ${organizerLocation.trim() || 'Not specified'}`,
             '',
@@ -280,8 +331,8 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
   const resetForm = () => {
     setCampaignTitle('');
-    setCampaignCategory('Education');
-    setTargetAmount('50000');
+    setCampaignCategory('Education Support');
+    setTargetAmount('100000');
     setDurationDays('30 Days');
     setOrganizerName('');
     setOrganizerPhone('');
@@ -294,74 +345,80 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   };
 
   return (
-    <div className="bg-[#F8FAFC] min-h-screen pb-16">
-      {/* Identity Strip */}
-      <div className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <img src={logoSrc} alt={orgName} className="w-9 h-9 rounded-full object-contain border border-slate-200 bg-white p-0.5" />
-            <div>
-              <p className="text-xs font-extrabold uppercase tracking-wider text-[#087A35]">Get Involved • Community Crowdfunding</p>
-              <p className="text-sm font-bold text-[#0B2545]">{orgName}</p>
+    <div className="bg-[#FAF7FD] min-h-screen pb-14">
+      {/* HERO BANNER */}
+      <section className="relative overflow-hidden bg-gradient-to-r from-[#FDFBFE] via-[#FFFFFF] to-[#FFF9EE] border-b border-purple-100">
+        <div className="max-w-[1400px] mx-auto grid lg:grid-cols-12 items-center">
+          {/* Left Student Photo with Curved Yellow Trim */}
+          <div className="hidden lg:block lg:col-span-3 relative h-full min-h-[300px]">
+            <div className="relative h-full w-full overflow-hidden rounded-r-[160px] border-r-[6px] border-[#FACC15] shadow-md">
+              <img
+                src="/assets/mission-students.jpg"
+                alt="Support Real Change Together"
+                className="w-full h-full object-cover object-center"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-white/10" />
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-[#087A35] border border-emerald-200">
-              <ShieldCheck className="w-3.5 h-3.5" /> 100% Verified Campaigns
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-              <Sparkles className="w-3.5 h-3.5" /> 80G Tax Eligible
-            </span>
-          </div>
-        </div>
-      </div>
 
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#0B2545] via-[#123A63] to-[#087A35] text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-          <div className="grid lg:grid-cols-12 gap-8 items-center">
-            <div className="lg:col-span-7 space-y-5">
-              <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/15 backdrop-blur-sm text-xs font-bold uppercase tracking-wider text-amber-200 border border-white/20">
-                <HeartHandshake className="w-4 h-4" /> People-Powered Social Impact
+          {/* Center Hero Content */}
+          <div className="lg:col-span-6 px-5 sm:px-8 py-8 sm:py-10 text-center flex flex-col items-center">
+            <div className="inline-flex items-center gap-3 px-7 py-2.5 rounded-2xl bg-gradient-to-r from-[#5B1677] via-[#7B1FA2] to-[#4A148C] shadow-lg border border-purple-300/30">
+              <Users className="w-7 h-7 text-white shrink-0" />
+              <span className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                Crowd <span className="text-[#FACC15]">Funding</span>
               </span>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight">
-                Crowdfunding for <span className="text-[#FFB74D]">Grassroots Change</span>
-              </h1>
-              <p className="text-sm sm:text-base text-slate-100/90 max-w-2xl leading-relaxed">
-                Small contributions from caring citizens come together to fund free education, rural health camps, nutritious meals, women&apos;s livelihoods, and emergency relief across India. Back a verified campaign or start your own peer-to-peer fundraiser today.
-              </p>
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <a
-                  href="#active-campaigns"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#FF8A00] hover:bg-[#E67A00] text-white font-bold text-sm shadow-lg transition-colors"
-                >
-                  Explore Campaigns <ArrowRight className="w-4 h-4" />
-                </a>
-                <a
-                  href="#start-fundraiser"
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-sm border border-white/30 backdrop-blur-sm transition-colors"
-                >
-                  Start a Fundraiser <Sparkles className="w-4 h-4" />
-                </a>
-              </div>
             </div>
 
-            <div className="lg:col-span-5">
-              <div className="grid grid-cols-3 gap-3 bg-white/10 backdrop-blur-md border border-white/20 rounded-2xl p-5">
-                <div className="text-center p-3 rounded-xl bg-white/10">
-                  <IndianRupee className="w-5 h-5 mx-auto text-[#FFB74D] mb-1.5" />
-                  <p className="text-lg sm:text-xl font-extrabold">{formatInr(totals.raised)}</p>
-                  <p className="text-[11px] text-slate-200 mt-0.5">Raised Together</p>
+            <h1 className="mt-4 text-2xl sm:text-3xl font-extrabold text-[#3B0764] tracking-tight">
+              Support Real Change, Together!
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-slate-700 max-w-xl leading-relaxed font-medium">
+              Join our crowd funding campaigns to support education, health, empowerment and social welfare projects across India.
+            </p>
+
+            {/* 5 Focus Pillars */}
+            <div className="mt-6 grid grid-cols-2 sm:grid-cols-5 gap-2.5 w-full max-w-2xl">
+              {PILLARS.map((pillar) => {
+                const Icon = pillar.icon;
+                const isSelected = selectedPillar === pillar.key;
+                return (
+                  <button
+                    key={pillar.key}
+                    type="button"
+                    onClick={() => setSelectedPillar((prev) => (prev === pillar.key ? 'All' : pillar.key))}
+                    className={`flex flex-col items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl border transition-all text-center ${
+                      isSelected
+                        ? 'bg-[#5B1677] text-white border-[#5B1677] shadow-md scale-[1.02]'
+                        : `${pillar.bgClass} text-slate-800 hover:shadow-sm`
+                    }`}
+                  >
+                    <Icon className={`w-6 h-6 ${isSelected ? 'text-[#FACC15]' : pillar.iconColor}`} />
+                    <span className="text-[11px] font-bold leading-tight">{pillar.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right Crowd Funding Coin Jar Visual */}
+          <div className="hidden lg:flex lg:col-span-3 items-center justify-center p-6 bg-gradient-to-l from-[#FEF3C7]/70 via-[#FFFBEB]/40 to-transparent h-full min-h-[300px]">
+            <div className="relative flex flex-col items-center">
+              {/* Sprout leaves */}
+              <div className="flex items-end justify-center -mb-2 z-10">
+                <Leaf className="w-9 h-9 text-[#16A34A] -rotate-45 drop-shadow-sm" />
+                <Leaf className="w-11 h-11 text-[#22C55E] rotate-12 -ml-3 drop-shadow-sm" />
+              </div>
+              {/* Glass Jar */}
+              <div className="relative w-44 h-48 rounded-b-[36px] rounded-t-2xl border-4 border-amber-200/90 bg-gradient-to-b from-white/80 via-amber-50/70 to-amber-200/80 shadow-xl flex flex-col items-center justify-between p-3 overflow-hidden">
+                <div className="w-32 h-3 rounded-full bg-amber-100 border border-amber-300/80" />
+                <div className="z-10 my-auto px-4 py-2.5 rounded-lg bg-[#FFFBEB] border-2 border-[#F59E0B] shadow-md text-center">
+                  <p className="text-lg font-black text-[#1E1B4B] leading-tight">Crowd</p>
+                  <p className="text-lg font-black text-[#1E1B4B] leading-tight">Funding</p>
                 </div>
-                <div className="text-center p-3 rounded-xl bg-white/10">
-                  <Users className="w-5 h-5 mx-auto text-emerald-300 mb-1.5" />
-                  <p className="text-lg sm:text-xl font-extrabold">{totals.supporters.toLocaleString('en-IN')}+</p>
-                  <p className="text-[11px] text-slate-200 mt-0.5">Supporters</p>
-                </div>
-                <div className="text-center p-3 rounded-xl bg-white/10">
-                  <Target className="w-5 h-5 mx-auto text-sky-200 mb-1.5" />
-                  <p className="text-lg sm:text-xl font-extrabold">{totals.activeCount}</p>
-                  <p className="text-[11px] text-slate-200 mt-0.5">Live Causes</p>
+                {/* Coin stack layer */}
+                <div className="w-full h-12 rounded-b-[26px] bg-gradient-to-t from-[#B45309] via-[#D97706] to-[#F59E0B]/80 flex items-center justify-center gap-1 opacity-90">
+                  <span className="text-[10px] font-extrabold text-amber-100 tracking-wider uppercase">80G • Verified</span>
                 </div>
               </div>
             </div>
@@ -369,173 +426,242 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
         </div>
       </section>
 
-      {/* Active Crowdfunding Campaigns */}
-      <section id="active-campaigns" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#087A35]">Active Fundraisers</p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B2545] mt-1">
-              Support a Verified Campaign
-            </h2>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {CATEGORIES.map((category) => {
-              const active = selectedCategory === category;
+      {/* STATS BAR + START CAMPAIGN CTA */}
+      <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 mt-5">
+        <div className="bg-white rounded-2xl border border-purple-100 shadow-sm px-5 py-4 flex flex-col xl:flex-row items-center justify-between gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 w-full xl:flex-1">
+            {HERO_STATS.map((stat, idx) => {
+              const Icon = stat.icon;
               return (
-                <button
-                  key={category}
-                  type="button"
-                  onClick={() => setSelectedCategory(category)}
-                  className={`px-3.5 py-2 rounded-full text-xs font-bold transition-all border ${
-                    active
-                      ? 'bg-[#087A35] text-white border-[#087A35] shadow-sm'
-                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#087A35]/50 hover:text-[#087A35]'
+                <div
+                  key={stat.label}
+                  className={`flex items-center gap-3 ${
+                    idx > 0 ? 'sm:border-l sm:border-slate-200 sm:pl-5' : ''
                   }`}
                 >
-                  {category}
-                </button>
+                  <div className="w-10 h-10 rounded-xl bg-purple-50 text-[#6B21A8] flex items-center justify-center shrink-0">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-base sm:text-lg font-extrabold text-[#3B0764] leading-tight">
+                      {stat.value}
+                    </p>
+                    <p className="text-xs font-semibold text-slate-600">{stat.label}</p>
+                  </div>
+                </div>
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={scrollToForm}
+            className="w-full xl:w-auto shrink-0 inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-gradient-to-r from-[#4A0E6B] via-[#6B1D8C] to-[#7B1FA2] hover:from-[#3B0764] hover:to-[#6B1D8C] text-[#FDE047] font-extrabold text-sm shadow-md transition-all"
+          >
+            <Rocket className="w-4 h-4 text-[#FACC15]" />
+            Start a Crowd Funding Campaign
+          </button>
         </div>
+      </section>
 
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredCampaigns.map((campaign) => {
-            const percent = Math.min(100, Math.round((campaign.raisedAmount / campaign.goalAmount) * 100));
-            return (
-              <article
-                key={campaign.id}
-                className="bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col"
+      {/* ONGOING CAMPAIGNS + HOW IT WORKS SIDEBAR */}
+      <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 mt-7">
+        <div className="grid lg:grid-cols-12 gap-6 items-start">
+          {/* Left 9 Columns: Ongoing Crowd Funding Campaigns */}
+          <div className="lg:col-span-9">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                  Ongoing <span className="text-[#6B21A8]">Crowd Funding Campaigns</span>
+                </h2>
+                {selectedPillar !== 'All' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPillar('All')}
+                    className="text-xs font-bold px-2.5 py-1 rounded-full bg-purple-100 text-[#5B1677] hover:bg-purple-200 transition-colors"
+                  >
+                    {selectedPillar} ✕
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPillar('All');
+                  setShowAllCampaigns((prev) => !prev);
+                }}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-[#4A0E6B] hover:text-[#7B1FA2] transition-colors"
               >
-                <div className="relative h-48 overflow-hidden bg-slate-100">
-                  <img
-                    src={campaign.imageUrl}
-                    alt={campaign.title}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                  />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#0B2545]/90 text-white text-[11px] font-bold">
-                    {campaign.category}
-                  </span>
-                  <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-bold">
-                    {campaign.tag}
-                  </span>
-                </div>
+                {showAllCampaigns ? 'Show Featured Campaigns' : 'View All Campaigns'}
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
 
-                <div className="p-5 flex-1 flex flex-col">
-                  <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">{campaign.location}</p>
-                  <h3 className="text-base font-extrabold text-[#0B2545] mt-1 leading-snug">{campaign.title}</h3>
-                  <p className="text-xs text-slate-600 mt-2 leading-relaxed flex-1">{campaign.summary}</p>
-
-                  {/* Progress Bar */}
-                  <div className="mt-4 pt-3 border-t border-slate-100">
-                    <div className="flex items-baseline justify-between text-xs mb-1.5">
-                      <span className="font-extrabold text-[#087A35] text-sm">{formatInr(campaign.raisedAmount)}</span>
-                      <span className="text-slate-500 font-semibold">of {formatInr(campaign.goalAmount)} ({percent}%)</span>
-                    </div>
-                    <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#087A35] to-[#22C55E]"
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600 mt-2.5">
-                      <span className="inline-flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-[#087A35]" /> {campaign.supporters} supporters
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-[#FF8A00]" /> {campaign.daysLeft} days left
-                      </span>
-                    </div>
+            <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              {visibleCampaigns.map((campaign) => (
+                <article
+                  key={campaign.id}
+                  className="bg-white rounded-2xl border border-purple-100 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col"
+                >
+                  <div className="relative h-40 bg-slate-100 overflow-hidden">
+                    <img
+                      src={campaign.imageUrl}
+                      alt={campaign.title}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                    />
+                    <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 text-slate-800 text-[11px] font-bold shadow-sm">
+                      {renderBadgeIcon(campaign.badgeType)}
+                      {campaign.badge}
+                    </span>
                   </div>
 
-                  {/* Actions */}
-                  <div className="mt-4 flex items-center gap-2">
+                  <div className="p-4 flex-1 flex flex-col">
+                    <h3 className="text-sm font-extrabold text-slate-900 leading-snug min-h-[40px]">
+                      {campaign.title}
+                    </h3>
+
+                    <div className="mt-3">
+                      <p className="text-xs text-slate-600">
+                        <span className="font-extrabold text-slate-900">{formatInr(campaign.raisedAmount)}</span>{' '}
+                        raised of {formatInr(campaign.goalAmount)}
+                      </p>
+
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <div className="flex-1 h-2.5 rounded-full bg-purple-100 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#5B1677] via-[#7B1FA2] to-[#A855F7]"
+                            style={{ width: `${campaign.percent}%` }}
+                          />
+                        </div>
+                        <span className="text-xs font-extrabold text-slate-800 shrink-0">
+                          {campaign.percent}%
+                        </span>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="w-3.5 h-3.5 text-[#6B21A8]" /> {campaign.supporters} Supporters
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-[#6B21A8]" /> {campaign.daysLeft} Days Left
+                        </span>
+                      </div>
+                    </div>
+
                     <button
                       type="button"
                       onClick={() => onNavigatePage('donate', campaign.suggestedAmount)}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FF8A00] hover:bg-[#E67A00] text-white text-xs font-extrabold shadow-sm transition-colors"
+                      className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#4A0E6B] via-[#6B1D8C] to-[#7B1FA2] hover:from-[#3B0764] hover:to-[#6B1D8C] text-white text-xs font-extrabold shadow-sm transition-all"
                     >
-                      <Heart className="w-3.5 h-3.5" /> Contribute ₹{Number(campaign.suggestedAmount).toLocaleString('en-IN')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleShareCampaign(campaign)}
-                      className="inline-flex items-center justify-center gap-1 px-3 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold transition-colors"
-                      title="Copy campaign link"
-                    >
-                      <Share2 className="w-3.5 h-3.5" />
-                      {copiedCampaignId === campaign.id ? 'Copied' : 'Share'}
+                      Donate Now <ArrowRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* How Crowdfunding Works */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14">
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 sm:p-10 shadow-sm">
-          <div className="text-center max-w-2xl mx-auto mb-8">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#087A35]">Simple & Transparent</p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B2545] mt-1">How Crowdfunding Works</h2>
+                </article>
+              ))}
+            </div>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {HOW_IT_WORKS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.step} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-5">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#087A35] flex items-center justify-center">
-                      <Icon className="w-5 h-5" />
+
+          {/* Right 3 Columns: How It Works? Sidebar */}
+          <aside className="lg:col-span-3 bg-gradient-to-b from-[#F5EEFB] to-[#FFFFFF] rounded-2xl border border-purple-200/80 shadow-sm p-5">
+            <h2 className="text-xl font-extrabold text-[#3B0764] mb-4">How It Works?</h2>
+            <div className="space-y-4">
+              {HOW_IT_WORKS_STEPS.map((step) => {
+                const Icon = step.icon;
+                return (
+                  <div key={step.number} className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#5B1677] to-[#8E24AA] text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <Icon className="w-4 h-4" />
                     </div>
-                    <span className="text-xs font-black text-slate-300">{item.step}</span>
+                    <div className="flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-5 h-5 rounded-full bg-[#5B1677] text-white text-[11px] font-extrabold inline-flex items-center justify-center shrink-0">
+                          {step.number}
+                        </span>
+                        <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 leading-snug">
+                          {step.title}
+                        </h3>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 leading-relaxed">{step.desc}</p>
+                    </div>
                   </div>
-                  <h3 className="text-sm font-extrabold text-[#0B2545]">{item.title}</h3>
-                  <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{item.desc}</p>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          </aside>
         </div>
       </section>
 
-      {/* Start a Crowdfunding Campaign Form */}
-      <section id="start-fundraiser" className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-14">
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="bg-gradient-to-r from-[#0B2545] to-[#087A35] px-6 sm:px-8 py-6 text-white">
-            <p className="text-xs font-bold uppercase tracking-wider text-amber-200">Peer-to-Peer Fundraising</p>
-            <h2 className="text-xl sm:text-2xl font-extrabold mt-1">Start a Crowdfunding Campaign</h2>
-            <p className="text-xs sm:text-sm text-slate-100/90 mt-1">
-              Want to raise funds for a birthday, community drive, student scholarship, or local medical camp? Submit your campaign details and our team will review &amp; activate it within 24 hours.
-            </p>
+      {/* BOTTOM PURPLE CTA BANNER */}
+      <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+        <div className="rounded-2xl bg-gradient-to-r from-[#4A0E6B] via-[#6B1D8C] to-[#4A0E6B] px-6 sm:px-8 py-6 text-white shadow-md flex flex-col md:flex-row items-center justify-between gap-5">
+          <div className="flex items-center gap-4 text-center md:text-left">
+            <div className="hidden sm:flex w-12 h-12 rounded-2xl bg-white/15 border border-white/20 items-center justify-center shrink-0">
+              <Megaphone className="w-6 h-6 text-[#FACC15]" />
+            </div>
+            <div>
+              <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight">
+                Have a Project? Raise Funds with Grow India!
+              </h2>
+              <p className="text-xs sm:text-sm text-purple-100 mt-1">
+                Create your own crowd funding campaign and get support from individuals, CSR partners and institutions.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={scrollToForm}
+            className="shrink-0 inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] hover:brightness-105 text-[#1E1B4B] font-extrabold text-sm shadow-lg transition-all"
+          >
+            Start Your Crowd Funding Now <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </section>
+
+      {/* START A CROWD FUNDING CAMPAIGN FORM */}
+      <section id="start-fundraiser" className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 mt-10">
+        <div className="bg-white rounded-3xl border border-purple-200/80 shadow-sm overflow-hidden">
+          <div className="bg-gradient-to-r from-[#4A0E6B] via-[#6B1D8C] to-[#7B1FA2] px-6 sm:px-8 py-5 text-white flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <img
+                src={logoSrc}
+                alt={orgName}
+                className="w-10 h-10 rounded-full bg-white p-0.5 object-contain border border-purple-200"
+              />
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#FDE047]">
+                  Peer-to-Peer &amp; Institutional Fundraising
+                </p>
+                <h2 className="text-lg sm:text-xl font-extrabold">Start a Crowd Funding Campaign</h2>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-bold text-amber-200 border border-white/20">
+              <ShieldCheck className="w-3.5 h-3.5" /> 12A • 80G • CSR Eligible
+            </span>
           </div>
 
           <div className="p-6 sm:p-8">
             {submittedRef ? (
-              <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-6 text-center space-y-3">
-                <CheckCircle2 className="w-12 h-12 text-[#087A35] mx-auto" />
-                <h3 className="text-lg font-extrabold text-[#0B2545]">Campaign Proposal Submitted!</h3>
+              <div className="rounded-2xl bg-purple-50 border border-purple-200 p-6 text-center space-y-3">
+                <CheckCircle2 className="w-12 h-12 text-[#6B21A8] mx-auto" />
+                <h3 className="text-lg font-extrabold text-[#3B0764]">Campaign Proposal Submitted!</h3>
                 <p className="text-sm text-slate-700 max-w-xl mx-auto">
-                  Thank you, <span className="font-bold">{organizerName}</span>. Your crowdfunding proposal has been received with Reference ID{' '}
-                  <span className="font-mono font-bold text-[#087A35]">{submittedRef}</span>. Our coordinator will contact you shortly to verify and publish your fundraiser.
+                  Thank you, <span className="font-bold">{organizerName}</span>. Your crowd funding proposal has been received with Reference ID{' '}
+                  <span className="font-mono font-bold text-[#6B21A8]">{submittedRef}</span>. Our team will verify and publish your campaign shortly.
                 </p>
                 <div className="pt-2 flex flex-wrap justify-center gap-3">
                   <button
                     type="button"
                     onClick={resetForm}
-                    className="px-5 py-2.5 rounded-xl bg-[#087A35] hover:bg-[#06632B] text-white text-xs font-bold transition-colors"
+                    className="px-5 py-2.5 rounded-xl bg-[#5B1677] hover:bg-[#4A0E6B] text-white text-xs font-bold transition-colors"
                   >
-                    Submit Another Proposal
+                    Submit Another Campaign
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigatePage('donate')}
-                    className="px-5 py-2.5 rounded-xl bg-[#FF8A00] hover:bg-[#E67A00] text-white text-xs font-bold transition-colors"
+                    className="px-5 py-2.5 rounded-xl bg-[#F59E0B] hover:bg-[#D97706] text-white text-xs font-bold transition-colors"
                   >
                     Make a Direct Donation
                   </button>
@@ -559,8 +685,8 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       required
                       value={campaignTitle}
                       onChange={(e) => setCampaignTitle(e.target.value)}
-                      placeholder="e.g., Sponsor School Books for 50 Children in Gwalior"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      placeholder="e.g., Sponsor Bicycles for 50 Rural School Girls"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     />
                   </div>
 
@@ -568,14 +694,14 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">Cause Category</label>
                     <select
                       value={campaignCategory}
-                      onChange={(e) => setCampaignCategory(e.target.value as Exclude<CampaignCategory, 'All'>)}
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      onChange={(e) => setCampaignCategory(e.target.value as Exclude<PillarKey, 'All'>)}
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     >
-                      <option value="Education">Education</option>
-                      <option value="Health">Health</option>
-                      <option value="Food & Nutrition">Food &amp; Nutrition</option>
+                      <option value="Education Support">Education Support</option>
+                      <option value="Health & Nutrition">Health &amp; Nutrition</option>
                       <option value="Women Empowerment">Women Empowerment</option>
-                      <option value="Emergency Relief">Emergency Relief</option>
+                      <option value="Livelihood & Skills">Livelihood &amp; Skills</option>
+                      <option value="Community Development">Community Development</option>
                     </select>
                   </div>
 
@@ -588,7 +714,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                         step={1000}
                         value={targetAmount}
                         onChange={(e) => setTargetAmount(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                       />
                     </div>
                     <div>
@@ -596,7 +722,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       <select
                         value={durationDays}
                         onChange={(e) => setDurationDays(e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                       >
                         <option value="15 Days">15 Days</option>
                         <option value="30 Days">30 Days</option>
@@ -608,15 +734,15 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Organizer Full Name <span className="text-rose-600">*</span>
+                      Organizer / NGO / Institution Name <span className="text-rose-600">*</span>
                     </label>
                     <input
                       type="text"
                       required
                       value={organizerName}
                       onChange={(e) => setOrganizerName(e.target.value)}
-                      placeholder="Your full name"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      placeholder="Full name or organization name"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     />
                   </div>
 
@@ -630,7 +756,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       value={organizerPhone}
                       onChange={(e) => setOrganizerPhone(e.target.value)}
                       placeholder="+91 98XXXXXXXX"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     />
                   </div>
 
@@ -644,7 +770,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       value={organizerEmail}
                       onChange={(e) => setOrganizerEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     />
                   </div>
 
@@ -655,21 +781,21 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       value={organizerLocation}
                       onChange={(e) => setOrganizerLocation(e.target.value)}
                       placeholder="e.g., Gwalior, Madhya Pradesh"
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     />
                   </div>
 
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Campaign Story &amp; Fund Utilisation Plan <span className="text-rose-600">*</span>
+                      Project Story &amp; Fund Utilisation Plan <span className="text-rose-600">*</span>
                     </label>
                     <textarea
                       rows={4}
                       required
                       value={campaignStory}
                       onChange={(e) => setCampaignStory(e.target.value)}
-                      placeholder="Describe who will benefit, why this cause matters, and how the raised funds will be utilised..."
-                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#087A35]/30 focus:border-[#087A35]"
+                      placeholder="Describe the beneficiaries, project goals, and how the funds will be used..."
+                      className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
                     />
                   </div>
                 </div>
@@ -679,26 +805,26 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                     type="checkbox"
                     checked={declarationAccepted}
                     onChange={(e) => setDeclarationAccepted(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300 text-[#087A35] focus:ring-[#087A35]"
+                    className="mt-0.5 rounded border-slate-300 text-[#6B21A8] focus:ring-[#6B21A8]"
                   />
                   <span>
-                    I confirm that all funds raised under this crowdfunding initiative will be processed transparently through {orgName}&apos;s official charitable account and verified guidelines.
+                    I confirm that all funds raised under this crowd funding campaign will follow {orgName}&apos;s transparent verification and social welfare guidelines.
                   </span>
                 </label>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-3 text-xs text-slate-500">
-                    <span className="inline-flex items-center gap-1"><BookOpen className="w-3.5 h-3.5 text-[#087A35]" /> Education</span>
+                    <span className="inline-flex items-center gap-1"><BookOpen className="w-3.5 h-3.5 text-[#6B21A8]" /> Education</span>
                     <span className="inline-flex items-center gap-1"><Stethoscope className="w-3.5 h-3.5 text-rose-500" /> Health</span>
-                    <span className="inline-flex items-center gap-1"><Utensils className="w-3.5 h-3.5 text-[#FF8A00]" /> Food Aid</span>
+                    <span className="inline-flex items-center gap-1"><Sparkles className="w-3.5 h-3.5 text-[#F59E0B]" /> CSR Ready</span>
                   </div>
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#087A35] hover:bg-[#06632B] disabled:opacity-60 text-white text-sm font-extrabold shadow-sm transition-colors"
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#4A0E6B] via-[#6B1D8C] to-[#7B1FA2] hover:from-[#3B0764] hover:to-[#6B1D8C] disabled:opacity-60 text-[#FDE047] text-sm font-extrabold shadow-sm transition-all"
                   >
-                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    {submitting ? 'Submitting Proposal...' : 'Submit Crowdfunding Proposal'}
+                    {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Rocket className="w-4 h-4" />}
+                    {submitting ? 'Submitting Proposal...' : 'Submit Crowd Funding Campaign'}
                   </button>
                 </div>
               </form>

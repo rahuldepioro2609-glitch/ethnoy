@@ -165,8 +165,10 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
       assert.match(html, /Proceed to Donate/);
     }
     if (page === 'crowdfunding') {
-      assert.match(html, /Crowdfunding for/);
-      assert.match(html, /Start a Crowdfunding Campaign/);
+      assert.match(html, /Support Real Change, Together!/);
+      assert.match(html, /Ongoing/);
+      assert.match(html, /Have a Project\? Raise Funds with Grow India!/);
+      assert.match(html, /Start a Crowd Funding Campaign/);
     }
   }
 });
