@@ -110,6 +110,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'apply-volunteer',
     'internship',
     'apply-job',
+    'crowdfunding',
     'donate',
     'downloads',
     'policies',
@@ -162,6 +163,10 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
       assert.match(html, /Donation Form/);
       assert.match(html, /80G Receipt Available/);
       assert.match(html, /Proceed to Donate/);
+    }
+    if (page === 'crowdfunding') {
+      assert.match(html, /Crowdfunding for/);
+      assert.match(html, /Start a Crowdfunding Campaign/);
     }
   }
 });

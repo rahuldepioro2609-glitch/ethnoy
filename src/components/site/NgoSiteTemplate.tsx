@@ -158,6 +158,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('member')) return 'become-member';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
+  if (key.includes('crowdfund') || key.includes('fundrais')) return 'crowdfunding';
   if (key.includes('story')) return 'our-story';
   if (key.includes('vision')) return 'vision-mission';
   if (key.includes('director') || key.includes('founder')) return 'director-message';
@@ -459,6 +460,7 @@ export const NgoSiteTemplate: React.FC<{
         { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
         { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'internship' },
         { label: 'Recruitment', icon: Search, iconColor: 'text-[#D97706]', page: 'apply-job' },
+        { label: 'Crowdfunding', icon: Sparkles, iconColor: 'text-[#087A35]', page: 'crowdfunding' },
       ],
     },
     {
@@ -1061,7 +1063,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'crowdfunding' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (

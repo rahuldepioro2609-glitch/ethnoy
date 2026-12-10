@@ -65,6 +65,7 @@ import { NgoVolunteerPortal } from '../ngo/NgoVolunteerPortal';
 import { NgoInstitutionalCollaborationForm } from './NgoInstitutionalCollaborationForm';
 import { NgoDonationForm } from './NgoDonationForm';
 import { NgoInternshipPage } from './NgoInternshipPage';
+import { NgoCrowdfundingPage } from './NgoCrowdfundingPage';
 import { NgoDownloadCenter } from './NgoDownloadCenter';
 import { NgoPoliciesPage } from './NgoPoliciesPage';
 
@@ -99,6 +100,7 @@ export type NgoPageId =
   | 'apply-volunteer'
   | 'internship'
   | 'apply-job'
+  | 'crowdfunding'
   | 'donate'
   | 'downloads'
   | 'policies'
@@ -176,7 +178,7 @@ export interface NgoSubPageProps {
   paymentGateway?: NgoPaymentGatewayConfig;
   razorpayConfig?: NgoRazorpayConfig;
   initialDonateAmount?: string;
-  onNavigatePage: (page: NgoPageId) => void;
+  onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
   onOpenLightbox: (index: number) => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
 }
@@ -5282,6 +5284,17 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         siteSlug={siteSlug || 'growindia'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+      />
+    );
+  }
+
+  if (page === 'crowdfunding') {
+    return (
+      <NgoCrowdfundingPage
+        siteSlug={siteSlug || 'growindia'}
+        orgName={name}
+        logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+        onNavigatePage={onNavigatePage}
       />
     );
   }
