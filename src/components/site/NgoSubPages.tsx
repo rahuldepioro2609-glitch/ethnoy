@@ -67,6 +67,7 @@ import { NgoDonationForm } from './NgoDonationForm';
 import { NgoInternshipPage } from './NgoInternshipPage';
 import { NgoCrowdfundingPage } from './NgoCrowdfundingPage';
 import { NgoMembershipPage } from './NgoMembershipPage';
+import { NgoLiveMeetPortal } from './NgoLiveMeetPortal';
 import { NgoDownloadCenter } from './NgoDownloadCenter';
 import { NgoPoliciesPage } from './NgoPoliciesPage';
 
@@ -96,6 +97,7 @@ export type NgoPageId =
   | 'become-member'
   | 'verify-member'
   | 'member-portal'
+  | 'live-meet'
   | 'become-partner'
   | 'apply-partnership'
   | 'institutional-collaboration'
@@ -4838,6 +4840,25 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // =========================================================================
   // BECOME A MEMBER (Reference-faithful layout)
   // =========================================================================
+  if (page === 'live-meet') {
+    const creatorName = data.institute?.head?.name?.trim() || name;
+    const creatorDesignation = data.institute?.head?.designation?.trim() || 'Director';
+    return (
+      <NgoLiveMeetPortal
+        org={{
+          orgName: name,
+          logoSrc: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg',
+          registrationNumber: data.institute?.registrationNumber || 'Registered NGO',
+          tagline: data.site.tagline || 'Education | Empowerment | Equality | Opportunity',
+          managerName: creatorName,
+          managerDesignation: creatorDesignation,
+          siteSlug: siteSlug || 'growindia',
+        }}
+        onNavigate={(p) => onNavigatePage(p)}
+      />
+    );
+  }
+
   if (page === 'become-member' || page === 'verify-member' || page === 'member-portal') {
     const creatorName = data.institute?.head?.name?.trim() || name;
     const creatorDesignation = data.institute?.head?.designation?.trim() || 'Manager';
