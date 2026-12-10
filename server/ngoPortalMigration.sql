@@ -470,3 +470,35 @@ CREATE INDEX IF NOT EXISTS marketing_enquiries_created_idx
   ON marketing_enquiries(created_at DESC);
 CREATE INDEX IF NOT EXISTS marketing_enquiries_followup_idx
   ON marketing_enquiries(next_follow_up_date, status);
+
+-- 23. NGO Membership 5-Category Validity, Certificate & Member ID Card Columns
+DO $$
+DECLARE
+  constraint_rec record;
+BEGIN
+  FOR constraint_rec IN
+    SELECT conname
+    FROM pg_constraint
+    WHERE conrelid = 'ngo_memberships'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%category%'
+  LOOP
+    EXECUTE format('ALTER TABLE ngo_memberships DROP CONSTRAINT IF EXISTS %I', constraint_rec.conname);
+  END LOOP;
+END $$;
+
+ALTER TABLE ngo_memberships
+  ADD CONSTRAINT ngo_memberships_category_check
+  CHECK (category IN ('student', 'general', 'professional', 'institutional', 'lifetime'));
+
+ALTER TABLE ngo_memberships
+  ADD COLUMN IF NOT EXISTS issued_at timestamptz,
+  ADD COLUMN IF NOT EXISTS expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS is_lifetime boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS validity_label text,
+  ADD COLUMN IF NOT EXISTS date_of_birth text,
+  ADD COLUMN IF NOT EXISTS photo_data_url text;
+
+CREATE INDEX IF NOT EXISTS ngo_memberships_institute_code_idx
+  ON ngo_memberships(institute_id, lower(membership_code));
+

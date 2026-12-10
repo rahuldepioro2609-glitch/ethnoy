@@ -27,6 +27,7 @@ import {
   type PublicCaptchaConfig,
 } from './captcha.js';
 import { pool } from './db.js';
+import { computeMembershipValidity, getMembershipCategory } from '../src/utils/ngoMembership.js';
 import {
   DocumentHttpError,
   SUPPORTED_DOCUMENT_MEDIA_TYPES,
@@ -4305,6 +4306,313 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     response.json({ report: rows[0] });
+  }));
+
+  // =========================================================================
+  // NGO Membership 5-Category Subscriptions, QR Verification & Admin Management
+  // =========================================================================
+  const membershipCreateSchema = z.object({
+    applicantName: z.string().trim().min(2, 'Full name is required.').max(160),
+    category: z.enum(['student', 'general', 'professional', 'institutional', 'lifetime']),
+    mobile: z.string().trim().min(7, 'Valid mobile number is required.').max(25),
+    email: z.string().trim().email('Valid email address is required.').max(254),
+    dateOfBirth: z.string().trim().max(40).optional().default(''),
+    address: z.string().trim().max(400).optional().default(''),
+    city: z.string().trim().max(100).optional().default(''),
+    state: z.string().trim().max(100).optional().default(''),
+    utrNumber: z.string().trim().max(80).optional().default(''),
+    photoDataUrl: z.string().max(450000).optional().default(''),
+  });
+
+  const membershipStatusSchema = z.object({
+    status: z.enum(['pending', 'under_review', 'approved', 'rejected']),
+  });
+
+  const buildOrgPrefix = (orgName: string): string => {
+    const letters = orgName
+      .split(/[^A-Za-z]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() || '')
+      .join('');
+    return letters.length >= 2 ? letters : 'GI';
+  };
+
+  const generateMembershipCode = async (instituteId: string, orgName: string): Promise<string> => {
+    const prefix = buildOrgPrefix(orgName);
+    const countRes = await database.query(
+      'SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1',
+      [instituteId],
+    );
+    const seq = Number(countRes.rows[0]?.total ?? 0) + 1;
+    for (let attempt = 0; attempt < 15; attempt++) {
+      const candidate = `${prefix}-M${String(seq + attempt).padStart(6, '0')}`;
+      const exists = await database.query(
+        'SELECT 1 FROM ngo_memberships WHERE lower(membership_code) = lower($1) LIMIT 1',
+        [candidate],
+      );
+      if (!exists.rows[0]) return candidate;
+    }
+    return `${prefix}-M${String(randomInt(100000, 999999))}`;
+  };
+
+  const formatMembershipRow = (
+    row: Record<string, unknown>,
+    org?: { name?: string; registrationNumber?: string; email?: string; phone?: string; address?: string; website?: string },
+  ) => {
+    const cat = getMembershipCategory(String(row.category || 'general'));
+    const issuedAt = row.issued_at
+      ? new Date(String(row.issued_at)).toISOString()
+      : new Date(String(row.created_at || new Date().toISOString())).toISOString();
+    const isLifetime = Boolean(row.is_lifetime ?? cat.isLifetime);
+    const expiresAt = isLifetime
+      ? null
+      : row.expires_at
+        ? new Date(String(row.expires_at)).toISOString()
+        : computeMembershipValidity(cat.id, issuedAt).expiresAtIso;
+    const isExpired = !isLifetime && Boolean(expiresAt && new Date(expiresAt).getTime() < Date.now());
+    const appData = (row.application_data && typeof row.application_data === 'object'
+      ? row.application_data
+      : {}) as Record<string, unknown>;
+    return {
+      id: String(row.id),
+      membershipCode: String(row.membership_code),
+      category: cat.id,
+      categoryLabel: cat.label,
+      validityLabel: String(row.validity_label || cat.validityLabel),
+      applicantName: String(row.applicant_name),
+      mobile: String(row.mobile),
+      email: String(row.email),
+      dateOfBirth: row.date_of_birth
+        ? String(row.date_of_birth)
+        : typeof appData.dateOfBirth === 'string'
+          ? appData.dateOfBirth
+          : '',
+      photoDataUrl: row.photo_data_url ? String(row.photo_data_url) : '',
+      address: typeof appData.address === 'string' ? appData.address : '',
+      city: typeof appData.city === 'string' ? appData.city : '',
+      state: typeof appData.state === 'string' ? appData.state : '',
+      status: String(row.status || 'approved'),
+      feePaise: Number(row.fee_paise ?? cat.feePaise),
+      utrNumber: row.utr_number ? String(row.utr_number) : null,
+      issuedAt,
+      expiresAt,
+      isLifetime,
+      isExpired,
+      createdAt: row.created_at ? new Date(String(row.created_at)).toISOString() : issuedAt,
+      organizationName: org?.name || undefined,
+      registrationNumber: org?.registrationNumber || undefined,
+      contactEmail: org?.email || undefined,
+      contactPhone: org?.phone || undefined,
+      orgAddress: org?.address || undefined,
+      orgWebsite: org?.website || undefined,
+    };
+  };
+
+  // Public: Subscribe / Register as NGO Member (5 categories with automatic issue & expiry dates)
+  router.post('/ngo/:username/memberships', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = membershipCreateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid membership details.' });
+      return;
+    }
+    const d = parsed.data;
+    const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
+    const validity = computeMembershipValidity(d.category, new Date());
+    const membershipCode = await generateMembershipCode(institute.instituteId, institute.instituteName || 'GROW INDIA');
+    const id = randomUUID();
+    const { rows } = await database.query(
+      `INSERT INTO ngo_memberships (
+         id, membership_code, institute_id, category, applicant_name, mobile, email,
+         application_data, status, fee_paise, utr_number,
+         issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16)
+       RETURNING *`,
+      [
+        id,
+        membershipCode,
+        institute.instituteId,
+        validity.category.id,
+        d.applicantName,
+        d.mobile,
+        d.email,
+        JSON.stringify({
+          address: d.address,
+          city: d.city,
+          state: d.state,
+          dateOfBirth: d.dateOfBirth,
+        }),
+        validity.category.feePaise,
+        d.utrNumber || null,
+        validity.issuedAtIso,
+        validity.expiresAtIso,
+        validity.isLifetime,
+        validity.validityLabel,
+        d.dateOfBirth || null,
+        safePhoto,
+      ],
+    );
+    response.status(201).json({
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: institute.instituteName }),
+    });
+  }));
+
+  // Public: Verify / Search Member ID (opened automatically when scanning Certificate or ID Card QR)
+  router.get('/ngo/:username/memberships/verify', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const rawCode = String(request.query.code || request.query.id || '').trim();
+    if (!rawCode || rawCode.length < 3 || rawCode.length > 60) {
+      response.status(400).json({ error: 'Please enter a valid Membership No. (e.g., GI-M000001).' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT *
+       FROM ngo_memberships
+       WHERE institute_id = $1
+         AND lower(membership_code) = lower($2)
+       LIMIT 1`,
+      [institute.instituteId, rawCode],
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: `No registered member found with Membership No. "${rawCode}".` });
+      return;
+    }
+    response.json({
+      verified: String(rows[0].status) === 'approved',
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: institute.instituteName }),
+    });
+  }));
+
+  // NGO Admin: List all memberships
+  router.get('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT *
+       FROM ngo_memberships
+       WHERE institute_id = $1
+       ORDER BY created_at DESC
+       LIMIT 300`,
+      [instituteId],
+    );
+    response.json({
+      memberships: rows.map((row) => formatMembershipRow(row as Record<string, unknown>)),
+    });
+  }));
+
+  // NGO Admin: Directly issue a new Membership (auto-approved with automatic issue & expiry dates)
+  router.post('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const instituteId = authUser.id;
+    const parsed = membershipCreateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid membership details.' });
+      return;
+    }
+    const d = parsed.data;
+    const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
+    const orgRow = await database.query('SELECT display_name FROM users WHERE id = $1 LIMIT 1', [instituteId]);
+    const orgName = String(orgRow.rows[0]?.display_name || 'GROW INDIA');
+    const validity = computeMembershipValidity(d.category, new Date());
+    const membershipCode = await generateMembershipCode(instituteId, orgName);
+    const id = randomUUID();
+    const { rows } = await database.query(
+      `INSERT INTO ngo_memberships (
+         id, membership_code, institute_id, category, applicant_name, mobile, email,
+         application_data, status, reviewed_by, fee_paise, utr_number,
+         issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
+       RETURNING *`,
+      [
+        id,
+        membershipCode,
+        instituteId,
+        validity.category.id,
+        d.applicantName,
+        d.mobile,
+        d.email,
+        JSON.stringify({
+          address: d.address,
+          city: d.city,
+          state: d.state,
+          dateOfBirth: d.dateOfBirth,
+        }),
+        instituteId,
+        validity.category.feePaise,
+        d.utrNumber || null,
+        validity.issuedAtIso,
+        validity.expiresAtIso,
+        validity.isLifetime,
+        validity.validityLabel,
+        d.dateOfBirth || null,
+        safePhoto,
+      ],
+    );
+    response.status(201).json({
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: orgName }),
+    });
+  }));
+
+  // NGO Admin: Update membership status (recomputes validity dates on approval if missing)
+  router.patch('/ngo/admin/memberships/:id/status', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const membershipId = String(request.params.id || '');
+    if (!UUID_RE.test(membershipId)) {
+      response.status(400).json({ error: 'Invalid membership ID.' });
+      return;
+    }
+    const parsed = membershipStatusSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status.' });
+      return;
+    }
+    const existing = await database.query(
+      'SELECT * FROM ngo_memberships WHERE id = $1 AND institute_id = $2 LIMIT 1',
+      [membershipId, instituteId],
+    );
+    if (!existing.rows[0]) {
+      response.status(404).json({ error: 'Membership not found.' });
+      return;
+    }
+    const row = existing.rows[0] as Record<string, unknown>;
+    const nextStatus = parsed.data.status;
+    let issuedAt = row.issued_at ? new Date(String(row.issued_at)).toISOString() : null;
+    let expiresAt = row.expires_at ? new Date(String(row.expires_at)).toISOString() : null;
+    let isLifetime = Boolean(row.is_lifetime);
+    let validityLabel = row.validity_label ? String(row.validity_label) : null;
+    if (nextStatus === 'approved' && !issuedAt) {
+      const validity = computeMembershipValidity(String(row.category || 'general'), new Date());
+      issuedAt = validity.issuedAtIso;
+      expiresAt = validity.expiresAtIso;
+      isLifetime = validity.isLifetime;
+      validityLabel = validity.validityLabel;
+    }
+    const { rows } = await database.query(
+      `UPDATE ngo_memberships
+       SET status = $3,
+           reviewed_by = $2,
+           issued_at = COALESCE($4, issued_at),
+           expires_at = $5,
+           is_lifetime = $6,
+           validity_label = COALESCE($7, validity_label),
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING *`,
+      [membershipId, instituteId, nextStatus, issuedAt, expiresAt, isLifetime, validityLabel],
+    );
+    response.json({
+      member: formatMembershipRow(rows[0] as Record<string, unknown>),
+    });
   }));
 
   return router;

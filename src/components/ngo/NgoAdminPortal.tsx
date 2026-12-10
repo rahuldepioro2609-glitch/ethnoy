@@ -23,6 +23,13 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { formatInrFromPaise } from '../../utils/subscription';
+import {
+  NGO_MEMBERSHIP_CATEGORIES,
+  formatMembershipDate,
+  type NgoMemberRecord,
+  type NgoMembershipCategoryId,
+} from '../../utils/ngoMembership';
+import { NgoMemberDocuments } from '../site/NgoMemberDocuments';
 
 interface NgoOverview {
   totalStudents: number;
@@ -191,6 +198,7 @@ type AdminNgoTab =
   | 'team'
   | 'stories'
   | 'updates'
+  | 'memberships'
   | 'enquiries'
   | 'actions';
 
@@ -212,6 +220,18 @@ export const NgoAdminPortal: React.FC = () => {
   const [teamMembers, setTeamMembers] = useState<AdminTeamMember[]>([]);
   const [stories, setStories] = useState<AdminStory[]>([]);
   const [updates, setUpdates] = useState<AdminUpdate[]>([]);
+  const [memberships, setMemberships] = useState<NgoMemberRecord[]>([]);
+  const [previewMember, setPreviewMember] = useState<NgoMemberRecord | null>(null);
+  const [memberForm, setMemberForm] = useState({
+    applicantName: '',
+    category: 'general' as NgoMembershipCategoryId,
+    mobile: '',
+    email: '',
+    dateOfBirth: '',
+    city: '',
+    state: '',
+    utrNumber: '',
+  });
   const [staffForm, setStaffForm] = useState({
     fullName: '',
     username: '',
@@ -264,7 +284,7 @@ export const NgoAdminPortal: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes] = await Promise.all([
+      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes, memRes] = await Promise.all([
         apiRequest<{ overview: NgoOverview }>('/api/ngo/admin/overview'),
         apiRequest<{ applications: AdminApplication[] }>('/api/ngo/admin/applications'),
         apiRequest<{ students: AdminStudent[] }>('/api/ngo/admin/students'),
@@ -275,6 +295,7 @@ export const NgoAdminPortal: React.FC = () => {
         apiRequest<{ stories: AdminStory[] }>('/api/ngo/admin/stories').catch(() => ({ stories: [] })),
         apiRequest<{ updates: AdminUpdate[] }>('/api/ngo/admin/updates').catch(() => ({ updates: [] })),
         apiRequest<{ staff: AdminStaffMember[]; reports: AdminStaffReport[] }>('/api/ngo/admin/staff').catch(() => ({ staff: [], reports: [] })),
+        apiRequest<{ memberships: NgoMemberRecord[] }>('/api/ngo/admin/memberships').catch(() => ({ memberships: [] })),
       ]);
       setOverview(ovRes.overview);
       setApplications(appRes.applications ?? []);
@@ -288,6 +309,7 @@ export const NgoAdminPortal: React.FC = () => {
       setTeamMembers(teamRes.teamMembers ?? []);
       setStories(storyRes.stories ?? []);
       setUpdates(updRes.updates ?? []);
+      setMemberships(memRes.memberships ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load NGO admin portal.');
     } finally {
@@ -613,6 +635,7 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'team', label: `Team (${teamMembers.length})`, icon: Users },
           { id: 'stories', label: `Stories (${stories.length})`, icon: BookOpen },
           { id: 'updates', label: `Updates (${updates.length})`, icon: Megaphone },
+          { id: 'memberships', label: `Memberships (${memberships.length})`, icon: Award },
           { id: 'enquiries', label: `Enquiries (${generalEnquiries.length})`, icon: Mail },
           { id: 'actions', label: 'Certificates & Alerts', icon: Award },
         ] as const).map((t) => {
@@ -1278,6 +1301,208 @@ export const NgoAdminPortal: React.FC = () => {
                     <p className="text-slate-700">{r.summary}</p>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MEMBERSHIPS (5 CATEGORIES, CERTIFICATE & ID CARD) */}
+      {activeTab === 'memberships' && (
+        <div className="space-y-5">
+          {/* Direct Issue Member Form */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h2 className="text-base font-extrabold text-[#1E1B4B]">Issue New Membership (5 Categories • Auto Issue &amp; Expiry Date)</h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setError(null);
+                setNotice(null);
+                try {
+                  const res = await apiRequest<{ member: NgoMemberRecord }>('/api/ngo/admin/memberships', {
+                    method: 'POST',
+                    body: JSON.stringify(memberForm),
+                  });
+                  setNotice(`Membership issued! Membership No.: ${res.member.membershipCode}`);
+                  setPreviewMember(res.member);
+                  setMemberForm({
+                    applicantName: '',
+                    category: 'general',
+                    mobile: '',
+                    email: '',
+                    dateOfBirth: '',
+                    city: '',
+                    state: '',
+                    utrNumber: '',
+                  });
+                  await loadAll();
+                } catch (caught) {
+                  setError(caught instanceof Error ? caught.message : 'Could not issue membership.');
+                }
+              }}
+              className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+            >
+              <input
+                required
+                placeholder="Member Full Name *"
+                value={memberForm.applicantName}
+                onChange={(e) => setMemberForm((f) => ({ ...f, applicantName: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <select
+                value={memberForm.category}
+                onChange={(e) => setMemberForm((f) => ({ ...f, category: e.target.value as NgoMembershipCategoryId }))}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+              >
+                {NGO_MEMBERSHIP_CATEGORIES.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.label} ({cat.validityLabel} • ₹{cat.feeInr})
+                  </option>
+                ))}
+              </select>
+              <input
+                required
+                placeholder="Mobile Number *"
+                value={memberForm.mobile}
+                onChange={(e) => setMemberForm((f) => ({ ...f, mobile: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                required
+                type="email"
+                placeholder="Email Address *"
+                value={memberForm.email}
+                onChange={(e) => setMemberForm((f) => ({ ...f, email: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                type="date"
+                value={memberForm.dateOfBirth}
+                onChange={(e) => setMemberForm((f) => ({ ...f, dateOfBirth: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                placeholder="City"
+                value={memberForm.city}
+                onChange={(e) => setMemberForm((f) => ({ ...f, city: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <input
+                placeholder="UTR / Payment Ref (Optional)"
+                value={memberForm.utrNumber}
+                onChange={(e) => setMemberForm((f) => ({ ...f, utrNumber: e.target.value }))}
+                className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#06632B]"
+              >
+                <Plus className="h-4 w-4" /> Issue Member &amp; Certificate
+              </button>
+            </form>
+          </div>
+
+          {/* Certificate & Member ID Card Preview */} 
+          {previewMember && (
+            <div className="rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-black text-[#0B2545]">
+                  Certificate &amp; Member ID Card Preview — {previewMember.applicantName} ({previewMember.membershipCode})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMember(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Close Preview
+                </button>
+              </div>
+              <NgoMemberDocuments
+                member={previewMember}
+                org={{
+                  orgName: previewMember.organizationName || 'GROW INDIA',
+                  logoSrc: '/assets/grow-india-logo.svg',
+                  siteSlug: 'growindia',
+                }}
+                defaultView="both"
+              />
+            </div>
+          )}
+
+          {/* Registered Members Table */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h3 className="text-sm font-extrabold text-[#1E1B4B] mb-3">Registered Members ({memberships.length})</h3>
+            {memberships.length === 0 ? (
+              <p className="text-xs text-slate-500">No memberships registered yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2 pr-3 font-bold">Membership No.</th>
+                      <th className="py-2 pr-3 font-bold">Member Name</th>
+                      <th className="py-2 pr-3 font-bold">Category</th>
+                      <th className="py-2 pr-3 font-bold">Issue Date</th>
+                      <th className="py-2 pr-3 font-bold">Valid Upto</th>
+                      <th className="py-2 pr-3 font-bold">Status</th>
+                      <th className="py-2 font-bold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {memberships.map((m) => (
+                      <tr key={m.id}>
+                        <td className="py-2.5 pr-3 font-mono font-extrabold text-[#087A35]">{m.membershipCode}</td>
+                        <td className="py-2.5 pr-3">
+                          <p className="font-bold text-slate-900">{m.applicantName}</p>
+                          <p className="text-[11px] text-slate-500">{m.mobile} • {m.email}</p>
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-700">
+                          {m.categoryLabel} <span className="text-slate-500">({m.validityLabel})</span>
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-700">{formatMembershipDate(m.issuedAt)}</td>
+                        <td className="py-2.5 pr-3 font-bold text-[#087A35]">
+                          {m.isLifetime ? 'Lifetime' : formatMembershipDate(m.expiresAt)}
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase ${
+                            m.status === 'approved'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : m.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {m.status}
+                          </span>
+                        </td>
+                        <td className="py-2.5 flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewMember(m)}
+                            className="rounded-lg bg-[#0B2545] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#133560]"
+                          >
+                            Certificate &amp; ID Card
+                          </button>
+                          {m.status !== 'approved' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiRequest(`/api/ngo/admin/memberships/${encodeURIComponent(m.id)}/status`, {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ status: 'approved' }),
+                                });
+                                setNotice(`Approved ${m.membershipCode}.`);
+                                await loadAll();
+                              }}
+                              className="rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white"
+                            >
+                              Approve
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

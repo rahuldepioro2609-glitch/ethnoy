@@ -155,6 +155,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('free-education') || key.includes('free_education')) return 'free-education';
   if (key.includes('scholarship')) return 'scholarship';
   if (key.includes('partner') || key.includes('collaborat')) return 'become-partner';
+  if (key.includes('verify-member') || key.includes('verify_member')) return 'verify-member';
   if (key.includes('member')) return 'become-member';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
@@ -204,6 +205,22 @@ export const NgoSiteTemplate: React.FC<{
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
   const [activePage, setActivePage] = useState<NgoPageId>('home');
   const [initialDonateAmount, setInitialDonateAmount] = useState<string>('');
+  const [initialMemberVerifyId, setInitialMemberVerifyId] = useState<string>('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const pageParam = (params.get('page') || '').trim().toLowerCase();
+    const verifyId = (params.get('id') || params.get('verify-member') || params.get('member') || '').trim();
+    if (pageParam === 'verify-member' || verifyId) {
+      setInitialMemberVerifyId(verifyId);
+      setActivePage('verify-member');
+    } else if (pageParam === 'become-member') {
+      setActivePage('become-member');
+    } else if (pageParam === 'crowdfunding') {
+      setActivePage('crowdfunding');
+    }
+  }, []);
   const [language, setLanguage] = useState<'en' | 'hi'>('en');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -455,6 +472,8 @@ export const NgoSiteTemplate: React.FC<{
       label: language === 'hi' ? 'जुड़ें' : 'Get Involved',
       page: 'volunteer',
       subTabs: [
+        { label: 'Become a Member', icon: UserPlus, iconColor: 'text-[#087A35]', page: 'become-member' },
+        { label: 'Verify Member ID', icon: Search, iconColor: 'text-[#087A35]', page: 'verify-member' },
         { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'volunteer' },
         { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'become-partner' },
         { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
@@ -1063,7 +1082,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'crowdfunding' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-member' || activePage === 'verify-member' || activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'crowdfunding' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (
@@ -1304,6 +1323,7 @@ export const NgoSiteTemplate: React.FC<{
             paymentGateway={paymentGateway}
             razorpayConfig={razorpayConfig}
             initialDonateAmount={initialDonateAmount}
+            initialMemberVerifyId={initialMemberVerifyId}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}
             onOpenDirectApply={setDirectApplyTarget}

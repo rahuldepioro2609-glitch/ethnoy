@@ -45,6 +45,7 @@ COPY --from=build /app/src/utils/questionImport.ts ./src/utils/questionImport.ts
 COPY --from=build /app/src/utils/recordTypes.ts ./src/utils/recordTypes.ts
 COPY --from=build /app/src/utils/staffPermissions.ts ./src/utils/staffPermissions.ts
 COPY --from=build /app/src/utils/subscription.ts ./src/utils/subscription.ts
+COPY --from=build /app/src/utils/ngoMembership.ts ./src/utils/ngoMembership.ts
 COPY --from=build /app/src/utils/workspaceExams.ts ./src/utils/workspaceExams.ts
 COPY --from=build /app/src/utils/workspaceQuestions.ts ./src/utils/workspaceQuestions.ts
 

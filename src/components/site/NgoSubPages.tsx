@@ -66,6 +66,7 @@ import { NgoInstitutionalCollaborationForm } from './NgoInstitutionalCollaborati
 import { NgoDonationForm } from './NgoDonationForm';
 import { NgoInternshipPage } from './NgoInternshipPage';
 import { NgoCrowdfundingPage } from './NgoCrowdfundingPage';
+import { NgoMembershipPage } from './NgoMembershipPage';
 import { NgoDownloadCenter } from './NgoDownloadCenter';
 import { NgoPoliciesPage } from './NgoPoliciesPage';
 
@@ -93,6 +94,7 @@ export type NgoPageId =
   | 'free-education'
   | 'scholarship'
   | 'become-member'
+  | 'verify-member'
   | 'become-partner'
   | 'apply-partnership'
   | 'institutional-collaboration'
@@ -178,6 +180,7 @@ export interface NgoSubPageProps {
   paymentGateway?: NgoPaymentGatewayConfig;
   razorpayConfig?: NgoRazorpayConfig;
   initialDonateAmount?: string;
+  initialMemberVerifyId?: string;
   onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
   onOpenLightbox: (index: number) => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
@@ -327,6 +330,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   paymentGateway,
   razorpayConfig,
   initialDonateAmount = '',
+  initialMemberVerifyId = '',
   onNavigatePage,
   onOpenLightbox,
   onOpenDirectApply,
@@ -4833,88 +4837,23 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // =========================================================================
   // BECOME A MEMBER (Reference-faithful layout)
   // =========================================================================
-  if (page === 'become-member') {
+  if (page === 'become-member' || page === 'verify-member') {
     return (
-      <div className="space-y-5">
-        <PageHeroBanner
-          icon={<UserPlus className="h-7 w-7" />}
-          title="Become a"
-          highlight="Member"
-          subtitle={`Join ${name} and be a part of our mission to Educate, Empower and Uplift Society.`}
-          badgeText="Join Our Mission"
-        />
-        <div className="grid gap-4 lg:grid-cols-12">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
-            <span className="inline-block rounded-full bg-[#5B21B6] px-4 py-1 text-xs font-extrabold text-white">Why Become a Member?</span>
-            <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
-              {[
-                'Be part of a trusted and registered NGO',
-                'Contribute to education and social welfare',
-                'Participate in projects, events and campaigns',
-                'Get exclusive updates and opportunities',
-                'Receive an official Membership Certificate',
-                'Build your social impact and leadership profile',
-              ].map((item) => (
-                <li key={item} className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs lg:col-span-4">
-            <h2 className="text-base font-black text-[#1E1B4B]">Membership Categories</h2>
-            <div className="mt-3 grid grid-cols-2 gap-2.5">
-              {[
-                { name: 'General Member', desc: 'For individuals who support our mission.', tone: 'text-blue-700 border-blue-200' },
-                { name: 'Student Member', desc: 'For school and college students.', tone: 'text-emerald-700 border-emerald-200' },
-                { name: 'Professional Member', desc: 'For educators, professionals and experts.', tone: 'text-purple-700 border-purple-200' },
-                { name: 'Institutional Member', desc: 'For schools, colleges, NGOs and organizations.', tone: 'text-amber-700 border-amber-200' },
-              ].map((cat) => (
-                <div key={cat.name} className={`rounded-xl border bg-white p-3 text-center shadow-2xs ${cat.tone}`}>
-                  <Users className="mx-auto h-5 w-5" />
-                  <p className="mt-1.5 text-xs font-extrabold text-[#1E1B4B]">{cat.name}</p>
-                  <p className="mt-1 text-[11px] leading-4 text-slate-600">{cat.desc}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
-            <span className="inline-block rounded-full bg-[#2E1065] px-4 py-1 text-xs font-extrabold text-white">Member Benefits</span>
-            <ul className="mt-3 space-y-2 text-xs font-semibold text-slate-700">
-              {[
-                'Official Membership ID & Certificate',
-                'Participation in NGO Projects',
-                'Volunteer & Leadership Opportunities',
-                'Priority for Training & Skill Programmes',
-                'Access to Exclusive Learning Resources',
-                'Recognition for Your Contributions',
-              ].map((item) => (
-                <li key={item} className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#15803D]" />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        <FourStepStrip
-          title="How to Become a Member?"
-          steps={[
-            { num: '01', label: 'Register / Create Account', icon: <UserPlus className="h-5 w-5" /> },
-            { num: '02', label: 'Fill Membership Form', icon: <FileText className="h-5 w-5" /> },
-            { num: '03', label: 'Upload Required Documents', icon: <Upload className="h-5 w-5" /> },
-            { num: '04', label: 'Get Membership ID & Certificate', icon: <Award className="h-5 w-5" /> },
-          ]}
-          ctaLabel="Become a Member Now"
-          ctaHref={becomeMemberHref}
-          ctaTargetProps={applyTargetProps}
-          onCtaClick={onOpenDirectApply ? () => onOpenDirectApply({ kind: 'program', programType: 'member', title: 'Membership Registration' }) : undefined}
-        />
-      </div>
+      <NgoMembershipPage
+        mode={page === 'verify-member' ? 'verify' : 'register'}
+        initialSearchCode={initialMemberVerifyId}
+        org={{
+          orgName: name,
+          logoSrc: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg',
+          registrationNumber: data.institute?.registrationNumber || 'GIESWF/2026/000467',
+          contactEmail,
+          contactPhone,
+          address,
+          website: data.institute?.website || 'www.growindiango.org',
+          managerName: 'Dharmendra Dhakar',
+          siteSlug: siteSlug || 'growindia',
+        }}
+      />
     );
   }
 
