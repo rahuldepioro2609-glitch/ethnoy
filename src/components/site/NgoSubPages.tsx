@@ -95,6 +95,7 @@ export type NgoPageId =
   | 'scholarship'
   | 'become-member'
   | 'verify-member'
+  | 'member-portal'
   | 'become-partner'
   | 'apply-partnership'
   | 'institutional-collaboration'
@@ -4837,10 +4838,10 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // =========================================================================
   // BECOME A MEMBER (Reference-faithful layout)
   // =========================================================================
-  if (page === 'become-member' || page === 'verify-member') {
+  if (page === 'become-member' || page === 'verify-member' || page === 'member-portal') {
     return (
       <NgoMembershipPage
-        mode={page === 'verify-member' ? 'verify' : 'register'}
+        mode={page === 'verify-member' ? 'verify' : page === 'member-portal' ? 'portal' : 'register'}
         initialSearchCode={initialMemberVerifyId}
         org={{
           orgName: name,

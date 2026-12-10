@@ -104,6 +104,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'scholarship',
     'become-member',
     'verify-member',
+    'member-portal',
     'become-partner',
     'apply-partnership',
     'institutional-collaboration',
@@ -180,6 +181,10 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     if (page === 'verify-member') {
       assert.match(html, /Member ID Verification Search/);
       assert.match(html, /Search Member ID/);
+    }
+    if (page === 'member-portal') {
+      assert.match(html, /Member Login/);
+      assert.match(html, /Login to Member Dashboard/);
     }
   }
 });

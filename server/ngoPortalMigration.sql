@@ -497,8 +497,21 @@ ALTER TABLE ngo_memberships
   ADD COLUMN IF NOT EXISTS is_lifetime boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS validity_label text,
   ADD COLUMN IF NOT EXISTS date_of_birth text,
-  ADD COLUMN IF NOT EXISTS photo_data_url text;
+  ADD COLUMN IF NOT EXISTS photo_data_url text,
+  ADD COLUMN IF NOT EXISTS password_hash text,
+  ADD COLUMN IF NOT EXISTS last_login_at timestamptz,
+  ADD COLUMN IF NOT EXISTS login_count integer NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS ngo_memberships_institute_code_idx
   ON ngo_memberships(institute_id, lower(membership_code));
+
+CREATE TABLE IF NOT EXISTS ngo_member_sessions (
+  token_hash text PRIMARY KEY,
+  member_id text NOT NULL REFERENCES ngo_memberships(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_member_sessions_member_idx
+  ON ngo_member_sessions(member_id, expires_at DESC);
 

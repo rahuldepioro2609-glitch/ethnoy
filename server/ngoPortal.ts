@@ -189,6 +189,35 @@ function clearNgoStaffSessionCookie(response: Response): void {
   });
 }
 
+const NGO_MEMBER_COOKIE = 'eltnoy_ngo_member_session';
+
+function getNgoMemberSessionTokenFromCookie(request: Request): string | undefined {
+  return request.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${NGO_MEMBER_COOKIE}=`))
+    ?.slice(NGO_MEMBER_COOKIE.length + 1);
+}
+
+function setNgoMemberSessionCookie(response: Response, token: string): void {
+  response.cookie(NGO_MEMBER_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_TTL_MS,
+  });
+}
+
+function clearNgoMemberSessionCookie(response: Response): void {
+  response.clearCookie(NGO_MEMBER_COOKIE, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
 async function findExistingCandidateUserId(
   db: Pick<NgoDbClient, 'query'>,
   emailLower: string,
@@ -4329,6 +4358,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     paymentMode: z.string().trim().max(40).optional().default(''),
     utrNumber: z.string().trim().max(80).optional().default(''),
     photoDataUrl: z.string().max(450000).optional().default(''),
+    password: z.string().min(6, 'Password must be at least 6 characters.').max(120).optional().or(z.literal('')),
   });
 
   const membershipStatusSchema = z.object({
@@ -4437,6 +4467,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const d = parsed.data;
     const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
+    const rawPassword = (d.password && d.password.trim()) || d.mobile.replace(/\D/g, '').slice(-10) || 'Member@123';
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
     const validity = computeMembershipValidity(d.category, new Date());
     const membershipCode = await generateMembershipCode(institute.instituteId, institute.instituteName || 'GROW INDIA');
     const id = randomUUID();
@@ -4444,9 +4476,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       `INSERT INTO ngo_memberships (
          id, membership_code, institute_id, category, applicant_name, mobile, email,
          application_data, status, fee_paise, utr_number,
-         issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
+         issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url, password_hash
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING *`,
       [
         id,
@@ -4477,8 +4509,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         validity.validityLabel,
         d.dateOfBirth || null,
         safePhoto,
+        passwordHash,
       ],
     );
+    const token = newSessionToken();
+    await database.query(
+      `INSERT INTO ngo_member_sessions (token_hash, member_id, expires_at) VALUES ($1, $2, $3)`,
+      [hashSessionToken(token), id, new Date(Date.now() + SESSION_TTL_MS)],
+    );
+    setNgoMemberSessionCookie(response, token);
     response.status(201).json({
       member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: institute.instituteName }),
     });
@@ -4641,6 +4680,229 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     response.json({
       member: formatMembershipRow(rows[0] as Record<string, unknown>),
     });
+  }));
+
+  // =========================================================================
+  // NGO Member Portal Auth & Dashboard (Login, Profile, Photo Update, Password)
+  // =========================================================================
+  const memberLoginSchema = z.object({
+    identifier: z.string().trim().min(2, 'Enter Membership No., Email, or Mobile.').max(160),
+    password: z.string().min(1, 'Password is required.').max(200),
+  });
+
+  const memberProfileUpdateSchema = z.object({
+    applicantName: z.string().trim().min(2).max(160).optional(),
+    fatherName: z.string().trim().max(160).optional(),
+    gender: z.string().trim().max(30).optional(),
+    bloodGroup: z.string().trim().max(15).optional(),
+    occupation: z.string().trim().max(120).optional(),
+    qualification: z.string().trim().max(120).optional(),
+    mobile: z.string().trim().min(7).max(25).optional(),
+    email: z.string().trim().email().max(254).optional(),
+    dateOfBirth: z.string().trim().max(40).optional(),
+    address: z.string().trim().max(400).optional(),
+    city: z.string().trim().max(100).optional(),
+    state: z.string().trim().max(100).optional(),
+    pinCode: z.string().trim().max(15).optional(),
+    photoDataUrl: z.string().max(450000).optional(),
+  });
+
+  const memberChangePasswordSchema = z.object({
+    currentPassword: z.string().min(1, 'Current password is required.').max(200),
+    newPassword: z.string().min(6, 'New password must be at least 6 characters.').max(120),
+  });
+
+  const resolveMemberFromSession = async (request: Request) => {
+    const rawToken = getNgoMemberSessionTokenFromCookie(request);
+    if (!rawToken) return null;
+    const tokenHash = hashSessionToken(rawToken);
+    const { rows } = await database.query(
+      `SELECT m.*, u.display_name AS org_display_name
+       FROM ngo_member_sessions ms
+       JOIN ngo_memberships m ON m.id = ms.member_id
+       LEFT JOIN users u ON u.id = m.institute_id
+       WHERE ms.token_hash = $1
+         AND ms.revoked_at IS NULL
+         AND ms.expires_at > now()
+       LIMIT 1`,
+      [tokenHash],
+    );
+    if (!rows[0]) return null;
+    return { row: rows[0] as Record<string, unknown>, tokenHash };
+  };
+
+  router.post('/ngo/:username/member/login', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = memberLoginSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid login credentials.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.trim();
+    const password = parsed.data.password;
+    const mobileDigits = identifier.replace(/\D/g, '').slice(-10);
+    const { rows } = await database.query(
+      `SELECT *
+       FROM ngo_memberships
+       WHERE institute_id = $1
+         AND (
+           lower(membership_code) = lower($2)
+           OR lower(email) = lower($2)
+           OR ($3 <> '' AND right(regexp_replace(mobile, '\\D', '', 'g'), 10) = $3)
+         )
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [institute.instituteId, identifier, mobileDigits],
+    );
+    const row = rows[0] as Record<string, unknown> | undefined;
+    if (!row) {
+      response.status(401).json({ error: 'Member not found. Check your Membership No., Email, or Mobile.' });
+      return;
+    }
+    if (String(row.status) === 'rejected') {
+      response.status(403).json({ error: 'This membership application was rejected. Please contact the organization.' });
+      return;
+    }
+    const storedHash = row.password_hash ? String(row.password_hash) : '';
+    let passwordOk = false;
+    if (storedHash) {
+      passwordOk = await bcrypt.compare(password, storedHash);
+    } else {
+      const fallbackMobile = String(row.mobile || '').replace(/\D/g, '').slice(-10);
+      passwordOk = Boolean(fallbackMobile && password.replace(/\D/g, '').slice(-10) === fallbackMobile);
+    }
+    if (!passwordOk) {
+      response.status(401).json({ error: 'Incorrect password. Please try again.' });
+      return;
+    }
+    const token = newSessionToken();
+    await database.query(
+      `INSERT INTO ngo_member_sessions (token_hash, member_id, expires_at) VALUES ($1, $2, $3)`,
+      [hashSessionToken(token), String(row.id), new Date(Date.now() + SESSION_TTL_MS)],
+    );
+    await database.query(
+      `UPDATE ngo_memberships SET last_login_at = now(), login_count = login_count + 1, updated_at = now() WHERE id = $1`,
+      [String(row.id)],
+    );
+    setNgoMemberSessionCookie(response, token);
+    response.json({
+      member: formatMembershipRow(row, { name: institute.instituteName }),
+    });
+  }));
+
+  router.post('/ngo/member/logout', asyncRoute(async (request, response) => {
+    const rawToken = getNgoMemberSessionTokenFromCookie(request);
+    if (rawToken) {
+      await database.query('UPDATE ngo_member_sessions SET revoked_at = now() WHERE token_hash = $1', [hashSessionToken(rawToken)]).catch(() => {});
+    }
+    clearNgoMemberSessionCookie(response);
+    response.json({ ok: true });
+  }));
+
+  router.get('/ngo/member/me', asyncRoute(async (request, response) => {
+    const session = await resolveMemberFromSession(request);
+    if (!session) {
+      response.status(401).json({ error: 'Please sign in to access your Member Dashboard.' });
+      return;
+    }
+    const orgName = session.row.org_display_name ? String(session.row.org_display_name) : 'GROW INDIA';
+    response.json({
+      member: formatMembershipRow(session.row, { name: orgName }),
+    });
+  }));
+
+  router.patch('/ngo/member/profile', asyncRoute(async (request, response) => {
+    const session = await resolveMemberFromSession(request);
+    if (!session) {
+      response.status(401).json({ error: 'Session expired. Please sign in again.' });
+      return;
+    }
+    const parsed = memberProfileUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid profile data.' });
+      return;
+    }
+    const row = session.row;
+    const d = parsed.data;
+    const existingAppData = (row.application_data && typeof row.application_data === 'object' ? row.application_data : {}) as Record<string, unknown>;
+    const nextAppData = {
+      ...existingAppData,
+      ...(d.fatherName !== undefined ? { fatherName: d.fatherName } : {}),
+      ...(d.gender !== undefined ? { gender: d.gender } : {}),
+      ...(d.bloodGroup !== undefined ? { bloodGroup: d.bloodGroup } : {}),
+      ...(d.occupation !== undefined ? { occupation: d.occupation } : {}),
+      ...(d.qualification !== undefined ? { qualification: d.qualification } : {}),
+      ...(d.address !== undefined ? { address: d.address } : {}),
+      ...(d.city !== undefined ? { city: d.city } : {}),
+      ...(d.state !== undefined ? { state: d.state } : {}),
+      ...(d.pinCode !== undefined ? { pinCode: d.pinCode } : {}),
+      ...(d.dateOfBirth !== undefined ? { dateOfBirth: d.dateOfBirth } : {}),
+    };
+    const nextPhoto = d.photoDataUrl !== undefined
+      ? (d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null)
+      : (row.photo_data_url ? String(row.photo_data_url) : null);
+
+    const { rows } = await database.query(
+      `UPDATE ngo_memberships
+       SET applicant_name = COALESCE($2, applicant_name),
+           mobile = COALESCE($3, mobile),
+           email = COALESCE($4, email),
+           date_of_birth = COALESCE($5, date_of_birth),
+           photo_data_url = $6,
+           application_data = $7::jsonb,
+           updated_at = now()
+       WHERE id = $1
+       RETURNING *`,
+      [
+        String(row.id),
+        d.applicantName ?? null,
+        d.mobile ?? null,
+        d.email ?? null,
+        d.dateOfBirth !== undefined ? (d.dateOfBirth || null) : null,
+        nextPhoto,
+        JSON.stringify(nextAppData),
+      ],
+    );
+    const orgName = row.org_display_name ? String(row.org_display_name) : 'GROW INDIA';
+    response.json({
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: orgName }),
+    });
+  }));
+
+  router.post('/ngo/member/change-password', asyncRoute(async (request, response) => {
+    const session = await resolveMemberFromSession(request);
+    if (!session) {
+      response.status(401).json({ error: 'Session expired. Please sign in again.' });
+      return;
+    }
+    const parsed = memberChangePasswordSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password.' });
+      return;
+    }
+    const row = session.row;
+    const storedHash = row.password_hash ? String(row.password_hash) : '';
+    let currentOk = false;
+    if (storedHash) {
+      currentOk = await bcrypt.compare(parsed.data.currentPassword, storedHash);
+    } else {
+      const fallbackMobile = String(row.mobile || '').replace(/\D/g, '').slice(-10);
+      currentOk = Boolean(fallbackMobile && parsed.data.currentPassword.replace(/\D/g, '').slice(-10) === fallbackMobile);
+    }
+    if (!currentOk) {
+      response.status(400).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 10);
+    await database.query(
+      'UPDATE ngo_memberships SET password_hash = $2, updated_at = now() WHERE id = $1',
+      [String(row.id), newHash],
+    );
+    response.json({ ok: true, message: 'Password updated successfully.' });
   }));
 
   return router;

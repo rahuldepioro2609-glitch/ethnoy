@@ -156,6 +156,7 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('scholarship')) return 'scholarship';
   if (key.includes('partner') || key.includes('collaborat')) return 'become-partner';
   if (key.includes('verify-member') || key.includes('verify_member')) return 'verify-member';
+  if (key.includes('member-portal') || key.includes('member-login')) return 'member-portal';
   if (key.includes('member')) return 'become-member';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
@@ -217,6 +218,8 @@ export const NgoSiteTemplate: React.FC<{
       setActivePage('verify-member');
     } else if (pageParam === 'become-member') {
       setActivePage('become-member');
+    } else if (pageParam === 'member-portal') {
+      setActivePage('member-portal');
     } else if (pageParam === 'crowdfunding') {
       setActivePage('crowdfunding');
     }
@@ -473,6 +476,7 @@ export const NgoSiteTemplate: React.FC<{
       page: 'volunteer',
       subTabs: [
         { label: 'Become a Member', icon: UserPlus, iconColor: 'text-[#087A35]', page: 'become-member' },
+        { label: 'Member Login & Dashboard', icon: LogIn, iconColor: 'text-[#087A35]', page: 'member-portal' },
         { label: 'Verify Member ID', icon: Search, iconColor: 'text-[#087A35]', page: 'verify-member' },
         { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'volunteer' },
         { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'become-partner' },
@@ -1010,12 +1014,27 @@ export const NgoSiteTemplate: React.FC<{
                     role="menu"
                     className="absolute right-0 top-full z-[70] mt-2 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-2xl"
                   >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setLoginMenuOpen(false);
+                        navigatePage('member-portal');
+                      }}
+                      className="flex w-full items-start gap-2.5 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
+                    >
+                      <Award className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                      <span>
+                        <span className="block text-xs font-extrabold">NGO Member Login</span>
+                        <span className="block text-[11px] text-slate-500">Certificate, ID card, profile &amp; password</span>
+                      </span>
+                    </button>
                     <a
                       role="menuitem"
                       href={studentLoginHref}
                       {...applyTargetProps}
                       onClick={() => setLoginMenuOpen(false)}
-                      className="flex items-start gap-2.5 px-4 py-2.5 transition hover:bg-[#F5F9F6]"
+                      className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-[#F5F9F6]"
                     >
                       <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
                       <span>
@@ -1082,7 +1101,7 @@ export const NgoSiteTemplate: React.FC<{
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
             <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
               {navMenuItems.map((item) => {
-                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-member' || activePage === 'verify-member' || activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'crowdfunding' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
+                const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-member' || activePage === 'member-portal' || activePage === 'verify-member' || activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'crowdfunding' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
                 const isOpen = openNavDropdown === item.id;
                 const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
                 return (

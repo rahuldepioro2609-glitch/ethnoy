@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
   Award,
-  Calendar,
+  Camera,
   CheckCircle2,
   CreditCard,
+  KeyRound,
   Loader2,
+  LogIn,
+  LogOut,
   QrCode,
+  Save,
   Search,
   ShieldCheck,
   Upload,
+  User,
   UserPlus,
   Users,
   XCircle,
@@ -24,17 +29,19 @@ import {
 import { NgoMemberDocuments, type NgoOrgPrintMeta } from './NgoMemberDocuments';
 
 interface NgoMembershipPageProps {
-  mode: 'register' | 'verify';
+  mode: 'register' | 'verify' | 'portal';
   initialSearchCode?: string;
   org: NgoOrgPrintMeta;
 }
+
+type DashboardTab = 'documents' | 'profile' | 'photo' | 'password';
 
 export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   mode,
   initialSearchCode = '',
   org,
 }) => {
-  const [activeTab, setActiveTab] = useState<'register' | 'verify'>(mode);
+  const [activeTab, setActiveTab] = useState<'register' | 'verify' | 'portal'>(mode);
 
   // Registration Form Details State
   const [selectedCategory, setSelectedCategory] = useState<NgoMembershipCategoryId>('general');
@@ -54,6 +61,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [paymentMode, setPaymentMode] = useState('UPI / QR');
   const [utrNumber, setUtrNumber] = useState('');
   const [photoDataUrl, setPhotoDataUrl] = useState('');
+  const [regPassword, setRegPassword] = useState('');
   const [declarationAccepted, setDeclarationAccepted] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -66,9 +74,91 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [verifyError, setVerifyError] = useState('');
   const [verifiedMember, setVerifiedMember] = useState<NgoMemberRecord | null>(null);
 
+  // Member Login & Dashboard state
+  const [portalLoading, setPortalLoading] = useState(false);
+  const [loggedInMember, setLoggedInMember] = useState<NgoMemberRecord | null>(null);
+  const [dashboardTab, setDashboardTab] = useState<DashboardTab>('documents');
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginSubmitting, setLoginSubmitting] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  // Dashboard Edit Profile state
+  const [profileForm, setProfileForm] = useState({
+    applicantName: '',
+    fatherName: '',
+    gender: 'Male',
+    dateOfBirth: '',
+    bloodGroup: '',
+    mobile: '',
+    email: '',
+    occupation: '',
+    qualification: '',
+    address: '',
+    city: '',
+    state: '',
+    pinCode: '',
+  });
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileErr, setProfileErr] = useState('');
+
+  // Dashboard Photo Update state
+  const [pendingPhoto, setPendingPhoto] = useState('');
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoMsg, setPhotoMsg] = useState('');
+  const [photoErr, setPhotoErr] = useState('');
+
+  // Dashboard Change Password state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordMsg, setPasswordMsg] = useState('');
+  const [passwordErr, setPasswordErr] = useState('');
+
   useEffect(() => {
     setActiveTab(mode);
   }, [mode]);
+
+  const syncProfileForm = (member: NgoMemberRecord) => {
+    setProfileForm({
+      applicantName: member.applicantName || '',
+      fatherName: member.fatherName || '',
+      gender: member.gender || 'Male',
+      dateOfBirth: member.dateOfBirth || '',
+      bloodGroup: member.bloodGroup || '',
+      mobile: member.mobile || '',
+      email: member.email || '',
+      occupation: member.occupation || '',
+      qualification: member.qualification || '',
+      address: member.address || '',
+      city: member.city || '',
+      state: member.state || '',
+      pinCode: member.pinCode || '',
+    });
+    setPendingPhoto(member.photoDataUrl || '');
+  };
+
+  useEffect(() => {
+    if (activeTab !== 'portal' || loggedInMember) return;
+    let active = true;
+    setPortalLoading(true);
+    fetch('/api/ngo/member/me', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { member?: NgoMemberRecord } | null) => {
+        if (!active || !data?.member) return;
+        setLoggedInMember(data.member);
+        syncProfileForm(data.member);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (active) setPortalLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, loggedInMember]);
 
   const runVerifyLookup = async (codeToSearch: string) => {
     const cleaned = codeToSearch.trim();
@@ -108,22 +198,30 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const activeTheme = activeCategoryConfig.cardTheme;
   const previewValidity = computeMembershipValidity(selectedCategory, new Date());
 
-  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>, target: 'register' | 'dashboard') => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setSubmitError('Please upload a valid JPG or PNG photo.');
+      if (target === 'register') setSubmitError('Please upload a valid JPG or PNG photo.');
+      else setPhotoErr('Please upload a valid JPG or PNG photo.');
       return;
     }
     if (file.size > 300 * 1024) {
-      setSubmitError('Please select a passport photo under 300 KB.');
+      if (target === 'register') setSubmitError('Please select a passport photo under 300 KB.');
+      else setPhotoErr('Please select a passport photo under 300 KB.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setPhotoDataUrl(reader.result);
-        setSubmitError('');
+        if (target === 'register') {
+          setPhotoDataUrl(reader.result);
+          setSubmitError('');
+        } else {
+          setPendingPhoto(reader.result);
+          setPhotoErr('');
+          setPhotoMsg('');
+        }
       }
     };
     reader.readAsDataURL(file);
@@ -136,6 +234,10 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
       setSubmitError('Please fill in Full Name, Mobile Number, and Email Address.');
       return;
     }
+    if (regPassword.trim() && regPassword.trim().length < 6) {
+      setSubmitError('Login password must be at least 6 characters.');
+      return;
+    }
     if (!declarationAccepted) {
       setSubmitError('Please accept the membership declaration before submitting.');
       return;
@@ -144,6 +246,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     try {
       const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindia')}/memberships`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           applicantName: applicantName.trim(),
@@ -163,13 +266,17 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
           paymentMode: activeCategoryConfig.feeInr === 0 ? 'Free' : paymentMode,
           utrNumber: activeCategoryConfig.feeInr === 0 ? '' : utrNumber.trim(),
           photoDataUrl,
+          password: regPassword.trim(),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.member) {
         throw new Error(data.error || 'Could not complete membership registration.');
       }
-      setCreatedMember(data.member as NgoMemberRecord);
+      const member = data.member as NgoMemberRecord;
+      setCreatedMember(member);
+      setLoggedInMember(member);
+      syncProfileForm(member);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Registration failed. Please try again.');
     } finally {
@@ -177,31 +284,178 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     }
   };
 
+  const handleMemberLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    if (!loginIdentifier.trim() || !loginPassword) {
+      setLoginError('Please enter your Membership No. / Email / Mobile and Password.');
+      return;
+    }
+    setLoginSubmitting(true);
+    try {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindia')}/member/login`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: loginIdentifier.trim(),
+          password: loginPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.member) {
+        throw new Error(data.error || 'Invalid credentials. Please try again.');
+      }
+      const member = data.member as NgoMemberRecord;
+      setLoggedInMember(member);
+      syncProfileForm(member);
+      setDashboardTab('documents');
+      setLoginPassword('');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Login failed. Please try again.');
+    } finally {
+      setLoginSubmitting(false);
+    }
+  };
+
+  const handleMemberLogout = async () => {
+    await fetch('/api/ngo/member/logout', { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    setLoggedInMember(null);
+    setLoginPassword('');
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileMsg('');
+    setProfileErr('');
+    setProfileSaving(true);
+    try {
+      const res = await fetch('/api/ngo/member/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profileForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.member) {
+        throw new Error(data.error || 'Could not update personal details.');
+      }
+      setLoggedInMember(data.member as NgoMemberRecord);
+      syncProfileForm(data.member as NgoMemberRecord);
+      setProfileMsg('Personal information updated successfully!');
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : 'Could not update profile.');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleSavePhoto = async () => {
+    if (!pendingPhoto) {
+      setPhotoErr('Please choose a photo first.');
+      return;
+    }
+    setPhotoMsg('');
+    setPhotoErr('');
+    setPhotoSaving(true);
+    try {
+      const res = await fetch('/api/ngo/member/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photoDataUrl: pendingPhoto }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.member) {
+        throw new Error(data.error || 'Could not update photo.');
+      }
+      setLoggedInMember(data.member as NgoMemberRecord);
+      syncProfileForm(data.member as NgoMemberRecord);
+      setPhotoMsg('Photo updated! Your Member ID Card now displays the new photo.');
+    } catch (err) {
+      setPhotoErr(err instanceof Error ? err.message : 'Photo update failed.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordMsg('');
+    setPasswordErr('');
+    if (newPassword.length < 6) {
+      setPasswordErr('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordErr('New password and Confirm password do not match.');
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      const res = await fetch('/api/ngo/member/change-password', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not update password.');
+      }
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordMsg('Password changed successfully!');
+    } catch (err) {
+      setPasswordErr(err instanceof Error ? err.message : 'Password change failed.');
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const portalTheme = loggedInMember
+    ? getMembershipCategory(loggedInMember.category).cardTheme
+    : activeTheme;
+
   return (
     <div className="space-y-6 pb-12">
       {/* Top Banner */}
       <div
         className="rounded-2xl px-6 py-7 text-white shadow-md transition-all"
-        style={{ background: activeTab === 'register' ? activeTheme.headerGradient : 'linear-gradient(90deg, #0B2545 0%, #0D5229 55%, #087A35 100%)' }}
+        style={{
+          background:
+            activeTab === 'register'
+              ? activeTheme.headerGradient
+              : activeTab === 'portal' && loggedInMember
+                ? portalTheme.headerGradient
+                : 'linear-gradient(90deg, #0B2545 0%, #0D5229 55%, #087A35 100%)',
+        }}
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-bold text-amber-200 border border-white/20">
-              <Award className="w-3.5 h-3.5" /> Official NGO Membership &amp; QR Verification
+              <Award className="w-3.5 h-3.5" /> Official NGO Membership &amp; Member Portal
             </span>
             <h1 className="text-2xl sm:text-3xl font-black mt-2">
-              {activeTab === 'verify' ? 'Verify Member ID & Certificate' : 'Become a Registered Member'}
+              {activeTab === 'verify'
+                ? 'Verify Member ID & Certificate'
+                : activeTab === 'portal'
+                  ? loggedInMember
+                    ? 'Member Dashboard'
+                    : 'Member Login & Dashboard'
+                  : 'Become a Registered Member'}
             </h1>
             <p className="text-xs sm:text-sm text-white/90 mt-1 max-w-2xl">
-              7 Membership Categories with automatic payment-based ID Card &amp; Certificate border colours, auto Issue/Expiry dates, unified Membership No., QR verification, and instant Download / Print.
+              7 Membership Categories with automatic payment-based ID Card &amp; Certificate border colours, dedicated Member Login Dashboard, Certificate Download/Print, Profile &amp; Photo Update, and Password Management.
             </p>
           </div>
 
-          <div className="inline-flex rounded-xl bg-white/10 p-1 border border-white/20 shrink-0 self-start">
+          <div className="inline-flex flex-wrap rounded-xl bg-white/10 p-1 border border-white/20 shrink-0 self-start gap-1">
             <button
               type="button"
               onClick={() => setActiveTab('register')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-extrabold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors ${
                 activeTab === 'register'
                   ? 'bg-white text-[#0B2545] shadow-sm'
                   : 'text-white hover:bg-white/10'
@@ -211,14 +465,25 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setActiveTab('portal')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors ${
+                activeTab === 'portal'
+                  ? 'bg-white text-[#0B2545] shadow-sm'
+                  : 'text-white hover:bg-white/10'
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" /> Member Login
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('verify')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-extrabold transition-colors ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors ${
                 activeTab === 'verify'
                   ? 'bg-white text-[#0B2545] shadow-sm'
                   : 'text-white hover:bg-white/10'
               }`}
             >
-              <QrCode className="w-3.5 h-3.5" /> Verify / Search ID
+              <QrCode className="w-3.5 h-3.5" /> Verify ID
             </button>
           </div>
         </div>
@@ -227,7 +492,6 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
       {/* TAB 1: MEMBER REGISTRATION & 7 CATEGORIES */}
       {activeTab === 'register' && (
         <div className="space-y-6">
-          {/* 7 Membership Categories with Payment-Based Border Colour */}
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
               <h2 className="text-lg font-extrabold text-[#0B2545]">
@@ -290,7 +554,6 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
             </div>
           </div>
 
-          {/* Generated Certificate & ID Card View OR Complete Member Registration Form */}
           {createdMember ? (
             <div className="space-y-5">
               <div
@@ -316,13 +579,23 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setCreatedMember(null)}
-                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-[#0B2545] hover:bg-slate-50"
-                >
-                  Register Another Member
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('portal')}
+                    className="px-4 py-2 rounded-xl text-xs font-extrabold shadow-xs"
+                    style={{ backgroundColor: activeTheme.pillBg, color: activeTheme.pillText }}
+                  >
+                    Open Member Dashboard →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatedMember(null)}
+                    className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-extrabold text-[#0B2545] hover:bg-slate-50"
+                  >
+                    Register Another Member
+                  </button>
+                </div>
               </div>
 
               <NgoMemberDocuments member={createdMember} org={org} defaultView="both" />
@@ -384,7 +657,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         value={applicantName}
                         onChange={(e) => setApplicantName(e.target.value)}
                         placeholder="e.g., Mr. Jitender Ahlawat"
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400/40"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                       />
                     </div>
 
@@ -397,7 +670,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         value={fatherName}
                         onChange={(e) => setFatherName(e.target.value)}
                         placeholder="Father / Husband full name"
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-400/40"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                       />
                     </div>
 
@@ -454,7 +727,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         type="text"
                         value={occupation}
                         onChange={(e) => setOccupation(e.target.value)}
-                        placeholder="e.g., Teacher, Student, Business, Social Worker"
+                        placeholder="e.g., Teacher, Student, Business"
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                       />
                     </div>
@@ -466,7 +739,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       <label className="flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-600 cursor-pointer hover:border-slate-500">
                         <Upload className="w-4 h-4" style={{ color: activeTheme.outerBorder }} />
                         <span className="truncate">{photoDataUrl ? 'Photo uploaded ✓' : 'Upload JPG / PNG photo'}</span>
-                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoUpload} className="hidden" />
+                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handlePhotoUpload(e, 'register')} className="hidden" />
                       </label>
                     </div>
                   </div>
@@ -508,6 +781,19 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Create Portal Login Password
+                      </label>
+                      <input
+                        type="password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        placeholder="Min 6 chars (or uses mobile no.)"
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
                         Highest Qualification
                       </label>
                       <input
@@ -519,7 +805,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       />
                     </div>
 
-                    <div className="sm:col-span-2 lg:col-span-3">
+                    <div className="sm:col-span-2">
                       <label className="block text-xs font-bold text-slate-700 mb-1">Full Residential Address</label>
                       <input
                         type="text"
@@ -720,7 +1006,439 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
         </div>
       )}
 
-      {/* TAB 2: MEMBER ID SEARCH & QR VERIFICATION */}
+      {/* TAB 2: MEMBER LOGIN & DASHBOARD (ON THE SAME SITE) */}
+      {activeTab === 'portal' && (
+        <div className="space-y-6">
+          {portalLoading ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+              <Loader2 className="w-7 h-7 animate-spin text-[#087A35] mx-auto" />
+              <p className="text-xs font-bold text-slate-600 mt-2">Checking member session...</p>
+            </div>
+          ) : !loggedInMember ? (
+            <div className="max-w-lg mx-auto bg-white rounded-3xl border-2 border-emerald-200 shadow-lg overflow-hidden">
+              <div className="bg-gradient-to-r from-[#0B2545] to-[#087A35] px-6 py-5 text-white">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-amber-200">
+                  {org.orgName} • Member Self-Service Portal
+                </p>
+                <h2 className="text-xl font-black mt-1">Member Login</h2>
+                <p className="text-xs text-emerald-100 mt-0.5">
+                  Sign in with your Membership No. (e.g., GI-M000001), registered Email, or Mobile Number.
+                </p>
+              </div>
+
+              <form onSubmit={handleMemberLogin} className="p-6 space-y-4">
+                {loginError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-semibold text-rose-700">
+                    {loginError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Membership No. / Email / Mobile <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={loginIdentifier}
+                    onChange={(e) => setLoginIdentifier(e.target.value)}
+                    placeholder="GI-M000001 or member@example.com or 98XXXXXXXX"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Password <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter your password (default: registered mobile no.)"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={loginSubmitting}
+                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-[#087A35] hover:bg-[#06632B] disabled:opacity-60 text-white text-sm font-extrabold shadow-sm transition-colors"
+                >
+                  {loginSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+                  {loginSubmitting ? 'Signing In...' : 'Login to Member Dashboard'}
+                </button>
+
+                <p className="text-center text-xs text-slate-500 pt-1">
+                  Not a registered member yet?{' '}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('register')}
+                    className="font-extrabold text-[#087A35] hover:underline"
+                  >
+                    Become a Member →
+                  </button>
+                </p>
+              </form>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Logged-in Member Summary Strip */}
+              <div
+                className="rounded-2xl bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4"
+                style={{ border: `2.5px solid ${portalTheme.outerBorder}` }}
+              >
+                <div className="flex items-center gap-4">
+                  <div
+                    className="w-16 h-16 rounded-2xl overflow-hidden shrink-0 flex items-center justify-center bg-slate-100"
+                    style={{ border: `2.5px solid ${portalTheme.photoBorder}` }}
+                  >
+                    {loggedInMember.photoDataUrl ? (
+                      <img src={loggedInMember.photoDataUrl} alt={loggedInMember.applicantName} className="w-full h-full object-cover" />
+                    ) : (
+                      <User className="w-8 h-8 text-slate-400" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg sm:text-xl font-black text-[#0B2545]">{loggedInMember.applicantName}</h2>
+                      <span
+                        className="px-3 py-0.5 rounded-full text-xs font-extrabold"
+                        style={{ backgroundColor: portalTheme.pillBg, color: portalTheme.pillText }}
+                      >
+                        {loggedInMember.categoryLabel} • {portalTheme.colorLabel}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Membership No.: <strong className="font-mono text-[#0B2545]">{loggedInMember.membershipCode}</strong> &nbsp;|&nbsp; Issue Date:{' '}
+                      <strong>{formatMembershipDate(loggedInMember.issuedAt)}</strong> &nbsp;|&nbsp; Valid Upto:{' '}
+                      <strong style={{ color: portalTheme.accentText }}>
+                        {loggedInMember.isLifetime ? 'Lifetime' : formatMembershipDate(loggedInMember.expiresAt)}
+                      </strong>
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleMemberLogout}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold transition-colors"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> Logout
+                </button>
+              </div>
+
+              {/* Dashboard Sub-Tabs */}
+              <div className="flex flex-wrap gap-2">
+                {([
+                  { id: 'documents', label: 'My Certificate & ID Card', icon: Award },
+                  { id: 'profile', label: 'Personal Information', icon: User },
+                  { id: 'photo', label: 'Update Photo', icon: Camera },
+                  { id: 'password', label: 'Change Password', icon: KeyRound },
+                ] as const).map((t) => {
+                  const Icon = t.icon;
+                  const active = dashboardTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDashboardTab(t.id)}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all border"
+                      style={
+                        active
+                          ? { backgroundColor: portalTheme.pillBg, color: portalTheme.pillText, borderColor: portalTheme.outerBorder }
+                          : { backgroundColor: '#FFFFFF', color: '#334155', borderColor: '#E2E8F0' }
+                      }
+                    >
+                      <Icon className="w-4 h-4" /> {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Dashboard Tab 1: Certificate & ID Card */}
+              {dashboardTab === 'documents' && (
+                <NgoMemberDocuments member={loggedInMember} org={org} defaultView="both" />
+              )}
+
+              {/* Dashboard Tab 2: Personal Information */}
+              {dashboardTab === 'profile' && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+                  <h3 className="text-base font-black text-[#0B2545] mb-4">Personal Information</h3>
+                  <form onSubmit={handleSaveProfile} className="space-y-4">
+                    {profileMsg && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800">
+                        {profileMsg}
+                      </div>
+                    )}
+                    {profileErr && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-bold text-rose-700">
+                        {profileErr}
+                      </div>
+                    )}
+
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
+                        <input
+                          type="text"
+                          required
+                          value={profileForm.applicantName}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, applicantName: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Father&apos;s / Husband&apos;s Name</label>
+                        <input
+                          type="text"
+                          value={profileForm.fatherName}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, fatherName: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
+                          <select
+                            value={profileForm.gender}
+                            onChange={(e) => setProfileForm((f) => ({ ...f, gender: e.target.value }))}
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
+                          >
+                            <option value="Male">Male</option>
+                            <option value="Female">Female</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Blood Group</label>
+                          <input
+                            type="text"
+                            value={profileForm.bloodGroup}
+                            onChange={(e) => setProfileForm((f) => ({ ...f, bloodGroup: e.target.value }))}
+                            placeholder="e.g., O+"
+                            className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Date of Birth</label>
+                        <input
+                          type="date"
+                          value={profileForm.dateOfBirth}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, dateOfBirth: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Mobile Number</label>
+                        <input
+                          type="tel"
+                          required
+                          value={profileForm.mobile}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, mobile: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
+                        <input
+                          type="email"
+                          required
+                          value={profileForm.email}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, email: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Occupation</label>
+                        <input
+                          type="text"
+                          value={profileForm.occupation}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, occupation: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Qualification</label>
+                        <input
+                          type="text"
+                          value={profileForm.qualification}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, qualification: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">PIN Code</label>
+                        <input
+                          type="text"
+                          value={profileForm.pinCode}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, pinCode: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-2 lg:col-span-3">
+                        <label className="block text-xs font-bold text-slate-700 mb-1">Full Address</label>
+                        <input
+                          type="text"
+                          value={profileForm.address}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, address: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">City</label>
+                        <input
+                          type="text"
+                          value={profileForm.city}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, city: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-700 mb-1">State</label>
+                        <input
+                          type="text"
+                          value={profileForm.state}
+                          onChange={(e) => setProfileForm((f) => ({ ...f, state: e.target.value }))}
+                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={profileSaving}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-xs disabled:opacity-60"
+                      style={{ backgroundColor: portalTheme.pillBg, color: portalTheme.pillText }}
+                    >
+                      {profileSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                      {profileSaving ? 'Saving...' : 'Save Personal Information'}
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* Dashboard Tab 3: Update Photo */}
+              {dashboardTab === 'photo' && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-xl space-y-4">
+                  <h3 className="text-base font-black text-[#0B2545]">Update Member Photo (ID Card Photo)</h3>
+                  {photoMsg && (
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800">
+                      {photoMsg}
+                    </div>
+                  )}
+                  {photoErr && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-bold text-rose-700">
+                      {photoErr}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-5">
+                    <div
+                      className="w-28 h-32 rounded-2xl overflow-hidden bg-slate-100 flex items-center justify-center shrink-0"
+                      style={{ border: `3px solid ${portalTheme.photoBorder}` }}
+                    >
+                      {pendingPhoto ? (
+                        <img src={pendingPhoto} alt={loggedInMember.applicantName} className="w-full h-full object-cover" />
+                      ) : (
+                        <User className="w-10 h-10 text-slate-400" />
+                      )}
+                    </div>
+                    <div className="space-y-3">
+                      <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-slate-300 text-xs font-bold text-slate-700 cursor-pointer hover:border-slate-500">
+                        <Upload className="w-4 h-4" style={{ color: portalTheme.outerBorder }} />
+                        Choose New Photo (JPG / PNG, max 300 KB)
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={(e) => handlePhotoUpload(e, 'dashboard')}
+                          className="hidden"
+                        />
+                      </label>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={handleSavePhoto}
+                          disabled={photoSaving}
+                          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-xs disabled:opacity-60"
+                          style={{ backgroundColor: portalTheme.pillBg, color: portalTheme.pillText }}
+                        >
+                          {photoSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                          {photoSaving ? 'Updating Photo...' : 'Save Photo on ID Card'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Dashboard Tab 4: Change Password */}
+              {dashboardTab === 'password' && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm max-w-lg">
+                  <h3 className="text-base font-black text-[#0B2545] mb-4">Change Portal Password</h3>
+                  <form onSubmit={handleChangePassword} className="space-y-4">
+                    {passwordMsg && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-bold text-emerald-800">
+                        {passwordMsg}
+                      </div>
+                    )}
+                    {passwordErr && (
+                      <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs font-bold text-rose-700">
+                        {passwordErr}
+                      </div>
+                    )}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Current Password</label>
+                      <input
+                        type="password"
+                        required
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">New Password (min 6 chars)</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Confirm New Password</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={passwordSaving}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-extrabold shadow-xs disabled:opacity-60"
+                      style={{ backgroundColor: portalTheme.pillBg, color: portalTheme.pillText }}
+                    >
+                      {passwordSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+                      {passwordSaving ? 'Updating Password...' : 'Update Password'}
+                    </button>
+                  </form>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: MEMBER ID SEARCH & QR VERIFICATION */}
       {activeTab === 'verify' && (
         <div className="space-y-6">
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
