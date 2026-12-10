@@ -2,7 +2,7 @@
 // Desktop/Mobile in-app preview, Publish/Approve with version snapshots, Request Changes with reason,
 // Suspend/Reactivate, custom domain mapping, and ₹20,000 white-label ELTNOY branding removal.
 import React, { useCallback, useEffect, useState } from 'react';
-import { Monitor, Pencil, Smartphone } from 'lucide-react';
+import { Globe, LayoutTemplate, Monitor, Pencil, Smartphone } from 'lucide-react';
 import { apiRequest } from '../../api';
 import {
   SECTION_KEYS, siteUrl, subdomainUrl,
@@ -18,6 +18,7 @@ import { Badge } from '../workspace/finance/parts';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../site/InstituteSite';
 import { VisualBuilderEditor, type BuilderEditorState, type MediaAssetItem } from '../workspace/website/VisualBuilderEditor';
 import { LiveMetricStrip } from './LiveMetricStrip';
+import { CategoryTemplateManager } from './CategoryTemplateManager';
 
 interface QueueRow {
   instituteId: string;
@@ -105,6 +106,7 @@ const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 te
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
 
 export const WebsiteQueue: React.FC = () => {
+  const [activeView, setActiveView] = useState<'category-templates' | 'queue'>('category-templates');
   const [status, setStatus] = useState('');
   const [orgType, setOrgType] = useState('');
   const [search, setSearch] = useState('');
@@ -235,13 +237,31 @@ export const WebsiteQueue: React.FC = () => {
   };
 
   const s = data?.stats;
-  const candidatePortalUrl = `${window.location.protocol}//${publicHost}/login/candidate`;
+  const candidatePortalUrl = `${typeof window !== 'undefined' ? window.location.protocol : 'https:'}//${publicHost}/login/candidate`;
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="websites-heading">
-      <div>
-        <h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute Website Management</h2>
-        <p className="text-sm text-slate-600">Review organization websites across all 8 types &amp; 5 templates, publish versioned updates, request changes, manage custom domains, and verify ₹20,000 white-label branding removal.</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute Website Management</h2>
+          <p className="text-sm text-slate-600">Configure category-wise website templates across all 8 organization types, review &amp; publish Institute websites, manage custom domains, and verify ₹20,000 white-label requests.</p>
+        </div>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-extrabold">
+          <button
+            type="button"
+            onClick={() => setActiveView('category-templates')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${activeView === 'category-templates' ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`}
+          >
+            <LayoutTemplate className="h-3.5 w-3.5" /> Category-Wise Setup &amp; Templates
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('queue')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${activeView === 'queue' ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`}
+          >
+            <Globe className="h-3.5 w-3.5" /> Institute Websites Queue {s ? `(${s.totalWebsites})` : ''}
+          </button>
+        </div>
       </div>
 
       {s && (
@@ -261,31 +281,73 @@ export const WebsiteQueue: React.FC = () => {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <label className="text-xs font-bold text-slate-700">
-          Publish Status
-          <select className={input} value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All Statuses</option>
-            {PUBLISH_STATUSES.map((st) => <option key={st} value={st}>{PUBLISH_STATUS_META[st].label}</option>)}
-          </select>
-        </label>
-        <label className="text-xs font-bold text-slate-700">
-          Organization Type
-          <select className={input} value={orgType} onChange={(e) => setOrgType(e.target.value)}>
-            <option value="">All 8 Types</option>
-            {ORGANIZATION_TYPES.map((org) => <option key={org.code} value={org.code}>{org.name} ({org.code})</option>)}
-          </select>
-        </label>
-        <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-700">
-          Search
-          <input className={input} value={search} maxLength={80} placeholder="Institute ID (EL-001-...), name, username or domain" onChange={(e) => setSearch(e.target.value)} />
-        </label>
-      </div>
+      {activeView === 'category-templates' && (
+        <CategoryTemplateManager
+          websites={data?.websites ?? []}
+          publicHost={publicHost}
+          onFilterQueueByCategory={(code) => {
+            setOrgType(code);
+            setActiveView('queue');
+          }}
+          onOpenAdminEditor={(instituteId) => {
+            const row = data?.websites.find((w) => w.instituteId === instituteId);
+            if (row) void openAdminEditor(row);
+          }}
+          onOpenAdminPreview={(instituteId) => {
+            const row = data?.websites.find((w) => w.instituteId === instituteId);
+            if (row) void openAdminPreview(row);
+          }}
+        />
+      )}
+
+      {activeView === 'queue' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOrgType('')}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${orgType === '' ? 'border-brand-700 bg-brand-700 text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}
+            >
+              All 8 Categories
+            </button>
+            {ORGANIZATION_TYPES.map((org) => (
+              <button
+                key={org.code}
+                type="button"
+                onClick={() => setOrgType(org.code)}
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition ${orgType === org.code ? 'border-brand-700 bg-brand-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}
+              >
+                {org.name} ({org.code})
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <label className="text-xs font-bold text-slate-700">
+              Publish Status
+              <select className={input} value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="">All Statuses</option>
+                {PUBLISH_STATUSES.map((st) => <option key={st} value={st}>{PUBLISH_STATUS_META[st].label}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-bold text-slate-700">
+              Organization Type
+              <select className={input} value={orgType} onChange={(e) => setOrgType(e.target.value)}>
+                <option value="">All 8 Types</option>
+                {ORGANIZATION_TYPES.map((org) => <option key={org.code} value={org.code}>{org.name} ({org.code})</option>)}
+              </select>
+            </label>
+            <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-700">
+              Search
+              <input className={input} value={search} maxLength={80} placeholder="Institute ID (EL-001-...), name, username or domain" onChange={(e) => setSearch(e.target.value)} />
+            </label>
+          </div>
+        </div>
+      )}
 
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-lg p-3 text-sm ${notice.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
 
-      {data && (data.websites.length === 0 ? (
+      {activeView === 'queue' && data && (data.websites.length === 0 ? (
         <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No institute websites match your filters.</p>
       ) : (
         <div className="relative overflow-x-auto">
