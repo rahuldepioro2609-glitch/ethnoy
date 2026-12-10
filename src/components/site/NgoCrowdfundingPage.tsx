@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BarChart3,
@@ -53,6 +53,41 @@ interface CrowdfundingCampaign {
   suggestedAmount: string;
   featured: boolean;
   badgeBakedIn?: boolean;
+  isLiveDb?: boolean;
+  campaignCode?: string;
+  summary?: string;
+}
+
+interface LiveCampaignApiRow {
+  id: string;
+  campaignCode: string;
+  title: string;
+  pillar: Exclude<PillarKey, 'All'>;
+  summary: string;
+  imageUrl: string;
+  goalInr: number;
+  raisedInr: number;
+  percent: number;
+  supportersCount: number;
+  suggestedAmountInr: number;
+  daysLeft: number;
+  status: string;
+  isFeatured: boolean;
+}
+
+function defaultPillarMedia(pillar: Exclude<PillarKey, 'All'>): { imageUrl: string; badge: string; badgeType: CrowdfundingCampaign['badgeType'] } {
+  switch (pillar) {
+    case 'Health & Nutrition':
+      return { imageUrl: '/assets/cf-health.jpg', badge: 'Health', badgeType: 'health' };
+    case 'Women Empowerment':
+      return { imageUrl: '/assets/cf-bicycle.jpg', badge: 'Women', badgeType: 'girl-education' };
+    case 'Livelihood & Skills':
+      return { imageUrl: '/assets/cf-women-skill.jpg', badge: 'Skills', badgeType: 'skill' };
+    case 'Community Development':
+      return { imageUrl: '/assets/gallery-plantation.jpg', badge: 'Community', badgeType: 'community' };
+    default:
+      return { imageUrl: '/assets/cf-education.jpg', badge: 'Education', badgeType: 'education' };
+  }
 }
 
 const PILLARS: Array<{
@@ -250,6 +285,13 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 }) => {
   const [selectedPillar, setSelectedPillar] = useState<PillarKey>('All');
   const [showAllCampaigns, setShowAllCampaigns] = useState(false);
+  const [liveCampaigns, setLiveCampaigns] = useState<CrowdfundingCampaign[]>([]);
+  const [liveSummary, setLiveSummary] = useState<{
+    totalRaisedPaise: number;
+    totalSupporters: number;
+    activeCount: number;
+    completedCount: number;
+  } | null>(null);
 
   const [campaignTitle, setCampaignTitle] = useState('');
   const [campaignCategory, setCampaignCategory] = useState<Exclude<PillarKey, 'All'>>('Education Support');
@@ -266,12 +308,73 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   const [submitError, setSubmitError] = useState('');
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!siteSlug) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/campaigns`);
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          campaigns?: LiveCampaignApiRow[];
+          summary?: {
+            totalRaisedPaise: number;
+            totalSupporters: number;
+            activeCount: number;
+            completedCount: number;
+          };
+        };
+        if (cancelled) return;
+        const mapped: CrowdfundingCampaign[] = (data.campaigns ?? []).map((c) => {
+          const fallback = defaultPillarMedia(c.pillar);
+          return {
+            id: c.id,
+            campaignCode: c.campaignCode,
+            title: c.title,
+            summary: c.summary,
+            badge: fallback.badge,
+            badgeType: fallback.badgeType,
+            pillar: c.pillar,
+            imageUrl: c.imageUrl || fallback.imageUrl,
+            raisedAmount: c.raisedInr,
+            goalAmount: c.goalInr,
+            percent: c.percent,
+            supporters: c.supportersCount,
+            daysLeft: c.daysLeft,
+            suggestedAmount: String(c.suggestedAmountInr || 1000),
+            featured: c.isFeatured || true,
+            isLiveDb: true,
+          };
+        });
+        setLiveCampaigns(mapped);
+        if (data.summary) setLiveSummary(data.summary);
+      } catch {
+        // fallback to curated flagship campaigns
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [siteSlug]);
+
+  const activeCampaignPool = liveCampaigns.length > 0 ? liveCampaigns : CAMPAIGNS;
+
+  const displayStats = useMemo(() => {
+    if (liveCampaigns.length > 0 && liveSummary) {
+      return [
+        { value: formatInr(Math.round(liveSummary.totalRaisedPaise / 100)), label: 'Live Funds Raised', icon: Users },
+        { value: String(liveSummary.activeCount), label: 'Active Campaigns', icon: Target },
+        { value: String(liveSummary.totalSupporters), label: 'Verified Supporters', icon: Users },
+        { value: String(liveSummary.completedCount), label: 'Projects Completed', icon: HeartHandshake },
+      ];
+    }
+    return HERO_STATS;
+  }, [liveCampaigns.length, liveSummary]);
+
   const visibleCampaigns = useMemo(() => {
     if (selectedPillar !== 'All') {
-      return CAMPAIGNS.filter((c) => c.pillar === selectedPillar);
+      return activeCampaignPool.filter((c) => c.pillar === selectedPillar);
     }
-    return showAllCampaigns ? CAMPAIGNS : CAMPAIGNS.filter((c) => c.featured);
-  }, [selectedPillar, showAllCampaigns]);
+    return showAllCampaigns ? activeCampaignPool : activeCampaignPool.filter((c) => c.featured);
+  }, [activeCampaignPool, selectedPillar, showAllCampaigns]);
 
   const scrollToForm = () => {
     const el = document.getElementById('start-fundraiser');
@@ -418,7 +521,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
       <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 mt-5">
         <div className="bg-white rounded-2xl border border-purple-100 shadow-sm px-5 py-4 flex flex-col xl:flex-row items-center justify-between gap-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 w-full xl:flex-1">
-            {HERO_STATS.map((stat, idx) => {
+            {displayStats.map((stat, idx) => {
               const Icon = stat.icon;
               return (
                 <div
@@ -498,6 +601,12 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       className="w-full h-full object-cover"
                       loading="lazy"
                     />
+                    {campaign.isLiveDb && (
+                      <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-600/95 text-white text-[10px] font-black tracking-wide shadow-sm">
+                        <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                        LIVE
+                      </span>
+                    )}
                     {!campaign.badgeBakedIn && (
                       <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/95 text-slate-800 text-[11px] font-bold shadow-sm">
                         {renderBadgeIcon(campaign.badgeType)}

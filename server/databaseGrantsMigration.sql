@@ -294,6 +294,7 @@ BEGIN
     ('marketing_enquiries',                'SELECT, INSERT',         ARRAY['visitor_name', 'phone', 'email', 'organization_type', 'plan_interest', 'start_timeline', 'address', 'city', 'state', 'pin_code', 'demo_date', 'demo_time', 'status', 'follow_up_date', 'next_follow_up_date', 'reminder_note', 'report_notes', 'updated_by', 'updated_at']),
     ('ngo_live_meetings',                  'SELECT, INSERT',         ARRAY['title', 'description', 'host_name', 'allowed_roles', 'passcode', 'require_verified_id', 'status', 'scheduled_at', 'started_at', 'ended_at', 'updated_at']),
     ('ngo_live_meeting_attendees',         'SELECT, INSERT',         ARRAY['left_at']),
+    ('ngo_crowdfunding_campaigns',         'SELECT, INSERT',         ARRAY['title', 'pillar', 'summary', 'story', 'image_url', 'goal_paise', 'raised_paise', 'supporters_count', 'suggested_amount_inr', 'beneficiary_info', 'end_date', 'status', 'is_featured', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

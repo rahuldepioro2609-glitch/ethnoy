@@ -314,6 +314,11 @@ const donationSubmitSchema = z.object({
   amountInr: z.coerce.number().finite().min(10, 'Minimum donation amount is ₹10.').max(500000, 'Maximum single donation is ₹5,00,000.'),
   purpose: z.string().trim().min(2).max(120).optional().default('General Donation'),
   utrNumber: z.string().trim().min(6, 'Enter a valid UPI UTR / Transaction ID.').max(40),
+  donorPan: z.string().trim().max(20).optional().default(''),
+  donorAddress: z.string().trim().max(320).optional().default(''),
+  donorType: z.enum(['Individual', 'Organization / CSR', 'Anonymous Donation']).optional().default('Individual'),
+  want80G: z.boolean().optional().default(true),
+  campaignId: z.string().trim().max(80).optional().default(''),
 }).strict();
 
 const publicDirectExamApplySchema = z.object({
@@ -1171,12 +1176,26 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid donation details.' });
       return;
     }
-    const { donorName, mobile, email, amountInr, purpose, utrNumber } = parsed.data;
+    const {
+      donorName,
+      mobile,
+      email,
+      amountInr,
+      purpose,
+      utrNumber,
+      donorPan,
+      donorAddress,
+      donorType,
+      want80G,
+      campaignId,
+    } = parsed.data;
     if (!isValidUtr(utrNumber)) {
       response.status(400).json({ error: 'Enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
       return;
     }
     const normalizedUtr = normalizeUtr(utrNumber);
+    const normalizedPan = donorPan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
+    const cleanCampaignId = campaignId && UUID_RE.test(campaignId) ? campaignId : null;
     const amountPaise = Math.round(amountInr * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
       response.status(400).json({ error: 'Invalid donation amount.' });
@@ -1195,25 +1214,63 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const { rows } = await database.query(
       `INSERT INTO ngo_donations
-       (id, donation_code, institute_id, donor_name, donor_mobile, donor_email, purpose, amount_paise, utr_number, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification')
+       (id, donation_code, institute_id, donor_name, donor_mobile, donor_email, purpose, amount_paise, utr_number, status,
+        donor_pan, donor_address, donor_type, want_80g, campaign_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification', $10, $11, $12, $13, $14)
        ON CONFLICT (utr_number) DO NOTHING
        RETURNING id, donation_code, amount_paise, utr_number, status, created_at`,
-      [id, donationCode, institute.instituteId, donorName, mobile, email.toLowerCase(), purpose, amountPaise, normalizedUtr],
+      [
+        id,
+        donationCode,
+        institute.instituteId,
+        donorName,
+        mobile,
+        email.toLowerCase(),
+        purpose,
+        amountPaise,
+        normalizedUtr,
+        normalizedPan,
+        donorAddress,
+        donorType,
+        want80G,
+        cleanCampaignId,
+      ],
     );
     if (!rows[0]) {
       response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been submitted.' });
       return;
     }
+    if (cleanCampaignId) {
+      await database.query(
+        `UPDATE ngo_crowdfunding_campaigns
+         SET raised_paise = raised_paise + $1,
+             supporters_count = supporters_count + 1,
+             updated_at = now()
+         WHERE id = $2 AND institute_id = $3 AND status = 'active'`,
+        [amountPaise, cleanCampaignId, institute.instituteId],
+      ).catch(() => undefined);
+    }
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
     response.status(201).json({
       donation: {
         id: String(rows[0].id),
         referenceNumber: String(rows[0].donation_code),
         utrNumber: normalizedUtr,
         donorName,
+        donorPan: normalizedPan,
+        donorAddress,
+        donorType,
+        want80G,
+        campaignId: cleanCampaignId,
         purpose,
         amountPaise: Number(rows[0].amount_paise),
-        instituteName: institute.instituteName,
+        instituteName: orgMeta?.name || institute.instituteName,
+        orgRegistrationNumber: orgMeta?.registrationNumber || '',
+        orgEmail: orgMeta?.email || '',
+        orgPhone: orgMeta?.phone || '',
+        orgAddress: orgMeta?.address || '',
+        orgManagerName: orgMeta?.managerName || '',
+        orgLogoUrl: orgMeta?.logoUrl || '',
         status: String(rows[0].status),
         creditedToWallet: false,
         createdAt: rows[0].created_at,
@@ -5818,6 +5875,351 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     response.json({ meeting: formatAdminLiveMeet(updated) });
+  }));
+
+  // =========================================================================
+  // 9. 80G Donation Verification, Verified Donors Wall & Crowdfunding Engine
+  // =========================================================================
+  const campaignPillarValues = [
+    'Education Support',
+    'Health & Nutrition',
+    'Women Empowerment',
+    'Livelihood & Skills',
+    'Community Development',
+  ] as const;
+
+  const campaignCreateSchema = z.object({
+    title: z.string().trim().min(3, 'Campaign title is required.').max(200),
+    pillar: z.enum(campaignPillarValues).default('Education Support'),
+    summary: z.string().trim().max(400).optional().default(''),
+    story: z.string().trim().max(4000).optional().default(''),
+    imageUrl: safeUrlSchema.optional().default(''),
+    goalInr: z.coerce.number().finite().min(1000, 'Minimum campaign goal is ₹1,000.').max(50000000, 'Maximum campaign goal is ₹5,00,00,000.'),
+    suggestedAmountInr: z.coerce.number().int().min(10).max(500000).optional().default(1000),
+    beneficiaryInfo: z.string().trim().max(240).optional().default(''),
+    endDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD for end date.')]).optional().default(''),
+    isFeatured: z.boolean().optional().default(false),
+  }).strict();
+
+  const campaignUpdateSchema = z.object({
+    title: z.string().trim().min(3).max(200).optional(),
+    pillar: z.enum(campaignPillarValues).optional(),
+    summary: z.string().trim().max(400).optional(),
+    story: z.string().trim().max(4000).optional(),
+    imageUrl: safeUrlSchema.optional(),
+    goalInr: z.coerce.number().finite().min(1000).max(50000000).optional(),
+    suggestedAmountInr: z.coerce.number().int().min(10).max(500000).optional(),
+    beneficiaryInfo: z.string().trim().max(240).optional(),
+    endDate: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(),
+    status: z.enum(['active', 'paused', 'completed', 'archived']).optional(),
+    isFeatured: z.boolean().optional(),
+  }).strict();
+
+  function formatCampaignRow(row: Record<string, unknown>) {
+    const goalPaise = Number(row.goal_paise ?? 0);
+    const raisedPaise = Number(row.raised_paise ?? 0);
+    const percent = goalPaise > 0 ? Math.min(100, Math.round((raisedPaise / goalPaise) * 100)) : 0;
+    const endDateRaw = row.end_date ? String(row.end_date).slice(0, 10) : null;
+    let daysLeft = 30;
+    if (endDateRaw) {
+      const diffMs = new Date(`${endDateRaw}T23:59:59Z`).getTime() - Date.now();
+      daysLeft = Math.max(0, Math.ceil(diffMs / 86_400_000));
+    }
+    return {
+      id: String(row.id),
+      campaignCode: String(row.campaign_code),
+      title: String(row.title),
+      pillar: String(row.pillar),
+      summary: String(row.summary || ''),
+      story: String(row.story || ''),
+      imageUrl: String(row.image_url || ''),
+      goalPaise,
+      raisedPaise,
+      goalInr: Math.round(goalPaise / 100),
+      raisedInr: Math.round(raisedPaise / 100),
+      percent,
+      supportersCount: Number(row.supporters_count ?? 0),
+      suggestedAmountInr: Number(row.suggested_amount_inr ?? 1000),
+      beneficiaryInfo: String(row.beneficiary_info || ''),
+      endDate: endDateRaw,
+      daysLeft,
+      status: String(row.status),
+      isFeatured: Boolean(row.is_featured),
+      createdAt: row.created_at ? new Date(String(row.created_at)).toISOString() : null,
+      updatedAt: row.updated_at ? new Date(String(row.updated_at)).toISOString() : null,
+    };
+  }
+
+  // Public 80G Donation Receipt Verification (by Receipt Code DON-... or UTR)
+  router.get('/ngo/:username/donations/verify', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const rawCode = String(request.query.code || '').trim().toUpperCase();
+    if (!rawCode || rawCode.length < 6 || rawCode.length > 48) {
+      response.status(400).json({ error: 'Enter a valid Donation Receipt Code (e.g. DON-2026-XXXXXX) or UPI UTR.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT id, donation_code, donor_name, purpose, amount_paise, utr_number, status,
+              donor_pan, donor_address, donor_type, want_80g, campaign_id, verified_at, created_at
+       FROM ngo_donations
+       WHERE institute_id = $1
+         AND (upper(donation_code) = $2 OR upper(utr_number) = $2)
+       LIMIT 1`,
+      [institute.instituteId, rawCode],
+    );
+    const row = rows[0];
+    if (!row) {
+      response.status(404).json({ error: 'No donation receipt found for this code or UTR.' });
+      return;
+    }
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
+    const rawPan = String(row.donor_pan || '');
+    const maskedPan = rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan;
+    response.set('Cache-Control', 'no-store').json({
+      receipt: {
+        id: String(row.id),
+        referenceNumber: String(row.donation_code),
+        utrNumber: String(row.utr_number),
+        donorName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
+        donorPanMasked: maskedPan,
+        donorAddress: String(row.donor_address || ''),
+        donorType: String(row.donor_type || 'Individual'),
+        want80G: Boolean(row.want_80g),
+        purpose: String(row.purpose || 'General Donation'),
+        amountPaise: Number(row.amount_paise),
+        status: String(row.status),
+        verifiedAt: row.verified_at ? new Date(String(row.verified_at)).toISOString() : null,
+        createdAt: row.created_at ? new Date(String(row.created_at)).toISOString() : null,
+        instituteName: orgMeta?.name || institute.instituteName,
+        orgRegistrationNumber: orgMeta?.registrationNumber || '',
+        orgEmail: orgMeta?.email || '',
+        orgPhone: orgMeta?.phone || '',
+        orgAddress: orgMeta?.address || '',
+        orgManagerName: orgMeta?.managerName || '',
+        orgLogoUrl: orgMeta?.logoUrl || '',
+      },
+    });
+  }));
+
+  // Public Verified Donors & Transparency Wall (privacy-safe: no email, mobile, PAN, or address)
+  router.get('/ngo/:username/donations/recent', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const [donorsRes, statsRes] = await Promise.all([
+      database.query(
+        `SELECT donation_code, donor_name, donor_type, purpose, amount_paise, status, created_at
+         FROM ngo_donations
+         WHERE institute_id = $1 AND status IN ('verified', 'pending_verification')
+         ORDER BY created_at DESC
+         LIMIT 16`,
+        [institute.instituteId],
+      ),
+      database.query(
+        `SELECT
+           COUNT(*)::int AS total_count,
+           COALESCE(SUM(amount_paise), 0)::bigint AS total_paise,
+           COUNT(*) FILTER (WHERE status = 'verified')::int AS verified_count,
+           COALESCE(SUM(amount_paise) FILTER (WHERE status = 'verified'), 0)::bigint AS verified_paise
+         FROM ngo_donations
+         WHERE institute_id = $1 AND status IN ('verified', 'pending_verification')`,
+        [institute.instituteId],
+      ),
+    ]);
+    const statsRow = statsRes.rows[0] ?? {};
+    response.set('Cache-Control', 'no-store').json({
+      stats: {
+        totalDonations: Number(statsRow.total_count ?? 0),
+        totalAmountPaise: Number(statsRow.total_paise ?? 0),
+        verifiedDonations: Number(statsRow.verified_count ?? 0),
+        verifiedAmountPaise: Number(statsRow.verified_paise ?? 0),
+      },
+      donors: donorsRes.rows.map((r) => ({
+        referenceNumber: String(r.donation_code),
+        donorName: String(r.donor_type) === 'Anonymous Donation' ? 'Anonymous Well-Wisher' : String(r.donor_name),
+        donorType: String(r.donor_type || 'Individual'),
+        purpose: String(r.purpose || 'General Donation'),
+        amountPaise: Number(r.amount_paise),
+        status: String(r.status),
+        createdAt: r.created_at ? new Date(String(r.created_at)).toISOString() : null,
+      })),
+    });
+  }));
+
+  // Public Live Crowdfunding Campaigns
+  router.get('/ngo/:username/campaigns', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT id, campaign_code, title, pillar, summary, story, image_url,
+              goal_paise, raised_paise, supporters_count, suggested_amount_inr,
+              beneficiary_info, end_date, status, is_featured, created_at, updated_at
+       FROM ngo_crowdfunding_campaigns
+       WHERE institute_id = $1 AND status IN ('active', 'completed')
+       ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, is_featured DESC, created_at DESC
+       LIMIT 40`,
+      [institute.instituteId],
+    );
+    const campaigns = rows.map((r) => formatCampaignRow(r as Record<string, unknown>));
+    const totalRaisedPaise = campaigns.reduce((sum, c) => sum + c.raisedPaise, 0);
+    const totalSupporters = campaigns.reduce((sum, c) => sum + c.supportersCount, 0);
+    const activeCount = campaigns.filter((c) => c.status === 'active').length;
+    const completedCount = campaigns.filter((c) => c.status === 'completed').length;
+    response.set('Cache-Control', 'no-store').json({
+      campaigns,
+      summary: {
+        totalRaisedPaise,
+        totalSupporters,
+        activeCount,
+        completedCount,
+      },
+    });
+  }));
+
+  // Institute Admin: List Crowdfunding Campaigns
+  router.get('/ngo/admin/campaigns', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, campaign_code, title, pillar, summary, story, image_url,
+              goal_paise, raised_paise, supporters_count, suggested_amount_inr,
+              beneficiary_info, end_date, status, is_featured, created_at, updated_at
+       FROM ngo_crowdfunding_campaigns
+       WHERE institute_id = $1 AND status <> 'archived'
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      campaigns: rows.map((r) => formatCampaignRow(r as Record<string, unknown>)),
+    });
+  }));
+
+  // Institute Admin: Create Crowdfunding Campaign
+  router.post('/ngo/admin/campaigns', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = campaignCreateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid campaign details.' });
+      return;
+    }
+    const d = parsed.data;
+    const id = randomUUID();
+    const campaignCode = generateUniqueCode('CF');
+    const goalPaise = Math.round(d.goalInr * 100);
+    const { rows } = await database.query(
+      `INSERT INTO ngo_crowdfunding_campaigns
+       (id, institute_id, campaign_code, title, pillar, summary, story, image_url,
+        goal_paise, suggested_amount_inr, beneficiary_info, end_date, status, is_featured, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::date, 'active', $13, $2)
+       RETURNING id, campaign_code, title, pillar, summary, story, image_url,
+                 goal_paise, raised_paise, supporters_count, suggested_amount_inr,
+                 beneficiary_info, end_date, status, is_featured, created_at, updated_at`,
+      [
+        id,
+        instituteId,
+        campaignCode,
+        d.title,
+        d.pillar,
+        d.summary,
+        d.story,
+        d.imageUrl,
+        goalPaise,
+        d.suggestedAmountInr,
+        d.beneficiaryInfo,
+        d.endDate,
+        d.isFeatured,
+      ],
+    );
+    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
+      actor: auditActor(request),
+      action: 'ngo_campaign.created',
+      organizationId: instituteId,
+      resourceId: id,
+      metadata: { campaign_code: campaignCode, pillar: d.pillar, goal_paise: goalPaise },
+    }).catch(() => undefined);
+    response.status(201).json({ campaign: formatCampaignRow(rows[0] as Record<string, unknown>) });
+  }));
+
+  // Institute Admin: Update Crowdfunding Campaign
+  router.patch('/ngo/admin/campaigns/:id', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const campaignId = String(request.params.id || '');
+    if (!UUID_RE.test(campaignId)) {
+      response.status(400).json({ error: 'Invalid campaign ID.' });
+      return;
+    }
+    const parsed = campaignUpdateSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid campaign update.' });
+      return;
+    }
+    const d = parsed.data;
+    const existingRes = await database.query(
+      `SELECT id, campaign_code, title, pillar, summary, story, image_url,
+              goal_paise, suggested_amount_inr, beneficiary_info, end_date, status, is_featured
+       FROM ngo_crowdfunding_campaigns
+       WHERE id = $1 AND institute_id = $2
+       LIMIT 1`,
+      [campaignId, instituteId],
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      response.status(404).json({ error: 'Campaign not found.' });
+      return;
+    }
+    const nextGoalPaise = d.goalInr !== undefined ? Math.round(d.goalInr * 100) : Number(existing.goal_paise);
+    const nextEndDate = d.endDate !== undefined ? d.endDate : (existing.end_date ? String(existing.end_date).slice(0, 10) : '');
+    const { rows } = await database.query(
+      `UPDATE ngo_crowdfunding_campaigns
+       SET title = $1,
+           pillar = $2,
+           summary = $3,
+           story = $4,
+           image_url = $5,
+           goal_paise = $6,
+           suggested_amount_inr = $7,
+           beneficiary_info = $8,
+           end_date = NULLIF($9, '')::date,
+           status = $10,
+           is_featured = $11,
+           updated_at = now()
+       WHERE id = $12 AND institute_id = $13
+       RETURNING id, campaign_code, title, pillar, summary, story, image_url,
+                 goal_paise, raised_paise, supporters_count, suggested_amount_inr,
+                 beneficiary_info, end_date, status, is_featured, created_at, updated_at`,
+      [
+        d.title ?? String(existing.title),
+        d.pillar ?? String(existing.pillar),
+        d.summary ?? String(existing.summary || ''),
+        d.story ?? String(existing.story || ''),
+        d.imageUrl ?? String(existing.image_url || ''),
+        nextGoalPaise,
+        d.suggestedAmountInr ?? Number(existing.suggested_amount_inr ?? 1000),
+        d.beneficiaryInfo ?? String(existing.beneficiary_info || ''),
+        nextEndDate,
+        d.status ?? String(existing.status),
+        d.isFeatured !== undefined ? d.isFeatured : Boolean(existing.is_featured),
+        campaignId,
+        instituteId,
+      ],
+    );
+    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
+      actor: auditActor(request),
+      action: 'ngo_campaign.updated',
+      organizationId: instituteId,
+      resourceId: campaignId,
+      metadata: { campaign_code: String(existing.campaign_code), status: d.status ?? String(existing.status) },
+    }).catch(() => undefined);
+    response.json({ campaign: formatCampaignRow(rows[0] as Record<string, unknown>) });
   }));
 
   return router;

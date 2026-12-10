@@ -1105,6 +1105,13 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/ngo/:username/live-meets/host-login', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/ngo/:username/live-meets/host-create', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('PATCH', '/api/ngo/:username/live-meets/:id/host-status', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  // NGO 80G Donation Verification, Recent Verified Donors Wall & Live Crowdfunding Campaigns
+  entry('GET', '/api/ngo/:username/donations/verify', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/:username/donations/recent', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/:username/campaigns', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  institution('GET', '/api/ngo/admin/campaigns'),
+  institution('POST', '/api/ngo/admin/campaigns'),
+  institution('PATCH', '/api/ngo/admin/campaigns/:id'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

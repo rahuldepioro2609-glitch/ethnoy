@@ -230,9 +230,31 @@ const ALL_LIVE_MEET_ROLES = [
   { id: 'candidate', label: 'Candidates' },
 ] as const;
 
+interface AdminCampaign {
+  id: string;
+  campaignCode: string;
+  title: string;
+  pillar: 'Education Support' | 'Health & Nutrition' | 'Women Empowerment' | 'Livelihood & Skills' | 'Community Development';
+  summary: string;
+  story: string;
+  imageUrl: string;
+  goalInr: number;
+  raisedInr: number;
+  percent: number;
+  supportersCount: number;
+  suggestedAmountInr: number;
+  beneficiaryInfo: string;
+  endDate: string | null;
+  daysLeft: number;
+  status: 'active' | 'paused' | 'completed' | 'archived';
+  isFeatured: boolean;
+  createdAt: string | null;
+}
+
 type AdminNgoTab =
   | 'overview'
   | 'live-meet'
+  | 'campaigns'
   | 'applications'
   | 'students'
   | 'volunteers'
@@ -249,6 +271,19 @@ type AdminNgoTab =
 export const NgoAdminPortal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AdminNgoTab>('overview');
   const [liveMeets, setLiveMeets] = useState<AdminLiveMeeting[]>([]);
+  const [campaigns, setCampaigns] = useState<AdminCampaign[]>([]);
+  const [campaignSaving, setCampaignSaving] = useState(false);
+  const [campaignForm, setCampaignForm] = useState({
+    title: '',
+    pillar: 'Education Support' as AdminCampaign['pillar'],
+    goalInr: '100000',
+    suggestedAmountInr: '1000',
+    endDate: '',
+    summary: '',
+    beneficiaryInfo: '',
+    imageUrl: '',
+    isFeatured: true,
+  });
   const [liveMeetSaving, setLiveMeetSaving] = useState(false);
   const [liveMeetForm, setLiveMeetForm] = useState({
     title: '',
@@ -342,7 +377,7 @@ export const NgoAdminPortal: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes, memRes, liveRes] = await Promise.all([
+      const [ovRes, appRes, stuRes, volRes, enqRes, donRes, teamRes, storyRes, updRes, staffRes, memRes, liveRes, campRes] = await Promise.all([
         apiRequest<{ overview: NgoOverview }>('/api/ngo/admin/overview'),
         apiRequest<{ applications: AdminApplication[] }>('/api/ngo/admin/applications'),
         apiRequest<{ students: AdminStudent[] }>('/api/ngo/admin/students'),
@@ -355,6 +390,7 @@ export const NgoAdminPortal: React.FC = () => {
         apiRequest<{ staff: AdminStaffMember[]; reports: AdminStaffReport[] }>('/api/ngo/admin/staff').catch(() => ({ staff: [], reports: [] })),
         apiRequest<{ memberships: NgoMemberRecord[] }>('/api/ngo/admin/memberships').catch(() => ({ memberships: [] })),
         apiRequest<{ meetings: AdminLiveMeeting[] }>('/api/ngo/admin/live-meets').catch(() => ({ meetings: [] })),
+        apiRequest<{ campaigns: AdminCampaign[] }>('/api/ngo/admin/campaigns').catch(() => ({ campaigns: [] })),
       ]);
       setOverview(ovRes.overview);
       setApplications(appRes.applications ?? []);
@@ -370,12 +406,76 @@ export const NgoAdminPortal: React.FC = () => {
       setUpdates(updRes.updates ?? []);
       setMemberships(memRes.memberships ?? []);
       setLiveMeets(liveRes.meetings ?? []);
+      setCampaigns(campRes.campaigns ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load NGO admin portal.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleCreateCampaign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!campaignForm.title.trim()) {
+      setError('Campaign title is required.');
+      return;
+    }
+    setCampaignSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ campaign: AdminCampaign }>('/api/ngo/admin/campaigns', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: campaignForm.title.trim(),
+          pillar: campaignForm.pillar,
+          goalInr: Number(campaignForm.goalInr) || 100000,
+          suggestedAmountInr: Number(campaignForm.suggestedAmountInr) || 1000,
+          endDate: campaignForm.endDate,
+          summary: campaignForm.summary.trim(),
+          beneficiaryInfo: campaignForm.beneficiaryInfo.trim(),
+          imageUrl: campaignForm.imageUrl.trim(),
+          isFeatured: campaignForm.isFeatured,
+        }),
+      });
+      setCampaigns((prev) => [res.campaign, ...prev]);
+      setCampaignForm({
+        title: '',
+        pillar: 'Education Support',
+        goalInr: '100000',
+        suggestedAmountInr: '1000',
+        endDate: '',
+        summary: '',
+        beneficiaryInfo: '',
+        imageUrl: '',
+        isFeatured: true,
+      });
+      setNotice(`Crowdfunding campaign "${res.campaign.title}" published live on your NGO website.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not create campaign.');
+    } finally {
+      setCampaignSaving(false);
+    }
+  };
+
+  const handleUpdateCampaignStatus = async (campaignId: string, status: AdminCampaign['status']) => {
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ campaign: AdminCampaign }>(`/api/ngo/admin/campaigns/${encodeURIComponent(campaignId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setCampaigns((prev) =>
+        status === 'archived'
+          ? prev.filter((c) => c.id !== campaignId)
+          : prev.map((c) => (c.id === campaignId ? res.campaign : c)),
+      );
+      setNotice(`Campaign status updated to ${status}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update campaign status.');
+    }
+  };
 
   const handleCreateLiveMeet = async (startNow: boolean) => {
     if (!liveMeetForm.title.trim()) {
@@ -769,6 +869,7 @@ export const NgoAdminPortal: React.FC = () => {
         {([
           { id: 'overview', label: 'Overview', icon: ShieldCheck },
           { id: 'live-meet', label: `Live Meet (${liveMeets.filter((m) => m.status === 'live').length} Live / ${liveMeets.length})`, icon: Video },
+          { id: 'campaigns', label: `Crowdfunding (${campaigns.filter((c) => c.status === 'active').length} Active)`, icon: Sparkles },
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
@@ -1930,6 +2031,196 @@ export const NgoAdminPortal: React.FC = () => {
                     </article>
                   );
                 })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* CROWDFUNDING CAMPAIGNS MANAGER */}
+      {activeTab === 'campaigns' && (
+        <div className="space-y-5">
+          <form onSubmit={(e) => void handleCreateCampaign(e)} className="rounded-2xl border border-purple-200 bg-white p-5 shadow-xs space-y-4">
+            <div>
+              <h3 className="flex items-center gap-2 text-base font-extrabold text-[#102B55]">
+                <Sparkles className="h-5 w-5 text-purple-700" /> Launch Live Crowdfunding Campaign
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Campaigns created here appear immediately on your public NGO Crowd Funding page with live progress tracking and donor counts.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="text-xs font-bold text-slate-700 sm:col-span-2">
+                Campaign Title *
+                <input
+                  required
+                  value={campaignForm.title}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, title: e.target.value }))}
+                  placeholder="e.g., Sponsor School Kits & Bicycles for 100 Rural Girls"
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Focus Pillar
+                <select
+                  value={campaignForm.pillar}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, pillar: e.target.value as AdminCampaign['pillar'] }))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-normal"
+                >
+                  <option value="Education Support">Education Support</option>
+                  <option value="Health & Nutrition">Health &amp; Nutrition</option>
+                  <option value="Women Empowerment">Women Empowerment</option>
+                  <option value="Livelihood & Skills">Livelihood &amp; Skills</option>
+                  <option value="Community Development">Community Development</option>
+                </select>
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Goal Amount (₹) *
+                <input
+                  required
+                  type="number"
+                  min={1000}
+                  step={500}
+                  value={campaignForm.goalInr}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, goalInr: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Suggested Donation (₹)
+                <input
+                  type="number"
+                  min={10}
+                  value={campaignForm.suggestedAmountInr}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, suggestedAmountInr: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Target End Date
+                <input
+                  type="date"
+                  value={campaignForm.endDate}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, endDate: e.target.value }))}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-bold text-slate-700 sm:col-span-2">
+                Short Summary / Impact Highlight
+                <input
+                  value={campaignForm.summary}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, summary: e.target.value }))}
+                  placeholder="e.g., Every ₹1,500 equips one student with books, bag, and uniform."
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-bold text-slate-700">
+                Cover Image URL (optional)
+                <input
+                  value={campaignForm.imageUrl}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, imageUrl: e.target.value }))}
+                  placeholder="https://..."
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={campaignForm.isFeatured}
+                  onChange={(e) => setCampaignForm((f) => ({ ...f, isFeatured: e.target.checked }))}
+                  className="h-4 w-4 accent-purple-700"
+                />
+                Feature on Crowdfunding homepage
+              </label>
+              <button
+                type="submit"
+                disabled={campaignSaving}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-[#5B1677] to-[#7B1FA2] px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+              >
+                <Plus className="h-4 w-4" /> {campaignSaving ? 'Publishing…' : 'Publish Campaign Live'}
+              </button>
+            </div>
+          </form>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-sm font-extrabold text-[#102B55]">Your Crowdfunding Campaigns ({campaigns.length})</h3>
+            {campaigns.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+                No custom crowdfunding campaigns yet. Publish your first campaign above to replace the sample showcase with live campaigns.
+              </p>
+            ) : (
+              <div className="grid gap-4 md:grid-cols-2">
+                {campaigns.map((c) => (
+                  <article key={c.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono text-[10px] font-bold text-purple-700">{c.campaignCode} · {c.pillar}</span>
+                        <h4 className="text-sm font-extrabold text-[#102B55]">{c.title}</h4>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          c.status === 'active'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : c.status === 'completed'
+                            ? 'bg-sky-100 text-sky-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {c.status}
+                      </span>
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                        <span>₹{c.raisedInr.toLocaleString('en-IN')} raised of ₹{c.goalInr.toLocaleString('en-IN')}</span>
+                        <span>{c.percent}%</span>
+                      </div>
+                      <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-purple-100">
+                        <div className="h-full rounded-full bg-gradient-to-r from-[#5B1677] to-[#A855F7]" style={{ width: `${c.percent}%` }} />
+                      </div>
+                      <p className="mt-1.5 text-[11px] font-semibold text-slate-500">
+                        {c.supportersCount} supporters · {c.daysLeft} days left · Suggested ₹{c.suggestedAmountInr}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {c.status !== 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleUpdateCampaignStatus(c.id, 'active')}
+                          className="rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
+                        >
+                          Activate
+                        </button>
+                      )}
+                      {c.status === 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleUpdateCampaignStatus(c.id, 'paused')}
+                          className="rounded-lg bg-amber-500 px-3 py-1 text-[11px] font-bold text-white hover:bg-amber-600"
+                        >
+                          Pause
+                        </button>
+                      )}
+                      {c.status !== 'completed' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleUpdateCampaignStatus(c.id, 'completed')}
+                          className="rounded-lg bg-sky-600 px-3 py-1 text-[11px] font-bold text-white hover:bg-sky-700"
+                        >
+                          Mark Completed
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleUpdateCampaignStatus(c.id, 'archived')}
+                        className="rounded-lg border border-rose-200 bg-white px-3 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50"
+                      >
+                        Archive
+                      </button>
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </div>

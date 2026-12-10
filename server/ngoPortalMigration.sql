@@ -557,4 +557,38 @@ CREATE TABLE IF NOT EXISTS ngo_live_meeting_attendees (
 CREATE INDEX IF NOT EXISTS ngo_live_meeting_attendees_meeting_idx
   ON ngo_live_meeting_attendees(meeting_id, joined_at DESC);
 
+-- 25. NGO 80G Donation Metadata & Live Crowdfunding Campaigns Engine
+ALTER TABLE ngo_donations
+  ADD COLUMN IF NOT EXISTS donor_pan text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS donor_address text NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS donor_type text NOT NULL DEFAULT 'Individual',
+  ADD COLUMN IF NOT EXISTS want_80g boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS campaign_id text;
+
+CREATE TABLE IF NOT EXISTS ngo_crowdfunding_campaigns (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  campaign_code text NOT NULL UNIQUE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 3 AND 200),
+  pillar text NOT NULL DEFAULT 'Education Support'
+    CHECK (pillar IN ('Education Support', 'Health & Nutrition', 'Women Empowerment', 'Livelihood & Skills', 'Community Development')),
+  summary text NOT NULL DEFAULT '',
+  story text NOT NULL DEFAULT '',
+  image_url text NOT NULL DEFAULT '',
+  goal_paise bigint NOT NULL CHECK (goal_paise > 0),
+  raised_paise bigint NOT NULL DEFAULT 0 CHECK (raised_paise >= 0),
+  supporters_count integer NOT NULL DEFAULT 0 CHECK (supporters_count >= 0),
+  suggested_amount_inr integer NOT NULL DEFAULT 1000 CHECK (suggested_amount_inr >= 10),
+  beneficiary_info text NOT NULL DEFAULT '',
+  end_date date,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'completed', 'archived')),
+  is_featured boolean NOT NULL DEFAULT false,
+  created_by text REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_crowdfunding_campaigns_institute_idx
+  ON ngo_crowdfunding_campaigns(institute_id, status, is_featured DESC, created_at DESC);
+
+
 

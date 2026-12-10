@@ -263,6 +263,7 @@ export const NgoSiteTemplate: React.FC<{
   const [feedTeam, setFeedTeam] = useState<HomepageTeamMember[]>([]);
   const [feedStories, setFeedStories] = useState<HomepageStory[]>([]);
   const [feedUpdates, setFeedUpdates] = useState<HomepageUpdate[]>([]);
+  const [activeLiveMeet, setActiveLiveMeet] = useState<{ id: string; title: string; roomCode: string; attendeeCount?: number } | null>(null);
 
   useEffect(() => {
     if (!loginMenuOpen && !openNavDropdown) return;
@@ -312,6 +313,15 @@ export const NgoSiteTemplate: React.FC<{
         if (!active || !payload) return;
         if (payload.verifiedCounts) setVerifiedStats(payload.verifiedCounts);
         if (payload.paymentGateway?.upiId) setPaymentGateway(payload.paymentGateway);
+      })
+      .catch(() => undefined);
+
+    fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/live-meets`, { credentials: 'omit' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { meetings?: Array<{ id: string; title: string; roomCode: string; status: string; attendeeCount?: number }> } | null) => {
+        if (!active || !payload?.meetings) return;
+        const liveNow = payload.meetings.find((m) => m.status === 'live') ?? null;
+        setActiveLiveMeet(liveNow ? { id: liveNow.id, title: liveNow.title, roomCode: liveNow.roomCode, attendeeCount: liveNow.attendeeCount } : null);
       })
       .catch(() => undefined);
 
@@ -799,6 +809,29 @@ export const NgoSiteTemplate: React.FC<{
           {brandingRemoved
             ? 'White-Label active (ELTNOY branding removed).'
             : 'Default ELTNOY Technology Pvt Ltd branding active.'}
+        </div>
+      )}
+      {activeLiveMeet && activePage !== 'live-meet' && (
+        <div className="bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#991B1B] px-4 py-2 text-white shadow-sm">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider">
+                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                LIVE NOW
+              </span>
+              <span>{activeLiveMeet.title}</span>
+              {typeof activeLiveMeet.attendeeCount === 'number' && activeLiveMeet.attendeeCount > 0 && (
+                <span className="hidden text-rose-100 sm:inline">· {activeLiveMeet.attendeeCount} joined</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => navigatePage('live-meet')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-[11px] font-black text-[#B91C1C] shadow-xs hover:bg-rose-50"
+            >
+              Join Live Meet →
+            </button>
+          </div>
         </div>
       )}
 
