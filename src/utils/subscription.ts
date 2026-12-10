@@ -27,6 +27,8 @@ export interface SubscriptionPackage {
   code: string;
   name: string;
   validityYears: number;
+  validityMonths?: number | null;
+  audience?: string;
   baseFeePaise: number;
   badgeText: string | null;
   benefitHighlight: string | null;

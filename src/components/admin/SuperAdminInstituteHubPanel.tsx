@@ -318,6 +318,17 @@ interface HubDetailResponse {
       createdAt: string | null;
       updatedAt: string | null;
     }>;
+    ngoSubscriptionPackages?: Array<{
+      id: string;
+      code: string;
+      name: string;
+      validityYears: number;
+      validityMonths: number | null;
+      baseFeePaise: number;
+      badgeText: string | null;
+      benefitHighlight: string | null;
+      futureServiceDiscountPercent: number;
+    }>;
     partnerships?: Array<{
       id: string;
       fullName: string;
@@ -671,6 +682,20 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         body: JSON.stringify({ decision, ...(donationId ? { donationId } : {}) }),
       });
       return res.message || `Partnership ${name} payment ${decision}d.`;
+    });
+  };
+
+  const activateNgoSubscription = (packageId: string, packageName: string) => {
+    if (!detail) return;
+    void runAction(`ngo-sub-${packageId}`, async () => {
+      const res = await apiRequest<{ message?: string }>(
+        `/api/admin/institutes/${encodeURIComponent(detail.institute.id)}/ngo-subscription`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ packageId }),
+        },
+      );
+      return res.message || `Activated ${packageName} for ${detail.institute.displayName}.`;
     });
   };
 
@@ -1797,6 +1822,58 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       <p className="mt-1 text-xl font-black text-eltnoy-navy-800">{detail.ngo.enquiries.length}</p>
                     </div>
                   </div>
+
+                  {(detail.ngo.ngoSubscriptionPackages ?? []).length > 0 && (
+                    <div className="rounded-2xl border border-purple-200 bg-white p-5 shadow-sm">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
+                            <ShieldCheck className="h-5 w-5 text-purple-700" /> NGO Subscription Plans
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Activate any dedicated NGO plan (₹1,500/mo, ₹10,000/1yr, ₹25,000/3yr, ₹50,000/10yr, ₹1,00,000 One-Time Setup) directly for {detail.institute.displayName}.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                        {(detail.ngo.ngoSubscriptionPackages ?? []).map((pkg) => {
+                          const durationLabel =
+                            pkg.validityMonths === 1
+                              ? '1 Month'
+                              : pkg.validityYears >= 99
+                                ? 'One-Time Setup (Lifetime)'
+                                : `${pkg.validityYears} Year${pkg.validityYears === 1 ? '' : 's'}`;
+                          return (
+                            <div key={pkg.id} className="flex flex-col justify-between rounded-xl border border-purple-100 bg-purple-50/40 p-3.5">
+                              <div>
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-xs font-extrabold text-eltnoy-navy-800">{pkg.name}</span>
+                                </div>
+                                <p className="mt-1 text-lg font-black text-purple-800">
+                                  {formatInr(pkg.baseFeePaise)}
+                                  <span className="text-[11px] font-bold text-slate-500"> + GST</span>
+                                </p>
+                                <p className="mt-0.5 text-[11px] font-semibold text-slate-600">Validity: {durationLabel}</p>
+                                {pkg.badgeText && (
+                                  <span className="mt-1.5 inline-block rounded-full bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-800">
+                                    {pkg.badgeText}
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={busyKey !== null}
+                                onClick={() => activateNgoSubscription(pkg.id, pkg.name)}
+                                className="mt-3 w-full rounded-lg bg-purple-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-800 disabled:opacity-50"
+                              >
+                                {busyKey === `ngo-sub-${pkg.id}` ? 'Activating…' : 'Activate Plan'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {detail.ngo.donationSubmissions.some((d) => d.status === 'pending_verification') && (
                     <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/70 p-5 shadow-sm">

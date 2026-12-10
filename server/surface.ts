@@ -914,6 +914,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/ngo-volunteers/:userId/assignments'),
   superAdmin('PATCH', '/api/admin/ngo-enquiries/:id/approve-payment'),
   superAdmin('POST', '/api/admin/institutes/:id/ngo-staff'),
+  superAdmin('POST', '/api/admin/institutes/:id/ngo-subscription'),
   superAdmin('PATCH', '/api/admin/ngo-staff/:staffId/status'),
   superAdmin('PATCH', '/api/admin/ngo-staff-reports/:reportId/review'),
   superAdmin('GET', '/api/admin/eltnoy-wallet'),

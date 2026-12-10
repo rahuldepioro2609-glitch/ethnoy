@@ -633,8 +633,8 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
         </div>
       )}
 
-      {/* 3 Package Cards matching UI reference */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+      {/* Package Cards matching UI reference */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
         {data.packages.map((pkg) => {
           const isSelected = selectedPackage?.id === pkg.id;
           return (
@@ -727,7 +727,7 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
                     {selectedPackage?.name ?? '—'}
                   </div>
                   <div className="text-xs text-slate-500 mt-0.5">
-                    Validity: {selectedPackage?.validityYears ?? 0} years
+                    Validity: {selectedPackage?.validityMonths === 1 ? '1 month' : selectedPackage?.validityYears && selectedPackage.validityYears >= 99 ? 'One-Time Setup (Lifetime)' : `${selectedPackage?.validityYears ?? 0} year${selectedPackage?.validityYears === 1 ? '' : 's'}`}
                   </div>
                 </div>
 

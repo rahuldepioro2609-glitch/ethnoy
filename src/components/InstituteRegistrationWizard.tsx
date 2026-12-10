@@ -321,16 +321,21 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
 
   useEffect(() => {
     let active = true;
-    fetch('/api/public/subscription-packages')
+    const orgType = fields.organizationTypeCode || 'ET-001';
+    fetch(`/api/public/subscription-packages?orgType=${encodeURIComponent(orgType)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((payload: { packages?: SubscriptionPackage[]; settings?: SubscriptionSettings } | null) => {
         if (!active || !payload) return;
-        if (Array.isArray(payload.packages) && payload.packages.length > 0) setLivePackages(payload.packages);
+        if (Array.isArray(payload.packages) && payload.packages.length > 0) {
+          setLivePackages(payload.packages);
+          const highlightedIdx = payload.packages.findIndex((p) => p.isHighlighted);
+          setSelectedPlan(highlightedIdx >= 0 ? highlightedIdx : 0);
+        }
         if (payload.settings) setLiveSettings(payload.settings);
       })
       .catch(() => undefined);
     return () => { active = false; };
-  }, []);
+  }, [fields.organizationTypeCode]);
   const [files, setFiles] = useState<Record<string, File>>({});
   const [error, setError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -704,7 +709,10 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
     { label: 'At least one special character', passed: /[^A-Za-z0-9]/.test(fields.password) },
   ];
 
-  const selected = plans[selectedPlan];
+  const activeLivePkg = livePackages[selectedPlan];
+  const selected = activeLivePkg
+    ? { years: activeLivePkg.validityYears, label: activeLivePkg.name, price: Math.round(activeLivePkg.baseFeePaise / 100), descriptor: activeLivePkg.benefitHighlight || '' }
+    : (plans[selectedPlan] ?? plans[1]);
   const gst = Math.round(selected.price * GST_RATE);
   const total = selected.price + gst;
   const selectedDocuments = Object.entries(files).map(([id, file]) => ({
@@ -1254,16 +1262,36 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   </div>
                 </div>
                 <div>
-                  <CardTitle icon={WalletCards} title="Choose Subscription Plan" subtitle="Select the plan you would like to discuss during institute onboarding." />
+                  <CardTitle
+                    icon={WalletCards}
+                    title={fields.organizationTypeCode === 'ET-002' ? 'Choose NGO Subscription Plan' : 'Choose Subscription Plan'}
+                    subtitle={fields.organizationTypeCode === 'ET-002' ? 'NGO plans: ₹1,500/month, ₹10,000/year, ₹25,000/3yr, ₹50,000/10yr, or ₹1,00,000 One-Time Setup.' : 'Select the plan you would like to discuss during institute onboarding.'}
+                  />
                   <div className="grid gap-4 lg:grid-cols-3">
-                    {plans.map((plan, index) => (
-                      <button key={plan.years} type="button" onClick={() => setSelectedPlan(index)} aria-pressed={selectedPlan === index} className={`relative rounded-2xl border-2 p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${selectedPlan === index ? 'border-brand-600 bg-brand-50/60 shadow-sm' : 'border-eltnoy-border bg-white'}`}>
-                        {'recommended' in plan && plan.recommended && <span className="absolute -top-3 left-4 rounded-full bg-brand-700 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white">Recommended</span>}
-                        {'bestValue' in plan && plan.bestValue && <span className="absolute -top-3 left-4 rounded-full bg-eltnoy-navy-800 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white">Best Value</span>}
+                    {(livePackages.length > 0
+                      ? livePackages.map((pkg) => ({
+                          key: pkg.id,
+                          label: pkg.name,
+                          price: Math.round(pkg.baseFeePaise / 100),
+                          descriptor: pkg.benefitHighlight || '',
+                          badge: pkg.badgeText,
+                          highlighted: pkg.isHighlighted,
+                        }))
+                      : plans.map((plan) => ({
+                          key: String(plan.years),
+                          label: plan.label,
+                          price: plan.price,
+                          descriptor: plan.descriptor,
+                          badge: 'recommended' in plan && plan.recommended ? 'Recommended' : ('bestValue' in plan && plan.bestValue ? 'Best Value' : null),
+                          highlighted: 'recommended' in plan && Boolean(plan.recommended),
+                        }))
+                    ).map((plan, index) => (
+                      <button key={plan.key} type="button" onClick={() => setSelectedPlan(index)} aria-pressed={selectedPlan === index} className={`relative rounded-2xl border-2 p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md ${selectedPlan === index ? 'border-brand-600 bg-brand-50/60 shadow-sm' : 'border-eltnoy-border bg-white'}`}>
+                        {plan.badge && <span className={`absolute -top-3 left-4 rounded-full px-3 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white ${plan.highlighted ? 'bg-brand-700' : 'bg-eltnoy-navy-800'}`}>{plan.badge}</span>}
                         <span className="flex items-center justify-between gap-2"><span className="text-lg font-black text-eltnoy-navy-800">{plan.label}</span>{selectedPlan === index && <CheckCircle2 className="h-5 w-5 text-brand-700" />}</span>
                         <span className="mt-3 block text-3xl font-black text-brand-800">₹{plan.price.toLocaleString('en-IN')}</span>
-                        <span className="mt-1 block text-xs text-slate-600">+ 18% GST · ₹{(plan.price * GST_RATE).toLocaleString('en-IN')} GST</span>
-                        <span className="mt-3 block text-xs leading-5 text-slate-600">{plan.descriptor}</span>
+                        <span className="mt-1 block text-xs text-slate-600">+ 18% GST · ₹{Math.round(plan.price * GST_RATE).toLocaleString('en-IN')} GST</span>
+                        {plan.descriptor && <span className="mt-3 block text-xs leading-5 text-slate-600">{plan.descriptor}</span>}
                       </button>
                     ))}
                   </div>

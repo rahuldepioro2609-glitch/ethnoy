@@ -176,6 +176,19 @@ function addYearsUtc(base: Date, years: number): Date {
   return d;
 }
 
+function addMonthsUtc(base: Date, months: number): Date {
+  const d = new Date(base.getTime());
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d;
+}
+
+function addPackageValidityUtc(base: Date, pkg: { validityYears: number; validityMonths?: number | null }): Date {
+  if (pkg.validityMonths && pkg.validityMonths > 0) {
+    return addMonthsUtc(base, pkg.validityMonths);
+  }
+  return addYearsUtc(base, pkg.validityYears);
+}
+
 function makePaymentReference(): string {
   const year = new Date().getUTCFullYear();
   return `SUB-PAY-${year}-${randomUUID().slice(0, 8).toUpperCase()}`;
@@ -196,6 +209,8 @@ function mapPackage(row: Row): SubscriptionPackage {
     code: String(row.code),
     name: String(row.name),
     validityYears: Number(row.validity_years),
+    validityMonths: row.validity_months ? Number(row.validity_months) : null,
+    audience: row.audience ? String(row.audience) : 'institute',
     baseFeePaise: Number(row.base_fee_paise),
     badgeText: row.badge_text ? String(row.badge_text) : null,
     benefitHighlight: row.benefit_highlight ? String(row.benefit_highlight) : null,
@@ -615,7 +630,7 @@ export async function activateSubscriptionWithCoupon(
   const newStartsAt = existingSub?.starts_at && String(existingSub.status) === 'active' && previousExpires && previousExpires.getTime() > now.getTime()
     ? new Date(String(existingSub.starts_at))
     : now;
-  const newExpiresAt = addYearsUtc(baseStart, pkg.validityYears);
+  const newExpiresAt = addPackageValidityUtc(baseStart, pkg);
   const subscriptionId = existingSub ? String(existingSub.id) : randomUUID();
 
   await client.query(
@@ -884,10 +899,16 @@ export function createInstituteSubscriptionRouter(
   // PUBLIC / REGISTRATION ROUTES
   // -------------------------------------------------------------------------
 
-  router.get('/public/subscription-packages', publicLimiter, route(async (_request, response) => {
+  router.get('/public/subscription-packages', publicLimiter, route(async (request, response) => {
     const catalog = await loadCatalog(database);
+    const orgType = String(request.query.orgType ?? '').trim().toUpperCase();
+    const audienceQuery = String(request.query.audience ?? '').trim().toLowerCase();
+    const wantNgo = orgType === 'ET-002' || audienceQuery === 'ngo';
+    const filtered = catalog.packages.filter((p) =>
+      p.isActive && (wantNgo ? p.audience === 'ngo' : p.audience !== 'ngo'),
+    );
     response.set('Cache-Control', 'no-store').json({
-      packages: catalog.packages.filter((p) => p.isActive),
+      packages: filtered,
       settings: catalog.settings,
       servicePricing: catalog.servicePricing.filter((s) => s.isActive),
       includedFeatures: INCLUDED_INSTITUTE_FEATURES,
@@ -996,12 +1017,13 @@ export function createInstituteSubscriptionRouter(
 
   router.get('/center/subscription/overview', ...CENTER, route(async (request, response) => {
     const instituteId = userOf(request).id;
-    const [catalog, subRes, domainRes, paymentsRes, websiteRes, couponRes] = await Promise.all([
+    const [catalog, subRes, domainRes, paymentsRes, websiteRes, identRes, couponRes] = await Promise.all([
       loadCatalog(database),
       database.query('SELECT * FROM institute_subscriptions WHERE institute_id = $1 LIMIT 1', [instituteId]),
       database.query('SELECT * FROM domain_renewals WHERE institute_id = $1 LIMIT 1', [instituteId]),
       database.query(`${PAYMENT_SELECT_SQL} WHERE p.institute_id = $1 ORDER BY p.created_at DESC LIMIT 50`, [instituteId]),
-      database.query('SELECT slug, status FROM institute_websites WHERE institute_id = $1 LIMIT 1', [instituteId]),
+      database.query('SELECT slug, status, site_template, organization_type_code FROM institute_websites WHERE institute_id = $1 LIMIT 1', [instituteId]),
+      database.query('SELECT organization_type_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [instituteId]).catch(() => ({ rows: [] as Row[] })),
       database.query(
         `SELECT id, code, payment_channel, exam_code, note, redeemed_at
            FROM form_fee_coupons
@@ -1013,8 +1035,11 @@ export function createInstituteSubscriptionRouter(
     ]);
     const policy = getInstitutionDocumentPolicy();
     const subscription = mapSubscription(subRes.rows[0]);
+    const orgTypeCode = String(websiteRes.rows[0]?.organization_type_code || identRes.rows[0]?.organization_type_code || 'ET-001');
+    const isNgo = orgTypeCode === 'ET-002' || String(websiteRes.rows[0]?.site_template || '') === 'ngo';
     response.set('Cache-Control', 'no-store').json({
-      packages: catalog.packages.filter((p) => p.isActive),
+      isNgo,
+      packages: catalog.packages.filter((p) => p.isActive && (isNgo ? p.audience === 'ngo' : p.audience !== 'ngo')),
       settings: catalog.settings,
       servicePricing: catalog.servicePricing.filter((s) => s.isActive),
       includedFeatures: INCLUDED_INSTITUTE_FEATURES,
@@ -1533,11 +1558,12 @@ export function createInstituteSubscriptionRouter(
       const instituteId = String(payment.institute_id);
       const validityYears = Number(payment.validity_years);
       const [pkgRes, settingsRes, existingSubRes] = await Promise.all([
-        client.query('SELECT future_service_discount_percent FROM subscription_packages WHERE id = $1 LIMIT 1', [payment.package_id]),
+        client.query('SELECT future_service_discount_percent, validity_months FROM subscription_packages WHERE id = $1 LIMIT 1', [payment.package_id]),
         client.query("SELECT domain_renewal_fee_paise FROM subscription_settings WHERE id = 'default' LIMIT 1"),
         client.query('SELECT * FROM institute_subscriptions WHERE institute_id = $1 FOR UPDATE', [instituteId]),
       ]);
       const discountPct = Number(pkgRes.rows[0]?.future_service_discount_percent ?? 0);
+      const validityMonths = pkgRes.rows[0]?.validity_months ? Number(pkgRes.rows[0].validity_months) : null;
       const domainFeePaise = Number(settingsRes.rows[0]?.domain_renewal_fee_paise ?? 90000);
       const existingSub = existingSubRes.rows[0];
 
@@ -1549,7 +1575,7 @@ export function createInstituteSubscriptionRouter(
       const newStartsAt = existingSub?.starts_at && String(existingSub.status) === 'active' && previousExpires && previousExpires.getTime() > now.getTime()
         ? new Date(String(existingSub.starts_at))
         : now;
-      const newExpiresAt = addYearsUtc(baseStart, validityYears);
+      const newExpiresAt = addPackageValidityUtc(baseStart, { validityYears, validityMonths });
 
       await client.query(
         `UPDATE subscription_payments

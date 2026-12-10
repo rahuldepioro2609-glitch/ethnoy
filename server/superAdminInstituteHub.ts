@@ -375,6 +375,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ngoStaffRes,
       ngoStaffReportsRes,
       volunteerAssignmentsAggRes,
+      ngoPackagesRes,
     ] = await Promise.all([
       safeQuery(
         database,
@@ -590,6 +591,13 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           WHERE institute_id = $1
           GROUP BY volunteer_user_id`,
         [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT id, code, name, validity_years, validity_months, base_fee_paise, badge_text, benefit_highlight, future_service_discount_percent
+           FROM subscription_packages
+          WHERE audience = 'ngo' AND is_active = TRUE
+          ORDER BY display_order ASC, base_fee_paise ASC`,
       ),
     ]);
 
@@ -923,6 +931,17 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           reviewNotes: String(row.review_notes ?? ''),
           createdAt: iso(row.created_at),
           updatedAt: iso(row.updated_at),
+        })),
+        ngoSubscriptionPackages: ngoPackagesRes.rows.map((row) => ({
+          id: String(row.id),
+          code: String(row.code),
+          name: String(row.name),
+          validityYears: Number(row.validity_years),
+          validityMonths: row.validity_months ? Number(row.validity_months) : null,
+          baseFeePaise: Number(row.base_fee_paise),
+          badgeText: row.badge_text ? String(row.badge_text) : null,
+          benefitHighlight: row.benefit_highlight ? String(row.benefit_highlight) : null,
+          futureServiceDiscountPercent: Number(row.future_service_discount_percent ?? 0),
         })),
         partnerships: partnershipRows.map((row) => {
           const email = String(row.email ?? '').toLowerCase();
@@ -1704,6 +1723,78 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ],
     );
     response.status(201).json({ assignment: rows[0] });
+  }));
+
+  const superAdminAssignNgoSubSchema = z.object({
+    packageId: z.string().trim().min(2).max(64),
+  });
+
+  router.post('/admin/institutes/:id/ngo-subscription', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const instituteId = String(request.params.id || '');
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
+    const parsed = superAdminAssignNgoSubSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid subscription package.' });
+      return;
+    }
+    const pkgRes = await database.query(
+      `SELECT * FROM subscription_packages WHERE (id = $1 OR code = $1) AND is_active = TRUE LIMIT 1`,
+      [parsed.data.packageId],
+    );
+    const pkg = pkgRes.rows[0];
+    if (!pkg) {
+      response.status(404).json({ error: 'Subscription package not found.' });
+      return;
+    }
+    const now = new Date();
+    const validityYears = Number(pkg.validity_years || 1);
+    const validityMonths = pkg.validity_months ? Number(pkg.validity_months) : null;
+    const expiresAt = new Date(now.getTime());
+    if (validityMonths && validityMonths > 0) {
+      expiresAt.setUTCMonth(expiresAt.getUTCMonth() + validityMonths);
+    } else {
+      expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + validityYears);
+    }
+    const actorId = (request as AuthenticatedRequest).user!.id;
+    const subId = randomUUID();
+    const { rows } = await database.query(
+      `INSERT INTO institute_subscriptions (
+         id, institute_id, package_id, package_code, package_name, validity_years,
+         status, starts_at, expires_at, verified_by, verified_at, future_service_discount_percent
+       ) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, NOW(), $10)
+       ON CONFLICT (institute_id) DO UPDATE SET
+         package_id = EXCLUDED.package_id,
+         package_code = EXCLUDED.package_code,
+         package_name = EXCLUDED.package_name,
+         validity_years = EXCLUDED.validity_years,
+         status = 'active',
+         starts_at = EXCLUDED.starts_at,
+         expires_at = EXCLUDED.expires_at,
+         verified_by = EXCLUDED.verified_by,
+         verified_at = NOW(),
+         future_service_discount_percent = EXCLUDED.future_service_discount_percent,
+         updated_at = NOW()
+       RETURNING id, package_code, package_name, status, starts_at, expires_at`,
+      [
+        subId,
+        instituteId,
+        String(pkg.id),
+        String(pkg.code),
+        String(pkg.name),
+        validityYears,
+        now.toISOString(),
+        expiresAt.toISOString(),
+        actorId,
+        Number(pkg.future_service_discount_percent ?? 0),
+      ],
+    );
+    response.json({
+      subscription: rows[0],
+      message: `Activated ${String(pkg.name)} until ${expiresAt.toISOString().slice(0, 10)}.`,
+    });
   }));
 
   return router;
