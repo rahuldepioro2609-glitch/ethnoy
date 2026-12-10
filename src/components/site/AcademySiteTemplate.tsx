@@ -9,12 +9,13 @@ import {
   CreditCard, Download, Eraser, ExternalLink, FileText, Globe, GraduationCap,
   Hand, Headphones, Home, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
   Menu, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
-  Printer, QrCode, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
+  Printer, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
   Smartphone, Sparkles, Target, Trophy, UserCheck, Users, Video, VideoOff,
   Wallet, X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
+import { AcademyPortalForms, type AcademyPortalFormTarget } from './AcademyPortalForms';
 
 type AcademyModal =
   | null
@@ -23,9 +24,7 @@ type AcademyModal =
   | { kind: 'prospectus' }
   | { kind: 'student_app' }
   | { kind: 'parents_app' }
-  | { kind: 'staff_web' }
-  | { kind: 'form'; formType: 'registration' | 'admission' | 'scholarship' | 'job' }
-  | { kind: 'buy_note'; item: StudyProduct };
+  | { kind: 'staff_web' };
 
 interface StudyProduct {
   id: string;
@@ -210,26 +209,8 @@ export const AcademySiteTemplate: React.FC<{
   const [activeSlide, setActiveSlide] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
 
-  // Interactive Form & Purchase State
-  const [formValues, setFormValues] = useState({
-    fullName: '',
-    parentName: '',
-    phone: '',
-    email: '',
-    targetClass: 'Class 6th (RMS & Sainik)',
-    targetExam: 'RMS + Sainik School + RIMC',
-    roleApplied: 'Mathematics Faculty (Online)',
-    experience: '3+ Years',
-    utrNumber: '',
-  });
-  const [submittedReceipt, setSubmittedReceipt] = useState<{
-    refNo: string;
-    title: string;
-    applicant: string;
-    totalRupees: number;
-    utr: string;
-    at: string;
-  } | null>(null);
+  // In-Portal NGO-style Forms State (opens directly inside the Academy portal)
+  const [activePortalForm, setActivePortalForm] = useState<AcademyPortalFormTarget | null>(null);
 
   // Live Study Room Interactive State (Web-only, Anti-Record)
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -265,7 +246,12 @@ export const AcademySiteTemplate: React.FC<{
   const go = (id: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     setMobileNavOpen(false);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    if (activePortalForm) {
+      setActivePortalForm(null);
+      window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60);
+    } else {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    }
   };
 
   useEffect(() => {
@@ -337,27 +323,15 @@ export const AcademySiteTemplate: React.FC<{
     : DEFAULT_STUDY_PRODUCTS.filter((p) => p.category === noteFilter);
 
   const openFormModal = (formType: 'registration' | 'admission' | 'scholarship' | 'job') => {
-    setSubmittedReceipt(null);
-    setActiveModal({ kind: 'form', formType });
+    setActiveModal(null);
+    setActivePortalForm({ kind: formType });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openBuyNoteModal = (item: StudyProduct) => {
-    setSubmittedReceipt(null);
-    setActiveModal({ kind: 'buy_note', item });
-  };
-
-  const handleFormOrPurchaseSubmit = (e: React.FormEvent, title: string, baseFee: number) => {
-    e.preventDefault();
-    const breakdown = paymentPercentActive ? calcPaymentBreakdown(baseFee) : { baseRupees: baseFee, percent: 0, gatewayFee: 0, totalRupees: baseFee };
-    const refNo = `TCC-${Math.floor(100000 + Math.random() * 900000)}`;
-    setSubmittedReceipt({
-      refNo,
-      title,
-      applicant: formValues.fullName.trim() || 'Student Applicant',
-      totalRupees: breakdown.totalRupees,
-      utr: formValues.utrNumber.trim() || (breakdown.totalRupees === 0 ? 'FREE-APPLICATION' : 'UPI-VERIFIED'),
-      at: new Date().toLocaleString('en-IN'),
-    });
+    setActiveModal(null);
+    setActivePortalForm({ kind: 'buy_note', item });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const tickerNotices = [
@@ -430,13 +404,73 @@ export const AcademySiteTemplate: React.FC<{
   const socialMap = data.site.socialLinks || {};
   const waDigits = contactPhone.replace(/[^0-9]/g, '');
   const waHref = socialMap.whatsapp || (waDigits ? `https://api.whatsapp.com/send?phone=${waDigits.startsWith('91') ? waDigits : `91${waDigits.replace(/^0+/, '')}`}` : '#academy-contact');
-  const socialDockItems = [
-    { id: 'youtube', label: 'YouTube', href: socialMap.youtube || 'https://www.youtube.com', bg: 'bg-[#FF0000]', short: 'YT' },
-    { id: 'facebook', label: 'Facebook', href: socialMap.facebook || 'https://www.facebook.com', bg: 'bg-[#1877F2]', short: 'f' },
-    { id: 'instagram', label: 'Instagram', href: socialMap.instagram || 'https://www.instagram.com', bg: 'bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF]', short: 'IG' },
-    { id: 'whatsapp', label: 'WhatsApp', href: waHref, bg: 'bg-[#25D366]', short: 'WA' },
-    { id: 'telegram', label: 'Telegram', href: socialMap.telegram || 'https://telegram.org', bg: 'bg-[#229ED9]', short: 'TG' },
-    { id: 'x', label: 'X / Twitter', href: socialMap.twitter || socialMap.x || 'https://x.com', bg: 'bg-[#0F172A]', short: '𝕏' },
+  const socialDockItems: Array<{ id: string; label: string; href: string; bg: string; icon: React.ReactNode }> = [
+    {
+      id: 'youtube',
+      label: 'YouTube',
+      href: socialMap.youtube || 'https://www.youtube.com',
+      bg: 'bg-[#FF0000]',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden="true">
+          <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'facebook',
+      label: 'Facebook',
+      href: socialMap.facebook || 'https://www.facebook.com',
+      bg: 'bg-[#1877F2]',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden="true">
+          <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.41c0-3.025 1.792-4.697 4.533-4.697 1.312 0 2.686.236 2.686.236v2.97h-1.514c-1.491 0-1.956.93-1.956 1.886v2.267h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'instagram',
+      label: 'Instagram',
+      href: socialMap.instagram || 'https://www.instagram.com',
+      bg: 'bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF]',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden="true">
+          <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 1 0 0 12.324 6.162 6.162 0 0 0 0-12.324zM12 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.406-11.845a1.44 1.44 0 1 0 0 2.881 1.44 1.44 0 0 0 0-2.881z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'whatsapp',
+      label: 'WhatsApp',
+      href: waHref,
+      bg: 'bg-[#25D366]',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden="true">
+          <path d="M12.031 2C6.506 2 2.01 6.494 2.01 12.019c0 1.766.462 3.49 1.339 5.012L2 22l5.102-1.338a9.978 9.978 0 0 0 4.929 1.302h.004c5.524 0 10.02-4.494 10.02-10.019A9.96 9.96 0 0 0 19.12 4.93 9.946 9.946 0 0 0 12.031 2zm5.847 14.245c-.246.695-1.43 1.33-1.99 1.414-.508.075-1.167.107-1.883-.119-.435-.138-.994-.322-1.71-.63-3.008-1.298-4.972-4.335-5.122-4.535-.15-.2-1.224-1.629-1.224-3.108 0-1.479.774-2.206 1.049-2.507.275-.301.6-.376.8-.376.2 0 .4.002.575.01.184.009.431-.07.674.514.25.601.85 2.079.924 2.229.075.15.125.325.025.525-.1.2-.15.325-.3.5-.15.176-.315.392-.45.526-.15.15-.306.313-.131.613.175.3.778 1.283 1.67 2.078 1.148 1.023 2.115 1.341 2.415 1.491.3.15.475.125.65-.075.175-.2.75-.876.95-1.176.2-.301.4-.251.675-.151.275.101 1.749.825 2.049.976.3.15.5.225.575.35.075.125.075.726-.171 1.421z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'telegram',
+      label: 'Telegram',
+      href: socialMap.telegram || 'https://telegram.org',
+      bg: 'bg-[#229ED9]',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="currentColor" aria-hidden="true">
+          <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
+        </svg>
+      ),
+    },
+    {
+      id: 'x',
+      label: 'X / Twitter',
+      href: socialMap.twitter || socialMap.x || 'https://x.com',
+      bg: 'bg-[#0F172A]',
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-[16px] w-[16px]" fill="currentColor" aria-hidden="true">
+          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+        </svg>
+      ),
+    },
   ];
 
   return (
@@ -460,9 +494,9 @@ export const AcademySiteTemplate: React.FC<{
             rel={item.href.startsWith('http') ? 'noopener noreferrer' : undefined}
             title={item.label}
             aria-label={item.label}
-            className={`group relative flex h-9 w-9 items-center justify-center rounded-xl text-xs font-black text-white shadow-md ring-1 ring-white/25 transition-transform hover:-translate-x-0.5 hover:scale-105 ${item.bg}`}
+            className={`group relative flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md ring-1 ring-white/25 transition-transform hover:-translate-x-0.5 hover:scale-105 ${item.bg}`}
           >
-            <span>{item.short}</span>
+            {item.icon}
             <span className="pointer-events-none absolute right-11 hidden whitespace-nowrap rounded-md bg-[#061333] px-2 py-1 text-[11px] font-bold text-amber-300 shadow-lg ring-1 ring-amber-400/40 group-hover:block">
               {item.label}
             </span>
@@ -740,6 +774,33 @@ export const AcademySiteTemplate: React.FC<{
         </div>
       </section>
 
+      {activePortalForm ? (
+        <AcademyPortalForms
+          target={activePortalForm}
+          onSwitchTarget={(next) => {
+            setActivePortalForm(next);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onBackToHome={() => {
+            setActivePortalForm(null);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          academyName={academyName}
+          tagline={tagline}
+          logoUrl={logoUrl}
+          initials={initialsOf(academyName)}
+          siteSlug={data.site.username}
+          brandingRemoved={brandingRemoved}
+          upiId={upiId}
+          upiPayee={upiPayee}
+          registrationFeeRupees={registrationFeeRupees}
+          admissionFeeRupees={admissionFeeRupees}
+          scholarshipFeeRupees={scholarshipFeeRupees}
+          paymentPercentActive={paymentPercentActive}
+          paymentPercent={PAYMENT_GATEWAY_PERCENT}
+        />
+      ) : (
+        <>
       {/* TIER 5: FULL-WIDTH AUTO-PLAYING HERO SLIDER (BELOW HEADER) */}
       <section
         aria-label="Featured Academy Slider"
@@ -757,7 +818,7 @@ export const AcademySiteTemplate: React.FC<{
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_30%,rgba(250,204,21,0.18),transparent_45%),radial-gradient(circle_at_85%_65%,rgba(56,189,248,0.18),transparent_48%)]" />
         <div className="pointer-events-none absolute right-0 top-0 h-1.5 w-full bg-gradient-to-r from-[#FF9933] via-white to-[#138808] opacity-85" />
 
-        <div className="relative mx-auto flex min-h-[340px] max-w-7xl flex-col justify-center px-6 py-10 sm:min-h-[390px] sm:px-14 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
+        <div className="relative mx-auto flex min-h-[340px] max-w-7xl flex-col justify-center px-6 py-10 sm:min-h-[390px] sm:px-14">
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/50 bg-black/25 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
               <Award className="h-3.5 w-3.5" />
@@ -787,16 +848,6 @@ export const AcademySiteTemplate: React.FC<{
               >
                 {currentSlide.ctaSecondary.label}
               </button>
-            </div>
-          </div>
-
-          <div className="mt-6 hidden w-72 shrink-0 rounded-2xl border border-amber-300/40 bg-black/30 p-4 backdrop-blur-md lg:mt-0 lg:block">
-            <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Active Fee &amp; Payment % Hub</p>
-            <div className="mt-2.5 space-y-2 text-xs">
-              <div className="flex justify-between border-b border-white/15 pb-1.5"><span>Registration Form</span><strong className="text-amber-300">₹{registrationFeeRupees}</strong></div>
-              <div className="flex justify-between border-b border-white/15 pb-1.5"><span>Admission Fee</span><strong className="text-emerald-300">₹{admissionFeeRupees.toLocaleString('en-IN')}</strong></div>
-              <div className="flex justify-between border-b border-white/15 pb-1.5"><span>Scholarship Form</span><strong className="text-sky-300">₹{scholarshipFeeRupees}</strong></div>
-              <div className="flex justify-between"><span>Job / Faculty Form</span><strong className="text-rose-300">Open (₹0)</strong></div>
             </div>
           </div>
         </div>
@@ -1630,6 +1681,8 @@ export const AcademySiteTemplate: React.FC<{
           </div>
         </section>
       </main>
+        </>
+      )}
 
       {/* 18. FOOTER */}
       <footer className="bg-[#061333] px-4 py-8 text-xs text-slate-300">
@@ -2161,147 +2214,6 @@ export const AcademySiteTemplate: React.FC<{
           </div>
         </div>
       )}
-
-      {/* MODAL F: IN-PAGE FORMS (REGISTRATION / ADMISSION / SCHOLARSHIP / JOB) + PURCHASE NOTES CHECKOUT */}
-      {(activeModal?.kind === 'form' || activeModal?.kind === 'buy_note') && (() => {
-        const isNote = activeModal.kind === 'buy_note';
-        const formMeta = isNote
-          ? {
-              title: activeModal.item.title,
-              subtitle: `${activeModal.item.formatLabel} · ${activeModal.item.targetExam}`,
-              baseFee: activeModal.item.priceRupees,
-              isJob: false,
-            }
-          : activeModal.formType === 'registration'
-            ? { title: 'Academy Registration Form', subtitle: 'RMS / Sainik School / RIMC Dehradun · Fixed Fee ₹500', baseFee: registrationFeeRupees, isJob: false }
-            : activeModal.formType === 'admission'
-              ? { title: 'Academy Admission Form', subtitle: `Full Batch Admission · Fee Adjusted by ${academyName}`, baseFee: admissionFeeRupees, isJob: false }
-              : activeModal.formType === 'scholarship'
-                ? { title: 'Cadet Scholarship Exam Form', subtitle: 'Up to 100% Merit Fee Waiver · Fixed Fee ₹500', baseFee: scholarshipFeeRupees, isJob: false }
-                : { title: `${academyName} Job / Faculty Application`, subtitle: 'Faculty, Mentor & Staff Recruitment · Opens Directly on Website', baseFee: 0, isJob: true };
-
-        const breakdown = paymentPercentActive
-          ? calcPaymentBreakdown(formMeta.baseFee)
-          : { baseRupees: formMeta.baseFee, percent: 0, gatewayFee: 0, totalRupees: formMeta.baseFee };
-
-        return (
-          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
-            <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-                <div>
-                  <h3 className="font-serif text-xl font-black text-[#0B1F4D]">{formMeta.title}</h3>
-                  <p className="text-xs text-slate-600">{formMeta.subtitle}</p>
-                </div>
-                <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
-              </div>
-
-              {submittedReceipt ? (
-                <div className="mt-4 space-y-4">
-                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-xs text-emerald-950">
-                    <p className="text-base font-black text-emerald-800">✓ Submission Confirmed!</p>
-                    <dl className="mt-3 grid grid-cols-2 gap-2">
-                      <div><dt className="text-emerald-700">Reference No.</dt><dd className="font-black">{submittedReceipt.refNo}</dd></div>
-                      <div><dt className="text-emerald-700">Applicant</dt><dd className="font-black">{submittedReceipt.applicant}</dd></div>
-                      <div><dt className="text-emerald-700">Total Paid</dt><dd className="font-black">₹{submittedReceipt.totalRupees.toLocaleString('en-IN')}</dd></div>
-                      <div><dt className="text-emerald-700">Payment Ref / UTR</dt><dd className="font-black">{submittedReceipt.utr}</dd></div>
-                    </dl>
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-[#0B1F4D]">
-                      <Printer className="h-3.5 w-3.5" /> Print Receipt
-                    </button>
-                    <button type="button" onClick={() => setActiveModal(null)} className="rounded-xl bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white">Done</button>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={(e) => handleFormOrPurchaseSubmit(e, formMeta.title, formMeta.baseFee)} className="mt-4 space-y-3.5 text-xs">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="block font-bold text-slate-700">
-                      {formMeta.isJob ? 'Applicant Full Name *' : 'Student Full Name *'}
-                      <input required value={formValues.fullName} onChange={(e) => setFormValues((v) => ({ ...v, fullName: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="Enter full name" />
-                    </label>
-                    <label className="block font-bold text-slate-700">
-                      {formMeta.isJob ? 'Position Applied For *' : 'Father / Parent Name *'}
-                      {formMeta.isJob ? (
-                        <select value={formValues.roleApplied} onChange={(e) => setFormValues((v) => ({ ...v, roleApplied: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-                          <option>Mathematics Faculty (Online)</option>
-                          <option>English &amp; RIMC Descriptive Faculty</option>
-                          <option>GK &amp; Reasoning Faculty</option>
-                          <option>Admission Counsellor / Staff</option>
-                        </select>
-                      ) : (
-                        <input required value={formValues.parentName} onChange={(e) => setFormValues((v) => ({ ...v, parentName: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="Parent name" />
-                      )}
-                    </label>
-                    <label className="block font-bold text-slate-700">
-                      Mobile Number (WhatsApp) *
-                      <input required value={formValues.phone} onChange={(e) => setFormValues((v) => ({ ...v, phone: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="10-digit mobile" />
-                    </label>
-                    <label className="block font-bold text-slate-700">
-                      Email Address *
-                      <input required type="email" value={formValues.email} onChange={(e) => setFormValues((v) => ({ ...v, email: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="email@example.com" />
-                    </label>
-                  </div>
-
-                  {!formMeta.isJob && !isNote && (
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <label className="block font-bold text-slate-700">
-                        Class &amp; Entry Level
-                        <select value={formValues.targetClass} onChange={(e) => setFormValues((v) => ({ ...v, targetClass: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-                          <option>Class 6th (RMS &amp; Sainik)</option>
-                          <option>Class 9th (RMS &amp; Sainik)</option>
-                          <option>Class 8th Entry (RIMC Dehradun)</option>
-                        </select>
-                      </label>
-                      <label className="block font-bold text-slate-700">
-                        Target Exam
-                        <select value={formValues.targetExam} onChange={(e) => setFormValues((v) => ({ ...v, targetExam: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
-                          <option>RMS + Sainik School + RIMC</option>
-                          <option>RMS (Rashtriya Military School)</option>
-                          <option>AISSEE (Sainik School)</option>
-                          <option>RIMC Dehradun</option>
-                        </select>
-                      </label>
-                    </div>
-                  )}
-
-                  {breakdown.totalRupees > 0 && (
-                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
-                      <div className="flex items-center justify-between text-xs font-bold text-[#0B1F4D]">
-                        <span>Base Fee</span>
-                        <span>₹{breakdown.baseRupees.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="mt-1 flex items-center justify-between text-xs font-bold text-emerald-700">
-                        <span>Active Payment % ({breakdown.percent}%)</span>
-                        <span>+ ₹{breakdown.gatewayFee.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="mt-2 flex items-center justify-between border-t border-blue-200 pt-2 text-sm font-black text-[#0B1F4D]">
-                        <span>Total Payable</span>
-                        <span>₹{breakdown.totalRupees.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5 text-[11px] ring-1 ring-blue-200">
-                        <span className="flex items-center gap-1.5 font-bold text-slate-700"><QrCode className="h-4 w-4 text-blue-700" /> UPI ID: <strong>{upiId}</strong> ({upiPayee})</span>
-                      </div>
-                      <label className="mt-3 block font-bold text-slate-700">
-                        UPI / Payment UTR Reference *
-                        <input required value={formValues.utrNumber} onChange={(e) => setFormValues((v) => ({ ...v, utrNumber: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" placeholder="Enter 12-digit UTR after UPI payment" />
-                      </label>
-                    </div>
-                  )}
-
-                  <div className="flex justify-end gap-2 pt-2">
-                    <button type="button" onClick={() => setActiveModal(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
-                    <button type="submit" className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-blue-900">
-                      {breakdown.totalRupees > 0 ? `Submit & Confirm (₹${breakdown.totalRupees.toLocaleString('en-IN')})` : 'Submit Application'}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          </div>
-        );
-      })()}
 
       {/* Gallery Lightbox */}
       {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
