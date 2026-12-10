@@ -9,16 +9,15 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ compact = false, light = f
   <span className="inline-flex items-center gap-2.5">
     <img
       src="/assets/eltnoy-logo.png"
-      alt=""
-      aria-hidden="true"
-      className={`${compact ? 'h-10 w-14' : 'h-11 w-16'} shrink-0 rounded-md bg-white object-contain`}
+      alt="ELTNOY Technology"
+      className={`${compact ? 'h-10 w-12' : 'h-11 w-14'} shrink-0 rounded-md bg-white object-contain`}
     />
     <span className="flex flex-col leading-none">
-      <span className={`text-[23px] font-black tracking-[-0.055em] sm:text-[25px] ${light ? 'text-white' : 'text-eltnoy-navy-800'}`}>
-        <span className="text-brand-600">ELT</span>NOY
+      <span className={`text-[22px] font-black tracking-[-0.04em] sm:text-[25px] ${light ? 'text-white' : 'text-[#0B224B]'}`}>
+        <span className="text-[#0EA5E9]">ELT</span>NOY<sup className="ml-0.5 text-[10px] font-bold text-slate-400">®</sup>
       </span>
-      <span className={`mt-1.5 text-[8px] font-bold uppercase tracking-[0.16em] sm:text-[9px] ${light ? 'text-slate-300' : 'text-slate-500'}`}>
-        Examination Portal
+      <span className={`mt-1 text-[10px] font-extrabold tracking-[0.06em] sm:text-[11px] ${light ? 'text-sky-200' : 'text-[#1E3A8A]'}`}>
+        Technology
       </span>
     </span>
   </span>

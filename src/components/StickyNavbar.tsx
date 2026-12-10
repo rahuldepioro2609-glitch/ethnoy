@@ -8,14 +8,16 @@ import {
   Search,
   ChevronDown,
   User,
-  GraduationCap,
-  FileCheck,
   Building2,
-  Phone,
-  Award,
-  CalendarDays,
   LayoutDashboard,
   LogOut,
+  Users,
+  School,
+  Code2,
+  ClipboardCheck,
+  Video,
+  Home,
+  Briefcase,
 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { BrandLogo } from './BrandLogo';
@@ -45,22 +47,19 @@ interface StickyNavbarProps {
   setActiveNavTab: (tab: string) => void;
 }
 
+const scrollToSection = (id: string) => {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+};
+
 export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onOpenSearch,
   onOpenLogin,
   account,
   authLoading,
   onSignOut,
-  onOpenAdmitCard,
-  onOpenMockExam,
-  onOpenCenterLocator,
-  onOpenNoticeCategory,
   onSelectExamFilter,
-  onOpenResultsPortal,
-  onOpenAnswerKeyPortal,
   onOpenInstituteDashboard,
   instituteReturn,
-  examinations,
   activeNavTab,
   setActiveNavTab,
 }) => {
@@ -68,7 +67,6 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Close dropdown on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
@@ -83,53 +81,90 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
     setActiveDropdown((prev) => (prev === name ? null : name));
   };
 
+  const quickPlatforms = [
+    { label: 'NGO ERP', icon: Users, color: 'text-emerald-600', target: 'eltnoy-solutions' },
+    { label: 'School ERP', icon: School, color: 'text-blue-700', target: 'eltnoy-solutions' },
+    { label: 'Web Designing', icon: Code2, color: 'text-amber-600', target: 'eltnoy-solutions' },
+    { label: 'Exam Management', icon: ClipboardCheck, color: 'text-rose-600', target: 'eltnoy-solutions' },
+    { label: 'Live Meet', icon: Video, color: 'text-violet-600', target: 'eltnoy-solutions' },
+  ];
+
   const mobileLinks: { label: string; activeTab?: string; onClick: () => void }[] = [
-    { label: 'Home', activeTab: 'Home', onClick: () => {
-      setActiveNavTab('Home');
-      onSelectExamFilter(undefined);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } },
-    { label: 'Examinations', activeTab: 'Examinations', onClick: () => {
-      setActiveNavTab('Examinations');
-      document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
-    } },
-    { label: 'Public Notices', activeTab: 'Public Notices', onClick: () => {
-      setActiveNavTab('Public Notices');
-      document.getElementById('public-notices')?.scrollIntoView({ behavior: 'smooth' });
-    } },
-    { label: 'Admit Card', onClick: onOpenAdmitCard },
-    { label: 'Practice Exam', onClick: onOpenMockExam },
-    { label: 'Answer Keys', onClick: onOpenAnswerKeyPortal },
-    { label: 'Center Locator', onClick: onOpenCenterLocator },
-    { label: 'Results', activeTab: 'Results', onClick: () => {
-      setActiveNavTab('Results');
-      onOpenResultsPortal();
-    } },
-    { label: 'Institute', activeTab: 'Institute Zone', onClick: onOpenInstituteDashboard },
-    { label: 'Contact Us', activeTab: 'Contact Us', onClick: () => {
-      setActiveNavTab('Contact Us');
-      document.getElementById('footer-contact')?.scrollIntoView({ behavior: 'smooth' });
-    } },
-    { label: 'About Us', activeTab: 'About Us', onClick: () => {
-      setActiveNavTab('About Us');
-      document.getElementById('about-eltnoy')?.scrollIntoView({ behavior: 'smooth' });
-    } },
+    {
+      label: 'Home',
+      activeTab: 'Home',
+      onClick: () => {
+        setActiveNavTab('Home');
+        onSelectExamFilter(undefined);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      },
+    },
+    {
+      label: 'Solutions',
+      activeTab: 'Solutions',
+      onClick: () => {
+        setActiveNavTab('Solutions');
+        scrollToSection('eltnoy-solutions');
+      },
+    },
+    {
+      label: 'ERP Modules',
+      activeTab: 'ERP Modules',
+      onClick: () => {
+        setActiveNavTab('ERP Modules');
+        scrollToSection('eltnoy-modules');
+      },
+    },
+    {
+      label: 'Live Meet',
+      activeTab: 'Live Meet',
+      onClick: () => {
+        setActiveNavTab('Live Meet');
+        scrollToSection('eltnoy-solutions');
+      },
+    },
+    {
+      label: 'Careers (Eltnoy Team)',
+      activeTab: 'Careers',
+      onClick: () => {
+        setActiveNavTab('Careers');
+        scrollToSection('eltnoy-careers');
+      },
+    },
+    {
+      label: 'Partner With Us',
+      activeTab: 'Partner',
+      onClick: () => {
+        setActiveNavTab('Partner');
+        scrollToSection('eltnoy-partner');
+      },
+    },
+    {
+      label: 'Contact Us',
+      activeTab: 'Contact Us',
+      onClick: () => {
+        setActiveNavTab('Contact Us');
+        scrollToSection('footer-contact');
+      },
+    },
   ];
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white shadow-2xs">
-      <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-        <div className="flex min-h-[72px] items-center justify-between gap-4 py-2 sm:min-h-[78px] sm:px-2">
-          <div className="flex min-w-0 items-center gap-3 sm:gap-5">
+    <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white shadow-xs">
+      {/* Row 1: White Brand Header + 5 Quick Platform Icons + Search + Account/Login */}
+      <div className="mx-auto max-w-[1440px] px-4 md:px-8">
+        <div className="flex min-h-[72px] items-center justify-between gap-3 py-2 sm:min-h-[76px]">
+          <div className="flex min-w-0 items-center gap-3 xl:gap-5">
             <div className="flex min-w-0 shrink-0 flex-col items-start gap-1">
               <button
+                type="button"
                 onClick={() => {
                   setActiveNavTab('Home');
                   onSelectExamFilter(undefined);
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="flex shrink-0 items-center rounded-lg p-0.5 text-left focus-visible:outline-brand-600"
-                aria-label={`ELTNOY ${t('Examination Portal Home')}`}
+                className="flex shrink-0 items-center rounded-lg p-0.5 text-left focus-visible:outline-[#13429A]"
+                aria-label="ELTNOY Technology Home"
               >
                 <BrandLogo />
               </button>
@@ -139,70 +174,75 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                   onClick={onOpenLogin}
                   title={`${account.name} · ${account.role === 'center' ? 'Institute' : account.role === 'candidate' ? 'Student' : 'Admin'}`}
                   aria-label={`${account.name}, open dashboard`}
-                  className="inline-flex max-w-[130px] items-center gap-1.5 overflow-hidden rounded-full border border-brand-200 bg-brand-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-brand-950 transition hover:bg-brand-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:max-w-[260px]"
+                  className="inline-flex max-w-[140px] items-center gap-1.5 overflow-hidden rounded-full border border-blue-200 bg-blue-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-[#0B224B] transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#13429A] sm:max-w-[260px]"
                 >
-                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${account.role === 'center' ? 'bg-sky-700' : account.role === 'candidate' ? 'bg-brand-700' : 'bg-blue-800'}`}>
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${account.role === 'center' ? 'bg-sky-700' : account.role === 'candidate' ? 'bg-[#13429A]' : 'bg-blue-800'}`}>
                     {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
                   </span>
                   <span className="truncate">{account.name}</span>
                   <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">
                     {account.role === 'center' ? 'Institute' : account.role === 'candidate' ? 'Student' : 'Admin'}
                   </span>
-                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-brand-700" />
+                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-[#13429A]" />
                 </button>
               ) : instituteReturn ? (
                 <a
                   href={instituteReturn.href}
                   title={`${instituteReturn.role === 'candidate' ? 'Return to student dashboard' : t('Return to the institute dashboard')}: ${instituteReturn.name}`}
                   aria-label={`${instituteReturn.role === 'candidate' ? 'Return to student dashboard' : t('Return to the institute dashboard')}: ${instituteReturn.name}`}
-                  className={`inline-flex max-w-[130px] items-center gap-1.5 overflow-hidden rounded-full border py-1 pl-1.5 pr-2.5 text-[11px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:max-w-[260px] ${instituteReturn.role === 'candidate' ? 'border-brand-200 bg-brand-50 text-brand-950 hover:bg-brand-100 focus-visible:outline-brand-700' : 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 focus-visible:outline-sky-700'}`}
+                  className={`inline-flex max-w-[140px] items-center gap-1.5 overflow-hidden rounded-full border py-1 pl-1.5 pr-2.5 text-[11px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:max-w-[260px] ${
+                    instituteReturn.role === 'candidate'
+                      ? 'border-blue-200 bg-blue-50 text-[#0B224B] hover:bg-blue-100 focus-visible:outline-[#13429A]'
+                      : 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 focus-visible:outline-sky-700'
+                  }`}
                 >
-                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${instituteReturn.role === 'candidate' ? 'bg-brand-700' : 'bg-sky-700'}`}>{instituteReturn.role === 'candidate' ? <User className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}</span>
+                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${instituteReturn.role === 'candidate' ? 'bg-[#13429A]' : 'bg-sky-700'}`}>
+                    {instituteReturn.role === 'candidate' ? <User className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}
+                  </span>
                   <span className="truncate">{instituteReturn.name}</span>
-                  <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">{instituteReturn.role === 'candidate' ? 'Student' : 'Institute'}</span>
-                  <LayoutDashboard className={`h-3.5 w-3.5 shrink-0 ${instituteReturn.role === 'candidate' ? 'text-brand-700' : 'text-sky-700'}`} />
+                  <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">
+                    {instituteReturn.role === 'candidate' ? 'Student' : 'Institute'}
+                  </span>
+                  <LayoutDashboard className={`h-3.5 w-3.5 shrink-0 ${instituteReturn.role === 'candidate' ? 'text-[#13429A]' : 'text-sky-700'}`} />
                 </a>
               ) : null}
             </div>
-            <div className="hidden items-center gap-1 border-l border-slate-200 pl-3 lg:flex xl:gap-2 xl:pl-4">
-              <button
-                type="button"
-                onClick={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-brand-50 hover:text-brand-800 xl:px-2.5 xl:text-xs"
-              >
-                <CalendarDays className="h-4 w-4 text-brand-700" />
-                {t('Exam Calendar')}
-              </button>
-              <button
-                type="button"
-                onClick={() => document.getElementById('public-notices')?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-amber-50 hover:text-amber-800 xl:px-2.5 xl:text-xs"
-              >
-                <FileCheck className="h-4 w-4 text-amber-600" />
-                {t('Latest Notices')}
-              </button>
-              <button
-                type="button"
-                onClick={onOpenAdmitCard}
-                className="flex items-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-semibold text-slate-600 transition hover:bg-sky-50 hover:text-sky-800 xl:px-2.5 xl:text-xs"
-              >
-                <GraduationCap className="h-4 w-4 text-sky-700" />
-                {t('Candidate Services')}
-              </button>
+
+            {/* 5 Quick Platform Icons (Desktop) */}
+            <div className="hidden items-center divide-x divide-slate-200 border-l border-slate-200 pl-2 xl:flex">
+              {quickPlatforms.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => {
+                      setActiveNavTab('Solutions');
+                      scrollToSection(item.target);
+                    }}
+                    className="group flex flex-col items-center justify-center gap-1 px-3.5 py-1 text-center transition hover:bg-slate-50 rounded-md"
+                  >
+                    <Icon className={`h-5 w-5 ${item.color} transition-transform group-hover:scale-110`} />
+                    <span className="text-[11px] font-bold text-[#0B224B] whitespace-nowrap">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
+
+          {/* Right Controls: Search + Login / Sign out */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={onOpenSearch}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:h-auto sm:w-56 sm:justify-start sm:gap-2 sm:rounded-lg sm:border sm:border-slate-300 sm:bg-slate-50 sm:px-3 sm:py-2 sm:text-left"
-              title={t('Search (Ctrl+K)')}
-              aria-label={t('Search exams and portal services')}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:h-auto sm:w-56 sm:justify-start sm:gap-2 sm:rounded-full sm:border sm:border-slate-300 sm:bg-slate-50 sm:px-3.5 sm:py-2 sm:text-left"
+              title="Search (Ctrl+K)"
+              aria-label="Search Solutions, Features, Pricing"
             >
-              <Search className="h-5 w-5 shrink-0 text-slate-500" />
-              <span className="hidden truncate text-xs text-slate-500 sm:inline">{t('Search exams and services')}</span>
-              <span className="ml-auto hidden rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] text-slate-400 md:inline">Ctrl K</span>
+              <Search className="h-4 w-4 shrink-0 text-slate-500" />
+              <span className="hidden truncate text-xs text-slate-500 sm:inline">Search Solutions, Features...</span>
             </button>
+
             {authLoading ? (
               <span role="status" aria-label={t('Checking sign-in')} className="h-10 w-10 animate-pulse rounded-lg bg-slate-100" />
             ) : account ? (
@@ -228,7 +268,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-brand-700 sm:px-4 sm:text-sm"
+                className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#12429E] to-[#1D63D8] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:from-[#0E347E] hover:to-[#1751B5] sm:px-4 sm:text-sm"
                 aria-label={t('Login')}
               >
                 <User className="h-4 w-4 stroke-[2.2]" />
@@ -237,279 +277,198 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
             )}
           </div>
         </div>
+      </div>
 
-        <div className="hidden border-t border-slate-200 bg-white lg:block">
-          <div className="flex min-h-[48px] items-center gap-3">
-          {/* Center Navigation Links: Home, Examinations, Student Zone, Institute Zone, Results, Contact Us, About Us */}
+      {/* Row 2: Blue Gradient Primary Navbar (Desktop) */}
+      <div className="hidden bg-gradient-to-r from-[#0B2A6B] via-[#13429A] to-[#0A255E] text-white lg:block">
+        <div className="mx-auto flex min-h-[46px] max-w-[1440px] items-center justify-between px-4 md:px-8">
           <nav
             ref={dropdownRef}
             aria-label="Primary Navigation"
-            className="flex items-center gap-4 xl:gap-6 text-[13px] font-semibold text-slate-700"
+            className="flex w-full items-center justify-between gap-2 text-[13px] font-semibold"
           >
             {/* 1. Home */}
-            <div className="relative py-2">
-              <button
-                onClick={() => {
-                  setActiveNavTab('Home');
-                  onSelectExamFilter(undefined);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`transition-colors pb-1 ${
-                  activeNavTab === 'Home'
-                    ? 'text-slate-900 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('Home')}
-              </button>
-              {activeNavTab === 'Home' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('Home');
+                onSelectExamFilter(undefined);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 transition ${
+                activeNavTab === 'Home'
+                  ? 'bg-[#2998F2] text-white shadow-sm font-bold'
+                  : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Home className="h-3.5 w-3.5" />
+              <span>{t('Home')}</span>
+            </button>
 
-            {/* 2. Examinations Dropdown */}
-            <div className="relative py-2">
+            {/* 2. Solutions Dropdown */}
+            <div className="relative">
               <button
-                onClick={() => toggleDropdown('exams')}
-                className={`flex items-center gap-1 transition-colors pb-1 ${
-                  activeDropdown === 'exams' || activeNavTab === 'Examinations'
-                    ? 'text-brand-600 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
+                type="button"
+                onClick={() => toggleDropdown('solutions')}
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 transition ${
+                  activeDropdown === 'solutions' || activeNavTab === 'Solutions'
+                    ? 'bg-white/15 text-white font-bold'
+                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
                 }`}
-                aria-expanded={activeDropdown === 'exams'}
+                aria-expanded={activeDropdown === 'solutions'}
               >
-                <span>{t('Examinations')}</span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                <span>Solutions</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
               </button>
-
-              {activeDropdown === 'exams' && (
-                <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 animate-in fade-in zoom-in-95 duration-150 z-50">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
-                      setActiveDropdown(null);
-                    }}
-                    className="w-full border-b border-slate-100 px-3 py-2 text-left text-xs font-bold text-brand-800 hover:bg-brand-50"
-                  >
-                    {t('View exam calendar and application windows →')}
-                  </button>
-                  <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                    {t('Published exam forms')}
-                  </div>
-                  {examinations.length ? examinations.map((exam) => (
+              {activeDropdown === 'solutions' && (
+                <div className="absolute left-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white py-2 text-slate-800 shadow-xl z-50">
+                  {[
+                    { label: 'NGO ERP Suite', desc: 'Membership, Projects, CSR & Donations' },
+                    { label: 'School & Coaching ERP', desc: 'Admissions, Fees, LMS & Attendance' },
+                    { label: 'Web Designing & Portals', desc: 'Responsive Websites for Institutions' },
+                    { label: 'Exam & Assessment Suite', desc: 'Online CBT, Results & Certificates' },
+                    { label: 'Live Meet & Webinar', desc: 'HD Video Rooms & Virtual Classes' },
+                  ].map((item) => (
                     <button
-                      key={exam.id}
+                      key={item.label}
+                      type="button"
                       onClick={() => {
-                        onSelectExamFilter(exam.id);
+                        setActiveNavTab('Solutions');
+                        scrollToSection('eltnoy-solutions');
                         setActiveDropdown(null);
                       }}
-                      className="w-full text-left px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 hover:text-brand-600 flex flex-col"
+                      className="flex w-full flex-col px-4 py-2 text-left hover:bg-blue-50"
                     >
-                      <span className="font-semibold text-slate-900">{exam.name}</span>
-                      <span className="text-[11px] text-slate-500">{exam.code} · {t('Apply until')} {exam.regEnd}</span>
+                      <span className="text-xs font-bold text-[#0B224B]">{item.label}</span>
+                      <span className="text-[11px] text-slate-500">{item.desc}</span>
                     </button>
-                  )) : <p className="px-3 py-2 text-xs text-slate-500">{t('No exams published yet.')}</p>}
+                  ))}
                 </div>
               )}
             </div>
 
-            <div className="relative py-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveNavTab('Public Notices');
-                  document.getElementById('public-notices')?.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className={`transition-colors pb-1 ${
-                  activeNavTab === 'Public Notices' ? 'font-bold text-slate-900' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('Public Notices')}
-              </button>
-              {activeNavTab === 'Public Notices' && <div className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-brand-600" />}
-            </div>
+            {/* 3. ERP Modules */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('ERP Modules');
+                scrollToSection('eltnoy-modules');
+              }}
+              className={`rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'ERP Modules' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              ERP Modules
+            </button>
 
-            {/* 3. Student Zone Dropdown */}
-            <div className="relative py-2">
-              <button
-                onClick={() => toggleDropdown('student')}
-                className={`flex items-center gap-1 transition-colors pb-1 ${
-                  activeDropdown === 'student' || activeNavTab === 'Student Zone'
-                    ? 'text-brand-600 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                aria-expanded={activeDropdown === 'student'}
-              >
-                <span>{t('Student Zone')}</span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-              </button>
+            {/* 4. LMS (e-Learning) */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('LMS');
+                scrollToSection('eltnoy-modules');
+              }}
+              className={`rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'LMS' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              LMS (e-Learning)
+            </button>
 
-              {activeDropdown === 'student' && (
-                <div className="absolute left-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-2 animate-in fade-in zoom-in-95 duration-150 z-50">
-                  <button
-                    onClick={() => {
-                      onOpenAdmitCard();
-                      setActiveDropdown(null);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand-600 flex items-center gap-2.5"
-                  >
-                    <FileCheck className="w-4 h-4 text-brand-600" />
-                    <span className="font-semibold">{t('Download Admit Card')}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      onOpenMockExam();
-                      setActiveDropdown(null);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-blue-700 flex items-center gap-2.5"
-                  >
-                    <GraduationCap className="w-4 h-4 text-blue-600" />
-                    <span className="font-semibold">{t('Online CBT Practice Exam')}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      onOpenAnswerKeyPortal();
-                      setActiveDropdown(null);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-purple-700 flex items-center gap-2.5"
-                  >
-                    <Award className="w-4 h-4 text-purple-600" />
-                    <span className="font-semibold">{t('Answer Keys & Objections')}</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      onOpenResultsPortal();
-                      setActiveDropdown(null);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand-700 flex items-center gap-2.5"
-                  >
-                    <Award className="w-4 h-4 text-brand-600" />
-                    <span className="font-semibold">{t('Candidate Result & Rank Card')}</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* 5. Exam & Assessment */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('Exam & Assessment');
+                scrollToSection('eltnoy-solutions');
+              }}
+              className={`rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'Exam & Assessment' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              Exam &amp; Assessment
+            </button>
 
-            {/* 4. Institute Zone Dropdown */}
-            <div className="relative py-2">
-              <button
-                onClick={() => toggleDropdown('institute')}
-                className={`flex items-center gap-1 transition-colors pb-1 ${
-                  activeDropdown === 'institute' || activeNavTab === 'Institute Zone'
-                    ? 'text-brand-600 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-                aria-expanded={activeDropdown === 'institute'}
-              >
-                <span>{t('Institute Zone')}</span>
-                <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-              </button>
+            {/* 6. Live Meet */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('Live Meet');
+                scrollToSection('eltnoy-solutions');
+              }}
+              className={`rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'Live Meet' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              Live Meet
+            </button>
 
-              {activeDropdown === 'institute' && (
-                <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 animate-in fade-in zoom-in-95 duration-150 z-50">
-                  <button
-                    onClick={() => {
-                      onOpenInstituteDashboard();
-                      setActiveDropdown(null);
-                    }}
-                    className="w-full text-left px-4 py-2.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-brand-600"
-                  >
-                    <div className="font-semibold flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-brand-600" />
-                      <span>{t('Institute Administration Dashboard')}</span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 pl-6">{t('Slots, Biometrics & Proctors')}</div>
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* 7. Pricing / Partner */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('Pricing');
+                onOpenInstituteDashboard();
+              }}
+              className={`rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'Pricing' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              Pricing
+            </button>
 
-            {/* 5. Results */}
-            <div className="relative py-2">
-              <button
-                onClick={() => {
-                  setActiveNavTab('Results');
-                  onOpenResultsPortal();
-                }}
-                className={`transition-colors pb-1 ${
-                  activeNavTab === 'Results'
-                    ? 'text-slate-900 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('Results')}
-              </button>
-              {activeNavTab === 'Results' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
-              )}
-            </div>
+            {/* 8. Careers (Eltnoy Employees Only) */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('Careers');
+                scrollToSection('eltnoy-careers');
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'Careers' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <Briefcase className="h-3.5 w-3.5 text-amber-300" />
+              <span>Careers (Eltnoy Team)</span>
+            </button>
 
-            {/* 6. Contact Us */}
-            <div className="relative py-2">
-              <button
-                onClick={() => {
-                  setActiveNavTab('Contact Us');
-                  const footer = document.getElementById('footer-contact');
-                  if (footer) footer.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className={`transition-colors pb-1 ${
-                  activeNavTab === 'Contact Us'
-                    ? 'text-slate-900 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('Contact Us')}
-              </button>
-              {activeNavTab === 'Contact Us' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
-              )}
-            </div>
-
-            {/* About Us */}
-            <div className="relative py-2">
-              <button
-                onClick={() => {
-                  setActiveNavTab('About Us');
-                  const el = document.getElementById('about-eltnoy');
-                  if (el) el.scrollIntoView({ behavior: 'smooth' });
-                }}
-                className={`transition-colors pb-1 ${
-                  activeNavTab === 'About Us'
-                    ? 'text-slate-900 font-bold'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {t('About Us')}
-              </button>
-              {activeNavTab === 'About Us' && (
-                <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-brand-600 rounded-full" />
-              )}
-            </div>
+            {/* 9. Contact Us */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveNavTab('Contact Us');
+                scrollToSection('footer-contact');
+              }}
+              className={`rounded-full px-3 py-1.5 transition ${
+                activeNavTab === 'Contact Us' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {t('Contact Us')}
+            </button>
           </nav>
-
         </div>
-        </div>
-        <nav aria-label={t('Mobile quick navigation')} className="lg:hidden -mx-4 border-t border-slate-100 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {mobileLinks.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                onClick={item.onClick}
-                aria-current={item.activeTab === activeNavTab ? 'page' : undefined}
-                className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 ${
-                  item.activeTab === activeNavTab
-                    ? 'border-brand-200 bg-brand-50 text-brand-800'
-                    : 'border-slate-200 bg-white text-slate-700 hover:border-brand-200 hover:bg-brand-50'
-                }`}
-              >
-                {t(item.label)}
-              </button>
-            ))}
-          </div>
-        </nav>
       </div>
+
+      {/* Mobile Quick Navigation */}
+      <nav aria-label={t('Mobile quick navigation')} className="border-t border-slate-100 px-3 py-2 lg:hidden">
+        <div className="flex flex-wrap items-center gap-2">
+          {mobileLinks.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.onClick}
+              aria-current={item.activeTab === activeNavTab ? 'page' : undefined}
+              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                item.activeTab === activeNavTab
+                  ? 'border-blue-300 bg-blue-50 text-[#0B224B]'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </nav>
     </header>
   );
 };

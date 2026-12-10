@@ -7,14 +7,11 @@ import { InstituteSitePage } from './components/site/InstituteSitePage';
 import { NgoVolunteerPortal } from './components/ngo/NgoVolunteerPortal';
 import { NgoStaffPortal } from './components/ngo/NgoStaffPortal';
 import { PublicHome } from './components/PublicHome';
-import { MetricsBanner } from './components/MetricsBanner';
-import { ThreeColumnDataGrid } from './components/ThreeColumnDataGrid';
 import { CertificateCheckPage } from './components/CertificateCheckPage';
 import { VisitorEnquiryPage } from './components/VisitorEnquiryPage';
 import React, { useState, useEffect } from 'react';
 import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
-import { FAQAccordion } from './components/FAQAccordion';
 import { FooterValueProp } from './components/FooterValueProp';
 import { VerifiedInstitutesStrip } from './components/VerifiedInstitutesStrip';
 import { AdmitCardModal } from './components/AdmitCardModal';
@@ -28,7 +25,7 @@ import { AnswerKeyObjectionModal } from './components/AnswerKeyObjectionModal';
 import { FeedbackSlideOut } from './components/FeedbackSlideOut';
 import { PublicDirectApplyModal, type DirectApplyTarget } from './components/site/PublicDirectApplyModal';
 import { ExamItem, NoticeItem } from './data/portalData';
-import { CheckCircle2, Clock, LayoutDashboard, LogOut, Megaphone, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Bell, CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
 import { PortalRole, RoleDashboard, RoleLoginPage } from './components/RolePortal';
 import { InstituteSignOutPage } from './components/InstituteSignOutPage';
@@ -836,70 +833,43 @@ export default function App() {
         setActiveNavTab={setActiveNavTab}
       />
 
-      <div role="region" aria-label={t('Latest News Ticker')} className="border-b border-brand-200 bg-gradient-to-r from-brand-50 via-white to-brand-50">
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2">
-          <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-brand-800 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-sm">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            <Megaphone className="h-3.5 w-3.5 text-amber-300" />
-            <span>{t('Latest News')}</span>
+      {/* ELTNOY Technology Latest Updates Strip (Platform announcements only — zero client notices/exams) */}
+      <div role="region" aria-label="ELTNOY Technology Latest Updates" className="border-b border-blue-200/80 bg-white">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-2 md:px-8">
+          <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#0B2A6B] px-3 py-1 text-[11px] font-bold tracking-wide text-white shadow-2xs">
+            <Bell className="h-3.5 w-3.5 text-sky-300" />
+            <span>Latest Updates</span>
           </span>
           <div className="min-w-0 flex-1 overflow-hidden">
-            <div className="portal-news-track flex w-max items-center gap-8 whitespace-nowrap">
-              {portalNotices.length > 0 ? (
-                [...portalNotices, ...portalNotices].map((notice, index) => (
-                  <button
-                    key={`${notice.id}-${index}`}
-                    type="button"
-                    onClick={() => setActiveNotice(notice)}
-                    className="inline-flex items-center gap-2 text-xs font-semibold text-eltnoy-navy-800 transition-colors hover:text-brand-700"
-                  >
-                    {notice.isNew && (
-                      <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
-                        NEW
-                      </span>
-                    )}
-                    <span className="rounded-full border border-brand-200 bg-brand-100/70 px-2 py-0.5 text-[10px] font-bold text-brand-800">
-                      {t(notice.category)}
-                    </span>
-                    <span>{notice.title}</span>
-                    <span className="text-brand-300" aria-hidden="true">•</span>
-                  </button>
-                ))
-              ) : publishedExams.length > 0 ? (
-                [...publishedExams, ...publishedExams].map((exam, index) => (
-                  <button
-                    key={`${exam.id}-${index}`}
-                    type="button"
-                    onClick={() => handleOpenExamApply(exam)}
-                    className="inline-flex items-center gap-2 text-xs font-semibold text-eltnoy-navy-800 transition-colors hover:text-brand-700"
-                  >
-                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                      {t(exam.status)}
-                    </span>
-                    <span>
-                      {exam.code}: {exam.name} — {t('Exam')}: {exam.examDate}
-                    </span>
-                    <span className="text-brand-300" aria-hidden="true">•</span>
-                  </button>
-                ))
-              ) : (
-                [
-                  t('Welcome to ELTNOY Examination Portal — Official gateway for Exams, Scholarships, Admit Cards, and Results.'),
-                  t('Candidates and Institutions can register online for upcoming national and state-level assessments.'),
-                  t('Welcome to ELTNOY Examination Portal — Official gateway for Exams, Scholarships, Admit Cards, and Results.'),
-                  t('Candidates and Institutions can register online for upcoming national and state-level assessments.'),
-                ].map((headline, index) => (
-                  <span key={index} className="inline-flex items-center gap-2 text-xs font-semibold text-eltnoy-navy-800">
-                    <span>{headline}</span>
-                    <span className="text-brand-300" aria-hidden="true">•</span>
+            <div className="portal-news-track flex w-max items-center gap-6 whitespace-nowrap text-xs font-semibold text-[#0B224B]">
+              {[
+                { badge: 'New', badgeBg: 'bg-rose-600', text: 'ELTNOY ERP v3.0 — NGO, School & Exam Suite Launched' },
+                { badge: 'Update', badgeBg: 'bg-emerald-600', text: 'Live Meet with Virtual Classroom — Now Available' },
+                { badge: 'Offer', badgeBg: 'bg-amber-500', text: 'Get Complete Digital Setup at Best Price · Call 08062180615' },
+                { badge: 'New', badgeBg: 'bg-rose-600', text: 'ELTNOY ERP v3.0 — NGO, School & Exam Suite Launched' },
+                { badge: 'Update', badgeBg: 'bg-emerald-600', text: 'Live Meet with Virtual Classroom — Now Available' },
+                { badge: 'Offer', badgeBg: 'bg-amber-500', text: 'Get Complete Digital Setup at Best Price · Call 08062180615' },
+              ].map((item, idx) => (
+                <span key={idx} className="inline-flex items-center gap-2">
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${item.badgeBg}`}>
+                    {item.badge}
                   </span>
-                ))
-              )}
+                  <span>{item.text}</span>
+                  <span className="text-slate-300" aria-hidden="true">|</span>
+                </span>
+              ))}
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => navigate('/visitor-enquiry')}
+            className="hidden shrink-0 items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-3.5 py-1 text-xs font-bold text-[#0B2A6B] transition hover:bg-blue-100 sm:inline-flex"
+          >
+            <span>Get a Free Demo</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
         </div>
       </div>
-
 
       {/* System Toast Alert */}
       {systemAlert && (
@@ -915,9 +885,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Page Layout */}
+      {/* Main Page Layout — ELTNOY Technology Homepage */}
       <main className="flex-1">
-        {/* Public homepage (ELTNOY Purple Design System). Live counts only; every tile calls an existing action. */}
         <PublicHome
           examinations={publishedExams}
           notices={portalNotices}
@@ -936,52 +905,6 @@ export default function App() {
           onCandidateEntry={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
           onInstituteEntry={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
           onNavigate={navigate}
-        />
-
-        {/* Restored from Option 3 (origin/main) and retinted to ELTNOY Purple Design System */}
-        <MetricsBanner
-          onOpenCandidate={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate')}
-          onOpenExams={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
-          onOpenCenters={handleOpenCenterLocator}
-          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
-          onOpenGrievance={handleOpenGrievance}
-        />
-        <ThreeColumnDataGrid
-          examinations={publishedExams}
-          notices={portalNotices}
-          filterExamId={selectedExamFilter}
-          isAuthenticated={Boolean(loggedInUser)}
-          onOpenNotice={(notice) => setActiveNotice(notice)}
-          onOpenExamApply={handleOpenExamApply}
-          onQuickLinkAction={(actionId) => {
-            if (actionId === 'apply') {
-              const openExam = publishedExams.find((exam) => exam.isButtonActive);
-              if (openExam) handleOpenExamApply(openExam);
-              else if (!loggedInUser) setDirectApplyTarget({ kind: 'otr', title: 'Student One Time Registration (OTR)' });
-              else document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' });
-            } else if (actionId === 'admit-card') handleOpenAdmitCard();
-            else if (actionId === 'results') handleOpenResults();
-            else if (actionId === 'answer-key') handleOpenAnswerKey();
-            else if (actionId === 'mock-test') handleOpenMockExam();
-            else if (actionId === 'center-locator') handleOpenCenterLocator();
-            else if (actionId === 'institute' || actionId === 'login-institute') navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center');
-            else if (actionId === 'candidate' || actionId === 'login-student') navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login/candidate');
-            else handleOpenGrievance();
-          }}
-        />
-
-        {/* FREQUENTLY ASKED QUESTIONS (FAQ) ACCORDION */}
-        <FAQAccordion
-          onOpenAdmitCard={handleOpenAdmitCard}
-          onOpenMockExam={handleOpenMockExam}
-          onOpenExamApply={() => {
-            const openExam = publishedExams.find((exam) => exam.isButtonActive);
-            if (openExam) handleOpenExamApply(openExam);
-            else if (!loggedInUser) setDirectApplyTarget({ kind: 'otr', title: 'Student One Time Registration (OTR)' });
-            else setSystemAlert('No exam applications are currently open.');
-          }}
-          onOpenCenterLocator={handleOpenCenterLocator}
-          onOpenFeedback={handleOpenGrievance}
         />
       </main>
 
@@ -1065,7 +988,7 @@ export default function App() {
 
       <PublicDirectApplyModal
         target={directApplyTarget}
-        organizationName="ELTNOY Examination Portal"
+        organizationName="ELTNOY Technology"
         studentLoginHref="/login/candidate"
         onClose={() => setDirectApplyTarget(null)}
       />
