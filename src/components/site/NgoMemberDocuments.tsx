@@ -37,6 +37,7 @@ interface NgoMemberDocumentsProps {
   member: NgoMemberRecord;
   org: NgoOrgPrintMeta;
   defaultView?: 'both' | 'certificate' | 'idcard';
+  isPreview?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -73,6 +74,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
   member,
   org,
   defaultView = 'both',
+  isPreview = false,
 }) => {
   const certRef = useRef<HTMLDivElement | null>(null);
   const idCardRef = useRef<HTMLDivElement | null>(null);
@@ -168,44 +170,57 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 Membership No. <span className="font-mono font-bold" style={{ color: theme.accentText }}>{member.membershipCode}</span> • {member.categoryLabel} ({categoryConfig.feeDisplay})
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openPrintWindow(certRef.current, `Membership-Certificate-${member.membershipCode}`, true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90"
-                style={{ backgroundColor: theme.outerBorder }}
+            {isPreview ? (
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold"
+                style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
               >
-                <Printer className="w-3.5 h-3.5" /> Print / Save PDF
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  downloadHtmlDocument(
-                    certRef.current,
-                    `Membership-Certificate-${member.membershipCode}.html`,
-                    `Membership Certificate - ${member.applicantName}`,
-                    true,
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" /> Download Certificate
-              </button>
-            </div>
+                Live Colour Preview • {theme.colorLabel} ({theme.colorLabelHi})
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openPrintWindow(certRef.current, `Membership-Certificate-${member.membershipCode}`, true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadHtmlDocument(
+                      certRef.current,
+                      `Membership-Certificate-${member.membershipCode}.html`,
+                      `Membership Certificate - ${member.applicantName}`,
+                      true,
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" /> Download Certificate
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto pb-2">
             <div
               ref={certRef}
-              className="min-w-[820px] max-w-[1000px] mx-auto relative rounded-2xl p-1.5 shadow-xl overflow-hidden"
+              className="min-w-[820px] max-w-[1000px] mx-auto relative rounded-2xl p-2 shadow-xl overflow-hidden transition-all"
               style={{
-                border: `7px solid ${theme.outerBorder}`,
+                border: `8px solid ${theme.outerBorder}`,
                 backgroundColor: theme.softBg,
+                boxShadow: `0 14px 32px -10px ${theme.outerBorder}55`,
               }}
             >
               <div
                 className="rounded-xl bg-white/95 px-7 py-6 relative overflow-hidden"
-                style={{ border: `2.5px solid ${theme.innerBorder}` }}
+                style={{
+                  border: `3px solid ${theme.innerBorder}`,
+                  backgroundImage: `radial-gradient(circle at top left, ${theme.outerBorder}16 0%, transparent 32%), radial-gradient(circle at bottom right, ${theme.innerBorder}24 0%, transparent 36%)`,
+                }}
               >
                 {/* Top Institutional Header */}
                 <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-3">
@@ -440,39 +455,52 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 Same Membership No. <span className="font-mono font-bold" style={{ color: theme.accentText }}>{member.membershipCode}</span> &amp; Scannable Verification QR
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openPrintWindow(idCardRef.current, `Member-ID-Card-${member.membershipCode}`, false)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90"
-                style={{ backgroundColor: theme.outerBorder }}
+            {isPreview ? (
+              <span
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold"
+                style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
               >
-                <Printer className="w-3.5 h-3.5" /> Print / Save PDF ID Card
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  downloadHtmlDocument(
-                    idCardRef.current,
-                    `Member-ID-Card-${member.membershipCode}.html`,
-                    `Member ID Card - ${member.applicantName}`,
-                    false,
-                  )
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
-              >
-                <Download className="w-3.5 h-3.5" /> Download ID Card
-              </button>
-            </div>
+                Live Colour Preview • {theme.colorLabel} ({theme.colorLabelHi})
+              </span>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openPrintWindow(idCardRef.current, `Member-ID-Card-${member.membershipCode}`, false)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90"
+                  style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print / Save PDF ID Card
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadHtmlDocument(
+                      idCardRef.current,
+                      `Member-ID-Card-${member.membershipCode}.html`,
+                      `Member ID Card - ${member.applicantName}`,
+                      false,
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B2545] hover:bg-[#133560] text-white text-xs font-extrabold shadow-sm transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" /> Download ID Card
+                </button>
+              </div>
+            )}
           </div>
 
           <div ref={idCardRef} className="grid md:grid-cols-2 gap-6 max-w-4xl mx-auto">
             {/* ID CARD FRONT */}
             <div
-              className="rounded-3xl bg-white shadow-xl overflow-hidden flex flex-col"
-              style={{ border: `4px solid ${theme.outerBorder}` }}
+              className="rounded-3xl bg-white shadow-xl overflow-hidden flex flex-col transition-all"
+              style={{
+                border: `5px solid ${theme.outerBorder}`,
+                boxShadow: `0 12px 28px -8px ${theme.outerBorder}55`,
+              }}
             >
               <div className="h-4" style={{ background: theme.headerGradient }} />
+              <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
                   <img src={org.logoSrc} alt={orgName} className="w-10 h-10 object-contain" />
@@ -604,15 +632,20 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </div>
               </div>
 
-              <div className="h-3" style={{ background: theme.headerGradient }} />
+              <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
+              <div className="h-3.5" style={{ background: theme.headerGradient }} />
             </div>
 
             {/* ID CARD BACK */}
             <div
-              className="rounded-3xl bg-white shadow-xl overflow-hidden flex flex-col"
-              style={{ border: `4px solid ${theme.outerBorder}` }}
+              className="rounded-3xl bg-white shadow-xl overflow-hidden flex flex-col transition-all"
+              style={{
+                border: `5px solid ${theme.outerBorder}`,
+                boxShadow: `0 12px 28px -8px ${theme.outerBorder}55`,
+              }}
             >
               <div className="h-4" style={{ background: theme.headerGradient }} />
+              <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
                   <img src={org.logoSrc} alt={orgName} className="w-10 h-10 object-contain" />

@@ -58,6 +58,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [createdMember, setCreatedMember] = useState<NgoMemberRecord | null>(null);
+  const [previewDocTab, setPreviewDocTab] = useState<'idcard' | 'certificate'>('idcard');
 
   // Verification / Search state
   const [searchCode, setSearchCode] = useState(initialSearchCode);
@@ -651,6 +652,69 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {/* Live Tier-Color Preview of ID Card & Certificate before submission */}
+          {!createdMember && (
+            <div
+              className="rounded-2xl bg-white p-5 sm:p-6 shadow-sm space-y-4 transition-all"
+              style={{ border: `2px solid ${activeTheme.innerBorder}` }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-base font-black text-[#0B2545]">
+                    Live {activeCategoryConfig.label} Preview ({activeTheme.colorLabel} / {activeTheme.colorLabelHi})
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    ऊपर कोई भी Membership Category चुनें — ID Card और Certificate का बॉर्डर व कलर ऑटोमैटिक बदलेगा।
+                  </p>
+                </div>
+                <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDocTab('idcard')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
+                      previewDocTab === 'idcard' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ID Card Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDocTab('certificate')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
+                      previewDocTab === 'certificate' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Certificate Preview
+                  </button>
+                </div>
+              </div>
+
+              <NgoMemberDocuments
+                isPreview
+                defaultView={previewDocTab}
+                org={org}
+                member={{
+                  id: 'preview',
+                  membershipCode: 'GI-M000125',
+                  category: selectedCategory,
+                  categoryLabel: activeCategoryConfig.label,
+                  validityLabel: activeCategoryConfig.validityLabel,
+                  applicantName: applicantName.trim() || 'Mr. Jitender Ahlawat',
+                  mobile: mobile.trim() || '+91 98XXXXXXXX',
+                  email: email.trim() || 'member@example.com',
+                  dateOfBirth: dateOfBirth || '1989-11-05',
+                  bloodGroup: bloodGroup || '',
+                  photoDataUrl: photoDataUrl || '',
+                  status: 'approved',
+                  feePaise: activeCategoryConfig.feePaise,
+                  issuedAt: previewValidity.issuedAtIso,
+                  expiresAt: previewValidity.expiresAtIso,
+                  isLifetime: previewValidity.isLifetime,
+                }}
+              />
             </div>
           )}
         </div>
