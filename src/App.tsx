@@ -9,6 +9,7 @@ import { NgoStaffPortal } from './components/ngo/NgoStaffPortal';
 import { PublicHome } from './components/PublicHome';
 import { CertificateCheckPage } from './components/CertificateCheckPage';
 import { VisitorEnquiryPage } from './components/VisitorEnquiryPage';
+import { EltnoyLiveMeetPortal } from './components/EltnoyLiveMeetPortal';
 import React, { useState, useEffect } from 'react';
 import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
@@ -671,6 +672,15 @@ export default function App() {
     return <VisitorEnquiryPage onHome={() => navigate('/')} />;
   }
 
+  if (/^\/live-meet\/?$/.test(pathname)) {
+    return (
+      <EltnoyLiveMeetPortal
+        onHome={() => navigate('/', { replace: true })}
+        onEnquiry={() => navigate('/visitor-enquiry')}
+      />
+    );
+  }
+
   if (pathname === '/sign-out/institute' || pathname === '/sign-out/student') {
     const isStudentSignOut = pathname === '/sign-out/student';
     const signOutState = isStudentSignOut
@@ -840,6 +850,7 @@ export default function App() {
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
         onOpenPricing={() => navigate('/visitor-enquiry')}
+        onOpenLiveMeet={() => navigate('/live-meet')}
         instituteReturn={activeRemoteSession}
         examinations={publishedExams}
         activeNavTab={activeNavTab}

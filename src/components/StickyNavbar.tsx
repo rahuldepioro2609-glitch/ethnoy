@@ -38,6 +38,7 @@ interface StickyNavbarProps {
   onOpenAnswerKeyPortal: () => void;
   onOpenInstituteDashboard: () => void;
   onOpenPricing?: () => void;
+  onOpenLiveMeet?: () => void;
   /**
    * Shown under the logo when this browser is signed in on a sibling portal (display-only hint,
    * utils/portalHint.ts). `href` always points at that portal's dashboard.
@@ -61,6 +62,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onSelectExamFilter,
   onOpenInstituteDashboard,
   onOpenPricing,
+  onOpenLiveMeet,
   instituteReturn,
   activeNavTab,
   setActiveNavTab,
@@ -118,14 +120,6 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
       },
     },
     {
-      label: 'Live Meet',
-      activeTab: 'Live Meet',
-      onClick: () => {
-        setActiveNavTab('Live Meet');
-        scrollToSection('eltnoy-solutions');
-      },
-    },
-    {
       label: 'Careers (Eltnoy Team)',
       activeTab: 'Careers',
       onClick: () => {
@@ -147,6 +141,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
       onClick: () => {
         setActiveNavTab('Contact Us');
         scrollToSection('footer-contact');
+      },
+    },
+    {
+      label: 'Live Meet',
+      activeTab: 'Live Meet',
+      onClick: () => {
+        setActiveNavTab('Live Meet');
+        if (onOpenLiveMeet) onOpenLiveMeet();
+        else scrollToSection('eltnoy-solutions');
       },
     },
   ];
@@ -219,8 +222,13 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                     key={item.label}
                     type="button"
                     onClick={() => {
-                      setActiveNavTab('Solutions');
-                      scrollToSection(item.target);
+                      if (item.label === 'Live Meet' && onOpenLiveMeet) {
+                        setActiveNavTab('Live Meet');
+                        onOpenLiveMeet();
+                      } else {
+                        setActiveNavTab('Solutions');
+                        scrollToSection(item.target);
+                      }
                     }}
                     className="group flex flex-col items-center justify-center gap-1 px-3.5 py-1 text-center transition hover:bg-slate-50 rounded-md"
                   >
@@ -325,11 +333,11 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               {activeDropdown === 'solutions' && (
                 <div className="absolute left-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white py-2 text-slate-800 shadow-xl z-50">
                   {[
-                    { label: 'NGO ERP Suite', desc: 'Membership, Projects, CSR & Donations' },
-                    { label: 'School & Coaching ERP', desc: 'Admissions, Fees, LMS & Attendance' },
-                    { label: 'Web Designing & Portals', desc: 'Responsive Websites for Institutions' },
-                    { label: 'Exam & Assessment Suite', desc: 'Online CBT, Results & Certificates' },
-                    { label: 'Live Meet & Webinar', desc: 'HD Video Rooms & Virtual Classes' },
+                    { label: 'NGO Digital Solution', desc: 'Membership, Projects, CSR & Donations' },
+                    { label: 'School Digital Solution', desc: 'Admissions, Fees, LMS & Attendance' },
+                    { label: 'Coaching / Institute Solution', desc: 'Batches, Online Tests & Portals' },
+                    { label: 'College / University Solution', desc: 'Campus ERP, Exams & Results' },
+                    { label: 'CSR & Project Solution', desc: 'Impact Tracking, Donations & Reports' },
                   ].map((item) => (
                     <button
                       key={item.label}
@@ -391,21 +399,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               Exam &amp; Assessment
             </button>
 
-            {/* 6. Live Meet */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNavTab('Live Meet');
-                scrollToSection('eltnoy-solutions');
-              }}
-              className={`rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'Live Meet' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              Live Meet
-            </button>
-
-            {/* 7. Pricing / Partner */}
+            {/* 6. Pricing / Partner */}
             <button
               type="button"
               onClick={() => {
@@ -420,7 +414,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               Pricing
             </button>
 
-            {/* 8. Careers (Eltnoy Employees Only) */}
+            {/* 7. Careers (Eltnoy Employees Only) */}
             <button
               type="button"
               onClick={() => {
@@ -435,19 +429,34 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <span>Careers (Eltnoy Team)</span>
             </button>
 
-            {/* 9. Contact Us */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNavTab('Contact Us');
-                scrollToSection('footer-contact');
-              }}
-              className={`rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'Contact Us' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              {t('Contact Us')}
-            </button>
+            {/* 8. Contact Us + Live Meet Button right beside it */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveNavTab('Contact Us');
+                  scrollToSection('footer-contact');
+                }}
+                className={`rounded-full px-3 py-1.5 transition ${
+                  activeNavTab === 'Contact Us' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                {t('Contact Us')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveNavTab('Live Meet');
+                  if (onOpenLiveMeet) onOpenLiveMeet();
+                  else scrollToSection('eltnoy-solutions');
+                }}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
+              >
+                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+                <Video className="h-3.5 w-3.5" />
+                <span>Live Meet</span>
+              </button>
+            </div>
           </nav>
         </div>
       </div>
@@ -461,13 +470,19 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               type="button"
               onClick={item.onClick}
               aria-current={item.activeTab === activeNavTab ? 'page' : undefined}
-              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                item.activeTab === activeNavTab
-                  ? 'border-blue-300 bg-blue-50 text-[#0B224B]'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'
-              }`}
+              className={
+                item.label === 'Live Meet'
+                  ? 'inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs'
+                  : `rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      item.activeTab === activeNavTab
+                        ? 'border-blue-300 bg-blue-50 text-[#0B224B]'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'
+                    }`
+              }
             >
-              {item.label}
+              {item.label === 'Live Meet' && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
+              {item.label === 'Live Meet' && <Video className="h-3.5 w-3.5" />}
+              <span>{item.label}</span>
             </button>
           ))}
         </div>

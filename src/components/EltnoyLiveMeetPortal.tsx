@@ -1,0 +1,1588 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  BarChart3,
+  Bell,
+  Briefcase,
+  Building2,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Code2,
+  Eye,
+  EyeOff,
+  FileText,
+  GraduationCap,
+  Hand,
+  Headphones,
+  HelpCircle,
+  IdCard,
+  Info,
+  LayoutGrid,
+  Lock,
+  LogIn,
+  LogOut,
+  Mail,
+  MessageSquare,
+  Mic,
+  MicOff,
+  MonitorUp,
+  Pause,
+  Phone,
+  Pin,
+  Play,
+  PlusCircle,
+  Radio,
+  Search,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  User,
+  UserCheck,
+  Users,
+  Video,
+  VideoOff,
+  Volume2,
+  Wifi,
+  X,
+} from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+
+export type EltnoyLiveMeetRoleId = 'employee' | 'trainee' | 'demo';
+
+interface EltnoyRoleConfig {
+  id: EltnoyLiveMeetRoleId;
+  label: string;
+  shortRole: string;
+  portalLabel: string;
+  placeholder: string;
+  sampleId: string;
+  meetingTitle: string;
+  meetingType: string;
+  meetingPurpose: string;
+  rowBg: string;
+  activeRing: string;
+  iconColor: string;
+}
+
+const ELTNOY_MEET_ROLES: readonly EltnoyRoleConfig[] = [
+  {
+    id: 'employee',
+    label: 'Eltnoy Employees',
+    shortRole: 'Eltnoy Employee',
+    portalLabel: 'Employee Portal',
+    placeholder: 'Enter Your Employee ID',
+    sampleId: 'ELT-EMP0104',
+    meetingTitle: 'ELTNOY Technology — Team Standup & Engineering Sync',
+    meetingType: 'Internal Team Meeting',
+    meetingPurpose: 'Sprint Review, Client Delivery & Platform Operations',
+    rowBg: 'bg-blue-50/90 border-blue-200',
+    activeRing: 'ring-blue-600 bg-blue-100/80',
+    iconColor: 'text-[#13429A]',
+  },
+  {
+    id: 'trainee',
+    label: 'Trainee',
+    shortRole: 'Trainee',
+    portalLabel: 'Trainee Portal',
+    placeholder: 'Enter Your Trainee ID',
+    sampleId: 'ELT-TRN0218',
+    meetingTitle: 'ELTNOY Training & Mentorship Live Session',
+    meetingType: 'Trainee Orientation',
+    meetingPurpose: 'ERP Onboarding, Technical Training & Evaluation',
+    rowBg: 'bg-indigo-50/90 border-indigo-200',
+    activeRing: 'ring-indigo-600 bg-indigo-100/80',
+    iconColor: 'text-indigo-700',
+  },
+  {
+    id: 'demo',
+    label: 'Demo Account',
+    shortRole: 'Demo Guest',
+    portalLabel: 'Demo Account Portal',
+    placeholder: 'Enter Demo ID or Mobile Number',
+    sampleId: 'ELT-DEMO2026',
+    meetingTitle: 'ELTNOY ERP v3.0 — Live Product Demo & Q&A',
+    meetingType: 'Live Product Demo',
+    meetingPurpose: 'Interactive Walkthrough of NGO ERP, School ERP & Live Meet',
+    rowBg: 'bg-emerald-50/90 border-emerald-200',
+    activeRing: 'ring-emerald-600 bg-emerald-100/80',
+    iconColor: 'text-emerald-700',
+  },
+];
+
+const ELTNOY_NOTICE_ITEMS = [
+  {
+    badge: 'LIVE NOW',
+    badgeClass: 'bg-red-600 text-white',
+    title: 'Ongoing Live Meet : ELTNOY ERP v3.0 Live Product Demo',
+    meta: 'Active Room • 42 Participants',
+  },
+  {
+    badge: 'Upcoming Live Meet',
+    badgeClass: 'bg-[#13429A] text-white',
+    title: 'Employee & Engineering Weekly Sync',
+    meta: 'Today | 05:00 PM IST',
+  },
+  {
+    badge: 'Trainee Session',
+    badgeClass: 'bg-emerald-700 text-white',
+    title: 'New Trainee Onboarding & Live Orientation',
+    meta: 'Tomorrow | 11:00 AM IST',
+  },
+];
+
+interface EltnoyLiveMeetPortalProps {
+  onHome: () => void;
+  onEnquiry: () => void;
+}
+
+function formatDuration(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHome, onEnquiry }) => {
+  const [view, setView] = useState<'gateway' | 'org-room' | 'participant-room'>('gateway');
+
+  // Ticker state
+  const [tickerPaused, setTickerPaused] = useState(false);
+  const [tickerIndex, setTickerIndex] = useState(0);
+
+  // Left Card: Organization / Host Login
+  const [orgLoginId, setOrgLoginId] = useState('');
+  const [orgPassword, setOrgPassword] = useState('');
+  const [showOrgPassword, setShowOrgPassword] = useState(false);
+  const [rememberOrg, setRememberOrg] = useState(true);
+  const [orgLoginError, setOrgLoginError] = useState('');
+  const [orgHelpNote, setOrgHelpNote] = useState('');
+
+  // Right Card: Eltnoy Employees / Trainee / Demo Account Login
+  const [selectedRole, setSelectedRole] = useState<EltnoyLiveMeetRoleId>('employee');
+  const [participantIdInput, setParticipantIdInput] = useState('');
+  const [participantLoginError, setParticipantLoginError] = useState('');
+  const [participantHelpNote, setParticipantHelpNote] = useState('');
+
+  // Active sessions
+  const [orgSessionUser, setOrgSessionUser] = useState({
+    name: 'ELTNOY Host Admin',
+    designation: 'Meeting Host · ELTNOY Technology',
+    orgId: 'ELTNOY-HOST',
+  });
+  const [participantSession, setParticipantSession] = useState<{
+    role: EltnoyRoleConfig;
+    id: string;
+    name: string;
+  }>({
+    role: ELTNOY_MEET_ROLES[0],
+    id: 'ELT-EMP0104',
+    name: 'Eltnoy Employee',
+  });
+
+  // Host Room state
+  const [orgSidebarTab, setOrgSidebarTab] = useState<'live' | 'schedule' | 'meetings' | 'recordings' | 'attendance' | 'reports'>('live');
+  const [orgParticipantFilter, setOrgParticipantFilter] = useState<'all' | 'speakers' | 'host'>('all');
+  const [orgParticipantSearch, setOrgParticipantSearch] = useState('');
+  const [orgShowRightPanel, setOrgShowRightPanel] = useState(true);
+  const [orgLiveStreamOn, setOrgLiveStreamOn] = useState(false);
+  const [orgMeetingCode, setOrgMeetingCode] = useState('ELT-MEET-2026');
+  const [orgJoinCodeModal, setOrgJoinCodeModal] = useState(false);
+  const [orgJoinCodeInput, setOrgJoinCodeInput] = useState('');
+  const [orgActionBanner, setOrgActionBanner] = useState('');
+  const [orgScheduledMeetings, setOrgScheduledMeetings] = useState([
+    { id: 'm1', title: 'ELTNOY ERP v3.0 Product Demo', date: '10 Dec 2026', time: '04:00 PM', code: 'ELT-DEMO-2026', status: 'LIVE' },
+    { id: 'm2', title: 'Eltnoy Employees Weekly Sync', date: '11 Dec 2026', time: '05:00 PM', code: 'ELT-EMP-2026', status: 'Scheduled' },
+    { id: 'm3', title: 'Trainee Technical Orientation', date: '12 Dec 2026', time: '11:00 AM', code: 'ELT-TRN-2026', status: 'Scheduled' },
+  ]);
+  const [newSchedTitle, setNewSchedTitle] = useState('');
+  const [newSchedDate, setNewSchedDate] = useState('2026-12-15');
+  const [newSchedTime, setNewSchedTime] = useState('11:00');
+
+  // Shared interactive controls
+  const [micOn, setMicOn] = useState(false);
+  const [camOn, setCamOn] = useState(false);
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [handRaised, setHandRaised] = useState(false);
+  const [participantChatOpen, setParticipantChatOpen] = useState(false);
+  const [participantSidebarOpen, setParticipantSidebarOpen] = useState(true);
+  const [elapsedSeconds, setElapsedSeconds] = useState(1845);
+  const [remainingSeconds, setRemainingSeconds] = useState(1720);
+
+  // Chat messages
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState([
+    { id: 'c1', sender: 'ELTNOY Host', time: '10:15 AM', text: 'Welcome to ELTNOY Technology Live Meet!' },
+    { id: 'c2', sender: 'Product Specialist', time: '10:17 AM', text: 'Feel free to ask any questions about NGO ERP, School ERP, or LMS.' },
+    { id: 'c3', sender: 'Onboarding Desk', time: '10:19 AM', text: 'For direct assistance call IVR 08062180615.' },
+  ]);
+
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+
+  const activeRoleConfig = useMemo(
+    () => ELTNOY_MEET_ROLES.find((r) => r.id === selectedRole) ?? ELTNOY_MEET_ROLES[0],
+    [selectedRole],
+  );
+
+  useEffect(() => {
+    if (tickerPaused || view !== 'gateway') return;
+    const timer = window.setInterval(() => {
+      setTickerIndex((i) => (i + 1) % ELTNOY_NOTICE_ITEMS.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [tickerPaused, view]);
+
+  useEffect(() => {
+    if (view === 'gateway') return;
+    const timer = window.setInterval(() => {
+      if (view === 'org-room') setElapsedSeconds((s) => s + 1);
+      if (view === 'participant-room') setRemainingSeconds((s) => (s > 0 ? s - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [view]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const stopStream = () => {
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
+      }
+    };
+
+    if (!camOn || view === 'gateway') {
+      stopStream();
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({ video: true, audio: false })
+        .then((stream) => {
+          if (cancelled) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          localStreamRef.current = stream;
+          if (localVideoRef.current) {
+            localVideoRef.current.srcObject = stream;
+          }
+        })
+        .catch(() => {
+          // Graceful fallback if camera is unavailable
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      stopStream();
+    };
+  }, [camOn, view]);
+
+  const handleOrgLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setOrgLoginError('');
+    const idVal = orgLoginId.trim();
+    const passVal = orgPassword.trim();
+    if (!idVal) {
+      setOrgLoginError('Please enter your ELTNOY Host ID or Staff Email.');
+      return;
+    }
+    if (!passVal) {
+      setOrgLoginError('Please enter your Password.');
+      return;
+    }
+    setOrgSessionUser({
+      name: idVal.includes('@') ? idVal.split('@')[0] : 'ELTNOY Host Admin',
+      designation: 'Meeting Host · ELTNOY Technology',
+      orgId: idVal,
+    });
+    setMicOn(true);
+    setCamOn(false);
+    setView('org-room');
+  };
+
+  const handleParticipantLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setParticipantLoginError('');
+    const rawId = participantIdInput.trim();
+    if (!rawId) {
+      setParticipantLoginError(`Please ${activeRoleConfig.placeholder.toLowerCase()}.`);
+      return;
+    }
+    setParticipantSession({
+      role: activeRoleConfig,
+      id: rawId.toUpperCase(),
+      name:
+        activeRoleConfig.id === 'employee'
+          ? 'Eltnoy Team Member'
+          : activeRoleConfig.id === 'trainee'
+            ? 'ELTNOY Trainee'
+            : 'Demo Visitor',
+    });
+    setMicOn(true);
+    setCamOn(false);
+    setView('participant-room');
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = chatInput.trim();
+    if (!text) return;
+    const sender = view === 'org-room' ? `${orgSessionUser.name} (Host)` : participantSession.name;
+    const now = new Date();
+    const time = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+    setChatMessages((prev) => [...prev, { id: `c-${Date.now()}`, sender, time, text }]);
+    setChatInput('');
+  };
+
+  const handleLeaveMeeting = () => {
+    setCamOn(false);
+    setMicOn(false);
+    setScreenSharing(false);
+    setHandRaised(false);
+    setView('gateway');
+  };
+
+  const orgRoster = useMemo(
+    () => [
+      { name: orgSessionUser.name, role: 'Host · ELTNOY Technology', isHost: true, isSpeaker: true, mic: micOn },
+      { name: 'Product Specialist', role: 'ERP & LMS Solutions', isHost: false, isSpeaker: true, mic: false },
+      { name: 'Engineering Lead', role: 'Platform Architecture', isHost: false, isSpeaker: true, mic: false },
+      { name: 'Training Coordinator', role: 'Trainee Onboarding', isHost: false, isSpeaker: true, mic: false },
+      { name: 'Client Success Lead', role: 'Live Demo Desk', isHost: false, isSpeaker: true, mic: false },
+    ],
+    [orgSessionUser, micOn],
+  );
+
+  const filteredOrgRoster = useMemo(() => {
+    const q = orgParticipantSearch.trim().toLowerCase();
+    return orgRoster.filter((p) => {
+      if (orgParticipantFilter === 'host' && !p.isHost) return false;
+      if (orgParticipantFilter === 'speakers' && !p.isSpeaker) return false;
+      if (q && !p.name.toLowerCase().includes(q) && !p.role.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [orgRoster, orgParticipantFilter, orgParticipantSearch]);
+
+  // =========================================================================
+  // STAGE 2: ELTNOY HOST / ORGANIZATION LIVE MEET CONSOLE
+  // =========================================================================
+  if (view === 'org-room') {
+    return (
+      <div className="min-h-screen bg-[#071630] text-white flex flex-col">
+        <header className="bg-gradient-to-r from-[#091D42] via-[#103272] to-[#091D42] border-b border-white/15 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="bg-white rounded-xl px-3 py-1 shadow-sm">
+              <BrandLogo compact />
+            </div>
+            <div>
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-black tracking-wide">
+                  <Play className="w-3 h-3 fill-white" /> LIVE MEET
+                </span>
+                {orgLiveStreamOn && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-[#0B224B] text-[10px] font-black animate-pulse">
+                    <Radio className="w-3 h-3" /> STREAMING
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-blue-100 font-semibold mt-0.5">ELTNOY Technology Meeting Console</p>
+            </div>
+          </div>
+
+          <div className="hidden xl:flex items-center gap-3 text-[11px] font-bold text-slate-100">
+            {[
+              { label: 'Video Meet', icon: Video, onClick: () => setCamOn((v) => !v), active: camOn },
+              { label: 'Audio Meet', icon: Phone, onClick: () => setMicOn((v) => !v), active: micOn },
+              { label: 'Screen Share', icon: MonitorUp, onClick: () => setScreenSharing((v) => !v), active: screenSharing },
+              { label: 'Live Stream', icon: Radio, onClick: () => setOrgLiveStreamOn((v) => !v), active: orgLiveStreamOn },
+              { label: 'Participants', icon: Users, onClick: () => setOrgShowRightPanel((v) => !v), active: orgShowRightPanel },
+              { label: 'Chat', icon: MessageSquare, onClick: () => setOrgShowRightPanel(true), active: orgShowRightPanel },
+              { label: 'Raise Hand', icon: Hand, onClick: () => setHandRaised((v) => !v), active: handRaised },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg transition ${
+                    item.active ? 'bg-sky-500/25 text-sky-300' : 'hover:bg-white/10 text-slate-200'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setOrgActionBanner(`Room Code: ${orgMeetingCode} • Logged in as ${orgSessionUser.orgId}`)}
+              className="relative p-2 rounded-full bg-white/10 hover:bg-white/20"
+              aria-label="Room Info"
+            >
+              <Bell className="w-4 h-4" />
+              <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-[9px] font-black flex items-center justify-center">
+                1
+              </span>
+            </button>
+            <div className="flex items-center gap-2 bg-white/10 rounded-full pl-2 pr-3 py-1">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-[#2274D8] text-xs font-black text-white">
+                E
+              </span>
+              <div className="leading-tight text-left">
+                <p className="text-xs font-extrabold text-white">{orgSessionUser.name}</p>
+                <p className="text-[10px] text-sky-300 font-semibold">{orgSessionUser.designation}</p>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {orgActionBanner && (
+          <div className="bg-blue-900/90 border-b border-sky-500/40 px-4 py-2 text-xs font-bold text-sky-100 flex items-center justify-between">
+            <span>{orgActionBanner}</span>
+            <button type="button" onClick={() => setOrgActionBanner('')} className="hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
+          <aside className="lg:col-span-2 bg-[#0C2147] rounded-2xl border border-white/10 p-3 flex flex-col justify-between gap-4">
+            <nav className="space-y-1.5">
+              {[
+                { id: 'live' as const, label: 'Live Meet', icon: Video },
+                { id: 'schedule' as const, label: 'Schedule Meet', icon: Calendar },
+                { id: 'meetings' as const, label: 'My Meetings', icon: LayoutGrid },
+                { id: 'recordings' as const, label: 'Recordings', icon: Play },
+                { id: 'attendance' as const, label: 'Attendance', icon: UserCheck },
+                { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
+              ].map((tab) => {
+                const Icon = tab.icon;
+                const active = orgSidebarTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setOrgSidebarTab(tab.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold transition ${
+                      active
+                        ? 'bg-gradient-to-r from-[#13429A] to-[#2575E8] text-white shadow-md'
+                        : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="rounded-xl bg-gradient-to-b from-[#17356B] to-[#0D2146] border border-white/10 p-3.5 text-center">
+              <ShieldCheck className="w-8 h-8 mx-auto text-sky-300 mb-1.5" />
+              <p className="text-xs font-black text-amber-300">ELTNOY Live Suite</p>
+              <p className="text-[11px] text-slate-200 mt-1 leading-snug">
+                HD Meetings for Employees, Trainees &amp; Product Demos
+              </p>
+            </div>
+          </aside>
+
+          <main className={`${orgShowRightPanel ? 'lg:col-span-7' : 'lg:col-span-10'} flex flex-col gap-3`}>
+            {orgSidebarTab === 'live' ? (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1">
+                <div className="md:col-span-9 relative rounded-2xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#102958] via-[#0B1F44] to-[#081530] min-h-[340px] flex items-center justify-center">
+                  {camOn ? (
+                    <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="text-center p-6">
+                      <div className="mx-auto grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#1E6CE0] to-[#0B2A6B] border-4 border-sky-300/50 text-3xl font-black text-white shadow-xl">
+                        {orgSessionUser.name.slice(0, 1).toUpperCase()}
+                      </div>
+                      <p className="mt-4 text-lg font-black text-white">{orgSessionUser.name}</p>
+                      <p className="text-xs font-semibold text-sky-200">ELTNOY Technology · Room {orgMeetingCode}</p>
+                      <p className="mt-2 text-[11px] text-slate-300">Camera is off — click Start Video below to enable webcam</p>
+                    </div>
+                  )}
+
+                  {screenSharing && (
+                    <div className="absolute top-3 right-3 bg-emerald-600 text-white px-3 py-1 rounded-full text-[11px] font-extrabold flex items-center gap-1.5 shadow">
+                      <MonitorUp className="w-3.5 h-3.5" /> Presenting Screen
+                    </div>
+                  )}
+
+                  {handRaised && (
+                    <div className="absolute top-14 right-3 bg-amber-400 text-[#0B224B] px-3 py-1 rounded-full text-[11px] font-black flex items-center gap-1 shadow">
+                      <Hand className="w-3.5 h-3.5" /> Hand Raised
+                    </div>
+                  )}
+
+                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-black/60 backdrop-blur-sm rounded-xl px-3.5 py-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-2.5 h-2.5 rounded-full ${micOn ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'}`} />
+                      <div>
+                        <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name}</p>
+                        <p className="text-[11px] text-slate-200">{orgSessionUser.designation}</p>
+                      </div>
+                    </div>
+                    <Pin className="w-4 h-4 text-sky-300" />
+                  </div>
+                </div>
+
+                <div className="md:col-span-3 grid grid-cols-2 md:grid-cols-1 gap-2.5">
+                  {orgRoster.slice(1).map((person) => (
+                    <div
+                      key={person.name}
+                      className="relative rounded-xl overflow-hidden border border-white/15 bg-gradient-to-br from-[#122D5E] to-[#0B1E42] min-h-[96px] flex flex-col items-center justify-center p-3 text-center"
+                    >
+                      <span className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-sm font-black text-sky-200">
+                        {person.name.slice(0, 1)}
+                      </span>
+                      <p className="mt-1.5 text-[11px] font-extrabold text-white leading-tight">{person.name}</p>
+                      <p className="text-[9px] text-blue-200">{person.role}</p>
+                      <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center">
+                        <MicOff className="w-3 h-3 text-white" />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : orgSidebarTab === 'schedule' ? (
+              <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
+                <h3 className="text-lg font-black flex items-center gap-2">
+                  <Calendar className="w-5 h-5 text-[#13429A]" /> Schedule a New ELTNOY Live Meet
+                </h3>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!newSchedTitle.trim()) return;
+                    const code = `ELT-${Math.floor(1000 + Math.random() * 9000)}`;
+                    setOrgScheduledMeetings((prev) => [
+                      ...prev,
+                      { id: `m-${Date.now()}`, title: newSchedTitle.trim(), date: newSchedDate, time: newSchedTime, code, status: 'Scheduled' },
+                    ]);
+                    setNewSchedTitle('');
+                    setOrgActionBanner(`Meeting scheduled! Shareable Room Code: ${code}`);
+                    setOrgSidebarTab('meetings');
+                  }}
+                  className="grid sm:grid-cols-3 gap-3"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={newSchedTitle}
+                    onChange={(e) => setNewSchedTitle(e.target.value)}
+                    placeholder="Meeting Title (e.g., Client ERP Demo)"
+                    className="sm:col-span-3 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={newSchedDate}
+                    onChange={(e) => setNewSchedDate(e.target.value)}
+                    className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                  <input
+                    type="time"
+                    value={newSchedTime}
+                    onChange={(e) => setNewSchedTime(e.target.value)}
+                    className="rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                  />
+                  <button
+                    type="submit"
+                    className="rounded-xl bg-[#13429A] hover:bg-[#0D3278] text-white text-sm font-extrabold px-4 py-2.5"
+                  >
+                    Create Schedule
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-black capitalize">{orgSidebarTab} — ELTNOY Technology</h3>
+                  <button
+                    type="button"
+                    onClick={() => setOrgSidebarTab('live')}
+                    className="px-3 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
+                  >
+                    Back to Live Room
+                  </button>
+                </div>
+                <div className="space-y-2.5">
+                  {orgScheduledMeetings.map((m) => (
+                    <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-black text-[#0B224B]">{m.title}</p>
+                        <p className="text-xs text-slate-600">
+                          {m.date} • {m.time} • Code: <span className="font-mono font-bold text-[#13429A]">{m.code}</span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrgMeetingCode(m.code);
+                          setOrgSidebarTab('live');
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
+                      >
+                        {m.status === 'LIVE' ? 'Join Live' : 'Open Room'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-2xl bg-[#0D2044] border border-white/15 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs sm:text-sm font-black text-white">ELTNOY Technology Live Meet</p>
+                <div className="flex items-center gap-2 mt-0.5">
+                  <span className="px-2 py-0.5 rounded bg-red-600 text-[10px] font-black">LIVE</span>
+                  <span className="font-mono text-xs text-slate-200">{formatDuration(elapsedSeconds)}</span>
+                  <span className="text-xs text-blue-200 flex items-center gap-1">
+                    <Users className="w-3.5 h-3.5" /> {orgRoster.length} Active
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMicOn((v) => !v)}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    micOn ? 'bg-emerald-600 text-white' : 'bg-red-600/90 text-white'
+                  }`}
+                >
+                  {micOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+                  <span>{micOn ? 'Mute' : 'Unmute'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCamOn((v) => !v)}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    camOn ? 'bg-emerald-600 text-white' : 'bg-red-600/90 text-white'
+                  }`}
+                >
+                  {camOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+                  <span>{camOn ? 'Stop Video' : 'Start Video'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScreenSharing((v) => !v)}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    screenSharing ? 'bg-emerald-500 text-white' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                  }`}
+                >
+                  <MonitorUp className="w-4 h-4" />
+                  <span>Share Screen</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrgShowRightPanel((v) => !v)}
+                  className="flex flex-col items-center px-3 py-1.5 rounded-xl bg-[#19356A] hover:bg-[#22478C] text-[10px] font-bold text-slate-100"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Participants</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHandRaised((v) => !v)}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    handRaised ? 'bg-amber-400 text-[#0B224B]' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                  }`}
+                >
+                  <Hand className="w-4 h-4" />
+                  <span>Raise Hand</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLeaveMeeting}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow"
+                >
+                  <LogOut className="w-4 h-4" /> Leave Meeting
+                </button>
+              </div>
+            </div>
+          </main>
+
+          {orgShowRightPanel && (
+            <aside className="lg:col-span-3 flex flex-col gap-3">
+              <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex flex-col gap-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-sm font-black">Participants ({orgRoster.length})</h4>
+                  <button type="button" onClick={() => setOrgShowRightPanel(false)} className="text-slate-400 hover:text-slate-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={orgParticipantSearch}
+                    onChange={(e) => setOrgParticipantSearch(e.target.value)}
+                    placeholder="Search participant..."
+                    className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-extrabold">
+                  {[
+                    { id: 'all' as const, label: `All (${orgRoster.length})` },
+                    { id: 'speakers' as const, label: 'Speakers' },
+                    { id: 'host' as const, label: 'Host (1)' },
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setOrgParticipantFilter(f.id)}
+                      className={`py-1 rounded-lg transition ${
+                        orgParticipantFilter === f.id ? 'bg-[#13429A] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {filteredOrgRoster.map((p) => (
+                    <div key={p.name} className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="grid w-7 h-7 rounded-full bg-blue-100 text-[#13429A] place-items-center text-[11px] font-black shrink-0">
+                          {p.name.slice(0, 1)}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-[#0B224B] truncate">
+                            {p.name} {p.isHost && <span className="text-red-600 text-[10px]">(Host)</span>}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">{p.role}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {p.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-slate-400" />}
+                        <Video className="w-3.5 h-3.5 text-[#13429A]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex-1 flex flex-col">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
+                  <h4 className="text-sm font-black">Meeting Chat</h4>
+                  <MessageSquare className="w-4 h-4 text-[#13429A]" />
+                </div>
+                <div className="flex-1 space-y-2.5 max-h-44 overflow-y-auto pr-1 mb-2.5">
+                  {chatMessages.map((msg) => (
+                    <div key={msg.id} className="text-xs">
+                      <p className="font-extrabold text-[#0B224B]">
+                        {msg.sender} <span className="text-[10px] font-medium text-slate-400">{msg.time}</span>
+                      </p>
+                      <p className="text-slate-700 leading-snug">{msg.text}</p>
+                    </div>
+                  ))}
+                </div>
+                <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Type a message..."
+                    className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
+                  />
+                  <button
+                    type="submit"
+                    className="p-2 rounded-xl bg-[#13429A] hover:bg-[#0D3278] text-white"
+                    aria-label="Send message"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              </div>
+            </aside>
+          )}
+        </div>
+
+        <footer className="bg-slate-50 text-[#0B224B] px-4 py-3 border-t border-slate-200">
+          <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            {[
+              {
+                title: 'Create Meeting',
+                sub: 'Start a new live meeting',
+                icon: PlusCircle,
+                iconBg: 'bg-[#13429A]',
+                onClick: () => {
+                  const code = `ELT-LIVE-${Math.floor(1000 + Math.random() * 9000)}`;
+                  setOrgMeetingCode(code);
+                  setOrgSidebarTab('live');
+                  setOrgActionBanner(`New live meeting started! Share code: ${code}`);
+                },
+              },
+              {
+                title: 'Schedule Meeting',
+                sub: 'Plan for later',
+                icon: Calendar,
+                iconBg: 'bg-sky-600',
+                onClick: () => setOrgSidebarTab('schedule'),
+              },
+              {
+                title: 'Join with Code',
+                sub: 'Enter meeting code',
+                icon: Code2,
+                iconBg: 'bg-indigo-600',
+                onClick: () => setOrgJoinCodeModal(true),
+              },
+              {
+                title: 'Live Stream',
+                sub: 'Broadcast session',
+                icon: Radio,
+                iconBg: 'bg-red-600',
+                onClick: () => setOrgLiveStreamOn((v) => !v),
+              },
+              {
+                title: 'Recordings',
+                sub: 'View past meetings',
+                icon: Play,
+                iconBg: 'bg-purple-600',
+                onClick: () => setOrgSidebarTab('recordings'),
+              },
+              {
+                title: 'Reports',
+                sub: 'Attendance & analytics',
+                icon: BarChart3,
+                iconBg: 'bg-emerald-600',
+                onClick: () => setOrgSidebarTab('reports'),
+              },
+            ].map((card) => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={card.onClick}
+                  className="flex items-center gap-2.5 bg-white rounded-xl border border-slate-200 hover:border-[#13429A] px-3 py-2.5 text-left shadow-xs transition"
+                >
+                  <span className={`w-9 h-9 rounded-full ${card.iconBg} text-white flex items-center justify-center shrink-0`}>
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-[#0B224B] truncate">{card.title}</p>
+                    <p className="text-[10px] text-slate-500 truncate">{card.sub}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </footer>
+
+        {orgJoinCodeModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+            <div className="bg-white text-[#0B224B] rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h4 className="text-base font-black">Join Meeting with Code</h4>
+                <button type="button" onClick={() => setOrgJoinCodeModal(false)}>
+                  <X className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+              <input
+                type="text"
+                value={orgJoinCodeInput}
+                onChange={(e) => setOrgJoinCodeInput(e.target.value)}
+                placeholder="Enter Code (e.g., ELT-MEET-2026)"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono uppercase"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (orgJoinCodeInput.trim()) setOrgMeetingCode(orgJoinCodeInput.trim().toUpperCase());
+                  setOrgJoinCodeModal(false);
+                  setOrgSidebarTab('live');
+                  setOrgActionBanner(`Connected to room ${orgJoinCodeInput.trim().toUpperCase() || orgMeetingCode}.`);
+                }}
+                className="w-full rounded-xl bg-[#13429A] hover:bg-[#0D3278] text-white py-2.5 text-sm font-extrabold"
+              >
+                Join Room
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STAGE 3: ELTNOY EMPLOYEES / TRAINEE / DEMO ACCOUNT LIVE MEETING ROOM
+  // =========================================================================
+  if (view === 'participant-room') {
+    const pRole = participantSession.role;
+    const panelMembers = [
+      { label: 'Product Lead', initial: 'P' },
+      { label: 'Tech Architect', initial: 'T' },
+      { label: 'Training Mentor', initial: 'M' },
+      { label: 'Support Desk', initial: 'S' },
+    ];
+
+    return (
+      <div className="min-h-screen bg-gradient-to-b from-[#EEF5FF] to-[#E6F0FC] flex flex-col">
+        <header className="bg-gradient-to-r from-[#0B2A6B] via-[#13429A] to-[#0A255E] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b-4 border-sky-400">
+          <div className="flex items-center gap-3">
+            <div className="bg-white rounded-xl px-3 py-1 shadow">
+              <BrandLogo compact />
+            </div>
+            <div className="flex items-center gap-2">
+              <Video className="w-7 h-7 text-sky-300 shrink-0" />
+              <div>
+                <p className="text-sm sm:text-lg font-black leading-none">ELTNOY Live Meeting Room</p>
+                <p className="text-xs font-extrabold text-amber-300 mt-0.5">{pRole.label} Session</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-gradient-to-b from-[#2575E8] to-[#13429A] border border-sky-300/60 text-xs font-black text-white shadow">
+              <User className="w-4 h-4" /> {pRole.portalLabel}
+            </span>
+            <div className="text-right leading-tight">
+              <p className="text-xs sm:text-sm font-black">Welcome, {participantSession.name}</p>
+              <p className="text-[11px] font-mono text-sky-200">
+                ID: {participantSession.id}
+              </p>
+            </div>
+          </div>
+        </header>
+
+        <div className="flex-1 max-w-[1440px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <div className={`${participantSidebarOpen ? 'lg:col-span-9' : 'lg:col-span-12'} bg-[#0A1936] rounded-2xl border-2 border-[#1B3B7A] p-3 flex flex-col gap-3 shadow-xl`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#112752] rounded-xl px-3 py-2 text-white">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600 text-[11px] font-black">
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse" /> Live Meet
+                </span>
+                <p className="text-xs sm:text-sm font-extrabold">{pRole.meetingTitle}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
+                <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <Wifi className="w-3.5 h-3.5" /> Good Connection
+                </span>
+                <span className="inline-flex items-center gap-1 text-amber-300 font-mono">
+                  <Clock className="w-3.5 h-3.5" /> Time Left: {formatDuration(remainingSeconds)}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLeaveMeeting}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> Leave Meet
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
+              <div className="relative rounded-xl overflow-hidden border-2 border-white/20 bg-gradient-to-br from-[#122D63] to-[#0A1A3A] min-h-[250px] flex flex-col items-center justify-center p-6 text-center text-white">
+                <div className="grid h-20 w-20 place-items-center rounded-full bg-[#1D63D8] border-4 border-sky-300/60 text-2xl font-black shadow-lg">
+                  ET
+                </div>
+                <p className="mt-3 text-base font-black">ELTNOY Technology Host</p>
+                <p className="text-xs text-sky-200 mt-0.5">{pRole.meetingType}</p>
+                <div className="absolute bottom-2.5 left-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center">
+                    <Mic className="w-3 h-3 text-white" />
+                  </span>
+                  ELTNOY Host (Presenter)
+                </div>
+              </div>
+
+              <div className="relative rounded-xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#152F60] to-[#0C1C3C] min-h-[250px] flex flex-col items-center justify-center text-center text-white">
+                {camOn ? (
+                  <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
+                ) : (
+                  <div className="p-6">
+                    <div className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-600 border-4 border-emerald-300/50 text-2xl font-black shadow-lg">
+                      {participantSession.name.slice(0, 1).toUpperCase()}
+                    </div>
+                    <p className="mt-3 text-base font-black">{participantSession.name}</p>
+                    <p className="text-xs text-blue-200 font-mono">{participantSession.id}</p>
+                  </div>
+                )}
+                {handRaised && (
+                  <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-amber-400 text-[#0B224B] text-[11px] font-black flex items-center gap-1">
+                    <Hand className="w-3.5 h-3.5" /> Hand Raised
+                  </span>
+                )}
+                <div className="absolute bottom-2.5 left-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
+                  <span className={`w-5 h-5 rounded-full ${micOn ? 'bg-emerald-500' : 'bg-red-600'} flex items-center justify-center`}>
+                    {micOn ? <Mic className="w-3 h-3 text-white" /> : <MicOff className="w-3 h-3 text-white" />}
+                  </span>
+                  You ({pRole.shortRole})
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {panelMembers.map((pm) => (
+                <div
+                  key={pm.label}
+                  className="relative rounded-xl overflow-hidden border border-white/20 bg-gradient-to-br from-[#163063] to-[#0D1E40] h-28 flex flex-col items-center justify-center text-white"
+                >
+                  <span className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-sm font-black text-sky-200">
+                    {pm.initial}
+                  </span>
+                  <div className="mt-2 bg-black/50 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1">
+                    <MicOff className="w-2.5 h-2.5 text-red-400" />
+                    {pm.label}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {participantSidebarOpen && (
+            <aside className="lg:col-span-3 flex flex-col gap-3">
+              <div className="bg-white rounded-2xl border border-blue-200 shadow-md overflow-hidden">
+                <div className="bg-gradient-to-r from-[#0B2A6B] to-[#13429A] text-white px-4 py-2.5 flex items-center gap-2">
+                  <Info className="w-4 h-4 text-sky-300" />
+                  <h4 className="text-sm font-black">Meeting Information</h4>
+                </div>
+                <div className="p-4 space-y-2.5 text-xs text-[#0B224B]">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[#13429A] shrink-0" />
+                    <span className="font-bold text-slate-600 w-16">Date:</span>
+                    <span className="font-extrabold">10 Dec 2026</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#13429A] shrink-0" />
+                    <span className="font-bold text-slate-600 w-16">Support:</span>
+                    <span className="font-extrabold">IVR 08062180615</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#13429A] shrink-0" />
+                    <span className="font-bold text-slate-600 w-16">Type:</span>
+                    <span className="font-extrabold">{pRole.meetingType}</span>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    <FileText className="w-4 h-4 text-[#13429A] shrink-0 mt-0.5" />
+                    <span className="font-bold text-slate-600 w-16 shrink-0">Purpose:</span>
+                    <span className="font-extrabold">{pRole.meetingPurpose}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-blue-200 shadow-md overflow-hidden">
+                <div className="bg-gradient-to-r from-[#0B2A6B] to-[#13429A] text-white px-4 py-2.5 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-sky-300" />
+                  <h4 className="text-sm font-black">Participants (5)</h4>
+                </div>
+                <div className="divide-y divide-slate-100 px-4 py-2 text-xs">
+                  {[
+                    { name: 'ELTNOY Host', tag: '(Host)', mic: true },
+                    { name: 'Product Lead', tag: '', mic: false },
+                    { name: 'Tech Architect', tag: '', mic: false },
+                    { name: 'Training Mentor', tag: '', mic: false },
+                    { name: `You (${pRole.shortRole})`, tag: '', mic: micOn },
+                  ].map((item) => (
+                    <div key={item.name} className="py-2 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-blue-50 text-[#13429A] flex items-center justify-center shrink-0">
+                          <User className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="font-bold text-[#0B224B] truncate">
+                          {item.name} {item.tag && <span className="text-rose-600 font-extrabold">{item.tag}</span>}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {item.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-red-500" />}
+                        <Video className="w-3.5 h-3.5 text-[#13429A]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {participantChatOpen && (
+                <div className="bg-white rounded-2xl border border-blue-200 shadow-md p-3.5 flex flex-col">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
+                    <h4 className="text-xs font-black text-[#0B224B]">Meeting Chat</h4>
+                    <button type="button" onClick={() => setParticipantChatOpen(false)}>
+                      <X className="w-3.5 h-3.5 text-slate-400" />
+                    </button>
+                  </div>
+                  <div className="space-y-2 max-h-36 overflow-y-auto mb-2">
+                    {chatMessages.map((msg) => (
+                      <div key={msg.id} className="text-[11px]">
+                        <p className="font-extrabold text-[#0B224B]">{msg.sender}</p>
+                        <p className="text-slate-600">{msg.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <form onSubmit={handleSendChat} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                      placeholder="Send message..."
+                      className="flex-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                    />
+                    <button type="submit" className="px-2.5 py-1.5 rounded-lg bg-[#13429A] text-white">
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
+
+        <footer className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 pb-4">
+          <div className="bg-gradient-to-r from-[#0B224B] via-[#133A85] to-[#0B224B] rounded-full px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 shadow-xl border border-white/15">
+            <button
+              type="button"
+              onClick={() => setMicOn((v) => !v)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold transition ${
+                micOn ? 'bg-emerald-600 text-white' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              {micOn ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4 text-red-400" />}
+              {micOn ? 'Mute' : 'Unmute'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCamOn((v) => !v)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold transition ${
+                camOn ? 'bg-emerald-600 text-white' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              {camOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
+              {camOn ? 'Stop Video' : 'Start Video'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreenSharing((v) => !v)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold transition ${
+                screenSharing ? 'bg-emerald-600 text-white' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              <MonitorUp className="w-4 h-4" /> Share Screen
+            </button>
+            <button
+              type="button"
+              onClick={() => setParticipantSidebarOpen((v) => !v)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
+            >
+              <Users className="w-4 h-4" /> Participants (5)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setParticipantSidebarOpen(true);
+                setParticipantChatOpen((v) => !v);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
+            >
+              <MessageSquare className="w-4 h-4" /> Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => setHandRaised((v) => !v)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold transition ${
+                handRaised ? 'bg-amber-400 text-[#0B224B]' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+            >
+              <Hand className="w-4 h-4" /> Raise Hand
+            </button>
+            <button
+              type="button"
+              onClick={handleLeaveMeeting}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow"
+            >
+              <LogOut className="w-4 h-4" /> Leave Meet
+            </button>
+          </div>
+        </footer>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STAGE 1: ELTNOY TECHNOLOGY LIVE MEET LOGIN GATEWAY
+  // =========================================================================
+  return (
+    <div className="bg-gradient-to-b from-[#EEF5FF] via-white to-[#EAF2FC] min-h-screen flex flex-col">
+      {/* Top ELTNOY Technology Bar */}
+      <header className="bg-white border-b border-blue-100 shadow-2xs">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onHome}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-extrabold text-[#0B2A6B] hover:bg-blue-100 transition"
+            >
+              <ArrowLeft className="h-4 w-4" /> Home
+            </button>
+            <BrandLogo />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs font-bold text-[#0B224B]">
+            <a
+              href="tel:08062180615"
+              className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 border border-blue-200 px-3.5 py-1.5 hover:bg-blue-100"
+            >
+              <Phone className="h-3.5 w-3.5 text-[#13429A]" />
+              <span>IVR: 08062180615</span>
+            </a>
+            <a
+              href="mailto:eltnoyofficial@gmail.com"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-3.5 py-1.5 hover:bg-slate-100"
+            >
+              <Mail className="h-3.5 w-3.5 text-[#13429A]" />
+              <span>eltnoyofficial@gmail.com</span>
+            </a>
+          </div>
+        </div>
+      </header>
+
+      {/* Live Meeting Notice Ticker */}
+      <div className="max-w-7xl w-full mx-auto px-4 pt-4">
+        <div className="bg-white rounded-full border border-blue-200 shadow-sm px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
+            <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-r from-[#0B2A6B] to-[#1D63D8] text-white text-xs font-extrabold shrink-0">
+              <Volume2 className="w-3.5 h-3.5" /> Live Meeting Notice
+            </span>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              {ELTNOY_NOTICE_ITEMS.map((item, idx) => (
+                <div
+                  key={item.title}
+                  className={`flex items-center gap-1.5 ${idx === tickerIndex ? 'opacity-100' : 'hidden md:flex opacity-85'}`}
+                >
+                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${item.badgeClass}`}>
+                    {item.badge}
+                  </span>
+                  <span className="font-extrabold text-[#0B224B]">{item.title}</span>
+                  <span className="text-[11px] text-slate-600 hidden xl:inline">({item.meta})</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTickerIndex((i) => (i - 1 + ELTNOY_NOTICE_ITEMS.length) % ELTNOY_NOTICE_ITEMS.length)}
+              className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
+              aria-label="Previous notice"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setTickerPaused((v) => !v)}
+              className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
+              aria-label={tickerPaused ? 'Resume ticker' : 'Pause ticker'}
+            >
+              {tickerPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTickerIndex((i) => (i + 1) % ELTNOY_NOTICE_ITEMS.length)}
+              className="w-7 h-7 rounded-full border border-slate-200 hover:bg-slate-100 flex items-center justify-center text-slate-700"
+              aria-label="Next notice"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main 3-Column Gateway Layout */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* LEFT CARD: Organization / Host Login */}
+        <div className="lg:col-span-4 bg-gradient-to-b from-[#EAF4FF] via-white to-white rounded-3xl border-2 border-blue-200 shadow-lg p-6 relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-[#1D63D8] to-transparent opacity-80 rounded-bl-full" />
+          <div className="flex items-start gap-3 mb-5">
+            <div className="w-12 h-12 rounded-2xl bg-[#0B2A6B] text-white flex items-center justify-center shrink-0 shadow">
+              <Building2 className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-[#0B224B] leading-tight">Organization / Host Login</h2>
+              <p className="text-xs font-semibold text-slate-600 mt-1">
+                For ELTNOY Admins, Product Hosts, Team Leads &amp; Meeting Organizers
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleOrgLogin} className="space-y-4">
+            {orgLoginError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">
+                {orgLoginError}
+              </div>
+            )}
+            {orgHelpNote && (
+              <div className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-900">
+                {orgHelpNote}
+              </div>
+            )}
+
+            <div>
+              <label className="sr-only">Host ID / Official Email</label>
+              <div className="relative">
+                <Building2 className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={orgLoginId}
+                  onChange={(e) => setOrgLoginId(e.target.value)}
+                  placeholder="Host ID / Official Email"
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-3 text-sm font-medium text-[#0B224B] focus:outline-none focus:border-[#13429A] focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="sr-only">Password</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={showOrgPassword ? 'text' : 'password'}
+                  value={orgPassword}
+                  onChange={(e) => setOrgPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-3 text-sm font-medium text-[#0B224B] focus:outline-none focus:border-[#13429A] focus:ring-2 focus:ring-blue-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowOrgPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                  aria-label="Toggle password visibility"
+                >
+                  {showOrgPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs">
+              <label className="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberOrg}
+                  onChange={(e) => setRememberOrg(e.target.checked)}
+                  className="rounded border-slate-300 text-[#13429A]"
+                />
+                Remember Me
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setOrgHelpNote(
+                    'Enter your ELTNOY Host ID or official email & password to launch the Host Live Meet console. Need help? Call 08062180615.',
+                  )
+                }
+                className="font-bold text-[#13429A] hover:underline"
+              >
+                Forgot Password?
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2A6B] to-[#1D63D8] hover:brightness-105 text-white py-3 text-sm font-black shadow-md transition"
+            >
+              <LogIn className="w-4 h-4" /> Login as Host
+            </button>
+          </form>
+        </div>
+
+        {/* CENTER COLUMN: ELTNOY Branding + Meeting Room Badge + Feature Highlights */}
+        <div className="lg:col-span-4 flex flex-col items-center text-center pt-2">
+          <div className="rounded-2xl bg-white border border-blue-100 px-5 py-3 shadow-sm">
+            <BrandLogo />
+          </div>
+          <h1 className="mt-4 text-2xl sm:text-3xl font-black text-[#0B224B] tracking-tight">
+            ELTNOY Live Meet
+          </h1>
+          <p className="text-xs font-bold text-[#13429A] mt-1">
+            Secure HD Video Conferencing · Product Demos · Team &amp; Trainee Rooms
+          </p>
+
+          <div className="mt-3 inline-flex items-center gap-2 px-6 py-2 rounded-full bg-gradient-to-r from-[#DC2626] to-[#EA580C] text-white text-sm font-black shadow-md">
+            <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+            <Video className="w-4 h-4" /> Live Meeting Room
+          </div>
+
+          <div className="grid grid-cols-3 gap-3 mt-6 w-full">
+            {[
+              { label: 'Eltnoy Employees', desc: 'Daily Sync & Ops', icon: Briefcase, bg: 'bg-blue-100 text-[#13429A]' },
+              { label: 'Trainee Sessions', desc: 'Mentorship & LMS', icon: GraduationCap, bg: 'bg-indigo-100 text-indigo-700' },
+              { label: 'Demo Account', desc: 'Live ERP Walkthrough', icon: Sparkles, bg: 'bg-emerald-100 text-emerald-700' },
+            ].map((feat) => {
+              const Icon = feat.icon;
+              return (
+                <div
+                  key={feat.label}
+                  className="flex flex-col items-center gap-1.5 rounded-2xl border border-blue-100 bg-white p-3.5 shadow-xs"
+                >
+                  <span className={`w-10 h-10 rounded-full ${feat.bg} flex items-center justify-center`}>
+                    <Icon className="w-5 h-5" />
+                  </span>
+                  <span className="text-[11px] font-extrabold text-[#0B224B] leading-tight">{feat.label}</span>
+                  <span className="text-[10px] text-slate-500">{feat.desc}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-5 w-full rounded-2xl border border-blue-200 bg-gradient-to-br from-[#0B2A6B] via-[#13429A] to-[#1D63D8] p-5 text-white shadow-md text-left">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-sky-200">Need a Live Demo?</p>
+            <p className="mt-1 text-sm font-bold leading-snug">
+              Join directly with a Demo Account on the right, or book a scheduled walkthrough with our team.
+            </p>
+            <button
+              type="button"
+              onClick={onEnquiry}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-black text-[#0B2A6B] hover:bg-blue-50 transition"
+            >
+              Book a Free Demo
+            </button>
+          </div>
+        </div>
+
+        {/* RIGHT CARD: Eltnoy Employees / Trainee / Demo Account Login */}
+        <div className="lg:col-span-4 bg-white rounded-3xl border-2 border-[#13429A] shadow-lg overflow-hidden">
+          <div className="bg-gradient-to-r from-[#0B2A6B] via-[#13429A] to-[#1D63D8] text-white px-5 py-4 flex items-center gap-3">
+            <Users className="w-8 h-8 shrink-0 text-sky-200" />
+            <h2 className="text-sm sm:text-base font-black leading-snug">
+              Eltnoy Employees / Trainee / Demo Account Login
+            </h2>
+          </div>
+
+          <form onSubmit={handleParticipantLogin} className="p-5 space-y-4">
+            <div className="text-center">
+              <span className="inline-block px-4 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-extrabold text-[#0B2A6B]">
+                Select Your Login Type
+              </span>
+            </div>
+
+            {participantLoginError && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">
+                {participantLoginError}
+              </div>
+            )}
+            {participantHelpNote && (
+              <div className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-900">
+                {participantHelpNote}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {ELTNOY_MEET_ROLES.map((role) => {
+                const active = selectedRole === role.id;
+                return (
+                  <label
+                    key={role.id}
+                    className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border cursor-pointer transition ${
+                      role.rowBg
+                    } ${active ? `ring-2 ${role.activeRing}` : 'hover:brightness-95'}`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name="eltnoyLiveMeetRole"
+                        checked={active}
+                        onChange={() => {
+                          setSelectedRole(role.id);
+                          setParticipantLoginError('');
+                          setParticipantHelpNote('');
+                        }}
+                        className="w-4 h-4 accent-[#13429A]"
+                      />
+                      <UserCheck className={`w-4 h-4 shrink-0 ${role.iconColor}`} />
+                      <span className="text-sm font-extrabold text-[#0B224B]">
+                        {role.label}
+                      </span>
+                    </span>
+                    {role.id === 'demo' && (
+                      <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
+                        Instant
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="relative pt-1">
+              <IdCard className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5" />
+              <input
+                type="text"
+                value={participantIdInput}
+                onChange={(e) => setParticipantIdInput(e.target.value)}
+                placeholder={activeRoleConfig.placeholder}
+                className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-3 text-sm font-semibold text-[#0B224B] focus:outline-none focus:border-[#13429A] focus:ring-2 focus:ring-blue-100"
+              />
+            </div>
+
+            {selectedRole === 'demo' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setParticipantIdInput('ELT-DEMO2026');
+                  setParticipantLoginError('');
+                }}
+                className="w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100 transition"
+              >
+                Use Quick Demo ID (ELT-DEMO2026)
+              </button>
+            )}
+
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2A6B] to-[#1D63D8] hover:brightness-105 text-white py-3 text-sm font-black shadow-md transition"
+            >
+              <LogIn className="w-4 h-4" /> Login to Live Meet
+            </button>
+
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setParticipantHelpNote(
+                    `Example ${activeRoleConfig.label} ID: ${activeRoleConfig.sampleId}. For ID assistance contact HR / Support at 08062180615.`,
+                  )
+                }
+                className="text-xs font-bold text-[#13429A] hover:underline"
+              >
+                Forgot {activeRoleConfig.shortRole} ID?
+              </button>
+            </div>
+          </form>
+        </div>
+      </main>
+
+      {/* Bottom Quick Strip */}
+      <footer className="bg-white border-t-4 border-[#13429A] mt-4">
+        <div className="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3 text-xs font-extrabold text-[#0B224B]">
+          <div className="flex flex-wrap items-center gap-4">
+            <button type="button" onClick={onHome} className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
+              <ArrowLeft className="w-4 h-4 text-[#13429A]" /> Back to ELTNOY Home
+            </button>
+            <button type="button" onClick={onEnquiry} className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
+              <Calendar className="w-4 h-4 text-emerald-600" /> Schedule Product Demo
+            </button>
+            <a href="tel:08062180615" className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
+              <Headphones className="w-4 h-4 text-blue-600" /> IVR Support: 08062180615
+            </a>
+            <a href="mailto:eltnoyofficial@gmail.com" className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
+              <HelpCircle className="w-4 h-4 text-amber-600" /> eltnoyofficial@gmail.com
+            </a>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500">
+            © {new Date().getFullYear()} ELTNOY Technology
+          </span>
+        </div>
+      </footer>
+    </div>
+  );
+};

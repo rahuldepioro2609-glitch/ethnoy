@@ -358,7 +358,7 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
                 <button
                   key={sol.title}
                   type="button"
-                  onClick={() => p.onNavigate('/visitor-enquiry')}
+                  onClick={() => p.onNavigate(sol.title === 'Live Meet' ? '/live-meet' : '/visitor-enquiry')}
                   className={`group flex flex-col justify-between rounded-2xl border bg-gradient-to-br ${sol.cardBg} p-4 text-left shadow-sm transition hover:-translate-y-1 hover:shadow-md`}
                 >
                   <div className="flex items-start gap-3">
