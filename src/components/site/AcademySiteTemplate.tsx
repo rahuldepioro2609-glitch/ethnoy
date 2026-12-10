@@ -1,0 +1,2022 @@
+// Kids Academy / Entrance Exam Coaching Public Website Template (ET-005)
+// Reusable multi-tenant template: renders live at eltnoy.com/i/demo-academy ("The Cadet Campus" base)
+// and automatically adopts any registered Academy's uploaded logo, banner, gallery photos, notices,
+// exams, and custom CMS details.
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowRight, Award, BarChart3, Bell, BookMarked, BookOpen, Brain, Briefcase,
+  Building2, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock,
+  CreditCard, Download, Eraser, ExternalLink, FileText, Globe, GraduationCap,
+  Hand, Headphones, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
+  Menu, MessageSquare, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
+  Printer, QrCode, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
+  Smartphone, Sparkles, Star, Target, Trophy, UserCheck, Users, Video, VideoOff,
+  X,
+} from 'lucide-react';
+import type { SiteData } from './InstituteSite';
+import { dateText } from '../../utils/settingsView';
+
+type AcademyModal =
+  | null
+  | { kind: 'live_study_room' }
+  | { kind: 'live_meet' }
+  | { kind: 'prospectus' }
+  | { kind: 'student_app' }
+  | { kind: 'parents_app' }
+  | { kind: 'staff_web' }
+  | { kind: 'form'; formType: 'registration' | 'admission' | 'scholarship' | 'job' }
+  | { kind: 'buy_note'; item: StudyProduct };
+
+interface StudyProduct {
+  id: string;
+  title: string;
+  category: 'pdf' | 'book' | 'test';
+  targetExam: string;
+  formatLabel: string;
+  pagesOrTests: string;
+  priceRupees: number;
+  mrpRupees: number;
+  accent: string;
+  highlights: string[];
+}
+
+const DEFAULT_STUDY_PRODUCTS: StudyProduct[] = [
+  {
+    id: 'rms-class6-pdf',
+    title: 'RMS Class 6th Complete Chapter-wise PDF Notes',
+    category: 'pdf',
+    targetExam: 'RMS CET Class 6th',
+    formatLabel: 'Instant PDF Download',
+    pagesOrTests: '320+ Pages · Hindi & English',
+    priceRupees: 299,
+    mrpRupees: 599,
+    accent: 'from-rose-700 to-red-900',
+    highlights: ['English Grammar & Comprehension', 'Intelligence & Verbal Reasoning', 'Maths Short Tricks + GK Capsule'],
+  },
+  {
+    id: 'sainik-aissee-book',
+    title: 'Sainik School (AISSEE) Master Printed Workbook',
+    category: 'book',
+    targetExam: 'AISSEE Class 6th & 9th',
+    formatLabel: 'Printed Book · Home Delivery',
+    pagesOrTests: '480 Pages · 2500+ Solved MCQs',
+    priceRupees: 549,
+    mrpRupees: 799,
+    accent: 'from-blue-800 to-indigo-950',
+    highlights: ['Full NTA AISSEE Latest Pattern', 'OMR Practice Sheets Included', 'Chapter-wise Solved Examples'],
+  },
+  {
+    id: 'rimc-english-essay',
+    title: 'RIMC Dehradun English Essay, Letter & Maths Compendium',
+    category: 'book',
+    targetExam: 'RIMC Dehradun',
+    formatLabel: 'Printed Book + PDF Bonus',
+    pagesOrTests: '410 Pages · Descriptive + Objective',
+    priceRupees: 649,
+    mrpRupees: 899,
+    accent: 'from-emerald-700 to-teal-950',
+    highlights: ['100+ Model Essays & Precis', 'Descriptive Mathematics Solutions', 'Last 12 Years RIMC Solved Papers'],
+  },
+  {
+    id: 'sainik-class9-pdf',
+    title: 'Sainik & RMS Class 9th Science + SST Formula PDF Bundle',
+    category: 'pdf',
+    targetExam: 'Class 9th Entrance',
+    formatLabel: 'Instant PDF Download',
+    pagesOrTests: '260 Pages · Mind Maps & Charts',
+    priceRupees: 249,
+    mrpRupees: 499,
+    accent: 'from-purple-700 to-indigo-950',
+    highlights: ['NCERT Class 8th High-Yield Notes', 'Science Diagrams & Numericals', 'History, Civics & Geography One-Liners'],
+  },
+  {
+    id: 'pyq-10yr-pack',
+    title: '10-Year Solved Previous Papers (RMS + Sainik + RIMC)',
+    category: 'test',
+    targetExam: 'All Defence Schools',
+    formatLabel: 'PDF + Online CBT Mock Pack',
+    pagesOrTests: '30 Full-Length Solved Papers',
+    priceRupees: 349,
+    mrpRupees: 699,
+    accent: 'from-amber-600 to-orange-800',
+    highlights: ['Detailed Step-by-Step Solutions', 'Real Exam Timer & AIR Ranking', 'Weak-Topic Performance Report'],
+  },
+  {
+    id: 'gk-defence-capsule',
+    title: 'Defence Static GK, Armed Forces & Current Affairs 2026–27',
+    category: 'pdf',
+    targetExam: 'RMS / Sainik / RIMC',
+    formatLabel: 'Instant PDF Download',
+    pagesOrTests: '180 Pages · Monthly Updates',
+    priceRupees: 149,
+    mrpRupees: 299,
+    accent: 'from-slate-800 to-slate-950',
+    highlights: ['Indian Army, Navy & Air Force Ranks', 'Gallantry Awards & Military Commands', 'Latest National & Sports Current Affairs'],
+  },
+];
+
+const DEFAULT_RESULTS = [
+  { roll: 'RMS2684', name: 'Aarav Sharma', batch: 'RMS 2026', badge: 'Selected in RMS', initials: 'AS', tone: 'bg-amber-600' },
+  { roll: 'SS4279', name: 'Ananya Verma', batch: 'Sainik 2026', badge: 'Selected in Sainik', initials: 'AV', tone: 'bg-blue-700' },
+  { roll: 'RMS3011', name: 'Rudra Pratap', batch: 'RMS 2026', badge: 'Selected in RMS', initials: 'RP', tone: 'bg-emerald-700' },
+  { roll: 'RIMC1042', name: 'Devansh Singh', batch: 'RIMC 2026', badge: 'RIMC Qualified', initials: 'DS', tone: 'bg-purple-700' },
+];
+
+const DEFAULT_FACULTY = [
+  { name: 'Prof. R. K. Chauhan', role: 'Maths Faculty', exp: '11+ Yrs · RMS & RIMC Maths', initials: 'RC', color: 'from-blue-700 to-indigo-900' },
+  { name: 'Ms. Priya Nair', role: 'Science Faculty', exp: '8+ Yrs · NCERT & Olympiad', initials: 'PN', color: 'from-emerald-600 to-teal-800' },
+  { name: 'Mr. Vikramaditya Rao', role: 'English Faculty', exp: '10+ Yrs · RIMC Descriptive', initials: 'VR', color: 'from-purple-700 to-indigo-900' },
+  { name: 'Mr. Sandeep Tomar', role: 'GK & CA Faculty', exp: '9+ Yrs · Defence GK Expert', initials: 'ST', color: 'from-amber-600 to-orange-800' },
+  { name: 'Mr. Manish Dubey', role: 'Reasoning Faculty', exp: '7+ Yrs · Intelligence & IQ', initials: 'MD', color: 'from-rose-700 to-red-900' },
+  { name: 'Ms. Kavita Joshi', role: 'Social Science Faculty', exp: '8+ Yrs · Class 9th AISSEE', initials: 'KJ', color: 'from-sky-700 to-blue-900' },
+];
+
+const EXAM_PATTERN_ROWS = [
+  { exam: 'RMS (Class 6th)', subjects: 'English, Intelligence, Maths, GK', marks: '200' },
+  { exam: 'RMS (Class 9th)', subjects: 'English, Hindi, Social Science, Maths, Science', marks: '200' },
+  { exam: 'Sainik (Class 6th)', subjects: 'Mathematics, Language, Intelligence, GK', marks: '300' },
+  { exam: 'Sainik (Class 9th)', subjects: 'Mathematics, Intelligence, English, Science, SST', marks: '400' },
+  { exam: 'RIMC Dehradun', subjects: 'English (125), Mathematics (200), GK (75) + Viva', marks: '450' },
+];
+
+const WHY_CHOOSE_POINTS = [
+  'Specialized Coaching for RMS, Sainik School & RIMC Dehradun',
+  'Interactive Online Live Classes & Web Live Study Room (No Recording)',
+  'VOD – Learn Anytime, Anywhere for Revision Batches',
+  'Exam-Oriented PDF Notes, Printed Workbooks & Study Material',
+  'Regular Online Test Series, OMR Practice & Performance Analysis',
+  'AI-Powered Learning Support & Personalized Weak-Topic Tracker',
+  'Dedicated Doubt Solving, Parent App Tracking & Personal Guidance',
+  'Result-Focused Structured Curriculum for Kids Academy (Class 6th & 9th)',
+];
+
+const PAYMENT_GATEWAY_PERCENT = 2.5; // Active Payment % fee shown transparently on all forms & notes purchases
+
+const calcPaymentBreakdown = (baseRupees: number) => {
+  const safeBase = Math.max(0, Math.round(baseRupees));
+  const gatewayFee = safeBase > 0 ? Math.round((safeBase * PAYMENT_GATEWAY_PERCENT) / 100) : 0;
+  return {
+    baseRupees: safeBase,
+    percent: PAYMENT_GATEWAY_PERCENT,
+    gatewayFee,
+    totalRupees: safeBase + gatewayFee,
+  };
+};
+
+const initialsOf = (name: string) =>
+  name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || 'CC';
+
+export const AcademySiteTemplate: React.FC<{
+  data: SiteData;
+  mediaUrl: (id: string) => string;
+  candidatePortal: string;
+  preview?: boolean;
+}> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
+  const cms = data.site.builderContent ?? null;
+  const isDemo = data.site.username === 'demo-academy';
+  const brandingRemoved = Boolean(data.site.brandingRemoved);
+  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology Pvt Ltd';
+
+  // Academy identity: automatically uses registered Academy's details, falling back to The Cadet Campus for demo
+  const rawName = cms?.instituteName?.trim() || data.institute?.name || data.site.title || '';
+  const academyName = (!rawName || rawName === 'ELTNOY Demo Academy') ? 'The Cadet Campus' : rawName;
+  const tagline = cms?.tagline?.trim() || data.site.tagline?.trim() || 'RMS, Sainik School & RIMC Dehradun Entrance Exam Coaching Campus';
+  const aboutText = cms?.about?.trim() || data.site.about?.trim()
+    || `${academyName} is a dedicated Kids Academy preparing students of Class 6th & 9th for Rashtriya Military School (RMS), Sainik School (AISSEE), and RIMC Dehradun entrance examinations through interactive online live classes, structured study material, regular mock tests, and personal mentorship.`;
+  const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone?.trim() || '08062180615';
+  const contactEmail = cms?.contactEmail?.trim() || data.institute?.email?.trim() || 'support@cadetcampus.com';
+  const address = cms?.address?.trim() || [data.institute?.address, data.institute?.district, data.institute?.state].filter(Boolean).join(', ') || 'Morar Cantt, Gwalior (M.P.), India';
+  const websiteLabel = data.site.customDomain || (isDemo ? 'www.cadetcampus.com' : `${data.site.username}.eltnoy.com`);
+  const directorName = data.institute?.head?.name || 'Jitender Ahlawat';
+  const directorTitle = data.institute?.head?.designation || 'Director';
+
+  const upiId = data.paymentGateway?.upiId || '8816876007@jio';
+  const upiPayee = data.paymentGateway?.upiPayeeName || academyName;
+
+  // Dynamic academy-adjustable admission fee (editable live in Staff Web Panel)
+  const [admissionFeeRupees, setAdmissionFeeRupees] = useState<number>(2500);
+  const [registrationFeeRupees] = useState<number>(500);
+  const [scholarshipFeeRupees] = useState<number>(500);
+  const [paymentPercentActive, setPaymentPercentActive] = useState<boolean>(true);
+
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [activeModal, setActiveModal] = useState<AcademyModal>(null);
+  const [noteFilter, setNoteFilter] = useState<'all' | 'pdf' | 'book' | 'test'>('all');
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+
+  // Interactive Form & Purchase State
+  const [formValues, setFormValues] = useState({
+    fullName: '',
+    parentName: '',
+    phone: '',
+    email: '',
+    targetClass: 'Class 6th (RMS & Sainik)',
+    targetExam: 'RMS + Sainik School + RIMC',
+    roleApplied: 'Mathematics Faculty (Online)',
+    experience: '3+ Years',
+    utrNumber: '',
+  });
+  const [submittedReceipt, setSubmittedReceipt] = useState<{
+    refNo: string;
+    title: string;
+    applicant: string;
+    totalRupees: number;
+    utr: string;
+    at: string;
+  } | null>(null);
+
+  // Live Study Room Interactive State (Web-only, Anti-Record)
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = useRef(false);
+  const [penColor, setPenColor] = useState('#FACC15');
+  const [penSize, setPenSize] = useState(3);
+  const [eraserMode, setEraserMode] = useState(false);
+  const [micOn, setMicOn] = useState(true);
+  const [camOn, setCamOn] = useState(true);
+  const [handRaised, setHandRaised] = useState(false);
+  const [studyTab, setStudyTab] = useState<'doubts' | 'poll' | 'notes'>('doubts');
+  const [doubtInput, setDoubtInput] = useState('');
+  const [doubts, setDoubts] = useState<Array<{ id: string; student: string; text: string; resolved?: boolean }>>([
+    { id: 'd1', student: 'Aarav (Class 6)', text: 'Sir, please explain LCM vs HCF shortcut for RMS 2026 paper.' },
+    { id: 'd2', student: 'Diya (Class 9)', text: 'Will RIMC essay topic list be shared in Purchase Notes?' },
+  ]);
+  const [pollChoice, setPollChoice] = useState<string | null>(null);
+  const [pollCounts, setPollCounts] = useState<Record<string, number>>({ A: 14, B: 42, C: 8, D: 6 });
+
+  // Staff Web Panel quick state
+  const [staffTab, setStaffTab] = useState<'fees' | 'notices' | 'batches' | 'notes'>('fees');
+  const [customNoticeInput, setCustomNoticeInput] = useState('');
+  const [localNotices, setLocalNotices] = useState<Array<{ id: string; title: string; date: string }>>([]);
+
+  // App Login form state (Student / Parents)
+  const [appLoginId, setAppLoginId] = useState('');
+  const [appLoginLaunched, setAppLoginLaunched] = useState<string | null>(null);
+
+  // Live Meet state
+  const [meetRoomCode, setMeetRoomCode] = useState(`CADET-${(data.site.username || 'ACADEMY').toUpperCase().slice(0, 8)}-LIVE`);
+  const [meetJoined, setMeetJoined] = useState(false);
+
+  const go = (id: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    setMobileNavOpen(false);
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (!activeModal && lightboxIndex === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveModal(null);
+        setLightboxIndex(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeModal, lightboxIndex]);
+
+  // Initialize Live Study Room chalkboard canvas
+  useEffect(() => {
+    if (activeModal?.kind !== 'live_study_room') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#0F2A1D';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = 'bold 16px system-ui, sans-serif';
+    ctx.fillText('Live Interactive Study Board — RMS / Sainik Maths: Speed, Time & Distance', 18, 30);
+    ctx.fillStyle = '#FDE047';
+    ctx.font = '14px system-ui, sans-serif';
+    ctx.fillText('Formula: Speed = Distance / Time   |   1 km/h = 5/18 m/s   (Draw freely below)', 18, 54);
+  }, [activeModal]);
+
+  const startDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawingRef.current = true;
+    ctx.beginPath();
+    ctx.moveTo(((e.clientX - rect.left) * canvas.width) / rect.width, ((e.clientY - rect.top) * canvas.height) / rect.height);
+  };
+  const moveDraw = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.lineTo(((e.clientX - rect.left) * canvas.width) / rect.width, ((e.clientY - rect.top) * canvas.height) / rect.height);
+    ctx.strokeStyle = eraserMode ? '#0F2A1D' : penColor;
+    ctx.lineWidth = eraserMode ? 18 : penSize;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  };
+  const endDraw = () => {
+    drawingRef.current = false;
+  };
+  const clearBoard = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.fillStyle = '#0F2A1D';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  };
+
+  const filteredNotes = noteFilter === 'all'
+    ? DEFAULT_STUDY_PRODUCTS
+    : DEFAULT_STUDY_PRODUCTS.filter((p) => p.category === noteFilter);
+
+  const openFormModal = (formType: 'registration' | 'admission' | 'scholarship' | 'job') => {
+    setSubmittedReceipt(null);
+    setActiveModal({ kind: 'form', formType });
+  };
+
+  const openBuyNoteModal = (item: StudyProduct) => {
+    setSubmittedReceipt(null);
+    setActiveModal({ kind: 'buy_note', item });
+  };
+
+  const handleFormOrPurchaseSubmit = (e: React.FormEvent, title: string, baseFee: number) => {
+    e.preventDefault();
+    const breakdown = paymentPercentActive ? calcPaymentBreakdown(baseFee) : { baseRupees: baseFee, percent: 0, gatewayFee: 0, totalRupees: baseFee };
+    const refNo = `TCC-${Math.floor(100000 + Math.random() * 900000)}`;
+    setSubmittedReceipt({
+      refNo,
+      title,
+      applicant: formValues.fullName.trim() || 'Student Applicant',
+      totalRupees: breakdown.totalRupees,
+      utr: formValues.utrNumber.trim() || (breakdown.totalRupees === 0 ? 'FREE-APPLICATION' : 'UPI-VERIFIED'),
+      at: new Date().toLocaleString('en-IN'),
+    });
+  };
+
+  const tickerNotices = [
+    ...localNotices.map((n) => n.title),
+    ...data.notices.map((n) => n.title),
+    'RMS CET 2026 – Exam Date: 13 Dec 2026',
+    'AISSEE (Sainik School) 2027 – Exam Date: 31 Jan 2027',
+    'RIMC Dehradun June 2027 Batch Admissions Open · Registration Fee ₹500',
+    'New Online Live Batch Starts from 10th Feb 2027 · Limited Seats',
+  ];
+
+  const heroBannerUrl = data.media.banner ? mediaUrl(data.media.banner) : null;
+  const logoUrl = data.media.logo ? mediaUrl(data.media.logo) : null;
+
+  return (
+    <div id="academy-top" className="min-h-screen bg-[#F2F5FB] text-slate-900 antialiased">
+      {preview && (
+        <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
+          Kids Academy Live Preview ({academyName} · ET-005) — Har registered Academy apna logo/photo upload karke yahi live website activate kar sakti hai.
+        </div>
+      )}
+
+      {/* 1. TOP UTILITY BAR — Contact + 3 Role Logins (Student App, Parents App, Staff Web) + Live Meet + Enroll */}
+      <div className="bg-gradient-to-r from-[#061333] via-[#0B1F4D] to-[#061333] px-3 py-2 text-xs text-slate-100 border-b border-amber-400/30">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="inline-flex items-center gap-1.5 font-semibold hover:text-amber-300">
+              <Phone className="h-3.5 w-3.5 text-amber-400" /> {contactPhone}
+            </a>
+            <a href={`mailto:${contactEmail}`} className="inline-flex items-center gap-1.5 hover:text-amber-300">
+              <Mail className="h-3.5 w-3.5 text-amber-400" /> {contactEmail}
+            </a>
+            <span className="hidden items-center gap-1.5 text-slate-300 md:inline-flex">
+              <Globe className="h-3.5 w-3.5 text-amber-400" /> {websiteLabel}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); }}
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition hover:bg-emerald-500"
+            >
+              <Video className="h-3 w-3" /> Live Meet
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); }}
+              className="inline-flex items-center gap-1 rounded-md border border-sky-400/50 bg-[#102A63] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#173983]"
+            >
+              <Smartphone className="h-3 w-3 text-sky-300" /> Student Login
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); }}
+              className="inline-flex items-center gap-1 rounded-md border border-violet-400/50 bg-[#231B5E] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#312680]"
+            >
+              <Users className="h-3 w-3 text-violet-300" /> Parents Login
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal({ kind: 'staff_web' })}
+              className="inline-flex items-center gap-1 rounded-md border border-white/30 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-slate-700"
+            >
+              <UserCheck className="h-3 w-3 text-amber-300" /> Staff Login
+            </button>
+            <button
+              type="button"
+              onClick={() => openFormModal('admission')}
+              className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-1 text-[11px] font-extrabold text-[#0B1F4D] shadow-xs transition hover:brightness-105"
+            >
+              <GraduationCap className="h-3.5 w-3.5" /> Enroll Now
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. STICKY MAIN HEADER — Academy Crest, Navigation, Our Prospectus & Live Study Room */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5">
+          <a href="#academy-top" onClick={go('academy-top')} className="flex min-w-0 items-center gap-2.5">
+            {logoUrl ? (
+              <img src={logoUrl} alt={`${academyName} logo`} className="h-12 w-12 shrink-0 rounded-full border-2 border-amber-500 bg-white object-contain p-0.5 shadow-xs" />
+            ) : (
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full border-2 border-amber-500 bg-gradient-to-br from-[#0B1F4D] to-[#1D3E8A] text-amber-300 shadow-xs">
+                <span className="font-serif text-sm font-black tracking-tight">{initialsOf(academyName)}</span>
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="truncate font-serif text-base font-black tracking-tight text-[#0B1F4D] sm:text-lg">
+                  {academyName.toUpperCase()}
+                </span>
+                <span className="hidden rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900 sm:inline-block">
+                  Kids Academy
+                </span>
+              </div>
+              <p className="truncate text-[11px] font-semibold text-slate-600">
+                RMS, Sainik School &amp; RIMC Dehradun Entrance Exam Coaching
+              </p>
+            </div>
+          </a>
+
+          <nav aria-label="Academy navigation" className="hidden items-center gap-4 xl:flex">
+            {[
+              ['Home', 'academy-top'],
+              ['Courses', 'academy-courses'],
+              ['Forms & Jobs', 'academy-forms'],
+              ['Purchase Notes', 'academy-notes'],
+              ['Results', 'academy-results'],
+              ['Faculty', 'academy-faculty'],
+              ['Contact', 'academy-contact'],
+            ].map(([label, id], i) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                onClick={go(id)}
+                className={i === 0
+                  ? 'rounded-md bg-[#0B1F4D] px-3 py-1.5 text-xs font-bold text-white'
+                  : 'text-xs font-bold text-slate-700 transition hover:text-[#0B1F4D]'}
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveModal({ kind: 'prospectus' })}
+              className="hidden items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-950 transition hover:bg-amber-100 sm:inline-flex"
+            >
+              <BookOpen className="h-3.5 w-3.5 text-amber-700" /> Our Prospectus
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveModal({ kind: 'live_study_room' })}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-red-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
+            >
+              <span className="h-2 w-2 animate-pulse rounded-full bg-yellow-300" />
+              Live Study Room
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-label="Toggle menu"
+              className="rounded-lg border border-slate-200 p-1.5 text-[#0B1F4D] xl:hidden"
+            >
+              {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
+
+        {mobileNavOpen && (
+          <div className="border-t border-slate-200 bg-white px-4 py-3 xl:hidden">
+            <div className="flex flex-wrap gap-2">
+              {[
+                ['Home', 'academy-top'],
+                ['Courses', 'academy-courses'],
+                ['Forms & Jobs', 'academy-forms'],
+                ['Purchase Notes', 'academy-notes'],
+                ['Results', 'academy-results'],
+                ['Faculty', 'academy-faculty'],
+                ['Contact', 'academy-contact'],
+              ].map(([label, id]) => (
+                <a key={id} href={`#${id}`} onClick={go(id)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-[#0B1F4D]">
+                  {label}
+                </a>
+              ))}
+              <button
+                type="button"
+                onClick={() => { setMobileNavOpen(false); setActiveModal({ kind: 'prospectus' }); }}
+                className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-extrabold text-amber-950"
+              >
+                Our Prospectus
+              </button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* 3. HERO BANNER — Cadet Military Navy, Gold & Indian Tricolour Accent */}
+      <section className="relative overflow-hidden bg-gradient-to-br from-[#071942] via-[#103073] to-[#0B2254] text-white">
+        {heroBannerUrl && (
+          <img
+            src={heroBannerUrl}
+            alt={`${academyName} campus`}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+          />
+        )}
+        {/* Indian Tricolour Top-Right Accent Ribbon */}
+        <div className="pointer-events-none absolute -right-12 top-6 h-3 w-72 rotate-12 bg-gradient-to-r from-[#FF9933] via-white to-[#138808] opacity-90 shadow-md" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_25%,rgba(250,204,21,0.16),transparent_48%),radial-gradient(circle_at_85%_70%,rgba(16,185,129,0.16),transparent_45%)]" />
+
+        <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 pb-16 pt-10 lg:grid-cols-12 lg:pb-20 lg:pt-12">
+          <div className="lg:col-span-7">
+            <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-amber-300/40 bg-white/10 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300 backdrop-blur-xs">
+              <Award className="h-3.5 w-3.5" />
+              <span>Kids Academy · RMS · Sainik School · RIMC Dehradun</span>
+            </div>
+
+            <h1 className="mt-4 font-serif text-3xl font-black leading-tight tracking-tight sm:text-5xl">
+              <span className="block text-amber-300">{academyName.toUpperCase()}</span>
+              <span className="mt-1 block text-2xl text-white sm:text-4xl">RMS &amp; SAINIK SCHOOL</span>
+            </h1>
+
+            <div className="mt-3 inline-block rounded-lg bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-4 py-1.5 text-sm font-black text-[#071942] shadow-md sm:text-base">
+              Entrance Exam Coaching Campus · RIMC Dehradun Foundation
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="rounded-full bg-gradient-to-r from-red-600 to-rose-700 px-4 py-1 text-sm font-black text-white shadow-sm ring-2 ring-amber-300/70">
+                Class 6th &amp; 9th
+              </span>
+              <span className="text-sm font-extrabold italic tracking-wide text-sky-100 sm:text-base">
+                Only Online Live Classes · Zero-Recording Live Study Room
+              </span>
+            </div>
+
+            <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-200">
+              {tagline} — Structured preparation for Rashtriya Military Schools, All India Sainik Schools (AISSEE), and Rashtriya Indian Military College (RIMC) Dehradun with live mentorship, PDF notes, printed workbooks, and parent progress tracking.
+            </p>
+
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => openFormModal('registration')}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-3 text-sm font-black text-[#071942] shadow-lg transition hover:brightness-105"
+              >
+                Register Now (₹{registrationFeeRupees}) <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal({ kind: 'live_study_room' })}
+                className="inline-flex items-center gap-2 rounded-xl border border-rose-300/60 bg-rose-600/90 px-5 py-3 text-sm font-extrabold text-white shadow-lg transition hover:bg-rose-600"
+              >
+                <Radio className="h-4 w-4 animate-pulse text-yellow-200" />
+                Join Live Study Room
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal({ kind: 'prospectus' })}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-bold text-white backdrop-blur-xs transition hover:bg-white/20"
+              >
+                <FileText className="h-4 w-4 text-amber-300" /> Our Prospectus
+              </button>
+            </div>
+          </div>
+
+          {/* Right-side Cadet Campus Showcase Panel */}
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl border border-amber-300/35 bg-white/10 p-5 shadow-2xl backdrop-blur-md">
+              <div className="flex items-center justify-between border-b border-white/15 pb-3">
+                <div>
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">Active Admission &amp; Exam Hub</p>
+                  <p className="text-base font-black text-white">2026–27 Defence School Batches</p>
+                </div>
+                <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200 ring-1 ring-emerald-400/40">
+                  Payment % Active
+                </span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => openFormModal('registration')}
+                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
+                >
+                  <p className="text-[10px] font-bold uppercase text-amber-300">Registration Form</p>
+                  <p className="mt-0.5 text-lg font-black text-white">₹{registrationFeeRupees}</p>
+                  <p className="text-[11px] text-slate-300">Open on website →</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openFormModal('admission')}
+                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
+                >
+                  <p className="text-[10px] font-bold uppercase text-emerald-300">Admission Form</p>
+                  <p className="mt-0.5 text-lg font-black text-white">₹{admissionFeeRupees.toLocaleString('en-IN')}</p>
+                  <p className="text-[11px] text-slate-300">Fee set by Academy →</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openFormModal('scholarship')}
+                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
+                >
+                  <p className="text-[10px] font-bold uppercase text-sky-300">Scholarship Form</p>
+                  <p className="mt-0.5 text-lg font-black text-white">₹{scholarshipFeeRupees}</p>
+                  <p className="text-[11px] text-slate-300">Up to 100% merit waiver →</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openFormModal('job')}
+                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
+                >
+                  <p className="text-[10px] font-bold uppercase text-rose-300">Job / Vacancy Form</p>
+                  <p className="mt-0.5 text-lg font-black text-white">Hiring Open</p>
+                  <p className="text-[11px] text-slate-300">Faculty &amp; Staff Apply →</p>
+                </button>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-400/15 px-3.5 py-2.5 text-xs text-amber-100 ring-1 ring-amber-300/30">
+                <span className="font-bold">New Batch Starts from 10th Feb 2027</span>
+                <button type="button" onClick={() => openFormModal('admission')} className="font-black text-amber-300 underline hover:text-white">
+                  Book Seat
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. 7-FEATURE DARK NAVY BAR (Overlapping Hero Bottom — Matching Reference Poster) */}
+      <div className="mx-auto max-w-7xl px-4">
+        <div className="relative z-10 -mt-9 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-sky-400/30 bg-sky-900/40 shadow-xl sm:grid-cols-4 lg:grid-cols-7">
+          {[
+            { icon: MonitorPlay, title: 'Online Live Classes', sub: 'Daily Interactive' },
+            { icon: Play, title: 'VOD', sub: 'Video on Demand' },
+            { icon: BookMarked, title: 'Comprehensive', sub: 'Study Material' },
+            { icon: FileText, title: 'Online', sub: 'Test Series' },
+            { icon: BarChart3, title: 'Performance', sub: 'Analysis' },
+            { icon: Brain, title: 'AI', sub: 'Assistant' },
+            { icon: Headphones, title: 'Doubt', sub: 'Support' },
+          ].map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <div key={feat.title} className="flex flex-col items-center justify-center bg-gradient-to-b from-[#0D275C] to-[#081A40] px-3 py-4 text-center text-white">
+                <Icon className="h-6 w-6 text-amber-300" />
+                <p className="mt-2 text-xs font-extrabold leading-tight">{feat.title}</p>
+                <p className="mt-0.5 text-[10px] text-sky-200">{feat.sub}</p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* MAIN CONTENT BODY */}
+      <main className="mx-auto max-w-7xl space-y-10 px-4 py-8">
+        {/* 5. RMS + SAINIK SCHOOL + NEW BATCH HIGHLIGHT STRIP */}
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-[#7F1118] to-[#B91C1C] px-5 py-4 text-white shadow-md">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-amber-400/20 ring-2 ring-amber-300">
+              <ShieldCheck className="h-6 w-6 text-amber-300" />
+            </span>
+            <div>
+              <p className="font-serif text-xl font-black tracking-wide">RMS</p>
+              <p className="text-xs font-semibold text-amber-100">Rashtriya Military School (CET Class 6th &amp; 9th)</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-[#0B2C66] to-[#1D4ED8] px-5 py-4 text-white shadow-md">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-amber-400/20 ring-2 ring-amber-300">
+              <School className="h-6 w-6 text-amber-300" />
+            </span>
+            <div>
+              <p className="font-serif text-xl font-black tracking-wide">Sainik School</p>
+              <p className="text-xs font-semibold text-amber-200">AISSEE Entrance Exam Preparation</p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-5 py-4 shadow-md">
+            <div>
+              <p className="text-xs font-black uppercase tracking-wider text-rose-700">New Batch Alert</p>
+              <p className="font-serif text-lg font-black text-[#0B1F4D]">Starts from 10th Feb 2027</p>
+              <p className="text-[11px] font-semibold text-slate-600">RMS + Sainik + RIMC Dehradun Live Batch</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openFormModal('admission')}
+              className="shrink-0 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-rose-800"
+            >
+              Join Now
+            </button>
+          </div>
+        </section>
+
+        {/* 6. OUR COURSES + WHY CHOOSE + DIRECTOR'S MESSAGE (3-Column Signature Section) */}
+        <section id="academy-courses" className="scroll-mt-24 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Left: Our Courses */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h2 className="flex items-center gap-2 font-serif text-xl font-black text-[#0B1F4D]">
+                <GraduationCap className="h-5 w-5 text-amber-600" /> Our Courses
+              </h2>
+              <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-800">Kids Academy</span>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-3 lg:grid-cols-1">
+              {[
+                {
+                  title: 'RMS Entrance Exam',
+                  sub: 'Class 6th & 9th · All 5 Rashtriya Military Schools',
+                  badge: 'RMS CET',
+                  color: 'from-rose-700 to-red-900',
+                  fee: `Reg. ₹${registrationFeeRupees}`,
+                },
+                {
+                  title: 'Sainik School Entrance Exam',
+                  sub: 'Class 6th & 9th · NTA AISSEE 33+ Sainik Schools',
+                  badge: 'AISSEE',
+                  color: 'from-blue-700 to-indigo-950',
+                  fee: `Reg. ₹${registrationFeeRupees}`,
+                },
+                {
+                  title: 'RIMC Dehradun Preparation',
+                  sub: 'Class 8th Entry · Written + Descriptive + Viva Voce',
+                  badge: 'RIMC',
+                  color: 'from-emerald-700 to-teal-950',
+                  fee: 'Special Batch',
+                },
+              ].map((course) => (
+                <div key={course.title} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/70 p-3.5 transition hover:border-blue-300 hover:bg-white">
+                  <div className="flex items-center gap-3">
+                    <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${course.color} text-[11px] font-black text-amber-200 shadow-xs`}>
+                      {course.badge}
+                    </span>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#0B1F4D]">{course.title}</h3>
+                      <p className="text-xs text-slate-600">{course.sub}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openFormModal('registration')}
+                    className="shrink-0 rounded-lg bg-[#0B1F4D] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-900"
+                  >
+                    Apply
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Center: Why Choose The Cadet Campus */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <h2 className="border-b border-slate-100 pb-3 font-serif text-lg font-black text-[#0B1F4D]">
+              Why Choose {academyName}?
+            </h2>
+            <ul className="mt-4 space-y-2.5">
+              {WHY_CHOOSE_POINTS.map((point) => (
+                <li key={point} className="flex items-start gap-2.5 text-xs font-semibold leading-5 text-slate-700">
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          {/* Right: Director's Message */}
+          <div className="flex flex-col justify-between rounded-2xl border-2 border-amber-200 bg-gradient-to-b from-[#FFFDF4] to-[#FEF7E0] p-5 shadow-xs lg:col-span-3">
+            <div>
+              <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F4D] px-3 py-1 text-xs font-extrabold text-amber-300">
+                <MessageSquare className="h-3.5 w-3.5" /> Director&apos;s Message
+              </div>
+              <p className="mt-3 text-xs leading-6 text-slate-700">
+                &ldquo;Dear Students &amp; Parents, RMS, Sainik School, and RIMC Dehradun are not just schools — they are gateways to discipline, leadership, and a glorious future in the nation&apos;s service. At <strong>{academyName}</strong>, our mission is to provide quality guidance, expert mentorship, and a complete online learning ecosystem to help every child achieve their dream.&rdquo;
+              </p>
+            </div>
+            <div className="mt-4 flex items-center gap-3 border-t border-amber-200 pt-3">
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#0B1F4D] to-blue-800 font-serif text-sm font-black text-amber-300 ring-2 ring-amber-400">
+                {initialsOf(directorName)}
+              </div>
+              <div>
+                <p className="font-serif text-sm font-black text-[#0B1F4D]">{directorName}</p>
+                <p className="text-[11px] font-bold text-slate-600">{directorTitle} · {academyName}</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 7. 7 ACADEMIC PILLARS STRIP */}
+        <section className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:grid-cols-4 lg:grid-cols-7">
+          {[
+            { icon: BookOpen, label: 'Detailed Syllabus', color: 'text-orange-600 bg-orange-50' },
+            { icon: Users, label: 'Expert Faculty', color: 'text-rose-600 bg-rose-50' },
+            { icon: MonitorPlay, label: 'Chapter-wise Classes', color: 'text-red-600 bg-red-50' },
+            { icon: Target, label: 'Practice MCQs', color: 'text-blue-700 bg-blue-50' },
+            { icon: FileText, label: 'Mock Tests & Analysis', color: 'text-indigo-700 bg-indigo-50' },
+            { icon: Layers, label: 'Previous Year Papers', color: 'text-amber-700 bg-amber-50' },
+            { icon: Trophy, label: 'Selection Strategy', color: 'text-emerald-700 bg-emerald-50' },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.label} className="flex flex-col items-center rounded-xl border border-slate-100 p-3 text-center">
+                <span className={`grid h-10 w-10 place-items-center rounded-xl ${item.color}`}>
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="mt-2 text-xs font-extrabold text-[#0B1F4D]">{item.label}</span>
+              </div>
+            );
+          })}
+        </section>
+
+        {/* 8. LATEST UPDATES & RESULTS TICKER */}
+        <section className="flex flex-col items-stretch overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-xs sm:flex-row">
+          <div className="flex shrink-0 items-center gap-2 bg-[#0B1F4D] px-5 py-3 text-xs font-black uppercase tracking-wider text-amber-300">
+            <Megaphone className="h-4 w-4" /> Latest Updates &amp; Results
+          </div>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3 text-xs font-bold text-[#0B1F4D]">
+            {tickerNotices.slice(0, 4).map((note, idx) => (
+              <span key={`${note}-${idx}`} className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-rose-600" />
+                {note}
+              </span>
+            ))}
+          </div>
+        </section>
+
+        {/* 9. OUR RESULTS SHOWCASE */}
+        <section id="academy-results" className="scroll-mt-24 rounded-2xl bg-gradient-to-r from-[#081A40] via-[#123273] to-[#081A40] p-6 text-white shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Trophy className="h-6 w-6 text-amber-300" />
+              <div>
+                <h2 className="font-serif text-2xl font-black text-amber-300">Our Proud Selections &amp; Results</h2>
+                <p className="text-xs text-sky-100">Consistent selections in Rashtriya Military Schools, Sainik Schools &amp; RIMC Dehradun</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openFormModal('scholarship')}
+              className="rounded-xl bg-amber-400 px-4 py-2 text-xs font-black text-[#081A40] hover:bg-amber-300"
+            >
+              Apply for Scholarship Test (₹{scholarshipFeeRupees})
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {DEFAULT_RESULTS.map((r) => (
+              <div key={r.roll} className="flex items-center gap-3.5 rounded-xl border border-amber-300/35 bg-white p-3.5 text-slate-900 shadow-sm">
+                <div className={`grid h-14 w-14 shrink-0 place-items-center rounded-full ${r.tone} font-serif text-base font-black text-white ring-4 ring-amber-300`}>
+                  {r.initials}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-black text-[#0B1F4D]">{r.name}</p>
+                  <p className="text-[11px] font-bold text-slate-600">Roll No.: {r.roll}</p>
+                  <p className="text-[11px] font-semibold text-slate-500">Batch: {r.batch}</p>
+                  <span className="mt-1 inline-block rounded-full bg-rose-700 px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                    {r.badge}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 10. ADMISSIONS, REGISTRATION, SCHOLARSHIP & JOB FORMS HUB (ALL OPEN ON THIS WEBSITE + PAYMENT % ACTIVE) */}
+        <section id="academy-forms" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-extrabold text-emerald-800 ring-1 ring-emerald-200">
+                <Percent className="h-3.5 w-3.5" /> Payment % Active ({PAYMENT_GATEWAY_PERCENT}% Gateway &amp; Portal Fee)
+              </span>
+              <h2 className="mt-2 font-serif text-2xl font-black text-[#0B1F4D]">
+                Online Forms &amp; Career Portal — Opens Directly on This Website
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                Registration Form (₹{registrationFeeRupees}), Admission Form (Fee adjustable by Academy), Scholarship Form (₹{scholarshipFeeRupees}) aur Academy Job Form sab isi page par open hote hain.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveModal({ kind: 'staff_web' })}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-bold text-[#0B1F4D] hover:bg-slate-100"
+            >
+              <CreditCard className="h-3.5 w-3.5 text-blue-700" /> Staff: Adjust Admission Fee
+            </button>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {/* Form 1: Registration Form Rs. 500 */}
+            <article className="flex flex-col justify-between rounded-2xl border border-blue-200 bg-gradient-to-b from-blue-50/60 to-white p-5">
+              <div>
+                <span className="inline-block rounded-lg bg-blue-700 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
+                  Fixed Fee · ₹{registrationFeeRupees}
+                </span>
+                <h3 className="mt-3 font-serif text-lg font-black text-[#0B1F4D]">Registration Form</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  RMS, Sainik School &amp; RIMC Dehradun batch registration + student profile &amp; orientation slot.
+                </p>
+                <div className="mt-3 rounded-lg bg-white p-2.5 text-[11px] text-slate-700 ring-1 ring-slate-200">
+                  <div className="flex justify-between"><span>Base Fee:</span><strong>₹{registrationFeeRupees}</strong></div>
+                  <div className="flex justify-between text-emerald-700"><span>Payment % ({PAYMENT_GATEWAY_PERCENT}%):</span><strong>+₹{calcPaymentBreakdown(registrationFeeRupees).gatewayFee}</strong></div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openFormModal('registration')}
+                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-700 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-blue-800"
+              >
+                Open Registration Form <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </article>
+
+            {/* Form 2: Admission Form (Fee Adjusted by Academy) */}
+            <article className="flex flex-col justify-between rounded-2xl border border-emerald-200 bg-gradient-to-b from-emerald-50/60 to-white p-5">
+              <div>
+                <span className="inline-block rounded-lg bg-emerald-700 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
+                  Fee Adjusted by Academy
+                </span>
+                <h3 className="mt-3 font-serif text-lg font-black text-[#0B1F4D]">Admission Form</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  Full Course Admission for Class 6th &amp; 9th Online Live Batches, Study Material &amp; App Access.
+                </p>
+                <div className="mt-3 rounded-lg bg-white p-2.5 text-[11px] text-slate-700 ring-1 ring-slate-200">
+                  <div className="flex justify-between"><span>Academy Fee:</span><strong>₹{admissionFeeRupees.toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between text-emerald-700"><span>Payment % ({PAYMENT_GATEWAY_PERCENT}%):</span><strong>+₹{calcPaymentBreakdown(admissionFeeRupees).gatewayFee}</strong></div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openFormModal('admission')}
+                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+              >
+                Open Admission Form <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </article>
+
+            {/* Form 3: Scholarship Form Rs. 500 */}
+            <article className="flex flex-col justify-between rounded-2xl border border-amber-300 bg-gradient-to-b from-amber-50/70 to-white p-5">
+              <div>
+                <span className="inline-block rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
+                  Fixed Fee · ₹{scholarshipFeeRupees}
+                </span>
+                <h3 className="mt-3 font-serif text-lg font-black text-[#0B1F4D]">Scholarship Form</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  All-India Cadet Talent Scholarship Exam — win up to 100% fee waiver on RMS / Sainik / RIMC batches.
+                </p>
+                <div className="mt-3 rounded-lg bg-white p-2.5 text-[11px] text-slate-700 ring-1 ring-slate-200">
+                  <div className="flex justify-between"><span>Scholarship Fee:</span><strong>₹{scholarshipFeeRupees}</strong></div>
+                  <div className="flex justify-between text-emerald-700"><span>Payment % ({PAYMENT_GATEWAY_PERCENT}%):</span><strong>+₹{calcPaymentBreakdown(scholarshipFeeRupees).gatewayFee}</strong></div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openFormModal('scholarship')}
+                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-amber-700"
+              >
+                Open Scholarship Form <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </article>
+
+            {/* Form 4: Job / Recruitment Form */}
+            <article className="flex flex-col justify-between rounded-2xl border border-rose-200 bg-gradient-to-b from-rose-50/60 to-white p-5">
+              <div>
+                <span className="inline-block rounded-lg bg-rose-700 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
+                  Academy Careers · Open
+                </span>
+                <h3 className="mt-3 font-serif text-lg font-black text-[#0B1F4D]">Job / Faculty Form</h3>
+                <p className="mt-1.5 text-xs leading-5 text-slate-600">
+                  Apply for Online Maths/English/GK Faculty, Doubt Mentor, Counsellor &amp; Academic Coordinator roles.
+                </p>
+                <div className="mt-3 rounded-lg bg-white p-2.5 text-[11px] text-slate-700 ring-1 ring-slate-200">
+                  <div className="flex justify-between"><span>Application Fee:</span><strong className="text-emerald-700">Free (₹0)</strong></div>
+                  <div className="flex justify-between text-slate-500"><span>Interview Mode:</span><strong>Live Meet</strong></div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => openFormModal('job')}
+                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-rose-800"
+              >
+                Open Job Form <Briefcase className="h-3.5 w-3.5" />
+              </button>
+            </article>
+          </div>
+        </section>
+
+        {/* 11. PURCHASE NOTES & BOOKS SELLING GALLERY */}
+        <section id="academy-notes" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-extrabold text-indigo-800">
+                <ShoppingBag className="h-3.5 w-3.5" /> Academy E-Store · PDF Notes &amp; Books Gallery
+              </span>
+              <h2 className="mt-2 font-serif text-2xl font-black text-[#0B1F4D]">
+                Purchase Notes, Books &amp; Test Series
+              </h2>
+              <p className="mt-1 text-xs text-slate-600">
+                {academyName} ke curated online PDF notes, printed workbooks aur 10-year solved papers seedhe yahan se purchase karein.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                ['all', 'All Items'],
+                ['pdf', 'Online PDF Notes'],
+                ['book', 'Printed Books'],
+                ['test', 'Test Series & PYQs'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setNoteFilter(key)}
+                  className={noteFilter === key
+                    ? 'rounded-lg bg-[#0B1F4D] px-3.5 py-1.5 text-xs font-extrabold text-white'
+                    : 'rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100'}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredNotes.map((item) => (
+              <article key={item.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs transition hover:border-blue-300 hover:shadow-md">
+                <div>
+                  <div className={`bg-gradient-to-br ${item.accent} p-4 text-white`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-200">
+                        {item.targetExam}
+                      </span>
+                      <span className="rounded-md bg-black/25 px-2 py-0.5 text-[10px] font-bold">
+                        {item.formatLabel}
+                      </span>
+                    </div>
+                    <h3 className="mt-3 font-serif text-base font-black leading-snug">{item.title}</h3>
+                    <p className="mt-1 text-[11px] text-white/80">{item.pagesOrTests}</p>
+                  </div>
+                  <ul className="space-y-1.5 p-4 text-xs text-slate-700">
+                    {item.highlights.map((h) => (
+                      <li key={h} className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span>{h}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-4 py-3">
+                  <div>
+                    <span className="text-lg font-black text-[#0B1F4D]">₹{item.priceRupees}</span>
+                    <span className="ml-1.5 text-xs text-slate-400 line-through">₹{item.mrpRupees}</span>
+                    <p className="text-[10px] font-semibold text-emerald-700">+{PAYMENT_GATEWAY_PERCENT}% payment fee</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openBuyNoteModal(item)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white transition hover:bg-blue-900"
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5 text-amber-300" /> Buy Now
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* 12. 4-CARD ACADEMIC MATRIX: Eligibility | Exam Pattern | Study Support | Admission Process */}
+        <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Eligibility */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-3">
+            <h2 className="flex items-center gap-2 border-b border-slate-100 pb-2.5 font-serif text-base font-black text-[#0B1F4D]">
+              <UserCheck className="h-4 w-4 text-emerald-600" /> Eligibility
+            </h2>
+            <ul className="mt-3.5 space-y-3 text-xs text-slate-700">
+              <li className="rounded-xl bg-amber-50/70 p-3 ring-1 ring-amber-200">
+                <p className="font-black text-[#0B1F4D]">Class 6th Entry</p>
+                <p className="mt-0.5 font-semibold text-slate-700">Age: 10 – 12 years*</p>
+                <p className="text-[11px] text-slate-500">RMS CET &amp; AISSEE Sainik School</p>
+              </li>
+              <li className="rounded-xl bg-blue-50/70 p-3 ring-1 ring-blue-200">
+                <p className="font-black text-[#0B1F4D]">Class 9th Entry</p>
+                <p className="mt-0.5 font-semibold text-slate-700">Age: 13 – 15 years*</p>
+                <p className="text-[11px] text-slate-500">Passed / Studying in Class 8th</p>
+              </li>
+              <li className="rounded-xl bg-emerald-50/70 p-3 ring-1 ring-emerald-200">
+                <p className="font-black text-[#0B1F4D]">RIMC Dehradun</p>
+                <p className="mt-0.5 font-semibold text-slate-700">Age: 11.5 – 13 years*</p>
+                <p className="text-[11px] text-slate-500">Boys &amp; Girls (Class 7th/Passed)</p>
+              </li>
+            </ul>
+            <p className="mt-2.5 text-[10px] text-slate-500">*As per official RMS / NTA AISSEE / RIMC notification.</p>
+          </div>
+
+          {/* Examination Pattern Table */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-4">
+            <h2 className="flex items-center gap-2 border-b border-slate-100 pb-2.5 font-serif text-base font-black text-[#0B1F4D]">
+              <FileText className="h-4 w-4 text-blue-700" /> Examination Pattern (Overview)
+            </h2>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="bg-[#0B1F4D] text-white">
+                    <th className="rounded-tl-lg px-2.5 py-2 font-bold">Exam</th>
+                    <th className="px-2.5 py-2 font-bold">Subjects</th>
+                    <th className="rounded-tr-lg px-2.5 py-2 text-right font-bold">Marks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {EXAM_PATTERN_ROWS.map((row) => (
+                    <tr key={row.exam} className="hover:bg-slate-50">
+                      <td className="px-2.5 py-2 font-extrabold text-[#0B1F4D]">{row.exam}</td>
+                      <td className="px-2.5 py-2 text-[11px] text-slate-600">{row.subjects}</td>
+                      <td className="px-2.5 py-2 text-right font-black text-blue-800">{row.marks}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Study Support */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-3">
+            <h2 className="flex items-center gap-2 border-b border-slate-100 pb-2.5 font-serif text-base font-black text-[#0B1F4D]">
+              <Sparkles className="h-4 w-4 text-amber-600" /> Study Support
+            </h2>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              {[
+                ['Live Interactive Classes', MonitorPlay],
+                ['VOD Revision', Play],
+                ['E-Notes & PDFs', BookOpen],
+                ['Topic-wise MCQs', Target],
+                ['Online Test Series', FileText],
+                ['Performance Report', BarChart3],
+              ].map(([label, IconComp]) => {
+                const Icon = IconComp as React.FC<{ className?: string }>;
+                return (
+                  <div key={label as string} className="flex flex-col items-center rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 text-center">
+                    <Icon className="h-5 w-5 text-[#0B1F4D]" />
+                    <span className="mt-1.5 text-[11px] font-bold leading-tight text-slate-800">{label as string}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4-Step Admission Process */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-2">
+            <h2 className="flex items-center gap-2 border-b border-slate-100 pb-2.5 font-serif text-base font-black text-[#0B1F4D]">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Admission
+            </h2>
+            <ol className="mt-3.5 space-y-2.5 text-xs">
+              {[
+                'Online Registration (₹500)',
+                'Choose Course (RMS / Sainik / RIMC)',
+                'Fee Submission Online',
+                'Start Live Classes & App Access',
+              ].map((step, i) => (
+                <li key={step} className="flex items-start gap-2">
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-500 text-[10px] font-black text-white">
+                    {i + 1}
+                  </span>
+                  <span className="font-bold leading-snug text-slate-700">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        {/* 13. LIVE EXAMS / NOTICES PUBLISHED BY ACADEMY (Dynamic from DB if any) */}
+        {(data.examinations.length > 0 || data.notices.length > 0) && (
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {data.examinations.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <h2 className="font-serif text-lg font-black text-[#0B1F4D]">Published Academy Examinations</h2>
+                <ul className="mt-3 space-y-2.5">
+                  {data.examinations.map((ex) => (
+                    <li key={ex.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                      <div>
+                        <p className="text-xs font-extrabold text-[#0B1F4D]">{ex.title}</p>
+                        <p className="text-[11px] text-slate-500">{ex.code} · Exam Date: {dateText(ex.examDate)} · Fee: ₹{ex.feeRupees}</p>
+                      </div>
+                      <button type="button" onClick={() => openFormModal('registration')} className="rounded-lg bg-[#0B1F4D] px-3 py-1.5 text-[11px] font-bold text-white">
+                        Apply
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {data.notices.length > 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+                <h2 className="font-serif text-lg font-black text-[#0B1F4D]">Official Academy Notice Board</h2>
+                <ul className="mt-3 divide-y divide-slate-100">
+                  {data.notices.map((n) => (
+                    <li key={n.id} className="py-2.5 first:pt-0 last:pb-0">
+                      <p className="text-xs font-extrabold text-[#0B1F4D]">{n.title}</p>
+                      {n.body && <p className="mt-0.5 text-xs text-slate-600">{n.body}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 14. OUR EXPERT FACULTY TEAM */}
+        <section id="academy-faculty" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="font-serif text-2xl font-black text-[#0B1F4D]">Our Expert Faculty Team</h2>
+              <p className="text-xs text-slate-600">Dedicated subject specialists for RMS, Sainik School &amp; RIMC Dehradun</p>
+            </div>
+            <button type="button" onClick={() => openFormModal('job')} className="text-xs font-extrabold text-rose-700 hover:underline">
+              Join Our Faculty Team →
+            </button>
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+            {DEFAULT_FACULTY.map((f) => (
+              <div key={f.name} className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 text-center">
+                <div className={`grid h-16 w-16 place-items-center rounded-full bg-gradient-to-br ${f.color} font-serif text-lg font-black text-amber-200 shadow-sm ring-2 ring-amber-300`}>
+                  {f.initials}
+                </div>
+                <span className="mt-3 rounded-full bg-[#0B1F4D] px-2.5 py-0.5 text-[10px] font-extrabold text-amber-300">
+                  {f.role}
+                </span>
+                <p className="mt-2 text-xs font-black text-[#0B1F4D]">{f.name}</p>
+                <p className="mt-0.5 text-[10px] text-slate-500">{f.exp}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 15. ACADEMY PHOTO GALLERY (Shows Uploaded Photos when Registered Academy Uploads Them!) */}
+        {data.media.gallery.length > 0 && (
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+            <h2 className="flex items-center gap-2 font-serif text-xl font-black text-[#0B1F4D]">
+              <ImageIcon className="h-5 w-5 text-blue-700" /> Academy Campus &amp; Classroom Gallery
+            </h2>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {data.media.gallery.map((id, idx) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setLightboxIndex(idx)}
+                  className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+                >
+                  <img src={mediaUrl(id)} alt={`${academyName} photo ${idx + 1}`} className="aspect-[4/3] w-full object-cover transition hover:scale-105" />
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 16. STATS COUNTER BAR (Dark Navy — Matching Poster) */}
+        <section className="grid grid-cols-2 gap-4 rounded-2xl bg-gradient-to-r from-[#071638] via-[#0F2A63] to-[#071638] p-6 text-white shadow-lg sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { value: '5000+', label: 'Students Trained' },
+            { value: '1000+', label: 'Selections (RMS & Sainik)' },
+            { value: '1000+', label: 'Live Classes' },
+            { value: '5000+', label: 'Practice Questions' },
+            { value: '24×7', label: 'Doubt Support' },
+            { value: 'AI', label: 'Learning Assistant' },
+          ].map((stat) => (
+            <div key={stat.label} className="text-center">
+              <p className="font-serif text-2xl font-black text-amber-300">{stat.value}</p>
+              <p className="mt-1 text-[11px] font-bold text-sky-100">{stat.label}</p>
+            </div>
+          ))}
+        </section>
+
+        {/* 17. ABOUT & CONTACT SECTION */}
+        <section id="academy-contact" className="scroll-mt-24 grid grid-cols-1 gap-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <h2 className="flex items-center gap-2 font-serif text-xl font-black text-[#0B1F4D]">
+              <Building2 className="h-5 w-5 text-blue-700" /> About {academyName}
+            </h2>
+            <p className="mt-3 text-sm leading-7 text-slate-700">{aboutText}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button type="button" onClick={() => setActiveModal({ kind: 'prospectus' })} className="inline-flex items-center gap-1.5 rounded-xl bg-amber-100 px-4 py-2 text-xs font-extrabold text-amber-950 hover:bg-amber-200">
+                <BookOpen className="h-3.5 w-3.5" /> View Our Prospectus
+              </button>
+              <button type="button" onClick={() => setActiveModal({ kind: 'live_study_room' })} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-700">
+                <Radio className="h-3.5 w-3.5" /> Open Live Study Room
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-5 lg:col-span-5">
+            <h3 className="font-serif text-base font-black text-[#0B1F4D]">Contact &amp; Campus Helpdesk</h3>
+            <ul className="mt-3 space-y-2.5 text-xs text-slate-700">
+              <li className="flex items-start gap-2.5"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-700" /> <span>{address}</span></li>
+              <li className="flex items-center gap-2.5"><Phone className="h-4 w-4 shrink-0 text-blue-700" /> <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="font-bold text-[#0B1F4D] hover:underline">{contactPhone}</a></li>
+              <li className="flex items-center gap-2.5"><Mail className="h-4 w-4 shrink-0 text-blue-700" /> <a href={`mailto:${contactEmail}`} className="font-bold text-[#0B1F4D] hover:underline">{contactEmail}</a></li>
+              <li className="flex items-center gap-2.5"><Globe className="h-4 w-4 shrink-0 text-blue-700" /> <span className="font-bold text-[#0B1F4D]">{websiteLabel}</span></li>
+            </ul>
+          </div>
+        </section>
+      </main>
+
+      {/* 18. FOOTER */}
+      <footer className="bg-[#061333] px-4 py-8 text-xs text-slate-300">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 lg:flex-row">
+          <div className="flex items-center gap-3">
+            {logoUrl ? (
+              <img src={logoUrl} alt={`${academyName} logo`} className="h-10 w-10 rounded-full bg-white object-contain p-0.5" />
+            ) : (
+              <span className="grid h-10 w-10 place-items-center rounded-full border border-amber-400 bg-[#0B1F4D] font-serif text-xs font-black text-amber-300">
+                {initialsOf(academyName)}
+              </span>
+            )}
+            <div>
+              <p className="font-serif text-sm font-black text-white">{academyName}</p>
+              <p className="text-[11px] text-slate-400">Kids Academy · RMS, Sainik School &amp; RIMC Dehradun Coaching · © {new Date().getFullYear()}</p>
+            </div>
+          </div>
+
+          {!brandingRemoved && (
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-white">
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span>Powered by <strong>{companyName}</strong></span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+            <button type="button" onClick={() => setActiveModal({ kind: 'student_app' })} className="hover:text-amber-300">Student App</button>
+            <span>·</span>
+            <button type="button" onClick={() => setActiveModal({ kind: 'parents_app' })} className="hover:text-amber-300">Parents App</button>
+            <span>·</span>
+            <button type="button" onClick={() => setActiveModal({ kind: 'staff_web' })} className="hover:text-amber-300">Staff Web</button>
+            <span>·</span>
+            <button type="button" onClick={() => setActiveModal({ kind: 'prospectus' })} className="hover:text-amber-300">Prospectus</button>
+          </div>
+        </div>
+      </footer>
+
+      {/* ==================== INTERACTIVE MODALS ==================== */}
+
+      {/* MODAL A: WEB-ONLY LIVE STUDY ROOM (NO RECORDING + WHITEBOARD + POLL + DOUBTS + NOTES) */}
+      {activeModal?.kind === 'live_study_room' && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-3 backdrop-blur-xs">
+          <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0A1628] text-white shadow-2xl">
+            {/* Top Security & Anti-Record Header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-[#061020] px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1 text-[11px] font-black uppercase">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-yellow-300" /> Live Study Room (Web)
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-3 py-1 text-[11px] font-extrabold text-amber-300 ring-1 ring-amber-400/40">
+                  <ShieldAlert className="h-3.5 w-3.5" /> Recording Disabled · Live Teaching Only (No Class Recording)
+                </span>
+              </div>
+              <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg bg-white/10 p-1.5 text-white hover:bg-white/20">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Body: Interactive Chalkboard Left + Live Tools Right */}
+            <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
+              <div className="flex flex-col border-b border-slate-800 p-4 lg:col-span-8 lg:border-b-0 lg:border-r">
+                {/* Whiteboard Toolbar */}
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-300"><PenTool className="mr-1 inline h-3.5 w-3.5 text-amber-300" />Live Board:</span>
+                    {['#FACC15', '#FFFFFF', '#38BDF8', '#4ADE80', '#FB7185'].map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => { setEraserMode(false); setPenColor(c); }}
+                        style={{ backgroundColor: c }}
+                        className={`h-5 w-5 rounded-full ring-2 ${!eraserMode && penColor === c ? 'ring-white scale-110' : 'ring-transparent'}`}
+                        aria-label={`Color ${c}`}
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setEraserMode((v) => !v)}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold ${eraserMode ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200'}`}
+                    >
+                      <Eraser className="h-3 w-3" /> Eraser
+                    </button>
+                    <select
+                      value={penSize}
+                      onChange={(e) => setPenSize(Number(e.target.value))}
+                      className="rounded-md bg-slate-800 px-2 py-1 text-[11px] text-white"
+                    >
+                      <option value={2}>Fine</option>
+                      <option value={4}>Medium</option>
+                      <option value={7}>Bold</option>
+                    </select>
+                  </div>
+                  <button type="button" onClick={clearBoard} className="rounded-md bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-rose-300 hover:bg-slate-700">
+                    Clear Board
+                  </button>
+                </div>
+
+                {/* Live Interactive Canvas */}
+                <div className="relative overflow-hidden rounded-xl border-2 border-emerald-800/70 bg-[#0F2A1D]">
+                  <canvas
+                    ref={canvasRef}
+                    width={820}
+                    height={390}
+                    onPointerDown={startDraw}
+                    onPointerMove={moveDraw}
+                    onPointerUp={endDraw}
+                    onPointerLeave={endDraw}
+                    className="h-[310px] w-full cursor-crosshair touch-none sm:h-[360px]"
+                  />
+                  <div className="pointer-events-none absolute bottom-2 right-3 rounded bg-black/50 px-2 py-0.5 text-[10px] font-bold text-amber-300/90">
+                    {academyName} · LIVE ONLY · NO RECORDING
+                  </div>
+                </div>
+
+                {/* Bottom Controls Bar */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 px-3.5 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" onClick={() => setMicOn((v) => !v)} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${micOn ? 'bg-slate-800 text-white' : 'bg-rose-700 text-white'}`}>
+                      {micOn ? <Mic className="h-3.5 w-3.5 text-emerald-400" /> : <MicOff className="h-3.5 w-3.5" />} {micOn ? 'Mic On' : 'Muted'}
+                    </button>
+                    <button type="button" onClick={() => setCamOn((v) => !v)} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${camOn ? 'bg-slate-800 text-white' : 'bg-rose-700 text-white'}`}>
+                      {camOn ? <Video className="h-3.5 w-3.5 text-emerald-400" /> : <VideoOff className="h-3.5 w-3.5" />} {camOn ? 'Cam On' : 'Cam Off'}
+                    </button>
+                    <button type="button" onClick={() => setHandRaised((v) => !v)} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${handRaised ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-white'}`}>
+                      <Hand className="h-3.5 w-3.5" /> {handRaised ? 'Hand Raised' : 'Raise Hand'}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] font-bold text-slate-400">
+                    <Lock className="h-3.5 w-3.5 text-amber-400" />
+                    <span>48 Cadets Online · Recording Locked OFF</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Sidebar: Live Doubt Queue | Live Quiz Poll | Chapter Notes */}
+              <div className="flex flex-col bg-[#0D1C33] p-4 lg:col-span-4">
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-900 p-1 text-[11px] font-bold">
+                  {([
+                    ['doubts', 'Doubts'],
+                    ['poll', 'Live Poll'],
+                    ['notes', 'Class Notes'],
+                  ] as const).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setStudyTab(k)}
+                      className={`rounded-lg py-1.5 ${studyTab === k ? 'bg-blue-700 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+
+                {studyTab === 'doubts' && (
+                  <div className="mt-3 flex flex-1 flex-col justify-between gap-3">
+                    <ul className="space-y-2.5 overflow-y-auto pr-1 text-xs">
+                      {doubts.map((d) => (
+                        <li key={d.id} className="rounded-xl border border-slate-700/80 bg-slate-900/80 p-3">
+                          <div className="flex items-center justify-between">
+                            <span className="font-extrabold text-amber-300">{d.student}</span>
+                            <button
+                              type="button"
+                              onClick={() => setDoubts((prev) => prev.map((x) => (x.id === d.id ? { ...x, resolved: !x.resolved } : x)))}
+                              className={`text-[10px] font-bold ${d.resolved ? 'text-emerald-400' : 'text-sky-400'}`}
+                            >
+                              {d.resolved ? '✓ Resolved' : 'Mark Solved'}
+                            </button>
+                          </div>
+                          <p className="mt-1 text-slate-200">{d.text}</p>
+                        </li>
+                      ))}
+                    </ul>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!doubtInput.trim()) return;
+                        setDoubts((prev) => [...prev, { id: `d-${Date.now()}`, student: 'You (Live)', text: doubtInput.trim() }]);
+                        setDoubtInput('');
+                      }}
+                      className="flex gap-2"
+                    >
+                      <input
+                        value={doubtInput}
+                        onChange={(e) => setDoubtInput(e.target.value)}
+                        placeholder="Ask a live doubt..."
+                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                      />
+                      <button type="submit" className="rounded-lg bg-amber-400 px-3 py-2 text-xs font-black text-slate-950">Send</button>
+                    </form>
+                  </div>
+                )}
+
+                {studyTab === 'poll' && (
+                  <div className="mt-3 space-y-3 text-xs">
+                    <p className="font-bold text-amber-300">Live Speed Quiz (RMS Class 6th):</p>
+                    <p className="text-slate-100">A train 180m long crosses a pole in 9 seconds. What is its speed in km/h?</p>
+                    {(['A', 'B', 'C', 'D'] as const).map((opt, idx) => {
+                      const labels = ['60 km/h', '72 km/h', '54 km/h', '80 km/h'];
+                      const total = Object.values(pollCounts).reduce((a, b) => a + b, 0);
+                      const pct = Math.round((pollCounts[opt] / Math.max(1, total)) * 100);
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => {
+                            if (!pollChoice) {
+                              setPollChoice(opt);
+                              setPollCounts((prev) => ({ ...prev, [opt]: prev[opt] + 1 }));
+                            }
+                          }}
+                          className={`block w-full rounded-xl border p-2.5 text-left ${pollChoice === opt ? 'border-amber-400 bg-blue-900/60' : 'border-slate-700 bg-slate-900/70'}`}
+                        >
+                          <div className="flex justify-between font-bold">
+                            <span>{opt}. {labels[idx]}</span>
+                            {pollChoice && <span className="text-amber-300">{pct}%</span>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {pollChoice && (
+                      <p className="rounded-lg bg-emerald-500/20 p-2 text-[11px] font-bold text-emerald-300">
+                        Correct Answer: B (72 km/h) — Speed = 180/9 = 20 m/s × 18/5 = 72 km/h.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {studyTab === 'notes' && (
+                  <div className="mt-3 space-y-2.5 text-xs text-slate-200">
+                    <div className="rounded-xl bg-slate-900 p-3">
+                      <p className="font-extrabold text-amber-300">Today&apos;s Chapter Formulas</p>
+                      <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px]">
+                        <li>Distance = Speed × Time</li>
+                        <li>Average Speed (equal dist.) = 2xy / (x + y)</li>
+                        <li>Relative Speed (opposite) = S₁ + S₂</li>
+                      </ul>
+                    </div>
+                    <p className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-[11px] text-amber-200">
+                      Reminder: Live Study Room classes are strictly unrecorded to encourage 100% live discipline &amp; attendance.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL B: LIVE MEET */}
+      {activeModal?.kind === 'live_meet' && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="flex items-center gap-2 font-serif text-lg font-black text-[#0B1F4D]">
+                <Video className="h-5 w-5 text-emerald-600" /> {academyName} Live Meet
+              </h3>
+              <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button>
+            </div>
+            <p className="mt-3 text-xs leading-5 text-slate-600">
+              Parent-Teacher Meeting, Admission Counselling, Faculty Interviews aur Live Orientation ke liye Academy Live Meet join karein.
+            </p>
+            <div className="mt-4 space-y-3">
+              <label className="block text-xs font-bold text-slate-700">
+                Meeting Room Code
+                <input
+                  value={meetRoomCode}
+                  onChange={(e) => setMeetRoomCode(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-[#0B1F4D]"
+                />
+              </label>
+              {meetJoined ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
+                  <p className="font-black">✓ Connected to {meetRoomCode}</p>
+                  <p className="mt-1">Audio &amp; HD Video lobby ready. Academy counsellor/host will admit you shortly.</p>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setMeetJoined(true)}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-extrabold text-white hover:bg-emerald-700"
+                >
+                  <Video className="h-4 w-4" /> Join Academy Live Meet Now
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL C: OUR PROSPECTUS (PRINTABLE BROCHURE) */}
+      {activeModal?.kind === 'prospectus' && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-amber-300 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-900">Official Academy Prospectus 2026–27</span>
+                <h3 className="mt-1 font-serif text-2xl font-black text-[#0B1F4D]">{academyName}</h3>
+                <p className="text-xs font-semibold text-slate-600">Kids Academy · RMS, Sainik School (AISSEE) &amp; RIMC Dehradun</p>
+              </div>
+              <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+            </div>
+
+            <div className="mt-4 space-y-4 text-xs leading-6 text-slate-700">
+              <p>{aboutText}</p>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl bg-blue-50 p-3"><p className="font-black text-[#0B1F4D]">Registration Fee</p><p className="text-lg font-black text-blue-800">₹{registrationFeeRupees}</p></div>
+                <div className="rounded-xl bg-emerald-50 p-3"><p className="font-black text-[#0B1F4D]">Admission Fee</p><p className="text-lg font-black text-emerald-800">₹{admissionFeeRupees.toLocaleString('en-IN')}</p></div>
+                <div className="rounded-xl bg-amber-50 p-3"><p className="font-black text-[#0B1F4D]">Scholarship Exam</p><p className="text-lg font-black text-amber-800">₹{scholarshipFeeRupees}</p></div>
+              </div>
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="font-black text-[#0B1F4D]">Key Facilities &amp; Student Ecosystem</p>
+                <ul className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                  <li>• Daily Live Classes + Web Live Study Room (No Recording)</li>
+                  <li>• Dedicated Student &amp; Parents Mobile Apps</li>
+                  <li>• Online PDF Notes, Printed Workbooks &amp; PYQs</li>
+                  <li>• All-India OMR &amp; Online CBT Test Series</li>
+                </ul>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 pt-4">
+              <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-[#0B1F4D] hover:bg-slate-50">
+                <Printer className="h-3.5 w-3.5" /> Print / Save Prospectus PDF
+              </button>
+              <button type="button" onClick={() => openFormModal('admission')} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white hover:bg-blue-900">
+                Proceed to Admission <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL D: STUDENT APP / PARENTS APP LOGIN (APP KHULEGI) */}
+      {(activeModal?.kind === 'student_app' || activeModal?.kind === 'parents_app') && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className={`px-6 py-5 text-white ${activeModal.kind === 'student_app' ? 'bg-gradient-to-r from-[#0B1F4D] to-blue-800' : 'bg-gradient-to-r from-[#2E1065] to-purple-800'}`}>
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-200">
+                  <Smartphone className="h-3 w-3" /> Mobile App Portal
+                </span>
+                <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-white/80 hover:bg-white/15"><X className="h-4 w-4" /></button>
+              </div>
+              <h3 className="mt-2 font-serif text-xl font-black">
+                {activeModal.kind === 'student_app' ? `${academyName} Student App` : `${academyName} Parents App`}
+              </h3>
+              <p className="mt-1 text-xs text-white/80">
+                {activeModal.kind === 'student_app'
+                  ? 'Student Login opens the Cadet Mobile App for Live Classes, Test Series, PDF Notes & Doubt Support.'
+                  : 'Parents Login opens the Parents Mobile App for Live Attendance, Test Scores, Fee Receipts & Mentor Alerts.'}
+              </p>
+            </div>
+
+            <div className="p-6">
+              {appLoginLaunched ? (
+                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
+                  <p className="font-black">✓ Launching {appLoginLaunched}…</p>
+                  <p>App session prepared for ID <strong>{appLoginId || 'CADET-DEMO'}</strong>. Agar mobile par app installed nahi hai to niche direct portal / APK open kar sakte hain.</p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <a
+                      href={`${candidatePortal}?site=${encodeURIComponent(data.site.username)}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F4D] px-3.5 py-2 text-xs font-extrabold text-white"
+                    >
+                      Open Exam / Student Portal <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal({ kind: 'live_study_room' })}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white"
+                    >
+                      Open Live Study Room
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setAppLoginLaunched(activeModal.kind === 'student_app' ? `${academyName} Student App` : `${academyName} Parents App`);
+                  }}
+                  className="space-y-3.5"
+                >
+                  <label className="block text-xs font-bold text-slate-700">
+                    {activeModal.kind === 'student_app' ? 'Student Roll No. / Registered Mobile' : 'Parent Registered Mobile / Student ID'}
+                    <input
+                      required
+                      value={appLoginId}
+                      onChange={(e) => setAppLoginId(e.target.value)}
+                      placeholder={activeModal.kind === 'student_app' ? 'e.g. TCC-2026-0042 or 98XXXXXXXX' : 'e.g. 98XXXXXXXX'}
+                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1F4D] px-4 py-2.5 text-sm font-extrabold text-white hover:bg-blue-900"
+                  >
+                    <Smartphone className="h-4 w-4 text-amber-300" />
+                    {activeModal.kind === 'student_app' ? 'Open Student App' : 'Open Parents App'}
+                  </button>
+                </form>
+              )}
+
+              <div className="mt-4 flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
+                <span className="flex items-center gap-1.5 font-semibold"><Download className="h-3.5 w-3.5 text-blue-700" /> Android &amp; iOS Cadet App</span>
+                <span className="font-bold text-emerald-700">v3.0 Ready</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL E: STAFF WEB WORKSPACE (STAFF WEB PAR KAAM KAR PAYENGE ACADEMY WEB KI) */}
+      {activeModal?.kind === 'staff_web' && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-black uppercase text-blue-800">Web Operations Panel</span>
+                <h3 className="mt-1 font-serif text-xl font-black text-[#0B1F4D]">{academyName} — Staff Web Desk</h3>
+                <p className="text-xs text-slate-600">Academy staff seedhe web par admission fee, notices, batches aur notes manage kar sakte hain.</p>
+              </div>
+              <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              {([
+                ['fees', 'Admission Fee & Payment %'],
+                ['notices', 'Publish Website Notice'],
+                ['batches', 'Live Study Room & Batches'],
+                ['notes', 'Notes & Books Store'],
+              ] as const).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setStaffTab(k)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-extrabold ${staffTab === k ? 'bg-[#0B1F4D] text-white' : 'bg-slate-100 text-slate-700'}`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {staffTab === 'fees' && (
+              <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
+                    <p className="font-bold text-slate-500">Registration Form Fee</p>
+                    <p className="mt-1 text-lg font-black text-[#0B1F4D]">₹{registrationFeeRupees}</p>
+                    <p className="text-[10px] text-slate-500">Standard Fixed Fee</p>
+                  </div>
+                  <div className="rounded-lg bg-white p-3 ring-1 ring-emerald-300">
+                    <label className="block font-bold text-emerald-800">
+                      Admission Form Fee (₹)
+                      <input
+                        type="number"
+                        min={0}
+                        max={50000}
+                        value={admissionFeeRupees}
+                        onChange={(e) => setAdmissionFeeRupees(Math.max(0, Number(e.target.value) || 0))}
+                        className="mt-1 w-full rounded-lg border border-emerald-300 px-2.5 py-1.5 text-sm font-black text-[#0B1F4D]"
+                      />
+                    </label>
+                    <p className="mt-1 text-[10px] text-emerald-700">Live updates Admission Form on website</p>
+                  </div>
+                  <div className="rounded-lg bg-white p-3 ring-1 ring-slate-200">
+                    <p className="font-bold text-slate-500">Scholarship Form Fee</p>
+                    <p className="mt-1 text-lg font-black text-[#0B1F4D]">₹{scholarshipFeeRupees}</p>
+                    <p className="text-[10px] text-slate-500">Standard Fixed Fee</p>
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 font-bold text-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={paymentPercentActive}
+                    onChange={(e) => setPaymentPercentActive(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300"
+                  />
+                  Payment % Active ({PAYMENT_GATEWAY_PERCENT}% gateway fee applied on online payments)
+                </label>
+              </div>
+            )}
+
+            {staffTab === 'notices' && (
+              <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!customNoticeInput.trim()) return;
+                    setLocalNotices((prev) => [{ id: `ln-${Date.now()}`, title: customNoticeInput.trim(), date: 'Just now' }, ...prev]);
+                    setCustomNoticeInput('');
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    value={customNoticeInput}
+                    onChange={(e) => setCustomNoticeInput(e.target.value)}
+                    placeholder="Type new update for Academy website ticker..."
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                  <button type="submit" className="rounded-lg bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white">Post Live</button>
+                </form>
+                <p className="text-[11px] text-slate-500">Published notice turant website ke Latest Updates ticker mein dikhne lagega.</p>
+              </div>
+            )}
+
+            {staffTab === 'batches' && (
+              <div className="mt-4 space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+                <p className="font-bold text-[#0B1F4D]">Active Kids Academy Batches (RMS / Sainik / RIMC)</p>
+                <ul className="space-y-1.5 text-slate-700">
+                  <li>• Batch 01: RMS + Sainik Class 6th Live (Starts 10 Feb 2027)</li>
+                  <li>• Batch 02: Sainik + RMS Class 9th Live (Evening 5:30 PM)</li>
+                  <li>• Batch 03: RIMC Dehradun Foundation (Descriptive + Maths)</li>
+                </ul>
+                <button type="button" onClick={() => setActiveModal({ kind: 'live_study_room' })} className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white">
+                  <Radio className="h-3.5 w-3.5" /> Start Live Study Room Class (No Recording)
+                </button>
+              </div>
+            )}
+
+            {staffTab === 'notes' && (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs">
+                <p className="font-bold text-[#0B1F4D]">{DEFAULT_STUDY_PRODUCTS.length} PDF Notes &amp; Printed Books active in Purchase Notes gallery.</p>
+                <p className="mt-1 text-slate-600">Full Academy Dashboard &amp; Website CMS login ke liye Institute Portal open karein:</p>
+                <a href="/login/center" className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white">
+                  Open Full Institute Staff Portal <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL F: IN-PAGE FORMS (REGISTRATION / ADMISSION / SCHOLARSHIP / JOB) + PURCHASE NOTES CHECKOUT */}
+      {(activeModal?.kind === 'form' || activeModal?.kind === 'buy_note') && (() => {
+        const isNote = activeModal.kind === 'buy_note';
+        const formMeta = isNote
+          ? {
+              title: activeModal.item.title,
+              subtitle: `${activeModal.item.formatLabel} · ${activeModal.item.targetExam}`,
+              baseFee: activeModal.item.priceRupees,
+              isJob: false,
+            }
+          : activeModal.formType === 'registration'
+            ? { title: 'Academy Registration Form', subtitle: 'RMS / Sainik School / RIMC Dehradun · Fixed Fee ₹500', baseFee: registrationFeeRupees, isJob: false }
+            : activeModal.formType === 'admission'
+              ? { title: 'Academy Admission Form', subtitle: `Full Batch Admission · Fee Adjusted by ${academyName}`, baseFee: admissionFeeRupees, isJob: false }
+              : activeModal.formType === 'scholarship'
+                ? { title: 'Cadet Scholarship Exam Form', subtitle: 'Up to 100% Merit Fee Waiver · Fixed Fee ₹500', baseFee: scholarshipFeeRupees, isJob: false }
+                : { title: `${academyName} Job / Faculty Application`, subtitle: 'Faculty, Mentor & Staff Recruitment · Opens Directly on Website', baseFee: 0, isJob: true };
+
+        const breakdown = paymentPercentActive
+          ? calcPaymentBreakdown(formMeta.baseFee)
+          : { baseRupees: formMeta.baseFee, percent: 0, gatewayFee: 0, totalRupees: formMeta.baseFee };
+
+        return (
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
+            <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="font-serif text-xl font-black text-[#0B1F4D]">{formMeta.title}</h3>
+                  <p className="text-xs text-slate-600">{formMeta.subtitle}</p>
+                </div>
+                <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+              </div>
+
+              {submittedReceipt ? (
+                <div className="mt-4 space-y-4">
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-xs text-emerald-950">
+                    <p className="text-base font-black text-emerald-800">✓ Submission Confirmed!</p>
+                    <dl className="mt-3 grid grid-cols-2 gap-2">
+                      <div><dt className="text-emerald-700">Reference No.</dt><dd className="font-black">{submittedReceipt.refNo}</dd></div>
+                      <div><dt className="text-emerald-700">Applicant</dt><dd className="font-black">{submittedReceipt.applicant}</dd></div>
+                      <div><dt className="text-emerald-700">Total Paid</dt><dd className="font-black">₹{submittedReceipt.totalRupees.toLocaleString('en-IN')}</dd></div>
+                      <div><dt className="text-emerald-700">Payment Ref / UTR</dt><dd className="font-black">{submittedReceipt.utr}</dd></div>
+                    </dl>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-[#0B1F4D]">
+                      <Printer className="h-3.5 w-3.5" /> Print Receipt
+                    </button>
+                    <button type="button" onClick={() => setActiveModal(null)} className="rounded-xl bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white">Done</button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={(e) => handleFormOrPurchaseSubmit(e, formMeta.title, formMeta.baseFee)} className="mt-4 space-y-3.5 text-xs">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block font-bold text-slate-700">
+                      {formMeta.isJob ? 'Applicant Full Name *' : 'Student Full Name *'}
+                      <input required value={formValues.fullName} onChange={(e) => setFormValues((v) => ({ ...v, fullName: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="Enter full name" />
+                    </label>
+                    <label className="block font-bold text-slate-700">
+                      {formMeta.isJob ? 'Position Applied For *' : 'Father / Parent Name *'}
+                      {formMeta.isJob ? (
+                        <select value={formValues.roleApplied} onChange={(e) => setFormValues((v) => ({ ...v, roleApplied: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                          <option>Mathematics Faculty (Online)</option>
+                          <option>English &amp; RIMC Descriptive Faculty</option>
+                          <option>GK &amp; Reasoning Faculty</option>
+                          <option>Admission Counsellor / Staff</option>
+                        </select>
+                      ) : (
+                        <input required value={formValues.parentName} onChange={(e) => setFormValues((v) => ({ ...v, parentName: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="Parent name" />
+                      )}
+                    </label>
+                    <label className="block font-bold text-slate-700">
+                      Mobile Number (WhatsApp) *
+                      <input required value={formValues.phone} onChange={(e) => setFormValues((v) => ({ ...v, phone: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="10-digit mobile" />
+                    </label>
+                    <label className="block font-bold text-slate-700">
+                      Email Address *
+                      <input required type="email" value={formValues.email} onChange={(e) => setFormValues((v) => ({ ...v, email: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" placeholder="email@example.com" />
+                    </label>
+                  </div>
+
+                  {!formMeta.isJob && !isNote && (
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="block font-bold text-slate-700">
+                        Class &amp; Entry Level
+                        <select value={formValues.targetClass} onChange={(e) => setFormValues((v) => ({ ...v, targetClass: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                          <option>Class 6th (RMS &amp; Sainik)</option>
+                          <option>Class 9th (RMS &amp; Sainik)</option>
+                          <option>Class 8th Entry (RIMC Dehradun)</option>
+                        </select>
+                      </label>
+                      <label className="block font-bold text-slate-700">
+                        Target Exam
+                        <select value={formValues.targetExam} onChange={(e) => setFormValues((v) => ({ ...v, targetExam: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs">
+                          <option>RMS + Sainik School + RIMC</option>
+                          <option>RMS (Rashtriya Military School)</option>
+                          <option>AISSEE (Sainik School)</option>
+                          <option>RIMC Dehradun</option>
+                        </select>
+                      </label>
+                    </div>
+                  )}
+
+                  {breakdown.totalRupees > 0 && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+                      <div className="flex items-center justify-between text-xs font-bold text-[#0B1F4D]">
+                        <span>Base Fee</span>
+                        <span>₹{breakdown.baseRupees.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-xs font-bold text-emerald-700">
+                        <span>Active Payment % ({breakdown.percent}%)</span>
+                        <span>+ ₹{breakdown.gatewayFee.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="mt-2 flex items-center justify-between border-t border-blue-200 pt-2 text-sm font-black text-[#0B1F4D]">
+                        <span>Total Payable</span>
+                        <span>₹{breakdown.totalRupees.toLocaleString('en-IN')}</span>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5 text-[11px] ring-1 ring-blue-200">
+                        <span className="flex items-center gap-1.5 font-bold text-slate-700"><QrCode className="h-4 w-4 text-blue-700" /> UPI ID: <strong>{upiId}</strong> ({upiPayee})</span>
+                      </div>
+                      <label className="mt-3 block font-bold text-slate-700">
+                        UPI / Payment UTR Reference *
+                        <input required value={formValues.utrNumber} onChange={(e) => setFormValues((v) => ({ ...v, utrNumber: e.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" placeholder="Enter 12-digit UTR after UPI payment" />
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => setActiveModal(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
+                    <button type="submit" className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-blue-900">
+                      {breakdown.totalRupees > 0 ? `Submit & Confirm (₹${breakdown.totalRupees.toLocaleString('en-IN')})` : 'Submit Application'}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Gallery Lightbox */}
+      {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 p-4" onClick={() => setLightboxIndex(null)}>
+          <button type="button" onClick={() => setLightboxIndex(null)} className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white"><X className="h-5 w-5" /></button>
+          {data.media.gallery.length > 1 && (
+            <>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex - 1 + data.media.gallery.length) % data.media.gallery.length); }} className="absolute left-4 rounded-full bg-white/15 p-2 text-white"><ChevronLeft className="h-6 w-6" /></button>
+              <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % data.media.gallery.length); }} className="absolute right-4 rounded-full bg-white/15 p-2 text-white"><ChevronRight className="h-6 w-6" /></button>
+            </>
+          )}
+          <img src={mediaUrl(data.media.gallery[lightboxIndex])} alt="Academy gallery" className="max-h-[85vh] max-w-[90vw] rounded-xl object-contain" onClick={(e) => e.stopPropagation()} />
+        </div>
+      )}
+    </div>
+  );
+};

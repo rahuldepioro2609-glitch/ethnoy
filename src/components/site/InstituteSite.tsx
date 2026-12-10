@@ -13,6 +13,7 @@ import {
   ORG_TYPE_BY_CODE, type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
 } from '../../utils/websiteBuilder';
 import { dateText } from '../../utils/settingsView';
+import { AcademySiteTemplate } from './AcademySiteTemplate';
 import { NgoSiteTemplate } from './NgoSiteTemplate';
 import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
 
@@ -135,6 +136,8 @@ export const InstituteSite: React.FC<{
 }> = (props) => {
   const isNgo = props.data.site.organizationTypeCode === 'ET-002' || props.data.site.siteTemplate === 'ngo';
   if (isNgo) return <NgoSiteTemplate {...props} />;
+  const isAcademy = props.data.site.organizationTypeCode === 'ET-005' || props.data.site.siteTemplate === 'academy';
+  if (isAcademy) return <AcademySiteTemplate {...props} />;
   return <InstitutionalSiteView {...props} />;
 };
 

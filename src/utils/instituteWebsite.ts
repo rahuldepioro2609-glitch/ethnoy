@@ -35,7 +35,7 @@ export function subdomainUrl(username: string, rootDomain = 'eltnoy.com'): strin
   return `https://www.${username}.${cleanRoot}`;
 }
 
-export const SITE_TEMPLATES = ['institute', 'school', 'ngo', 'hospital'] as const;
+export const SITE_TEMPLATES = ['institute', 'school', 'ngo', 'hospital', 'academy'] as const;
 export type SiteTemplate = typeof SITE_TEMPLATES[number];
 export const SITE_TEMPLATE_META: Readonly<Record<SiteTemplate, { label: string; badge: string; summary: string }>> = Object.freeze({
   school: {
@@ -52,6 +52,11 @@ export const SITE_TEMPLATE_META: Readonly<Record<SiteTemplate, { label: string; 
     label: 'Hospital / Healthcare Website',
     badge: 'Medical & Clinical',
     summary: 'Clean clinical portal with medical departments, patient services, health camps, staff recruitment & notices.',
+  },
+  academy: {
+    label: 'Kids Academy / Coaching Website',
+    badge: 'Kids Academy',
+    summary: 'RMS, Sainik School & RIMC Dehradun coaching portal with Live Study Room (no recording), Purchase Notes store, Prospectus & all forms.',
   },
   institute: {
     label: 'Institute / Coaching / College',

@@ -838,6 +838,7 @@ export function createInstituteWebsiteRouter(
     if (code === 'ET-001') return 'school';
     if (code === 'ET-002') return 'ngo';
     if (code === 'ET-003') return 'hospital';
+    if (code === 'ET-005') return 'academy';
     return 'institute';
   };
 
@@ -1396,7 +1397,10 @@ export function createInstituteWebsiteRouter(
     const demoUsername = `demo-${org.slug}`;
     const demoInstituteId = `demo-inst-${org.slug}`;
     const demoLoginId = `DEMO-${org.slug.toUpperCase()}`;
-    const demoDisplayName = `ELTNOY Demo ${org.name}`;
+    const isAcademyDemo = org.code === 'ET-005';
+    const demoDisplayName = isAcademyDemo ? 'The Cadet Campus' : `ELTNOY Demo ${org.name}`;
+    const demoEmail = isAcademyDemo ? 'support@cadetcampus.com' : 'eltnoyofficial@gmail.com';
+    const demoAddress = isAcademyDemo ? 'Morar Cantt, Gwalior (M.P.), India' : 'Indore, Madhya Pradesh, India';
     const demoCode = `DEMO-${org.idPrefix}`;
     const primaryDomain = `${demoUsername}.eltnoy.com`;
     const templateFamily: TemplateFamily = bp.templateFamily ?? 'premium_modern';
@@ -1411,16 +1415,17 @@ export function createInstituteWebsiteRouter(
       let displayName = demoDisplayName;
       if (existingUserRes.rows[0]) {
         instituteId = String(existingUserRes.rows[0].id);
-        displayName = String(existingUserRes.rows[0].display_name || demoDisplayName);
+        const existingName = String(existingUserRes.rows[0].display_name || '');
+        displayName = isAcademyDemo && (!existingName || existingName === 'ELTNOY Demo Academy') ? demoDisplayName : (existingName || demoDisplayName);
         await client.query(
-          `UPDATE users SET account_status = 'approved' WHERE id = $1 AND account_status <> 'approved'`,
-          [instituteId],
+          `UPDATE users SET account_status = 'approved', display_name = $2, contact_email = COALESCE(NULLIF(contact_email, ''), $3), registered_address = COALESCE(NULLIF(registered_address, ''), $4) WHERE id = $1`,
+          [instituteId, displayName, demoEmail, demoAddress],
         );
       } else {
         await client.query(
           `INSERT INTO users (id, login_id, display_name, role, password_hash, contact_email, registration_number, registered_address, website, is_super_admin, account_status)
-           VALUES ($1, $2, $3, 'center', '!demo-account-disabled', 'eltnoyofficial@gmail.com', $4, 'Indore, Madhya Pradesh, India', $5, false, 'approved')`,
-          [instituteId, demoLoginId, demoDisplayName, demoCode, `https://${primaryDomain}`],
+           VALUES ($1, $2, $3, 'center', '!demo-account-disabled', $4, $5, $6, $7, false, 'approved')`,
+          [instituteId, demoLoginId, demoDisplayName, demoEmail, demoCode, demoAddress, `https://${primaryDomain}`],
         );
       }
 
