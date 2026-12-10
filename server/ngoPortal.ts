@@ -2825,15 +2825,46 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const vol = (request as VolunteerRequest).volunteer!;
     const { rows } = await database.query(
       `SELECT vp.*, u.display_name, u.login_id, u.contact_email,
-              inst.display_name AS institute_name, iw.slug AS institute_slug
+              inst.display_name AS institute_name,
+              inst.registration_number AS institute_registration_number,
+              inst.contact_email AS institute_email,
+              inst.registered_address AS institute_address,
+              inst.website AS institute_website,
+              iw.slug AS institute_slug,
+              iw.tagline AS institute_tagline,
+              ip.official_phone AS institute_phone,
+              ip.head_name AS institute_head_name,
+              ip.head_designation AS institute_head_designation,
+              ip.authorized_person_name AS institute_auth_name,
+              ip.authorized_person_designation AS institute_auth_designation,
+              (
+                SELECT m.id
+                FROM institute_website_media m
+                WHERE m.institute_id = vp.institute_id
+                  AND m.kind = 'logo'
+                  AND m.removed_at IS NULL
+                ORDER BY m.created_at DESC
+                LIMIT 1
+              ) AS institute_logo_id
        FROM volunteer_profiles vp
        JOIN users u ON u.id = vp.user_id
        LEFT JOIN users inst ON inst.id = vp.institute_id
        LEFT JOIN institute_websites iw ON iw.institute_id = vp.institute_id
+       LEFT JOIN institute_identity_profiles ip ON ip.institute_id = vp.institute_id
        WHERE vp.user_id = $1`,
       [vol.id],
     );
-    const profile = rows[0] ?? null;
+    const rawProfile = (rows[0] ?? null) as Record<string, unknown> | null;
+    const slug = rawProfile?.institute_slug ? String(rawProfile.institute_slug) : '';
+    const logoId = rawProfile?.institute_logo_id ? String(rawProfile.institute_logo_id) : '';
+    const profile: Record<string, unknown> | null = rawProfile
+      ? {
+          ...rawProfile,
+          institute_logo_url: slug && logoId ? `/api/site/${encodeURIComponent(slug)}/media/${encodeURIComponent(logoId)}` : null,
+          institute_manager_name: String(rawProfile.institute_head_name || rawProfile.institute_auth_name || rawProfile.institute_name || '').trim() || null,
+          institute_manager_designation: String(rawProfile.institute_head_designation || rawProfile.institute_auth_designation || 'Manager').trim() || 'Manager',
+        }
+      : null;
     let payment: Record<string, unknown> | null = null;
     if (profile && profile.institute_id) {
       const code = String(profile.volunteer_code || '').toLowerCase();

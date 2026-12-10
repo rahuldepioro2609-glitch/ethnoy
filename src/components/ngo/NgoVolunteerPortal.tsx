@@ -45,6 +45,7 @@ import {
 import { apiRequest } from '../../api';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { buildUpiUri, isValidUtr } from '../../utils/subscription';
+import { NgoVolunteerDocuments } from './NgoVolunteerDocuments';
 
 interface VolunteerProfile {
   user_id: string;
@@ -68,8 +69,18 @@ interface VolunteerProfile {
   preferred_location: string;
   availability: string;
   verification_status: string;
+  created_at?: string | null;
   institute_name?: string | null;
   institute_slug?: string | null;
+  institute_registration_number?: string | null;
+  institute_email?: string | null;
+  institute_address?: string | null;
+  institute_website?: string | null;
+  institute_tagline?: string | null;
+  institute_phone?: string | null;
+  institute_logo_url?: string | null;
+  institute_manager_name?: string | null;
+  institute_manager_designation?: string | null;
 }
 
 interface VolunteerPaymentInfo {
@@ -195,6 +206,24 @@ export const NgoVolunteerPortal: React.FC<{
   const [certificates, setCertificates] = useState<VolunteerCertificate[]>([]);
   const [notifications, setNotifications] = useState<VolunteerNotification[]>([]);
   const [activeTab, setActiveTab] = useState<VolunteerTab>('overview');
+  const [volunteerPhoto, setVolunteerPhoto] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!profile?.volunteer_code || typeof window === 'undefined') return;
+    const saved = window.localStorage.getItem(`ngo_vol_photo_${profile.volunteer_code}`);
+    setVolunteerPhoto(saved || null);
+  }, [profile?.volunteer_code]);
+
+  const handleVolunteerPhotoUpload = (dataUrl: string) => {
+    setVolunteerPhoto(dataUrl);
+    if (profile?.volunteer_code && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(`ngo_vol_photo_${profile.volunteer_code}`, dataUrl);
+      } catch {
+        // Ignore storage quota issues
+      }
+    }
+  };
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
   const [logHoursInput, setLogHoursInput] = useState('0');
   const [logStatusInput, setLogStatusInput] = useState<'assigned' | 'in_progress' | 'completed'>('in_progress');
@@ -1441,72 +1470,39 @@ export const NgoVolunteerPortal: React.FC<{
               </div>
             )}
 
-            {/* DIGITAL ID CARD TAB */}
+            {/* DIGITAL ID CARD TAB (Front & Back with Role, Work Area, Status, Validity) */}
             {activeTab === 'id_card' && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-                  <div>
-                    <h2 className="text-base font-extrabold text-[#1E1B4B]">Official Digital Volunteer ID Card</h2>
-                    <p className="text-xs text-slate-500">Print or save as PDF for field events and outreach programs.</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#2E1065] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#3B1278]"
-                  >
-                    <Printer className="h-4 w-4" /> Print ID Card
-                  </button>
-                </div>
-
-                <div className="mx-auto max-w-md overflow-hidden rounded-3xl border-2 border-[#240B52] bg-white shadow-xl">
-                  <div className="bg-gradient-to-r from-[#240B52] via-[#5B21B6] to-[#087A35] px-6 py-5 text-white">
-                    <div className="flex items-center justify-between">
-                      <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest">
-                        Official Volunteer ID
-                      </span>
-                      <span className="font-mono text-xs font-bold">{profile.volunteer_code}</span>
-                    </div>
-                    <p className="mt-2 text-lg font-black">{profile.institute_name || orgName || 'Registered NGO'}</p>
-                  </div>
-                  <div className="space-y-4 p-6">
-                    <div className="flex items-center gap-4">
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#240B52] text-2xl font-black text-emerald-300">
-                        {(profile.display_name || 'V').slice(0, 1).toUpperCase()}
-                      </div>
-                      <div>
-                        <p className="text-lg font-black text-slate-900">{profile.display_name}</p>
-                        <p className="text-xs font-bold text-[#5B21B6]">{profile.occupation || 'Community Volunteer'}</p>
-                        <p className="text-xs text-slate-500">{[profile.city, profile.state].filter(Boolean).join(', ') || 'India'}</p>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 text-xs">
-                      <div>
-                        <p className="text-slate-400">Volunteer Code</p>
-                        <p className="font-mono font-bold text-slate-900">{profile.volunteer_code}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400">Verification</p>
-                        <p className="font-bold uppercase text-emerald-700">{profile.verification_status}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400">Availability</p>
-                        <p className="font-semibold text-slate-800">{profile.availability || 'Flexible'}</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400">Service Hours</p>
-                        <p className="font-bold text-slate-900">{totalHours} hrs</p>
-                      </div>
-                      <div className="col-span-2">
-                        <p className="text-slate-400">Registered Email</p>
-                        <p className="font-semibold text-slate-800 break-all">{profile.contact_email || profile.login_id}</p>
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-[11px] text-slate-500">
-                      <span>ELTNOY Verified Volunteer</span>
-                      <span className="font-semibold text-emerald-700">Active Member</span>
-                    </div>
-                  </div>
-                </div>
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
+                <NgoVolunteerDocuments
+                  view="idcard"
+                  onPhotoUpload={handleVolunteerPhotoUpload}
+                  volunteer={{
+                    volunteerCode: profile.volunteer_code,
+                    fullName: profile.display_name || 'Volunteer',
+                    dateOfBirth: profile.date_of_birth,
+                    joinedAt: profile.created_at || new Date().toISOString(),
+                    roleTitle: assignments[0]?.role_title || profile.occupation || 'Field & Program Volunteer',
+                    volunteerType: assignments[0]?.role_title || 'Program Volunteer',
+                    workArea: profile.preferred_location || [profile.city, profile.state].filter(Boolean).join(', ') || 'India',
+                    status: profile.verification_status === 'rejected' ? 'Inactive' : 'Active',
+                    totalHours,
+                    photoDataUrl: volunteerPhoto,
+                    email: profile.contact_email || profile.login_id,
+                  }}
+                  org={{
+                    orgName: profile.institute_name || orgName || 'Registered NGO',
+                    logoSrc: profile.institute_logo_url || '/assets/grow-india-logo.svg',
+                    registrationNumber: profile.institute_registration_number || '',
+                    tagline: profile.institute_tagline || 'Education | Empowerment | Equality | Opportunity',
+                    contactEmail: profile.institute_email || '',
+                    contactPhone: profile.institute_phone || '',
+                    address: profile.institute_address || [profile.city, profile.state, 'India'].filter(Boolean).join(', '),
+                    website: profile.institute_website || '',
+                    managerName: profile.institute_manager_name || profile.institute_name || orgName || 'Manager',
+                    managerDesignation: profile.institute_manager_designation || 'Manager',
+                    siteSlug: profile.institute_slug || siteSlug || 'growindia',
+                  }}
+                />
               </div>
             )}
 
@@ -1677,47 +1673,65 @@ export const NgoVolunteerPortal: React.FC<{
               </div>
             )}
 
-            {/* CERTIFICATES TAB */}
+            {/* CERTIFICATES TAB (Auto Official Volunteer Certificate + Admin-Issued Certificates) */}
             {activeTab === 'certificates' && (
-              <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-extrabold text-[#1E1B4B]">Issued Volunteer Certificates</h2>
-                  {certificates.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 print:hidden"
-                    >
-                      <Printer className="h-3.5 w-3.5" /> Print
-                    </button>
-                  )}
-                </div>
-                {certificates.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500">
-                    No volunteer certificates issued yet.
-                  </p>
-                ) : (
-                  <div className="grid gap-3 md:grid-cols-2">
-                    {certificates.map((c) => (
-                      <article key={c.id} className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-2">
-                        <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#5B21B6]">
-                          <ShieldCheck className="h-4 w-4 text-[#15803D]" /> {c.certificate_type} Certificate
-                        </div>
-                        <h3 className="text-base font-black text-[#1E1B4B]">{c.title}</h3>
-                        <p className="font-mono text-xs font-bold text-slate-700">Code: {c.certificate_code}</p>
-                        <div className="flex items-center justify-between pt-1">
-                          <p className="text-xs text-slate-500">Issued {new Date(c.issued_at).toLocaleDateString('en-IN')}</p>
-                          <a
-                            href={`/verify-certificate?code=${encodeURIComponent(c.certificate_code)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-bold text-[#087A35] hover:underline"
-                          >
-                            Verify Online <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        </div>
-                      </article>
-                    ))}
+              <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs">
+                <NgoVolunteerDocuments
+                  view="certificate"
+                  onPhotoUpload={handleVolunteerPhotoUpload}
+                  volunteer={{
+                    volunteerCode: profile.volunteer_code,
+                    fullName: profile.display_name || 'Volunteer',
+                    dateOfBirth: profile.date_of_birth,
+                    joinedAt: profile.created_at || new Date().toISOString(),
+                    roleTitle: assignments[0]?.role_title || profile.occupation || 'Field & Program Volunteer',
+                    volunteerType: assignments[0]?.role_title || 'Program Volunteer',
+                    workArea: profile.preferred_location || [profile.city, profile.state].filter(Boolean).join(', ') || 'India',
+                    status: profile.verification_status === 'rejected' ? 'Inactive' : 'Active',
+                    totalHours,
+                    photoDataUrl: volunteerPhoto,
+                    email: profile.contact_email || profile.login_id,
+                  }}
+                  org={{
+                    orgName: profile.institute_name || orgName || 'Registered NGO',
+                    logoSrc: profile.institute_logo_url || '/assets/grow-india-logo.svg',
+                    registrationNumber: profile.institute_registration_number || '',
+                    tagline: profile.institute_tagline || 'Education | Empowerment | Equality | Opportunity',
+                    contactEmail: profile.institute_email || '',
+                    contactPhone: profile.institute_phone || '',
+                    address: profile.institute_address || [profile.city, profile.state, 'India'].filter(Boolean).join(', '),
+                    website: profile.institute_website || '',
+                    managerName: profile.institute_manager_name || profile.institute_name || orgName || 'Manager',
+                    managerDesignation: profile.institute_manager_designation || 'Manager',
+                    siteSlug: profile.institute_slug || siteSlug || 'growindia',
+                  }}
+                />
+
+                {certificates.length > 0 && (
+                  <div className="border-t border-slate-200 pt-5 space-y-3">
+                    <h3 className="text-sm font-extrabold text-[#1E1B4B]">Additional Program / Appreciation Certificates ({certificates.length})</h3>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {certificates.map((c) => (
+                        <article key={c.id} className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-2">
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase text-[#5B21B6]">
+                            <ShieldCheck className="h-4 w-4 text-[#15803D]" /> {c.certificate_type} Certificate
+                          </div>
+                          <h4 className="text-base font-black text-[#1E1B4B]">{c.title}</h4>
+                          <p className="font-mono text-xs font-bold text-slate-700">Code: {c.certificate_code}</p>
+                          <div className="flex items-center justify-between pt-1">
+                            <p className="text-xs text-slate-500">Issued {new Date(c.issued_at).toLocaleDateString('en-IN')}</p>
+                            <a
+                              href={`/verify-certificate?code=${encodeURIComponent(c.certificate_code)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-bold text-[#087A35] hover:underline"
+                            >
+                              Verify Online <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
