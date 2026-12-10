@@ -4,14 +4,14 @@
 // exams, and custom CMS details.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, Award, BarChart3, Bell, BookMarked, BookOpen, Brain, Briefcase,
-  Building2, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock,
+  ArrowRight, Award, BarChart3, BookMarked, BookOpen, Brain, Briefcase,
+  Building2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   CreditCard, Download, Eraser, ExternalLink, FileText, Globe, GraduationCap,
-  Hand, Headphones, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
+  Hand, Headphones, Home, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
   Menu, MessageSquare, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
-  Printer, QrCode, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
-  Smartphone, Sparkles, Star, Target, Trophy, UserCheck, Users, Video, VideoOff,
-  X,
+  Printer, QrCode, Radio, ShieldAlert, ShoppingBag,
+  Smartphone, Sparkles, Target, Trophy, UserCheck, Users, Video, VideoOff,
+  Wallet, X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
@@ -203,6 +203,8 @@ export const AcademySiteTemplate: React.FC<{
   const [activeModal, setActiveModal] = useState<AcademyModal>(null);
   const [noteFilter, setNoteFilter] = useState<'all' | 'pdf' | 'book' | 'test'>('all');
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [sliderPaused, setSliderPaused] = useState(false);
 
   // Interactive Form & Purchase State
   const [formValues, setFormValues] = useState({
@@ -357,14 +359,81 @@ export const AcademySiteTemplate: React.FC<{
   const tickerNotices = [
     ...localNotices.map((n) => n.title),
     ...data.notices.map((n) => n.title),
-    'RMS CET 2026 – Exam Date: 13 Dec 2026',
-    'AISSEE (Sainik School) 2027 – Exam Date: 31 Jan 2027',
-    'RIMC Dehradun June 2027 Batch Admissions Open · Registration Fee ₹500',
-    'New Online Live Batch Starts from 10th Feb 2027 · Limited Seats',
+    'New Batch for RIMC, RMS & Sainik School (Class 6th & 9th) starts from 10th Feb 2027.',
+    'RMS CET 2026 – Exam Date: 13 Dec 2026.',
+    'AISSEE 2027 – Exam Date: 31 Jan 2027.',
   ];
 
   const heroBannerUrl = data.media.banner ? mediaUrl(data.media.banner) : null;
   const logoUrl = data.media.logo ? mediaUrl(data.media.logo) : null;
+  const uploadedSlideUrls = [
+    ...(heroBannerUrl ? [heroBannerUrl] : []),
+    ...data.media.gallery.slice(0, 3).map((id) => mediaUrl(id)),
+  ];
+
+  const heroSlides = [
+    {
+      badge: 'Kids Academy · Class 6th & 9th · Only Online Live Classes',
+      title: `${academyName.toUpperCase()} — RMS, SAINIK SCHOOL & RIMC`,
+      highlight: 'Entrance Exam Coaching Campus · India’s Trusted Cadet Preparation',
+      subtitle: `${tagline} — Structured online live classes, daily practice MCQs, PDF notes, printed books, and parent app progress tracking.`,
+      bgClass: 'from-[#061844] via-[#10347A] to-[#082052]',
+      imageUrl: uploadedSlideUrls[0] ?? null,
+      ctaPrimary: { label: `Register Now (₹${registrationFeeRupees})`, onClick: () => openFormModal('registration') },
+      ctaSecondary: { label: 'Open Live Study Room', onClick: () => setActiveModal({ kind: 'live_study_room' }) },
+    },
+    {
+      badge: 'New Batch Alert · Limited Seats for 2026–27',
+      title: 'NEW ONLINE LIVE BATCH STARTS 10TH FEB 2027',
+      highlight: 'RIMC Dehradun · Rashtriya Military School · NTA AISSEE Sainik School',
+      subtitle: 'Live interactive faculty sessions, VOD revision access, weekly OMR & CBT mock tests, and dedicated 24×7 doubt support.',
+      bgClass: 'from-[#4C0D18] via-[#7F1322] to-[#1A1344]',
+      imageUrl: uploadedSlideUrls[1] ?? null,
+      ctaPrimary: { label: `Admission Now (₹${admissionFeeRupees.toLocaleString('en-IN')})`, onClick: () => openFormModal('admission') },
+      ctaSecondary: { label: 'View Our Prospectus', onClick: () => setActiveModal({ kind: 'prospectus' }) },
+    },
+    {
+      badge: 'Exclusive Web Feature · Zero-Recording Live Classroom',
+      title: 'WEB LIVE STUDY ROOM — 100% LIVE DISCIPLINE',
+      highlight: 'Interactive Chalkboard · Instant Speed Polls · Live Doubt Queue',
+      subtitle: 'Specially built for live online teaching without class recordings — keeping every young cadet attentive, interactive, and exam-ready.',
+      bgClass: 'from-[#062C2B] via-[#0C4A47] to-[#081F4A]',
+      imageUrl: uploadedSlideUrls[2] ?? null,
+      ctaPrimary: { label: 'Launch Live Study Room', onClick: () => setActiveModal({ kind: 'live_study_room' }) },
+      ctaSecondary: { label: 'Join Live Meet', onClick: () => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); } },
+    },
+    {
+      badge: 'All-India Cadet Talent Scholarship Exam',
+      title: `SCHOLARSHIP FORM OPEN (₹${scholarshipFeeRupees}) — WIN UP TO 100% WAIVER`,
+      highlight: 'Plus Curated PDF Notes, Printed Workbooks & 10-Year Solved Papers',
+      subtitle: 'Appear in the All-India Cadet Scholarship Test and unlock merit fee waivers along with direct access to Academy PDF notes & books.',
+      bgClass: 'from-[#2A1054] via-[#1B2B72] to-[#0B1F4D]',
+      imageUrl: uploadedSlideUrls[3] ?? null,
+      ctaPrimary: { label: `Apply for Scholarship (₹${scholarshipFeeRupees})`, onClick: () => openFormModal('scholarship') },
+      ctaSecondary: { label: 'Browse Notes & Books', onClick: () => document.getElementById('academy-notes')?.scrollIntoView({ behavior: 'smooth' }) },
+    },
+  ];
+
+  useEffect(() => {
+    if (sliderPaused) return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % heroSlides.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [sliderPaused, heroSlides.length]);
+
+  const currentSlide = heroSlides[activeSlide] ?? heroSlides[0];
+  const socialMap = data.site.socialLinks || {};
+  const waDigits = contactPhone.replace(/[^0-9]/g, '');
+  const waHref = socialMap.whatsapp || (waDigits ? `https://api.whatsapp.com/send?phone=${waDigits.startsWith('91') ? waDigits : `91${waDigits.replace(/^0+/, '')}`}` : '#academy-contact');
+  const socialDockItems = [
+    { id: 'youtube', label: 'YouTube', href: socialMap.youtube || 'https://www.youtube.com', bg: 'bg-[#FF0000]', short: 'YT' },
+    { id: 'facebook', label: 'Facebook', href: socialMap.facebook || 'https://www.facebook.com', bg: 'bg-[#1877F2]', short: 'f' },
+    { id: 'instagram', label: 'Instagram', href: socialMap.instagram || 'https://www.instagram.com', bg: 'bg-gradient-to-tr from-[#F58529] via-[#DD2A7B] to-[#8134AF]', short: 'IG' },
+    { id: 'whatsapp', label: 'WhatsApp', href: waHref, bg: 'bg-[#25D366]', short: 'WA' },
+    { id: 'telegram', label: 'Telegram', href: socialMap.telegram || 'https://telegram.org', bg: 'bg-[#229ED9]', short: 'TG' },
+    { id: 'x', label: 'X / Twitter', href: socialMap.twitter || socialMap.x || 'https://x.com', bg: 'bg-[#0F172A]', short: '𝕏' },
+  ];
 
   return (
     <div id="academy-top" className="min-h-screen bg-[#F2F5FB] text-slate-900 antialiased">
@@ -374,54 +443,79 @@ export const AcademySiteTemplate: React.FC<{
         </div>
       )}
 
-      {/* 1. TOP UTILITY BAR — Contact + 3 Role Logins (Student App, Parents App, Staff Web) + Live Meet + Enroll */}
-      <div className="bg-gradient-to-r from-[#061333] via-[#0B1F4D] to-[#061333] px-3 py-2 text-xs text-slate-100 border-b border-amber-400/30">
+      {/* RIGHT-SIDE VERTICAL FLOATING SOCIAL MEDIA ICONS LAYER */}
+      <aside
+        aria-label="Follow Academy on Social Media"
+        className="fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col gap-1.5 rounded-l-2xl border border-r-0 border-amber-400/60 bg-[#061333]/92 p-1.5 shadow-2xl backdrop-blur-sm"
+      >
+        {socialDockItems.map((item) => (
+          <a
+            key={item.id}
+            href={item.href}
+            target={item.href.startsWith('http') ? '_blank' : undefined}
+            rel={item.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+            title={item.label}
+            aria-label={item.label}
+            className={`group relative flex h-9 w-9 items-center justify-center rounded-xl text-xs font-black text-white shadow-md ring-1 ring-white/25 transition-transform hover:-translate-x-0.5 hover:scale-105 ${item.bg}`}
+          >
+            <span>{item.short}</span>
+            <span className="pointer-events-none absolute right-11 hidden whitespace-nowrap rounded-md bg-[#061333] px-2 py-1 text-[11px] font-bold text-amber-300 shadow-lg ring-1 ring-amber-400/40 group-hover:block">
+              {item.label}
+            </span>
+          </a>
+        ))}
+      </aside>
+
+      {/* TIER 1: DEEP NAVY TOP UTILITY BAR */}
+      <div className="border-b border-amber-400/25 bg-gradient-to-r from-[#051233] via-[#0A2054] to-[#051233] px-3 py-2 text-xs text-slate-100">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="inline-flex items-center gap-1.5 font-semibold hover:text-amber-300">
-              <Phone className="h-3.5 w-3.5 text-amber-400" /> {contactPhone}
+              <Phone className="h-3.5 w-3.5 text-amber-300" /> {contactPhone}
             </a>
+            <span className="hidden text-slate-500 sm:inline">|</span>
             <a href={`mailto:${contactEmail}`} className="inline-flex items-center gap-1.5 hover:text-amber-300">
-              <Mail className="h-3.5 w-3.5 text-amber-400" /> {contactEmail}
+              <Mail className="h-3.5 w-3.5 text-amber-300" /> {contactEmail}
             </a>
-            <span className="hidden items-center gap-1.5 text-slate-300 md:inline-flex">
-              <Globe className="h-3.5 w-3.5 text-amber-400" /> {websiteLabel}
+            <span className="hidden text-slate-500 md:inline">|</span>
+            <span className="hidden items-center gap-1.5 text-slate-200 md:inline-flex">
+              <Globe className="h-3.5 w-3.5 text-amber-300" /> {websiteLabel}
             </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); }}
-              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition hover:bg-emerald-500"
-            >
-              <Video className="h-3 w-3" /> Live Meet
-            </button>
-            <button
-              type="button"
               onClick={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); }}
-              className="inline-flex items-center gap-1 rounded-md border border-sky-400/50 bg-[#102A63] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#173983]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300/60 bg-[#0D275C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#173983]"
             >
               <Smartphone className="h-3 w-3 text-sky-300" /> Student Login
             </button>
             <button
               type="button"
               onClick={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); }}
-              className="inline-flex items-center gap-1 rounded-md border border-violet-400/50 bg-[#231B5E] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#312680]"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-violet-300/60 bg-[#231B5E] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#312680]"
             >
               <Users className="h-3 w-3 text-violet-300" /> Parents Login
             </button>
             <button
               type="button"
               onClick={() => setActiveModal({ kind: 'staff_web' })}
-              className="inline-flex items-center gap-1 rounded-md border border-white/30 bg-slate-800 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-slate-700"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/50 bg-[#0D275C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#16387D]"
             >
               <UserCheck className="h-3 w-3 text-amber-300" /> Staff Login
             </button>
             <button
               type="button"
+              onClick={() => setActiveModal({ kind: 'live_study_room' })}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/50 bg-[#0D275C] px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#16387D]"
+            >
+              <Play className="h-3 w-3 text-amber-300" /> Demo Class
+            </button>
+            <button
+              type="button"
               onClick={() => openFormModal('admission')}
-              className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-amber-400 to-yellow-300 px-3 py-1 text-[11px] font-extrabold text-[#0B1F4D] shadow-xs transition hover:brightness-105"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3.5 py-1 text-[11px] font-black text-[#061538] shadow-sm ring-1 ring-amber-200 transition hover:brightness-105"
             >
               <GraduationCap className="h-3.5 w-3.5" /> Enroll Now
             </button>
@@ -429,244 +523,397 @@ export const AcademySiteTemplate: React.FC<{
         </div>
       </div>
 
-      {/* 2. STICKY MAIN HEADER — Academy Crest, Navigation, Our Prospectus & Live Study Room */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 shadow-sm backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-2.5">
-          <a href="#academy-top" onClick={go('academy-top')} className="flex min-w-0 items-center gap-2.5">
+      {/* TIER 2: WHITE WIDE BRAND BANNER — Crest | THE CADET CAMPUS | RIMC RMS Sainik School + Tricolour Cadets Graphic */}
+      <div className="relative overflow-hidden bg-white">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3">
+          <a href="#academy-top" onClick={go('academy-top')} className="flex min-w-0 flex-wrap items-center gap-3 sm:flex-nowrap">
             {logoUrl ? (
-              <img src={logoUrl} alt={`${academyName} logo`} className="h-12 w-12 shrink-0 rounded-full border-2 border-amber-500 bg-white object-contain p-0.5 shadow-xs" />
+              <img src={logoUrl} alt={`${academyName} logo`} className="h-16 w-16 shrink-0 rounded-full border-2 border-amber-500 bg-white object-contain p-0.5 shadow-sm" />
             ) : (
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full border-2 border-amber-500 bg-gradient-to-br from-[#0B1F4D] to-[#1D3E8A] text-amber-300 shadow-xs">
-                <span className="font-serif text-sm font-black tracking-tight">{initialsOf(academyName)}</span>
+              <div className="relative flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-full border-4 border-amber-500 bg-gradient-to-b from-[#FFFCE8] to-white shadow-sm ring-2 ring-[#0B1F4D]/20">
+                <span className="font-serif text-[9px] font-black uppercase tracking-wider text-[#0B1F4D]">THE</span>
+                <span className="font-serif text-xs font-black leading-none text-[#0B1F4D]">{initialsOf(academyName)}</span>
+                <span className="mt-0.5 rounded-full bg-emerald-700 px-1.5 py-px text-[6.5px] font-bold text-amber-200">मेहनत है तो संभव है</span>
               </div>
             )}
+
+            <span className="hidden h-12 w-0.5 bg-amber-500/80 sm:block" aria-hidden="true" />
+
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="truncate font-serif text-base font-black tracking-tight text-[#0B1F4D] sm:text-lg">
-                  {academyName.toUpperCase()}
-                </span>
-                <span className="hidden rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-900 sm:inline-block">
-                  Kids Academy
-                </span>
-              </div>
-              <p className="truncate text-[11px] font-semibold text-slate-600">
-                RMS, Sainik School &amp; RIMC Dehradun Entrance Exam Coaching
+              <span className="block font-serif text-xs font-black tracking-widest text-[#0A2259]">
+                {academyName.toLowerCase().startsWith('the ') ? 'THE' : 'KIDS ACADEMY'}
+              </span>
+              <span className="block font-serif text-2xl font-black leading-none tracking-tight text-[#0A2259] sm:text-3xl">
+                {academyName.toLowerCase().startsWith('the ') ? academyName.slice(4).toUpperCase() : academyName.toUpperCase()}
+              </span>
+            </div>
+
+            <span className="hidden h-12 w-0.5 bg-amber-500/80 md:block" aria-hidden="true" />
+
+            <div className="hidden md:block">
+              <p className="text-lg font-black tracking-tight text-[#0C3B1E]">
+                RIMC <span className="text-amber-500">|</span> RMS <span className="text-amber-500">|</span> Sainik School
+              </p>
+              <p className="text-xs font-extrabold tracking-wide text-slate-800">
+                Entrance Exam Coaching Campus
               </p>
             </div>
           </a>
 
-          <nav aria-label="Academy navigation" className="hidden items-center gap-4 xl:flex">
+          <div className="hidden items-center lg:flex" aria-hidden="true">
+            <svg viewBox="0 0 320 76" className="h-16 w-72" fill="none">
+              <path d="M0 44 C70 40, 125 14, 215 10 L215 24 C135 28, 82 54, 0 54 Z" fill="#FF9933" opacity="0.9" />
+              <path d="M0 54 C82 54, 135 28, 215 24 L215 36 C140 40, 88 64, 0 64 Z" fill="#FFFFFF" />
+              <path d="M0 64 C88 64, 140 40, 215 36 L215 48 C145 52, 92 74, 0 74 Z" fill="#138808" opacity="0.9" />
+              <path d="M115 76 Q215 34 320 26 L320 76 Z" fill="#1D3C1E" />
+              <circle cx="178" cy="49" r="3.5" fill="#1D3C1E" />
+              <rect x="175" y="53" width="6" height="13" rx="2" fill="#1D3C1E" />
+              <circle cx="198" cy="44" r="3.5" fill="#1D3C1E" />
+              <rect x="195" y="48" width="6" height="14" rx="2" fill="#1D3C1E" />
+              <circle cx="219" cy="38" r="3.8" fill="#1D3C1E" />
+              <rect x="216" y="42" width="6.5" height="15" rx="2" fill="#1D3C1E" />
+              <circle cx="244" cy="31" r="4" fill="#1D3C1E" />
+              <rect x="240" y="35" width="7" height="17" rx="2" fill="#1D3C1E" />
+              <line x1="250" y1="10" x2="250" y2="44" stroke="#78350F" strokeWidth="2" />
+              <rect x="251" y="10" width="24" height="5" fill="#FF9933" />
+              <rect x="251" y="15" width="24" height="5" fill="#FFFFFF" />
+              <rect x="251" y="20" width="24" height="5" fill="#138808" />
+              <circle cx="263" cy="17.5" r="1.8" stroke="#1D4ED8" strokeWidth="0.8" />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      {/* TIER 3: STICKY DEEP NAVY NAVIGATION BAR WITH GOLD BOTTOM BORDER */}
+      <header className="sticky top-0 z-30 border-b-[3px] border-amber-400 bg-gradient-to-r from-[#061844] via-[#0B255E] to-[#061844] shadow-md">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
+          <nav aria-label="Academy navigation" className="hidden flex-1 items-center justify-between gap-2 lg:flex">
+            <a
+              href="#academy-top"
+              onClick={go('academy-top')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-4 py-1.5 text-xs font-black text-[#061538] shadow-xs"
+            >
+              <Home className="h-3.5 w-3.5" /> Home
+            </a>
             {[
-              ['Home', 'academy-top'],
-              ['Courses', 'academy-courses'],
-              ['Forms & Jobs', 'academy-forms'],
-              ['Purchase Notes', 'academy-notes'],
-              ['Results', 'academy-results'],
-              ['Faculty', 'academy-faculty'],
-              ['Contact', 'academy-contact'],
-            ].map(([label, id], i) => (
+              ['About Us', 'academy-contact', true],
+              ['Our Courses', 'academy-courses', true],
+              ['Syllabus', 'academy-courses', true],
+              ['Study Material', 'academy-notes', true],
+              ['Test Series', 'academy-notes', true],
+              ['Results', 'academy-results', false],
+              ['Staff', 'academy-faculty', false],
+              ['Admissions', 'academy-forms', true],
+              ['Contact Us', 'academy-contact', false],
+            ].map(([label, id, hasChevron]) => (
               <a
-                key={id}
+                key={label as string}
                 href={`#${id}`}
-                onClick={go(id)}
-                className={i === 0
-                  ? 'rounded-md bg-[#0B1F4D] px-3 py-1.5 text-xs font-bold text-white'
-                  : 'text-xs font-bold text-slate-700 transition hover:text-[#0B1F4D]'}
+                onClick={go(id as string)}
+                className="inline-flex items-center gap-1 text-xs font-bold text-white transition hover:text-amber-300"
               >
-                {label}
+                <span>{label as string}</span>
+                {hasChevron && <ChevronDown className="h-3 w-3 text-sky-300" />}
               </a>
             ))}
           </nav>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveModal({ kind: 'prospectus' })}
-              className="hidden items-center gap-1.5 rounded-lg border border-amber-400 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-950 transition hover:bg-amber-100 sm:inline-flex"
+          <div className="flex w-full items-center justify-between lg:hidden">
+            <a
+              href="#academy-top"
+              onClick={go('academy-top')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3 py-1 text-xs font-black text-[#061538]"
             >
-              <BookOpen className="h-3.5 w-3.5 text-amber-700" /> Our Prospectus
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveModal({ kind: 'live_study_room' })}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-red-700 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
-            >
-              <span className="h-2 w-2 animate-pulse rounded-full bg-yellow-300" />
-              Live Study Room
-            </button>
+              <Home className="h-3.5 w-3.5" /> Home
+            </a>
             <button
               type="button"
               onClick={() => setMobileNavOpen((prev) => !prev)}
-              aria-label="Toggle menu"
-              className="rounded-lg border border-slate-200 p-1.5 text-[#0B1F4D] xl:hidden"
+              aria-label="Toggle navigation menu"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#0D275C] px-3 py-1 text-xs font-bold text-white"
             >
-              {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />} Menu
             </button>
           </div>
         </div>
 
         {mobileNavOpen && (
-          <div className="border-t border-slate-200 bg-white px-4 py-3 xl:hidden">
+          <div className="border-t border-white/15 bg-[#071A47] px-4 py-3 lg:hidden">
             <div className="flex flex-wrap gap-2">
               {[
-                ['Home', 'academy-top'],
-                ['Courses', 'academy-courses'],
-                ['Forms & Jobs', 'academy-forms'],
-                ['Purchase Notes', 'academy-notes'],
+                ['About Us', 'academy-contact'],
+                ['Our Courses', 'academy-courses'],
+                ['Study Material', 'academy-notes'],
                 ['Results', 'academy-results'],
-                ['Faculty', 'academy-faculty'],
-                ['Contact', 'academy-contact'],
+                ['Staff', 'academy-faculty'],
+                ['Admissions & Forms', 'academy-forms'],
+                ['Contact Us', 'academy-contact'],
               ].map(([label, id]) => (
-                <a key={id} href={`#${id}`} onClick={go(id)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-[#0B1F4D]">
+                <a key={label} href={`#${id}`} onClick={go(id)} className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white">
                   {label}
                 </a>
               ))}
-              <button
-                type="button"
-                onClick={() => { setMobileNavOpen(false); setActiveModal({ kind: 'prospectus' }); }}
-                className="rounded-lg bg-amber-100 px-3 py-1.5 text-xs font-extrabold text-amber-950"
-              >
-                Our Prospectus
-              </button>
             </div>
           </div>
         )}
       </header>
 
-      {/* 3. HERO BANNER — Cadet Military Navy, Gold & Indian Tricolour Accent */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#071942] via-[#103073] to-[#0B2254] text-white">
-        {heroBannerUrl && (
-          <img
-            src={heroBannerUrl}
-            alt={`${academyName} campus`}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
-          />
-        )}
-        {/* Indian Tricolour Top-Right Accent Ribbon */}
-        <div className="pointer-events-none absolute -right-12 top-6 h-3 w-72 rotate-12 bg-gradient-to-r from-[#FF9933] via-white to-[#138808] opacity-90 shadow-md" />
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_25%,rgba(250,204,21,0.16),transparent_48%),radial-gradient(circle_at_85%_70%,rgba(16,185,129,0.16),transparent_45%)]" />
-
-        <div className="relative mx-auto grid max-w-7xl grid-cols-1 items-center gap-8 px-4 pb-16 pt-10 lg:grid-cols-12 lg:pb-20 lg:pt-12">
-          <div className="lg:col-span-7">
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-amber-300/40 bg-white/10 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300 backdrop-blur-xs">
-              <Award className="h-3.5 w-3.5" />
-              <span>Kids Academy · RMS · Sainik School · RIMC Dehradun</span>
-            </div>
-
-            <h1 className="mt-4 font-serif text-3xl font-black leading-tight tracking-tight sm:text-5xl">
-              <span className="block text-amber-300">{academyName.toUpperCase()}</span>
-              <span className="mt-1 block text-2xl text-white sm:text-4xl">RMS &amp; SAINIK SCHOOL</span>
-            </h1>
-
-            <div className="mt-3 inline-block rounded-lg bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-4 py-1.5 text-sm font-black text-[#071942] shadow-md sm:text-base">
-              Entrance Exam Coaching Campus · RIMC Dehradun Foundation
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <span className="rounded-full bg-gradient-to-r from-red-600 to-rose-700 px-4 py-1 text-sm font-black text-white shadow-sm ring-2 ring-amber-300/70">
-                Class 6th &amp; 9th
-              </span>
-              <span className="text-sm font-extrabold italic tracking-wide text-sky-100 sm:text-base">
-                Only Online Live Classes · Zero-Recording Live Study Room
-              </span>
-            </div>
-
-            <p className="mt-4 max-w-2xl text-sm leading-6 text-slate-200">
-              {tagline} — Structured preparation for Rashtriya Military Schools, All India Sainik Schools (AISSEE), and Rashtriya Indian Military College (RIMC) Dehradun with live mentorship, PDF notes, printed workbooks, and parent progress tracking.
-            </p>
-
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => openFormModal('registration')}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-3 text-sm font-black text-[#071942] shadow-lg transition hover:brightness-105"
+      {/* TIER 4: 3 SLANTED GOLD-BORDERED OFFICIAL EXAM CARDS (WITH OFFICIAL WEBSITE LINKS) + LATEST NEWS TICKER */}
+      <section className="bg-gradient-to-b from-[#07235C] via-[#0B337F] to-[#072052] px-4 pb-3.5 pt-3.5 shadow-inner">
+        <div className="mx-auto max-w-7xl space-y-3">
+          {/* 3 Slanted Exam Banner Cards linking directly to Official Websites */}
+          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+            {[
+              {
+                title: 'RIMC',
+                subtitle: 'Dehradun',
+                subNote: 'Official Website · rimc.gov.in',
+                href: 'https://rimc.gov.in',
+                badge: 'RIMC',
+                cardBg: 'from-[#0B285C] via-[#071B44] to-[#04102E]',
+                titleColor: 'text-[#FFE159]',
+                subColor: 'text-white',
+              },
+              {
+                title: 'RMS',
+                subtitle: 'Rashtriya Military School',
+                subNote: 'Official Website · rashtriyamilitaryschools.edu.in',
+                href: 'https://www.rashtriyamilitaryschools.edu.in',
+                badge: 'RMS',
+                cardBg: 'from-[#8C1119] via-[#5E0A11] to-[#3B060B]',
+                titleColor: 'text-[#FFE159]',
+                subColor: 'text-white',
+              },
+              {
+                title: 'Sainik School',
+                subtitle: 'Entrance Exam Preparation',
+                subNote: 'Official AISSEE · exams.nta.ac.in/AISSEE',
+                href: 'https://exams.nta.ac.in/AISSEE/',
+                badge: 'AISSEE',
+                cardBg: 'from-[#0D4A9E] via-[#092C6B] to-[#051B47]',
+                titleColor: 'text-white',
+                subColor: 'text-[#FFE159]',
+              },
+            ].map((examCard) => (
+              <a
+                key={examCard.title}
+                href={examCard.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`group relative flex items-center justify-between overflow-hidden rounded-2xl border-2 border-[#F5C542] bg-gradient-to-r ${examCard.cardBg} px-4 py-3 text-white shadow-[0_6px_18px_rgba(0,0,0,0.45)] transition duration-200 hover:-translate-y-0.5 hover:border-yellow-200 md:-skew-x-6`}
               >
-                Register Now (₹{registrationFeeRupees}) <ArrowRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModal({ kind: 'live_study_room' })}
-                className="inline-flex items-center gap-2 rounded-xl border border-rose-300/60 bg-rose-600/90 px-5 py-3 text-sm font-extrabold text-white shadow-lg transition hover:bg-rose-600"
-              >
-                <Radio className="h-4 w-4 animate-pulse text-yellow-200" />
-                Join Live Study Room
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveModal({ kind: 'prospectus' })}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/40 bg-white/10 px-4 py-3 text-sm font-bold text-white backdrop-blur-xs transition hover:bg-white/20"
-              >
-                <FileText className="h-4 w-4 text-amber-300" /> Our Prospectus
-              </button>
-            </div>
+                <div className="flex items-center gap-3 md:skew-x-6">
+                  <div className="flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-full border-2 border-[#F5C542] bg-white/10 text-center shadow-inner">
+                    <Award className="h-6 w-6 text-[#FFE159]" />
+                    <span className="text-[9px] font-black tracking-wider text-amber-200">{examCard.badge}</span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`font-serif text-xl font-black leading-tight ${examCard.titleColor}`}>{examCard.title}</p>
+                    <p className={`text-xs font-extrabold leading-snug ${examCard.subColor}`}>{examCard.subtitle}</p>
+                    <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-sky-100 group-hover:bg-amber-400 group-hover:text-[#061538]">
+                      {examCard.subNote} <ExternalLink className="h-2.5 w-2.5" />
+                    </span>
+                  </div>
+                </div>
+              </a>
+            ))}
           </div>
 
-          {/* Right-side Cadet Campus Showcase Panel */}
-          <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-amber-300/35 bg-white/10 p-5 shadow-2xl backdrop-blur-md">
-              <div className="flex items-center justify-between border-b border-white/15 pb-3">
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">Active Admission &amp; Exam Hub</p>
-                  <p className="text-base font-black text-white">2026–27 Defence School Batches</p>
-                </div>
-                <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-bold text-emerald-200 ring-1 ring-emerald-400/40">
-                  Payment % Active
+          {/* Latest News Crimson + White Bar */}
+          <div className="flex flex-col items-stretch overflow-hidden rounded-full border-2 border-[#F5C542] bg-white shadow-md sm:flex-row">
+            <div className="flex shrink-0 items-center justify-center gap-2 bg-gradient-to-r from-[#B91C1C] to-[#7F1D1D] px-5 py-2 text-xs font-black uppercase tracking-wide text-white">
+              <Megaphone className="h-4 w-4 text-amber-300" /> Latest News
+            </div>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-xs font-extrabold text-[#0B1F4D]">
+              {tickerNotices.slice(0, 3).map((note, idx) => (
+                <span key={`${note}-${idx}`} className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-red-600" />
+                  <span>{note}</span>
                 </span>
-              </div>
-
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => openFormModal('registration')}
-                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
-                >
-                  <p className="text-[10px] font-bold uppercase text-amber-300">Registration Form</p>
-                  <p className="mt-0.5 text-lg font-black text-white">₹{registrationFeeRupees}</p>
-                  <p className="text-[11px] text-slate-300">Open on website →</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openFormModal('admission')}
-                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
-                >
-                  <p className="text-[10px] font-bold uppercase text-emerald-300">Admission Form</p>
-                  <p className="mt-0.5 text-lg font-black text-white">₹{admissionFeeRupees.toLocaleString('en-IN')}</p>
-                  <p className="text-[11px] text-slate-300">Fee set by Academy →</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openFormModal('scholarship')}
-                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
-                >
-                  <p className="text-[10px] font-bold uppercase text-sky-300">Scholarship Form</p>
-                  <p className="mt-0.5 text-lg font-black text-white">₹{scholarshipFeeRupees}</p>
-                  <p className="text-[11px] text-slate-300">Up to 100% merit waiver →</p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openFormModal('job')}
-                  className="rounded-xl border border-white/15 bg-[#081C47]/80 p-3 text-left transition hover:border-amber-300"
-                >
-                  <p className="text-[10px] font-bold uppercase text-rose-300">Job / Vacancy Form</p>
-                  <p className="mt-0.5 text-lg font-black text-white">Hiring Open</p>
-                  <p className="text-[11px] text-slate-300">Faculty &amp; Staff Apply →</p>
-                </button>
-              </div>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-400/15 px-3.5 py-2.5 text-xs text-amber-100 ring-1 ring-amber-300/30">
-                <span className="font-bold">New Batch Starts from 10th Feb 2027</span>
-                <button type="button" onClick={() => openFormModal('admission')} className="font-black text-amber-300 underline hover:text-white">
-                  Book Seat
-                </button>
-              </div>
+              ))}
             </div>
           </div>
         </div>
       </section>
 
-      {/* 4. 7-FEATURE DARK NAVY BAR (Overlapping Hero Bottom — Matching Reference Poster) */}
-      <div className="mx-auto max-w-7xl px-4">
-        <div className="relative z-10 -mt-9 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-sky-400/30 bg-sky-900/40 shadow-xl sm:grid-cols-4 lg:grid-cols-7">
+      {/* TIER 5: FULL-WIDTH AUTO-PLAYING HERO SLIDER (BELOW HEADER) */}
+      <section
+        aria-label="Featured Academy Slider"
+        onMouseEnter={() => setSliderPaused(true)}
+        onMouseLeave={() => setSliderPaused(false)}
+        className={`relative w-full overflow-hidden bg-gradient-to-r ${currentSlide.bgClass} text-white transition-colors duration-500`}
+      >
+        {currentSlide.imageUrl && (
+          <img
+            src={currentSlide.imageUrl}
+            alt={currentSlide.title}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+          />
+        )}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_30%,rgba(250,204,21,0.18),transparent_45%),radial-gradient(circle_at_85%_65%,rgba(56,189,248,0.18),transparent_48%)]" />
+        <div className="pointer-events-none absolute right-0 top-0 h-1.5 w-full bg-gradient-to-r from-[#FF9933] via-white to-[#138808] opacity-85" />
+
+        <div className="relative mx-auto flex min-h-[340px] max-w-7xl flex-col justify-center px-6 py-10 sm:min-h-[390px] sm:px-14 lg:flex-row lg:items-center lg:justify-between lg:gap-10">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-300/50 bg-black/25 px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+              <Award className="h-3.5 w-3.5" />
+              <span>{currentSlide.badge}</span>
+            </div>
+            <h1 className="mt-3 font-serif text-2xl font-black leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+              {currentSlide.title}
+            </h1>
+            <div className="mt-3 inline-block rounded-lg bg-gradient-to-r from-[#FFE159] via-[#FACC15] to-[#F5B700] px-4 py-1.5 text-xs font-black text-[#071942] shadow-md sm:text-sm">
+              {currentSlide.highlight}
+            </div>
+            <p className="mt-3.5 max-w-2xl text-xs leading-6 text-slate-100 sm:text-sm">
+              {currentSlide.subtitle}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={currentSlide.ctaPrimary.onClick}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 px-5 py-2.5 text-xs font-black text-[#071942] shadow-lg transition hover:brightness-105 sm:text-sm"
+              >
+                {currentSlide.ctaPrimary.label} <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={currentSlide.ctaSecondary.onClick}
+                className="inline-flex items-center gap-2 rounded-xl border border-white/45 bg-white/10 px-4 py-2.5 text-xs font-extrabold text-white backdrop-blur-xs transition hover:bg-white/20 sm:text-sm"
+              >
+                {currentSlide.ctaSecondary.label}
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-6 hidden w-72 shrink-0 rounded-2xl border border-amber-300/40 bg-black/30 p-4 backdrop-blur-md lg:mt-0 lg:block">
+            <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Active Fee &amp; Payment % Hub</p>
+            <div className="mt-2.5 space-y-2 text-xs">
+              <div className="flex justify-between border-b border-white/15 pb-1.5"><span>Registration Form</span><strong className="text-amber-300">₹{registrationFeeRupees}</strong></div>
+              <div className="flex justify-between border-b border-white/15 pb-1.5"><span>Admission Fee</span><strong className="text-emerald-300">₹{admissionFeeRupees.toLocaleString('en-IN')}</strong></div>
+              <div className="flex justify-between border-b border-white/15 pb-1.5"><span>Scholarship Form</span><strong className="text-sky-300">₹{scholarshipFeeRupees}</strong></div>
+              <div className="flex justify-between"><span>Job / Faculty Form</span><strong className="text-rose-300">Open (₹0)</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          aria-label="Previous slide"
+          onClick={() => setActiveSlide((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)}
+          className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full border border-white/30 bg-black/40 p-2 text-white backdrop-blur-xs transition hover:bg-amber-400 hover:text-[#061538] sm:left-4"
+        >
+          <ChevronLeft className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Next slide"
+          onClick={() => setActiveSlide((prev) => (prev + 1) % heroSlides.length)}
+          className="absolute right-12 top-1/2 -translate-y-1/2 rounded-full border border-white/30 bg-black/40 p-2 text-white backdrop-blur-xs transition hover:bg-amber-400 hover:text-[#061538] sm:right-14"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </button>
+
+        <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-2">
+          {heroSlides.map((s, i) => (
+            <button
+              key={s.title}
+              type="button"
+              aria-label={`Go to slide ${i + 1}`}
+              onClick={() => setActiveSlide(i)}
+              className={`h-2.5 rounded-full transition-all ${i === activeSlide ? 'w-8 bg-amber-400' : 'w-2.5 bg-white/45 hover:bg-white/80'}`}
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* TIER 6 (THIRD ONE): GLOSSY 8-BUTTON GOLD-BORDERED ACTION DOCK (MATCHING IMAGE 2) */}
+      <section
+        aria-label="Quick Academy Actions"
+        className="w-full border-y-2 border-[#F5C542] bg-gradient-to-b from-[#082254] via-[#0B2D6E] to-[#061A42] px-3 py-3.5 shadow-xl"
+      >
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-8">
+          {[
+            {
+              label: 'Live Meet',
+              icon: Video,
+              gradient: 'from-[#FF3B30] via-[#D90429] to-[#8D0801]',
+              textClass: 'text-white',
+              onClick: () => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); },
+            },
+            {
+              label: 'Live Class',
+              icon: MonitorPlay,
+              gradient: 'from-[#1D7BFF] via-[#0A53C7] to-[#072B7A]',
+              textClass: 'text-white',
+              onClick: () => setActiveModal({ kind: 'live_study_room' }),
+            },
+            {
+              label: 'Apply for Scholarship',
+              icon: Award,
+              gradient: 'from-[#22C55E] via-[#15803D] to-[#0A4D24]',
+              textClass: 'text-white',
+              onClick: () => openFormModal('scholarship'),
+            },
+            {
+              label: 'Admission Now',
+              icon: FileText,
+              gradient: 'from-[#FFF066] via-[#FACC15] to-[#D97706]',
+              textClass: 'text-[#081A40]',
+              onClick: () => openFormModal('admission'),
+            },
+            {
+              label: 'Pay Fee',
+              icon: Wallet,
+              gradient: 'from-[#A855F7] via-[#7E22CE] to-[#4C1D95]',
+              textClass: 'text-white',
+              onClick: () => openFormModal('registration'),
+            },
+            {
+              label: 'Get Academy App',
+              icon: Smartphone,
+              gradient: 'from-[#2DD4BF] via-[#0D9488] to-[#115E59]',
+              textClass: 'text-white',
+              onClick: () => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); },
+            },
+            {
+              label: 'Apply for Job',
+              icon: Briefcase,
+              gradient: 'from-[#FB923C] via-[#EA580C] to-[#9A3412]',
+              textClass: 'text-white',
+              onClick: () => openFormModal('job'),
+            },
+            {
+              label: 'Prospectus',
+              icon: BookOpen,
+              gradient: 'from-[#EC4899] via-[#BE185D] to-[#831843]',
+              textClass: 'text-white',
+              onClick: () => setActiveModal({ kind: 'prospectus' }),
+            },
+          ].map((btn) => {
+            const Icon = btn.icon;
+            return (
+              <button
+                key={btn.label}
+                type="button"
+                onClick={btn.onClick}
+                className={`group relative flex min-h-[54px] items-center justify-center gap-2 overflow-hidden rounded-2xl border-2 border-[#FCE07A] bg-gradient-to-b ${btn.gradient} px-2.5 py-2 text-center shadow-[0_4px_12px_rgba(0,0,0,0.5),inset_0_1px_1px_rgba(255,255,255,0.7)] transition duration-150 hover:-translate-y-0.5 hover:brightness-110 active:translate-y-0`}
+              >
+                <span className="pointer-events-none absolute inset-x-1.5 top-0.5 h-1/2 rounded-t-xl bg-gradient-to-b from-white/40 to-transparent" />
+                <Icon className={`relative z-10 h-5 w-5 shrink-0 ${btn.textClass}`} />
+                <span className={`relative z-10 text-xs font-black leading-tight tracking-tight ${btn.textClass}`}>
+                  {btn.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* MAIN CONTENT BODY */}
+      <main className="mx-auto max-w-7xl space-y-10 px-4 py-8">
+        {/* 7-FEATURE DARK NAVY BAR */}
+        <section className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-sky-400/30 bg-sky-900/40 shadow-lg sm:grid-cols-4 lg:grid-cols-7">
           {[
             { icon: MonitorPlay, title: 'Online Live Classes', sub: 'Daily Interactive' },
             { icon: Play, title: 'VOD', sub: 'Video on Demand' },
@@ -685,47 +932,6 @@ export const AcademySiteTemplate: React.FC<{
               </div>
             );
           })}
-        </div>
-      </div>
-
-      {/* MAIN CONTENT BODY */}
-      <main className="mx-auto max-w-7xl space-y-10 px-4 py-8">
-        {/* 5. RMS + SAINIK SCHOOL + NEW BATCH HIGHLIGHT STRIP */}
-        <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div className="flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-[#7F1118] to-[#B91C1C] px-5 py-4 text-white shadow-md">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-amber-400/20 ring-2 ring-amber-300">
-              <ShieldCheck className="h-6 w-6 text-amber-300" />
-            </span>
-            <div>
-              <p className="font-serif text-xl font-black tracking-wide">RMS</p>
-              <p className="text-xs font-semibold text-amber-100">Rashtriya Military School (CET Class 6th &amp; 9th)</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3.5 rounded-2xl bg-gradient-to-r from-[#0B2C66] to-[#1D4ED8] px-5 py-4 text-white shadow-md">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-amber-400/20 ring-2 ring-amber-300">
-              <School className="h-6 w-6 text-amber-300" />
-            </span>
-            <div>
-              <p className="font-serif text-xl font-black tracking-wide">Sainik School</p>
-              <p className="text-xs font-semibold text-amber-200">AISSEE Entrance Exam Preparation</p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-5 py-4 shadow-md">
-            <div>
-              <p className="text-xs font-black uppercase tracking-wider text-rose-700">New Batch Alert</p>
-              <p className="font-serif text-lg font-black text-[#0B1F4D]">Starts from 10th Feb 2027</p>
-              <p className="text-[11px] font-semibold text-slate-600">RMS + Sainik + RIMC Dehradun Live Batch</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => openFormModal('admission')}
-              className="shrink-0 rounded-xl bg-rose-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-rose-800"
-            >
-              Join Now
-            </button>
-          </div>
         </section>
 
         {/* 6. OUR COURSES + WHY CHOOSE + DIRECTOR'S MESSAGE (3-Column Signature Section) */}
@@ -845,20 +1051,6 @@ export const AcademySiteTemplate: React.FC<{
           })}
         </section>
 
-        {/* 8. LATEST UPDATES & RESULTS TICKER */}
-        <section className="flex flex-col items-stretch overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-xs sm:flex-row">
-          <div className="flex shrink-0 items-center gap-2 bg-[#0B1F4D] px-5 py-3 text-xs font-black uppercase tracking-wider text-amber-300">
-            <Megaphone className="h-4 w-4" /> Latest Updates &amp; Results
-          </div>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-5 py-3 text-xs font-bold text-[#0B1F4D]">
-            {tickerNotices.slice(0, 4).map((note, idx) => (
-              <span key={`${note}-${idx}`} className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-600" />
-                {note}
-              </span>
-            ))}
-          </div>
-        </section>
 
         {/* 9. OUR RESULTS SHOWCASE */}
         <section id="academy-results" className="scroll-mt-24 rounded-2xl bg-gradient-to-r from-[#081A40] via-[#123273] to-[#081A40] p-6 text-white shadow-lg">
