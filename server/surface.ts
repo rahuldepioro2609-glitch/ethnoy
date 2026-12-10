@@ -911,7 +911,11 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('PATCH', '/api/admin/ngo-applications/:id'),
   superAdmin('PATCH', '/api/admin/ngo-students/:userId/verification'),
   superAdmin('PATCH', '/api/admin/ngo-volunteers/:userId/verification'),
+  superAdmin('POST', '/api/admin/ngo-volunteers/:userId/assignments'),
   superAdmin('PATCH', '/api/admin/ngo-enquiries/:id/approve-payment'),
+  superAdmin('POST', '/api/admin/institutes/:id/ngo-staff'),
+  superAdmin('PATCH', '/api/admin/ngo-staff/:staffId/status'),
+  superAdmin('PATCH', '/api/admin/ngo-staff-reports/:reportId/review'),
   superAdmin('GET', '/api/admin/eltnoy-wallet'),
   superAdmin('POST', '/api/admin/institutes/:id/credits'),
   superAdmin('PATCH', '/api/admin/institute-withdrawals/:id'),
@@ -1040,9 +1044,18 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('GET', '/api/ngo/volunteer/profile', 'auth', only('exam', allow('volunteer'))),
   entry('PUT', '/api/ngo/volunteer/profile', 'auth', only('exam', allow('volunteer'))),
   entry('GET', '/api/ngo/volunteer/assignments', 'auth', only('exam', allow('volunteer'))),
+  entry('POST', '/api/ngo/volunteer/assignments/:id/log', 'auth', only('exam', allow('volunteer'))),
   entry('GET', '/api/ngo/volunteer/activities', 'auth', only('exam', allow('volunteer'))),
   entry('GET', '/api/ngo/volunteer/certificates', 'auth', only('exam', allow('volunteer'))),
   entry('GET', '/api/ngo/volunteer/notifications', 'auth', only('exam', allow('volunteer'))),
+  entry('PUT', '/api/ngo/volunteer/notifications/:id/read', 'auth', only('exam', allow('volunteer'))),
+  // NGO Staff Portal endpoints (marketing + exam for register/login/logout; exam for staff dashboard/reports via eltnoy_ngo_staff_session cookie).
+  entry('POST', '/api/ngo/staff/register', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/ngo/staff/login', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/ngo/staff/logout', 'auth', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/ngo/staff/dashboard', 'auth', only('exam', allow('anonymous'))),
+  entry('PUT', '/api/ngo/staff/profile', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/ngo/staff/reports', 'auth', only('exam', allow('anonymous'))),
   // NGO Institute Admin endpoints (institution surface, center role, tenant-isolated).
   institution('GET', '/api/ngo/admin/overview'),
   institution('GET', '/api/ngo/admin/students'),
@@ -1065,6 +1078,10 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('PATCH', '/api/ngo/admin/students/:id/verification'),
   institution('PATCH', '/api/ngo/admin/volunteers/:id/verification'),
   institution('POST', '/api/ngo/admin/volunteers/:id/assignments'),
+  institution('GET', '/api/ngo/admin/staff'),
+  institution('POST', '/api/ngo/admin/staff'),
+  institution('PATCH', '/api/ngo/admin/staff/:id'),
+  institution('PATCH', '/api/ngo/admin/staff-reports/:id/review'),
   institution('POST', '/api/ngo/admin/certificates'),
   institution('POST', '/api/ngo/admin/notifications'),
 ]);
@@ -1075,7 +1092,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
   marketing: Object.freeze(['/', '/login']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff']),
