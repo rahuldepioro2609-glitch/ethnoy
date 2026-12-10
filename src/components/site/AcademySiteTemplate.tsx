@@ -346,7 +346,7 @@ export const AcademySiteTemplate: React.FC<{
   const logoUrl = data.media.logo ? mediaUrl(data.media.logo) : null;
   const uploadedSlideUrls = [
     ...(heroBannerUrl ? [heroBannerUrl] : []),
-    ...data.media.gallery.slice(0, 3).map((id) => mediaUrl(id)),
+    ...data.media.gallery.slice(0, 5).map((id) => mediaUrl(id)),
   ];
 
   const heroSlides = [
@@ -356,7 +356,7 @@ export const AcademySiteTemplate: React.FC<{
       highlight: 'Entrance Exam Coaching Campus · India’s Trusted Cadet Preparation',
       subtitle: `${tagline} — Structured online live classes, daily practice MCQs, PDF notes, printed books, and parent app progress tracking.`,
       bgClass: 'from-[#061844] via-[#10347A] to-[#082052]',
-      imageUrl: uploadedSlideUrls[0] ?? null,
+      imageUrl: uploadedSlideUrls[0] ?? '/assets/academy/slide-1.jpg',
       ctaPrimary: { label: `Register Now (₹${registrationFeeRupees})`, onClick: () => openFormModal('registration') },
       ctaSecondary: { label: 'Open Live Study Room', onClick: () => setActiveModal({ kind: 'live_study_room' }) },
     },
@@ -366,7 +366,7 @@ export const AcademySiteTemplate: React.FC<{
       highlight: 'RIMC Dehradun · Rashtriya Military School · NTA AISSEE Sainik School',
       subtitle: 'Live interactive faculty sessions, VOD revision access, weekly OMR & CBT mock tests, and dedicated 24×7 doubt support.',
       bgClass: 'from-[#4C0D18] via-[#7F1322] to-[#1A1344]',
-      imageUrl: uploadedSlideUrls[1] ?? null,
+      imageUrl: uploadedSlideUrls[1] ?? '/assets/academy/slide-2.jpg',
       ctaPrimary: { label: `Admission Now (₹${admissionFeeRupees.toLocaleString('en-IN')})`, onClick: () => openFormModal('admission') },
       ctaSecondary: { label: 'View Our Prospectus', onClick: () => setActiveModal({ kind: 'prospectus' }) },
     },
@@ -376,19 +376,39 @@ export const AcademySiteTemplate: React.FC<{
       highlight: 'Interactive Chalkboard · Instant Speed Polls · Live Doubt Queue',
       subtitle: 'Specially built for live online teaching without class recordings — keeping every young cadet attentive, interactive, and exam-ready.',
       bgClass: 'from-[#062C2B] via-[#0C4A47] to-[#081F4A]',
-      imageUrl: uploadedSlideUrls[2] ?? null,
+      imageUrl: uploadedSlideUrls[2] ?? '/assets/academy/slide-3.jpg',
       ctaPrimary: { label: 'Launch Live Study Room', onClick: () => setActiveModal({ kind: 'live_study_room' }) },
       ctaSecondary: { label: 'Join Live Meet', onClick: () => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); } },
     },
     {
-      badge: 'All-India Cadet Talent Scholarship Exam',
+      badge: 'RIMC Dehradun & All-India Cadet Talent Scholarship',
       title: `SCHOLARSHIP FORM OPEN (₹${scholarshipFeeRupees}) — WIN UP TO 100% WAIVER`,
-      highlight: 'Plus Curated PDF Notes, Printed Workbooks & 10-Year Solved Papers',
-      subtitle: 'Appear in the All-India Cadet Scholarship Test and unlock merit fee waivers along with direct access to Academy PDF notes & books.',
+      highlight: 'RIMC Dehradun Written + Descriptive + Viva Voce Special Preparation',
+      subtitle: 'Appear in the All-India Cadet Scholarship Test and unlock merit fee waivers for RIMC, RMS, and Sainik School online batches.',
       bgClass: 'from-[#2A1054] via-[#1B2B72] to-[#0B1F4D]',
-      imageUrl: uploadedSlideUrls[3] ?? null,
+      imageUrl: uploadedSlideUrls[3] ?? '/assets/academy/slide-4.jpg',
       ctaPrimary: { label: `Apply for Scholarship (₹${scholarshipFeeRupees})`, onClick: () => openFormModal('scholarship') },
-      ctaSecondary: { label: 'Browse Notes & Books', onClick: () => document.getElementById('academy-notes')?.scrollIntoView({ behavior: 'smooth' }) },
+      ctaSecondary: { label: 'View Our Prospectus', onClick: () => setActiveModal({ kind: 'prospectus' }) },
+    },
+    {
+      badge: 'Sainik School (AISSEE) & RMS CET · 1000+ Selections',
+      title: 'DISCIPLINE, LEADERSHIP & TOP ALL-INDIA RANKS',
+      highlight: 'Weekly OMR Mock Tests · AI Weak-Topic Analysis · Parent App Alerts',
+      subtitle: 'Step-by-step syllabus coverage by defence entrance specialists with live doubt resolution and real-time parent progress reports.',
+      bgClass: 'from-[#0A2463] via-[#133B99] to-[#081B4B]',
+      imageUrl: uploadedSlideUrls[4] ?? '/assets/academy/slide-5.jpg',
+      ctaPrimary: { label: `Enroll for Admission (₹${admissionFeeRupees.toLocaleString('en-IN')})`, onClick: () => openFormModal('admission') },
+      ctaSecondary: { label: 'Parents App Login', onClick: () => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); } },
+    },
+    {
+      badge: 'Academy E-Store · Curated Defence Study Material',
+      title: 'ONLINE PDF NOTES, PRINTED BOOKS & 10-YEAR PYQs',
+      highlight: 'Instant PDF Downloads · Home-Delivered Workbooks · Solved Papers',
+      subtitle: 'Get chapter-wise RMS, Sainik School & RIMC notes, printed practice workbooks, and full-length mock test packs directly on this portal.',
+      bgClass: 'from-[#064E3B] via-[#0B3B5B] to-[#081A40]',
+      imageUrl: uploadedSlideUrls[5] ?? '/assets/academy/slide-6.jpg',
+      ctaPrimary: { label: 'Browse Notes & Books', onClick: () => document.getElementById('academy-notes')?.scrollIntoView({ behavior: 'smooth' }) },
+      ctaSecondary: { label: 'Apply for Faculty / Job', onClick: () => openFormModal('job') },
     },
   ];
 
@@ -396,7 +416,7 @@ export const AcademySiteTemplate: React.FC<{
     if (sliderPaused) return;
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % heroSlides.length);
-    }, 5000);
+    }, 2000);
     return () => window.clearInterval(timer);
   }, [sliderPaused, heroSlides.length]);
 
@@ -757,18 +777,34 @@ export const AcademySiteTemplate: React.FC<{
             ))}
           </div>
 
-          {/* Latest News Crimson + White Bar */}
+          {/* Latest News Crimson + White Flowing Ticker Bar */}
           <div className="flex flex-col items-stretch overflow-hidden rounded-full border-2 border-[#F5C542] bg-white shadow-md sm:flex-row">
-            <div className="flex shrink-0 items-center justify-center gap-2 bg-gradient-to-r from-[#B91C1C] to-[#7F1D1D] px-5 py-2 text-xs font-black uppercase tracking-wide text-white">
+            <style>{`
+              @keyframes academy-news-flow {
+                0% { transform: translateX(0); }
+                100% { transform: translateX(-50%); }
+              }
+              .academy-news-track {
+                display: flex;
+                width: max-content;
+                animation: academy-news-flow 24s linear infinite;
+              }
+              .academy-news-marquee:hover .academy-news-track {
+                animation-play-state: paused;
+              }
+            `}</style>
+            <div className="z-10 flex shrink-0 items-center justify-center gap-2 bg-gradient-to-r from-[#B91C1C] to-[#7F1D1D] px-5 py-2 text-xs font-black uppercase tracking-wide text-white shadow-sm">
               <Megaphone className="h-4 w-4 text-amber-300" /> Latest News
             </div>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-xs font-extrabold text-[#0B1F4D]">
-              {tickerNotices.slice(0, 3).map((note, idx) => (
-                <span key={`${note}-${idx}`} className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-red-600" />
-                  <span>{note}</span>
-                </span>
-              ))}
+            <div className="academy-news-marquee flex flex-1 items-center overflow-hidden py-2">
+              <div className="academy-news-track items-center gap-8 pr-8 text-xs font-extrabold text-[#0B1F4D]">
+                {[...tickerNotices, ...tickerNotices].map((note, idx) => (
+                  <span key={`${note}-${idx}`} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap">
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-red-600" />
+                    <span>{note}</span>
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -810,12 +846,17 @@ export const AcademySiteTemplate: React.FC<{
       >
         {currentSlide.imageUrl && (
           <img
+            key={currentSlide.imageUrl}
             src={currentSlide.imageUrl}
             alt={currentSlide.title}
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = 'none';
+            }}
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500"
           />
         )}
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_30%,rgba(250,204,21,0.18),transparent_45%),radial-gradient(circle_at_85%_65%,rgba(56,189,248,0.18),transparent_48%)]" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#051233]/90 via-[#071B44]/60 to-[#051233]/20" />
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_30%,rgba(250,204,21,0.16),transparent_45%),radial-gradient(circle_at_85%_65%,rgba(56,189,248,0.14),transparent_48%)]" />
         <div className="pointer-events-none absolute right-0 top-0 h-1.5 w-full bg-gradient-to-r from-[#FF9933] via-white to-[#138808] opacity-85" />
 
         <div className="relative mx-auto flex min-h-[340px] max-w-7xl flex-col justify-center px-6 py-10 sm:min-h-[390px] sm:px-14">
