@@ -1006,7 +1006,7 @@ export function createInstituteWebsiteRouter(
                updated_at = now()`,
         [user.id, JSON.stringify(data)],
       );
-      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily], completion_percent: completion.percent, draft_only_awaiting_approval: isAlreadyLive } });
+      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily] } });
       return loadBuilderSnapshot(client, user.id);
     });
     response.json(snapshot);
@@ -1042,7 +1042,7 @@ export function createInstituteWebsiteRouter(
         [user.id, snap.completion.percent],
       );
       await event(client, user.id, 'activation_requested', 'institute', user.id, username, data.note ?? 'Website publish request submitted');
-      await audit(client, { action: 'institute_website.status_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { slug: username, new_status: 'pending_approval', completion_percent: snap.completion.percent } });
+      await audit(client, { action: 'institute_website.status_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { slug: username, new_status: 'pending_approval' } });
       await notify.superAdmins(client, 'website.publish_requested', `Website Publish Request: ${username}`, `${snap.draft.instituteName || username} submitted its website (${snap.completion.percent}% complete) for Super Admin approval.`, user.id, 'websites');
       return loadBuilderSnapshot(client, user.id);
     });
@@ -1243,8 +1243,8 @@ export function createInstituteWebsiteRouter(
             [randomUUID(), id.data, nextVersion, draftPayload.templateFamily, orgCode, JSON.stringify(draftPayload), user.id],
           );
         }
-        await event(client, id.data, 'super_admin_edited_live', 'eltnoy', user.id, username, isActive ? `Super Admin updated live website (v${nextVersion})` : 'Super Admin updated website content');
-        await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit_live'], publish_now: true, live_version: nextVersion } });
+        await event(client, id.data, 'published', 'eltnoy', user.id, username, isActive ? `Super Admin updated live website (v${nextVersion})` : 'Super Admin updated website content');
+        await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit_live'] } });
       } else {
         await client.query(
           `UPDATE institute_websites SET completion_percent = $2, updated_at = now() WHERE institute_id = $1`,
@@ -1256,8 +1256,7 @@ export function createInstituteWebsiteRouter(
            ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
           [id.data, JSON.stringify(draftPayload)],
         );
-        await event(client, id.data, 'super_admin_edited_draft', 'eltnoy', user.id, username, 'Super Admin saved website draft');
-        await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit_draft'], publish_now: false } });
+        await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { changed_fields: ['super_admin_edit_draft'] } });
       }
       return loadBuilderSnapshot(client, id.data);
     });
@@ -1546,7 +1545,7 @@ export function createInstituteWebsiteRouter(
         actor: auditActor(request),
         organizationId: instituteId,
         resourceId: instituteId,
-        metadata: { slug: demoUsername, org_type_code: org.code, demo_provisioned: !alreadyExisted, synced: shouldWriteContent },
+        metadata: { slug: demoUsername, previous_status: String(currentSite?.status ?? 'draft'), new_status: 'active' },
       });
 
       const snapshot = await loadBuilderSnapshot(client, instituteId);
