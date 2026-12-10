@@ -4365,24 +4365,98 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     status: z.enum(['pending', 'under_review', 'approved', 'rejected']),
   });
 
-  const buildOrgPrefix = (orgName: string): string => {
+  interface ResolvedOrgMeta {
+    name: string;
+    registrationNumber?: string;
+    email?: string;
+    phone?: string;
+    address?: string;
+    website?: string;
+    managerName?: string;
+    managerDesignation?: string;
+    logoUrl?: string;
+    tagline?: string;
+    siteSlug?: string;
+  }
+
+  const resolveInstituteOrgMeta = async (instituteId: string, fallbackName = 'Organization'): Promise<ResolvedOrgMeta> => {
+    try {
+      const { rows } = await database.query(
+        `SELECT
+           u.display_name,
+           u.registration_number,
+           u.contact_email,
+           u.registered_address,
+           u.website,
+           p.head_name,
+           p.head_designation,
+           p.authorized_person_name,
+           p.authorized_person_designation,
+           p.official_phone,
+           w.slug AS site_slug,
+           w.tagline AS site_tagline,
+           (
+             SELECT m.id
+             FROM institute_website_media m
+             WHERE m.institute_id = u.id
+               AND m.kind = 'logo'
+               AND m.removed_at IS NULL
+             ORDER BY m.created_at DESC
+             LIMIT 1
+           ) AS logo_media_id
+         FROM users u
+         LEFT JOIN institute_identity_profiles p ON p.institute_id = u.id
+         LEFT JOIN institute_websites w ON w.institute_id = u.id
+         WHERE u.id = $1
+         LIMIT 1`,
+        [instituteId],
+      );
+      const r = (rows[0] ?? {}) as Record<string, unknown>;
+      const name = String(r.display_name || fallbackName || 'Organization').trim();
+      const slug = r.site_slug ? String(r.site_slug) : undefined;
+      const logoId = r.logo_media_id ? String(r.logo_media_id) : '';
+      const logoUrl = slug && logoId ? `/api/site/${encodeURIComponent(slug)}/media/${encodeURIComponent(logoId)}` : undefined;
+      const creatorName = String(r.head_name || r.authorized_person_name || name).trim();
+      const creatorDesig = String(r.head_designation || r.authorized_person_designation || 'Manager').trim();
+      return {
+        name,
+        registrationNumber: r.registration_number ? String(r.registration_number) : undefined,
+        email: r.contact_email ? String(r.contact_email) : undefined,
+        phone: r.official_phone ? String(r.official_phone) : undefined,
+        address: r.registered_address ? String(r.registered_address) : undefined,
+        website: r.website ? String(r.website) : undefined,
+        managerName: creatorName || name,
+        managerDesignation: creatorDesig || 'Manager',
+        logoUrl,
+        tagline: r.site_tagline ? String(r.site_tagline) : undefined,
+        siteSlug: slug,
+      };
+    } catch {
+      return { name: fallbackName || 'Organization', managerName: fallbackName || 'Manager', managerDesignation: 'Manager' };
+    }
+  };
+
+  const buildOrgPrefix = (orgName: string, instituteId: string): string => {
     const letters = orgName
       .split(/[^A-Za-z]+/)
       .filter(Boolean)
       .slice(0, 2)
       .map((w) => w[0]?.toUpperCase() || '')
-      .join('');
-    return letters.length >= 2 ? letters : 'GI';
+      .join('')
+      .padEnd(2, 'N');
+    // Deterministic 3-char organization tag so two NGOs with identical initials never collide
+    const orgTag = createHash('sha256').update(instituteId).digest('hex').slice(0, 3).toUpperCase();
+    return `${letters}${orgTag}`;
   };
 
-  const generateMembershipCode = async (instituteId: string, orgName: string): Promise<string> => {
-    const prefix = buildOrgPrefix(orgName);
+  const generateMembershipCode = async (instituteId: string, orgName: string, offset = 0): Promise<string> => {
+    const prefix = buildOrgPrefix(orgName, instituteId);
     const countRes = await database.query(
       'SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1',
       [instituteId],
     );
-    const seq = Number(countRes.rows[0]?.total ?? 0) + 1;
-    for (let attempt = 0; attempt < 15; attempt++) {
+    const seq = Number(countRes.rows[0]?.total ?? 0) + 1 + offset;
+    for (let attempt = 0; attempt < 25; attempt++) {
       const candidate = `${prefix}-M${String(seq + attempt).padStart(6, '0')}`;
       const exists = await database.query(
         'SELECT 1 FROM ngo_memberships WHERE lower(membership_code) = lower($1) LIMIT 1',
@@ -4395,7 +4469,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
 
   const formatMembershipRow = (
     row: Record<string, unknown>,
-    org?: { name?: string; registrationNumber?: string; email?: string; phone?: string; address?: string; website?: string },
+    org?: ResolvedOrgMeta,
   ) => {
     const cat = getMembershipCategory(String(row.category || 'general'));
     const issuedAt = row.issued_at
@@ -4450,10 +4524,33 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       contactPhone: org?.phone || undefined,
       orgAddress: org?.address || undefined,
       orgWebsite: org?.website || undefined,
+      managerName: org?.managerName || undefined,
+      managerDesignation: org?.managerDesignation || undefined,
+      logoUrl: org?.logoUrl || undefined,
+      tagline: org?.tagline || undefined,
+      siteSlug: org?.siteSlug || undefined,
     };
   };
 
-  // Public: Subscribe / Register as NGO Member (5 categories with automatic issue & expiry dates)
+  const insertMembershipWithUniqueCode = async (
+    instituteId: string,
+    orgName: string,
+    execInsert: (membershipCode: string) => Promise<Record<string, unknown>>,
+  ): Promise<Record<string, unknown>> => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const code = await generateMembershipCode(instituteId, orgName, attempt * 7);
+      try {
+        return await execInsert(code);
+      } catch (err: unknown) {
+        const pgCode = (err as { code?: string })?.code;
+        if (pgCode === '23505' && attempt < 5) continue;
+        throw err;
+      }
+    }
+    throw new Error('Could not generate a unique membership code.');
+  };
+
+  // Public: Subscribe / Register as NGO Member (categories with automatic issue & expiry dates)
   router.post('/ngo/:username/memberships', donateLimiter, asyncRoute(async (request, response) => {
     const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
     if (!institute) {
@@ -4470,48 +4567,51 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const rawPassword = (d.password && d.password.trim()) || d.mobile.replace(/\D/g, '').slice(-10) || 'Member@123';
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const validity = computeMembershipValidity(d.category, new Date());
-    const membershipCode = await generateMembershipCode(institute.instituteId, institute.instituteName || 'GROW INDIA');
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName || 'Organization');
     const id = randomUUID();
-    const { rows } = await database.query(
-      `INSERT INTO ngo_memberships (
-         id, membership_code, institute_id, category, applicant_name, mobile, email,
-         application_data, status, fee_paise, utr_number,
-         issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url, password_hash
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
-       RETURNING *`,
-      [
-        id,
-        membershipCode,
-        institute.instituteId,
-        validity.category.id,
-        d.applicantName,
-        d.mobile,
-        d.email,
-        JSON.stringify({
-          fatherName: d.fatherName,
-          gender: d.gender,
-          bloodGroup: d.bloodGroup,
-          occupation: d.occupation,
-          qualification: d.qualification,
-          address: d.address,
-          city: d.city,
-          state: d.state,
-          pinCode: d.pinCode,
-          paymentMode: d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'UPI / Online'),
-          dateOfBirth: d.dateOfBirth,
-        }),
-        validity.category.feePaise,
-        d.utrNumber || null,
-        validity.issuedAtIso,
-        validity.expiresAtIso,
-        validity.isLifetime,
-        validity.validityLabel,
-        d.dateOfBirth || null,
-        safePhoto,
-        passwordHash,
-      ],
-    );
+    const insertedRow = await insertMembershipWithUniqueCode(institute.instituteId, orgMeta.name, async (membershipCode) => {
+      const { rows } = await database.query(
+        `INSERT INTO ngo_memberships (
+           id, membership_code, institute_id, category, applicant_name, mobile, email,
+           application_data, status, fee_paise, utr_number,
+           issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url, password_hash
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         RETURNING *`,
+        [
+          id,
+          membershipCode,
+          institute.instituteId,
+          validity.category.id,
+          d.applicantName,
+          d.mobile,
+          d.email,
+          JSON.stringify({
+            fatherName: d.fatherName,
+            gender: d.gender,
+            bloodGroup: d.bloodGroup,
+            occupation: d.occupation,
+            qualification: d.qualification,
+            address: d.address,
+            city: d.city,
+            state: d.state,
+            pinCode: d.pinCode,
+            paymentMode: d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'UPI / Online'),
+            dateOfBirth: d.dateOfBirth,
+          }),
+          validity.category.feePaise,
+          d.utrNumber || null,
+          validity.issuedAtIso,
+          validity.expiresAtIso,
+          validity.isLifetime,
+          validity.validityLabel,
+          d.dateOfBirth || null,
+          safePhoto,
+          passwordHash,
+        ],
+      );
+      return rows[0] as Record<string, unknown>;
+    });
     const token = newSessionToken();
     await database.query(
       `INSERT INTO ngo_member_sessions (token_hash, member_id, expires_at) VALUES ($1, $2, $3)`,
@@ -4519,7 +4619,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     );
     setNgoMemberSessionCookie(response, token);
     response.status(201).json({
-      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: institute.instituteName }),
+      member: formatMembershipRow(insertedRow, orgMeta),
     });
   }));
 
@@ -4544,28 +4644,32 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       [institute.instituteId, rawCode],
     );
     if (!rows[0]) {
-      response.status(404).json({ error: `No registered member found with Membership No. "${rawCode}".` });
+      response.status(404).json({ error: `No registered member found for ${institute.instituteName} with Membership No. "${rawCode}".` });
       return;
     }
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName);
     response.json({
       verified: String(rows[0].status) === 'approved',
-      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: institute.instituteName }),
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, orgMeta),
     });
   }));
 
   // NGO Admin: List all memberships
   router.get('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
-    const { rows } = await database.query(
-      `SELECT *
-       FROM ngo_memberships
-       WHERE institute_id = $1
-       ORDER BY created_at DESC
-       LIMIT 300`,
-      [instituteId],
-    );
+    const [orgMeta, { rows }] = await Promise.all([
+      resolveInstituteOrgMeta(instituteId),
+      database.query(
+        `SELECT *
+         FROM ngo_memberships
+         WHERE institute_id = $1
+         ORDER BY created_at DESC
+         LIMIT 300`,
+        [instituteId],
+      ),
+    ]);
     response.json({
-      memberships: rows.map((row) => formatMembershipRow(row as Record<string, unknown>)),
+      memberships: rows.map((row) => formatMembershipRow(row as Record<string, unknown>, orgMeta)),
     });
   }));
 
@@ -4580,53 +4684,54 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const d = parsed.data;
     const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
-    const orgRow = await database.query('SELECT display_name FROM users WHERE id = $1 LIMIT 1', [instituteId]);
-    const orgName = String(orgRow.rows[0]?.display_name || 'GROW INDIA');
+    const orgMeta = await resolveInstituteOrgMeta(instituteId);
     const validity = computeMembershipValidity(d.category, new Date());
-    const membershipCode = await generateMembershipCode(instituteId, orgName);
     const id = randomUUID();
-    const { rows } = await database.query(
-      `INSERT INTO ngo_memberships (
-         id, membership_code, institute_id, category, applicant_name, mobile, email,
-         application_data, status, reviewed_by, fee_paise, utr_number,
-         issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
-       RETURNING *`,
-      [
-        id,
-        membershipCode,
-        instituteId,
-        validity.category.id,
-        d.applicantName,
-        d.mobile,
-        d.email,
-        JSON.stringify({
-          fatherName: d.fatherName,
-          gender: d.gender,
-          bloodGroup: d.bloodGroup,
-          occupation: d.occupation,
-          qualification: d.qualification,
-          address: d.address,
-          city: d.city,
-          state: d.state,
-          pinCode: d.pinCode,
-          paymentMode: d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'Admin Issued'),
-          dateOfBirth: d.dateOfBirth,
-        }),
-        instituteId,
-        validity.category.feePaise,
-        d.utrNumber || null,
-        validity.issuedAtIso,
-        validity.expiresAtIso,
-        validity.isLifetime,
-        validity.validityLabel,
-        d.dateOfBirth || null,
-        safePhoto,
-      ],
-    );
+    const insertedRow = await insertMembershipWithUniqueCode(instituteId, orgMeta.name, async (membershipCode) => {
+      const { rows } = await database.query(
+        `INSERT INTO ngo_memberships (
+           id, membership_code, institute_id, category, applicant_name, mobile, email,
+           application_data, status, reviewed_by, fee_paise, utr_number,
+           issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         RETURNING *`,
+        [
+          id,
+          membershipCode,
+          instituteId,
+          validity.category.id,
+          d.applicantName,
+          d.mobile,
+          d.email,
+          JSON.stringify({
+            fatherName: d.fatherName,
+            gender: d.gender,
+            bloodGroup: d.bloodGroup,
+            occupation: d.occupation,
+            qualification: d.qualification,
+            address: d.address,
+            city: d.city,
+            state: d.state,
+            pinCode: d.pinCode,
+            paymentMode: d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'Admin Issued'),
+            dateOfBirth: d.dateOfBirth,
+          }),
+          instituteId,
+          validity.category.feePaise,
+          d.utrNumber || null,
+          validity.issuedAtIso,
+          validity.expiresAtIso,
+          validity.isLifetime,
+          validity.validityLabel,
+          d.dateOfBirth || null,
+          safePhoto,
+        ],
+      );
+      return rows[0] as Record<string, unknown>;
+    });
     response.status(201).json({
-      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: orgName }),
+      member: formatMembershipRow(insertedRow, orgMeta),
     });
   }));
 
@@ -4789,8 +4894,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       [String(row.id)],
     );
     setNgoMemberSessionCookie(response, token);
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName);
     response.json({
-      member: formatMembershipRow(row, { name: institute.instituteName }),
+      member: formatMembershipRow(row, orgMeta),
     });
   }));
 
@@ -4809,9 +4915,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(401).json({ error: 'Please sign in to access your Member Dashboard.' });
       return;
     }
-    const orgName = session.row.org_display_name ? String(session.row.org_display_name) : 'GROW INDIA';
+    const orgMeta = await resolveInstituteOrgMeta(String(session.row.institute_id), session.row.org_display_name ? String(session.row.org_display_name) : 'Organization');
     response.json({
-      member: formatMembershipRow(session.row, { name: orgName }),
+      member: formatMembershipRow(session.row, orgMeta),
     });
   }));
 
@@ -4867,9 +4973,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         JSON.stringify(nextAppData),
       ],
     );
-    const orgName = row.org_display_name ? String(row.org_display_name) : 'GROW INDIA';
+    const orgMeta = await resolveInstituteOrgMeta(String(row.institute_id), row.org_display_name ? String(row.org_display_name) : 'Organization');
     response.json({
-      member: formatMembershipRow(rows[0] as Record<string, unknown>, { name: orgName }),
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, orgMeta),
     });
   }));
 

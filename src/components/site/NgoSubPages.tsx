@@ -4839,6 +4839,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // BECOME A MEMBER (Reference-faithful layout)
   // =========================================================================
   if (page === 'become-member' || page === 'verify-member' || page === 'member-portal') {
+    const creatorName = data.institute?.head?.name?.trim() || name;
+    const creatorDesignation = data.institute?.head?.designation?.trim() || 'Manager';
     return (
       <NgoMembershipPage
         mode={page === 'verify-member' ? 'verify' : page === 'member-portal' ? 'portal' : 'register'}
@@ -4846,12 +4848,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         org={{
           orgName: name,
           logoSrc: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg',
-          registrationNumber: data.institute?.registrationNumber || 'GIESWF/2026/000467',
+          registrationNumber: data.institute?.registrationNumber || '',
           contactEmail,
           contactPhone,
           address,
-          website: data.institute?.website || 'www.growindiango.org',
-          managerName: 'Dharmendra Dhakar',
+          website: data.institute?.website || '',
+          managerName: creatorName,
+          managerDesignation: creatorDesignation,
+          tagline: data.site.tagline || '',
           siteSlug: siteSlug || 'growindia',
         }}
       />

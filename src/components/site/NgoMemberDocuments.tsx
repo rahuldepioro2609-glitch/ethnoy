@@ -30,6 +30,8 @@ export interface NgoOrgPrintMeta {
   address?: string;
   website?: string;
   managerName?: string;
+  managerDesignation?: string;
+  tagline?: string;
   siteSlug: string;
 }
 
@@ -96,13 +98,17 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
   const issueDateText = formatMembershipDate(member.issuedAt);
   const validUptoText = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const dobText = member.dateOfBirth ? formatMembershipDate(member.dateOfBirth) : '—';
-  const orgName = org.orgName || member.organizationName || 'GROW INDIA';
-  const regNo = org.registrationNumber || member.registrationNumber || 'GIESWF/2026/000467';
-  const email = org.contactEmail || member.contactEmail || 'growindia.ngo@gmail.com';
-  const phone = org.contactPhone || member.contactPhone || '+91 8086218065';
-  const address = org.address || member.orgAddress || 'Gwalior, Madhya Pradesh, India';
-  const website = org.website || member.orgWebsite || 'www.growindiango.org';
-  const managerName = org.managerName || member.managerName || 'Dharmendra Dhakar';
+  const orgName = org.orgName || member.organizationName || 'Organization';
+  const logoSrc = org.logoSrc || member.logoUrl || '/assets/grow-india-logo.svg';
+  const regNo = org.registrationNumber || member.registrationNumber || 'Registered NGO';
+  const email = org.contactEmail || member.contactEmail || '';
+  const phone = org.contactPhone || member.contactPhone || '';
+  const address = org.address || member.orgAddress || '';
+  const website = org.website || member.orgWebsite || '';
+  const managerName = org.managerName || member.managerName || orgName;
+  const managerDesignation = org.managerDesignation || member.managerDesignation || 'Manager';
+  const orgTagline = org.tagline || member.tagline || 'Education  |  Empowerment  |  Social Welfare';
+  const sealUid = `seal-${member.membershipCode.replace(/[^A-Za-z0-9]/g, '')}`;
 
   const initials = member.applicantName
     .split(/\s+/)
@@ -230,19 +236,16 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <img src={org.logoSrc} alt={orgName} className="w-12 h-12 object-contain" />
+                    <img src={logoSrc} alt={orgName} className="w-14 h-14 object-contain rounded-lg" />
                     <div className="text-center">
                       <h2
-                        className="text-2xl font-black tracking-tight leading-none"
+                        className="text-xl sm:text-2xl font-black tracking-tight leading-tight"
                         style={{ color: theme.outerBorder }}
                       >
                         {orgName.toUpperCase()}
                       </h2>
-                      <p className="text-[11px] font-extrabold text-[#0B2545] tracking-wide mt-1">
-                        EDUCATION AND SOCIAL WELFARE FOUNDATION
-                      </p>
-                      <p className="text-[10px] font-bold mt-0.5" style={{ color: theme.accentText }}>
-                        Education &nbsp;|&nbsp; Empowerment &nbsp;|&nbsp; Equality &nbsp;|&nbsp; Opportunity
+                      <p className="text-[10px] font-bold mt-1" style={{ color: theme.accentText }}>
+                        {orgTagline}
                       </p>
                     </div>
                   </div>
@@ -292,44 +295,51 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
                 </div>
 
-                {/* Center Body with Tier Seal (Left) + Member Name (Center) + QR Box (Right) */}
+                {/* Center Body with Member Photo (Left) + Member Name & Details (Center) + QR Box (Right) */}
                 <div className="grid grid-cols-12 items-center gap-4 mt-5">
-                  {/* Left Tier Seal */}
-                  <div className="col-span-2 flex justify-center">
+                  {/* Left Member Photo + Tier Badge */}
+                  <div className="col-span-2 flex flex-col items-center">
                     <div
-                      className="w-24 h-24 rounded-full p-1.5 shadow-lg flex items-center justify-center"
-                      style={{
-                        background: `linear-gradient(135deg, ${theme.innerBorder}, ${theme.outerBorder})`,
-                      }}
+                      className="w-24 h-28 rounded-xl bg-slate-100 overflow-hidden shadow-md flex items-center justify-center"
+                      style={{ border: `3px solid ${theme.photoBorder}` }}
                     >
-                      <div
-                        className="w-full h-full rounded-full flex flex-col items-center justify-center text-center px-1"
-                        style={{
-                          background: theme.headerGradient,
-                          border: `2px solid ${theme.innerBorder}`,
-                        }}
-                      >
-                        <ShieldCheck className="w-5 h-5 mb-0.5" style={{ color: '#FDE047' }} />
-                        <span className="text-[10px] font-extrabold text-white leading-tight">
-                          {categoryConfig.shortLabel}
-                        </span>
-                        <span className="text-[10px] font-extrabold text-[#FDE047] leading-tight">
-                          Member
-                        </span>
-                      </div>
+                      {member.photoDataUrl ? (
+                        <img src={member.photoDataUrl} alt={member.applicantName} className="w-full h-full object-cover" />
+                      ) : (
+                        <div
+                          className="w-full h-full flex flex-col items-center justify-center"
+                          style={{ background: theme.headerGradient }}
+                        >
+                          <span className="text-2xl font-black" style={{ color: theme.pillText }}>{initials}</span>
+                          <span className="text-[9px] uppercase tracking-wider opacity-85 mt-0.5" style={{ color: theme.pillText }}>
+                            {categoryConfig.shortLabel}
+                          </span>
+                        </div>
+                      )}
                     </div>
+                    <span
+                      className="mt-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wide shadow-xs"
+                      style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                    >
+                      {categoryConfig.shortLabel} Member
+                    </span>
                   </div>
 
                   {/* Center Certification Text */}
                   <div className="col-span-8 text-center px-2">
                     <p className="text-sm font-serif italic text-slate-700">This is to Certify that</p>
                     <p
-                      className="mt-1.5 text-3xl sm:text-4xl font-serif italic font-bold text-[#0B2545] pb-1.5 inline-block px-6"
+                      className="mt-1 text-3xl sm:text-4xl font-serif italic font-bold text-[#0B2545] pb-1 inline-block px-6"
                       style={{ borderBottom: `2px solid ${theme.innerBorder}` }}
                     >
                       {member.applicantName}
                     </p>
-                    <p className="mt-3 text-xs sm:text-sm text-slate-700 leading-relaxed max-w-xl mx-auto">
+                    {member.fatherName && (
+                      <p className="mt-1 text-xs font-semibold text-slate-600">
+                        S/o / D/o / W/o <span className="font-bold text-[#0B2545]">{member.fatherName}</span>
+                      </p>
+                    )}
+                    <p className="mt-2.5 text-xs sm:text-sm text-slate-700 leading-relaxed max-w-xl mx-auto">
                       has been enrolled as a{' '}
                       <span className="font-bold" style={{ color: theme.accentText }}>
                         {member.categoryLabel}
@@ -359,9 +369,9 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
                 </div>
 
-                {/* Bottom Details + Round Stamp + Manager Signature */}
-                <div className="grid grid-cols-12 items-end gap-4 mt-6 pt-3">
-                  <div className="col-span-5 space-y-1.5 text-xs">
+                {/* Bottom Details + Automatic NGO Seal + Creator Signature */}
+                <div className="grid grid-cols-12 items-end gap-4 mt-5 pt-2">
+                  <div className="col-span-5 space-y-1 text-xs">
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
                       <span className="w-28 font-bold text-slate-600">Membership No.</span>
@@ -382,32 +392,55 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                       <span className="w-28 font-bold text-slate-600">Member Type</span>
                       <span className="font-extrabold text-[#0B2545]">: {member.categoryLabel}</span>
                     </div>
+                    {(member.dateOfBirth || member.city || member.state) && (
+                      <div className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
+                        <span className="w-28 font-bold text-slate-600">DOB / Location</span>
+                        <span className="font-bold text-[#0B2545] truncate">
+                          : {[member.dateOfBirth ? dobText : '', [member.city, member.state].filter(Boolean).join(', ')].filter(Boolean).join(' • ')}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Center Round Official Seal */}
+                  {/* Center Automatic Round Official Seal with NGO Name & Logo */}
                   <div className="col-span-3 flex justify-center">
-                    <div
-                      className="w-24 h-24 rounded-full border-2 border-dashed flex flex-col items-center justify-center text-center p-2"
-                      style={{ borderColor: theme.outerBorder, backgroundColor: theme.softBg }}
-                    >
-                      <p className="text-[8px] font-black uppercase tracking-wider leading-tight" style={{ color: theme.accentText }}>
-                        {orgName.slice(0, 18)}
-                      </p>
-                      <img src={org.logoSrc} alt="Seal" className="w-8 h-8 object-contain my-0.5 opacity-90" />
-                      <p className="text-[7px] font-extrabold uppercase" style={{ color: theme.accentText }}>
-                        {categoryConfig.shortLabel} Verified
-                      </p>
+                    <div className="relative w-28 h-28 flex items-center justify-center">
+                      <svg viewBox="0 0 120 120" className="w-full h-full">
+                        <defs>
+                          <path id={`${sealUid}-top`} d="M 16,60 A 44,44 0 1,1 104,60" />
+                          <path id={`${sealUid}-bot`} d="M 104,60 A 44,44 0 1,1 16,60" />
+                        </defs>
+                        <circle cx="60" cy="60" r="56" fill={theme.softBg} stroke={theme.outerBorder} strokeWidth="2.5" />
+                        <circle cx="60" cy="60" r="51" fill="none" stroke={theme.outerBorder} strokeWidth="1" strokeDasharray="3 2" />
+                        <circle cx="60" cy="60" r="31" fill="#ffffff" stroke={theme.innerBorder} strokeWidth="1.2" />
+                        <text fill={theme.accentText} fontSize="7.5" fontWeight="900" letterSpacing="0.8">
+                          <textPath href={`#${sealUid}-top`} startOffset="50%" textAnchor="middle">
+                            {orgName.toUpperCase().slice(0, 26)}
+                          </textPath>
+                        </text>
+                        <text fill={theme.accentText} fontSize="6.5" fontWeight="800" letterSpacing="0.7">
+                          <textPath href={`#${sealUid}-bot`} startOffset="50%" textAnchor="middle">
+                            {`OFFICIAL SEAL • ${categoryConfig.shortLabel.toUpperCase()}`}
+                          </textPath>
+                        </text>
+                      </svg>
+                      <img
+                        src={logoSrc}
+                        alt={`${orgName} Seal`}
+                        className="absolute w-10 h-10 object-contain rounded-full"
+                      />
                     </div>
                   </div>
 
-                  {/* Right Authorized Signature */}
+                  {/* Right Authorized Signature (Institute Creator) */}
                   <div className="col-span-4 text-center">
                     <p className="font-serif italic text-2xl text-[#1E3A8A] leading-none select-none">
                       {managerName.split(' ')[0]}
                     </p>
                     <div className="mx-auto mt-1 w-44 border-t border-slate-400 pt-1">
                       <p className="text-sm font-extrabold text-[#0B2545]">{managerName}</p>
-                      <p className="text-xs font-semibold text-slate-600">Manager</p>
+                      <p className="text-xs font-semibold text-slate-600">{managerDesignation}</p>
                     </div>
                   </div>
                 </div>
@@ -503,13 +536,13 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
               <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={org.logoSrc} alt={orgName} className="w-10 h-10 object-contain" />
+                  <img src={logoSrc} alt={orgName} className="w-11 h-11 object-contain rounded-md" />
                   <div className="text-left">
-                    <p className="text-lg font-black leading-none" style={{ color: theme.outerBorder }}>
+                    <p className="text-base sm:text-lg font-black leading-tight" style={{ color: theme.outerBorder }}>
                       {orgName.toUpperCase()}
                     </p>
-                    <p className="text-[9px] font-extrabold text-[#0B2545] mt-0.5">
-                      EDUCATION AND SOCIAL WELFARE FOUNDATION
+                    <p className="text-[9px] font-bold text-[#0B2545] mt-0.5">
+                      Reg. No.: {regNo}
                     </p>
                   </div>
                 </div>
@@ -521,7 +554,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                     A Registered Non-Profit Organization
                   </span>
                 </div>
-                <div className="mt-2 flex items-center justify-center gap-2 text-[9px] font-bold text-slate-600">
+                <div className="mt-1.5 flex items-center justify-center gap-2 text-[9px] font-bold text-slate-600">
                   <span>Govt. of India</span> • <span>NITI Aayog</span> • <span>MSME</span> • <span>NGO Darpan</span>
                 </div>
 
@@ -627,7 +660,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </p>
                   <div className="border-t border-slate-400 mt-1 pt-0.5">
                     <p className="text-[10px] font-extrabold text-[#0B2545] leading-tight">{managerName}</p>
-                    <p className="text-[9px] text-slate-600">Manager</p>
+                    <p className="text-[9px] text-slate-600">{managerDesignation}</p>
                   </div>
                 </div>
               </div>
@@ -648,13 +681,13 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
               <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={org.logoSrc} alt={orgName} className="w-10 h-10 object-contain" />
+                  <img src={logoSrc} alt={orgName} className="w-10 h-10 object-contain rounded-md" />
                   <div className="text-left">
-                    <p className="text-lg font-black leading-none" style={{ color: theme.outerBorder }}>
+                    <p className="text-base sm:text-lg font-black leading-tight" style={{ color: theme.outerBorder }}>
                       {orgName.toUpperCase()}
                     </p>
-                    <p className="text-[9px] font-extrabold text-[#0B2545] mt-0.5">
-                      EDUCATION AND SOCIAL WELFARE FOUNDATION
+                    <p className="text-[9px] font-bold text-[#0B2545] mt-0.5">
+                      Reg. No.: {regNo}
                     </p>
                   </div>
                 </div>

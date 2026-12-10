@@ -332,4 +332,8 @@ export interface NgoMemberRecord {
   orgAddress?: string;
   orgWebsite?: string;
   managerName?: string;
+  managerDesignation?: string;
+  logoUrl?: string;
+  tagline?: string;
+  siteSlug?: string;
 }

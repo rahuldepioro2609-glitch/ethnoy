@@ -1421,9 +1421,17 @@ export const NgoAdminPortal: React.FC = () => {
               <NgoMemberDocuments
                 member={previewMember}
                 org={{
-                  orgName: previewMember.organizationName || 'GROW INDIA',
-                  logoSrc: '/assets/grow-india-logo.svg',
-                  siteSlug: 'growindia',
+                  orgName: previewMember.organizationName || 'Organization',
+                  logoSrc: previewMember.logoUrl || '/assets/grow-india-logo.svg',
+                  registrationNumber: previewMember.registrationNumber,
+                  contactEmail: previewMember.contactEmail,
+                  contactPhone: previewMember.contactPhone,
+                  address: previewMember.orgAddress,
+                  website: previewMember.orgWebsite,
+                  managerName: previewMember.managerName,
+                  managerDesignation: previewMember.managerDesignation,
+                  tagline: previewMember.tagline,
+                  siteSlug: previewMember.siteSlug || 'growindia',
                 }}
                 defaultView="both"
               />
