@@ -16,6 +16,7 @@ import {
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
 import { AcademyPortalForms, type AcademyPortalFormTarget } from './AcademyPortalForms';
+import { AcademySubPages, type AcademyPageId } from './AcademySubPages';
 
 type AcademyModal =
   | null
@@ -209,8 +210,18 @@ export const AcademySiteTemplate: React.FC<{
   const [activeSlide, setActiveSlide] = useState(0);
   const [sliderPaused, setSliderPaused] = useState(false);
 
-  // In-Portal NGO-style Forms State (opens directly inside the Academy portal)
+  // In-Portal NGO-style Forms & Multi-Section Inner Pages State
   const [activePortalForm, setActivePortalForm] = useState<AcademyPortalFormTarget | null>(null);
+  const [activePage, setActivePage] = useState<AcademyPageId>('home');
+  const [openNavMenu, setOpenNavMenu] = useState<string | null>(null);
+
+  const navigatePage = (nextPage: AcademyPageId) => {
+    setActivePortalForm(null);
+    setMobileNavOpen(false);
+    setOpenNavMenu(null);
+    setActivePage(nextPage);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   // Live Study Room Interactive State (Web-only, Anti-Record)
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -246,8 +257,10 @@ export const AcademySiteTemplate: React.FC<{
   const go = (id: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     setMobileNavOpen(false);
-    if (activePortalForm) {
+    setOpenNavMenu(null);
+    if (activePortalForm || activePage !== 'home') {
       setActivePortalForm(null);
+      setActivePage('home');
       window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 60);
     } else {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -324,12 +337,16 @@ export const AcademySiteTemplate: React.FC<{
 
   const openFormModal = (formType: 'registration' | 'admission' | 'scholarship' | 'job') => {
     setActiveModal(null);
+    setMobileNavOpen(false);
+    setOpenNavMenu(null);
     setActivePortalForm({ kind: formType });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openBuyNoteModal = (item: StudyProduct) => {
     setActiveModal(null);
+    setMobileNavOpen(false);
+    setOpenNavMenu(null);
     setActivePortalForm({ kind: 'buy_note', item });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -642,78 +659,269 @@ export const AcademySiteTemplate: React.FC<{
         </div>
       </div>
 
-      {/* TIER 3: STICKY DEEP NAVY NAVIGATION BAR WITH GOLD BOTTOM BORDER */}
+      {/* TIER 3: STICKY DEEP NAVY NAVIGATION BAR WITH NGO-STYLE MULTI-SECTION DROPDOWNS */}
       <header className="sticky top-0 z-30 border-b-[3px] border-amber-400 bg-gradient-to-r from-[#061844] via-[#0B255E] to-[#061844] shadow-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
-          <nav aria-label="Academy navigation" className="hidden flex-1 items-center justify-between gap-2 lg:flex">
-            <a
-              href="#academy-top"
-              onClick={go('academy-top')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-4 py-1.5 text-xs font-black text-[#061538] shadow-xs"
-            >
-              <Home className="h-3.5 w-3.5" /> Home
-            </a>
-            {[
-              ['About Us', 'academy-contact', true],
-              ['Our Courses', 'academy-courses', true],
-              ['Syllabus', 'academy-courses', true],
-              ['Study Material', 'academy-notes', true],
-              ['Test Series', 'academy-notes', true],
-              ['Results', 'academy-results', false],
-              ['Staff', 'academy-faculty', false],
-              ['Admissions', 'academy-forms', true],
-              ['Contact Us', 'academy-contact', false],
-            ].map(([label, id, hasChevron]) => (
-              <a
-                key={label as string}
-                href={`#${id}`}
-                onClick={go(id as string)}
-                className="inline-flex items-center gap-1 text-xs font-bold text-white transition hover:text-amber-300"
-              >
-                <span>{label as string}</span>
-                {hasChevron && <ChevronDown className="h-3 w-3 text-sky-300" />}
-              </a>
-            ))}
-          </nav>
+        {(() => {
+          type NavSubItem =
+            | { label: string; sub?: string; kind: 'page'; page: AcademyPageId }
+            | { label: string; sub?: string; kind: 'form'; form: 'registration' | 'admission' | 'scholarship' | 'job' };
+          type NavGroup = {
+            id: string;
+            label: string;
+            directPage?: AcademyPageId;
+            activePages: AcademyPageId[];
+            items?: NavSubItem[];
+          };
+          const navGroups: NavGroup[] = [
+            {
+              id: 'about',
+              label: 'About Us',
+              activePages: ['about-academy', 'director-message', 'why-choose-us', 'campus-gallery'],
+              items: [
+                { label: 'About Academy', sub: 'Mission, Vision & Kids Academy', kind: 'page', page: 'about-academy' },
+                { label: "Director's Message", sub: `${directorName} · Leadership Desk`, kind: 'page', page: 'director-message' },
+                { label: 'Why Choose Us', sub: '8 Defence Coaching Advantages', kind: 'page', page: 'why-choose-us' },
+                { label: 'Campus & Gallery', sub: 'Photos, Events & Classroom Life', kind: 'page', page: 'campus-gallery' },
+              ],
+            },
+            {
+              id: 'courses',
+              label: 'Our Courses',
+              activePages: ['course-rimc', 'course-rms', 'course-sainik', 'course-batches'],
+              items: [
+                { label: 'RIMC Dehradun', sub: 'Class 8th · Written + Viva', kind: 'page', page: 'course-rimc' },
+                { label: 'RMS (Class 6th & 9th)', sub: 'All 5 Rashtriya Military Schools', kind: 'page', page: 'course-rms' },
+                { label: 'Sainik School (AISSEE)', sub: '33+ NTA Sainik Schools', kind: 'page', page: 'course-sainik' },
+                { label: 'New Batches & Schedule', sub: '10th Feb 2027 Live Batches', kind: 'page', page: 'course-batches' },
+              ],
+            },
+            {
+              id: 'syllabus',
+              label: 'Syllabus',
+              activePages: ['syllabus-rimc', 'syllabus-rms', 'syllabus-sainik', 'exam-pattern'],
+              items: [
+                { label: 'RIMC Syllabus', sub: 'English, Maths & GK (450 Marks)', kind: 'page', page: 'syllabus-rimc' },
+                { label: 'RMS Syllabus', sub: 'Class 6th & 9th CET Topics', kind: 'page', page: 'syllabus-rms' },
+                { label: 'Sainik School Syllabus', sub: 'NTA AISSEE Class 6th & 9th', kind: 'page', page: 'syllabus-sainik' },
+                { label: 'Exam Pattern & Eligibility', sub: 'Age Limits & Marking Matrix', kind: 'page', page: 'exam-pattern' },
+              ],
+            },
+            {
+              id: 'material',
+              label: 'Study Material',
+              activePages: ['notes-store', 'previous-papers', 'prospectus-downloads'],
+              items: [
+                { label: 'Purchase Notes & Books', sub: 'Online PDFs & Printed Workbooks', kind: 'page', page: 'notes-store' },
+                { label: 'Previous Year Papers', sub: '10-Year Solved PYQs', kind: 'page', page: 'previous-papers' },
+                { label: 'Prospectus & Downloads', sub: 'Brochure, Timetable & OMR Sheet', kind: 'page', page: 'prospectus-downloads' },
+              ],
+            },
+            {
+              id: 'tests',
+              label: 'Test Series',
+              activePages: ['test-series', 'scholarship-test', 'live-study-room'],
+              items: [
+                { label: 'Online Mock Test Series', sub: 'Weekly OMR + CBT & AIR Rank', kind: 'page', page: 'test-series' },
+                { label: 'Scholarship Test', sub: `₹${scholarshipFeeRupees} · Win up to 100% Waiver`, kind: 'page', page: 'scholarship-test' },
+                { label: 'Live Study Room (Web)', sub: 'Zero-Recording Live Teaching', kind: 'page', page: 'live-study-room' },
+              ],
+            },
+            {
+              id: 'results',
+              label: 'Results',
+              directPage: 'results',
+              activePages: ['results'],
+            },
+            {
+              id: 'staff',
+              label: 'Staff',
+              directPage: 'staff',
+              activePages: ['staff'],
+            },
+            {
+              id: 'admissions',
+              label: 'Admissions',
+              activePages: ['admission-process'],
+              items: [
+                { label: 'Admission Process & Fees', sub: '4-Step Enrolment & Fee Chart', kind: 'page', page: 'admission-process' },
+                { label: `Registration Form (₹${registrationFeeRupees})`, sub: 'Opens in Portal · Payment % Active', kind: 'form', form: 'registration' },
+                { label: `Admission Form (₹${admissionFeeRupees.toLocaleString('en-IN')})`, sub: 'Fee Adjustable by Academy', kind: 'form', form: 'admission' },
+                { label: `Scholarship Form (₹${scholarshipFeeRupees})`, sub: 'All-India Cadet Merit Exam', kind: 'form', form: 'scholarship' },
+                { label: 'Job / Faculty Form (Free)', sub: 'Apply for Academy Careers', kind: 'form', form: 'job' },
+              ],
+            },
+            {
+              id: 'contact',
+              label: 'Contact Us',
+              directPage: 'contact',
+              activePages: ['contact'],
+            },
+          ];
 
-          <div className="flex w-full items-center justify-between lg:hidden">
-            <a
-              href="#academy-top"
-              onClick={go('academy-top')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3 py-1 text-xs font-black text-[#061538]"
-            >
-              <Home className="h-3.5 w-3.5" /> Home
-            </a>
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen((prev) => !prev)}
-              aria-label="Toggle navigation menu"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#0D275C] px-3 py-1 text-xs font-bold text-white"
-            >
-              {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />} Menu
-            </button>
-          </div>
-        </div>
+          const isHomeActive = !activePortalForm && activePage === 'home';
 
-        {mobileNavOpen && (
-          <div className="border-t border-white/15 bg-[#071A47] px-4 py-3 lg:hidden">
-            <div className="flex flex-wrap gap-2">
-              {[
-                ['About Us', 'academy-contact'],
-                ['Our Courses', 'academy-courses'],
-                ['Study Material', 'academy-notes'],
-                ['Results', 'academy-results'],
-                ['Staff', 'academy-faculty'],
-                ['Admissions & Forms', 'academy-forms'],
-                ['Contact Us', 'academy-contact'],
-              ].map(([label, id]) => (
-                <a key={label} href={`#${id}`} onClick={go(id)} className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-bold text-white">
-                  {label}
-                </a>
-              ))}
-            </div>
-          </div>
-        )}
+          return (
+            <>
+              <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2">
+                <nav aria-label="Academy navigation" className="hidden flex-1 items-center justify-between gap-1.5 lg:flex">
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('home')}
+                    className={
+                      isHomeActive
+                        ? 'inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3.5 py-1.5 text-xs font-black text-[#061538] shadow-xs'
+                        : 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white transition hover:bg-white/10 hover:text-amber-300'
+                    }
+                  >
+                    <Home className="h-3.5 w-3.5" /> Home
+                  </button>
+
+                  {navGroups.map((group) => {
+                    const isGroupActive =
+                      (!activePortalForm && group.activePages.includes(activePage)) ||
+                      (group.id === 'admissions' && Boolean(activePortalForm && activePortalForm.kind !== 'buy_note')) ||
+                      (group.id === 'material' && activePortalForm?.kind === 'buy_note');
+
+                    if (!group.items) {
+                      return (
+                        <button
+                          key={group.id}
+                          type="button"
+                          onClick={() => navigatePage(group.directPage!)}
+                          className={
+                            isGroupActive
+                              ? 'inline-flex items-center gap-1 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3 py-1.5 text-xs font-black text-[#061538] shadow-xs'
+                              : 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/10 hover:text-amber-300'
+                          }
+                        >
+                          <span>{group.label}</span>
+                        </button>
+                      );
+                    }
+
+                    const isOpen = openNavMenu === group.id;
+                    return (
+                      <div
+                        key={group.id}
+                        className="relative"
+                        onMouseEnter={() => setOpenNavMenu(group.id)}
+                        onMouseLeave={() => setOpenNavMenu((prev) => (prev === group.id ? null : prev))}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setOpenNavMenu((prev) => (prev === group.id ? null : group.id))}
+                          aria-expanded={isOpen}
+                          className={
+                            isGroupActive
+                              ? 'inline-flex items-center gap-1 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3 py-1.5 text-xs font-black text-[#061538] shadow-xs'
+                              : 'inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/10 hover:text-amber-300'
+                          }
+                        >
+                          <span>{group.label}</span>
+                          <ChevronDown className={`h-3 w-3 transition-transform ${isOpen ? 'rotate-180' : ''} ${isGroupActive ? 'text-[#061538]' : 'text-sky-300'}`} />
+                        </button>
+
+                        {isOpen && (
+                          <div className={`absolute top-full z-50 pt-1.5 ${group.id === 'admissions' ? 'right-0' : 'left-0'}`}>
+                            <div className="w-64 overflow-hidden rounded-xl border-2 border-[#F5C542]/80 bg-[#071A47] p-1.5 shadow-2xl">
+                              {group.items.map((sub) => {
+                                const subActive =
+                                  sub.kind === 'page'
+                                    ? !activePortalForm && activePage === sub.page
+                                    : activePortalForm?.kind === sub.form;
+                                return (
+                                  <button
+                                    key={sub.label}
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenNavMenu(null);
+                                      if (sub.kind === 'page') navigatePage(sub.page);
+                                      else openFormModal(sub.form);
+                                    }}
+                                    className={
+                                      subActive
+                                        ? 'flex w-full flex-col rounded-lg bg-amber-400 px-3 py-2 text-left text-[#061538]'
+                                        : 'flex w-full flex-col rounded-lg px-3 py-2 text-left text-white transition hover:bg-white/10'
+                                    }
+                                  >
+                                    <span className="text-xs font-black leading-tight">{sub.label}</span>
+                                    {sub.sub && (
+                                      <span className={`mt-0.5 text-[10px] font-semibold ${subActive ? 'text-[#061538]/80' : 'text-sky-200'}`}>
+                                        {sub.sub}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </nav>
+
+                <div className="flex w-full items-center justify-between lg:hidden">
+                  <button
+                    type="button"
+                    onClick={() => navigatePage('home')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-b from-[#FFE159] to-[#F5B700] px-3 py-1 text-xs font-black text-[#061538]"
+                  >
+                    <Home className="h-3.5 w-3.5" /> Home
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileNavOpen((prev) => !prev)}
+                    aria-label="Toggle navigation menu"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-[#0D275C] px-3 py-1 text-xs font-bold text-white"
+                  >
+                    {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />} Menu
+                  </button>
+                </div>
+              </div>
+
+              {mobileNavOpen && (
+                <div className="max-h-[75vh] overflow-y-auto border-t border-white/15 bg-[#071A47] px-4 py-3 lg:hidden">
+                  <div className="space-y-3">
+                    {navGroups.map((group) => (
+                      <div key={group.id} className="rounded-xl border border-white/15 bg-white/5 p-2.5">
+                        {group.items ? (
+                          <>
+                            <p className="px-1 text-[11px] font-black uppercase tracking-wider text-amber-300">{group.label}</p>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {group.items.map((sub) => (
+                                <button
+                                  key={sub.label}
+                                  type="button"
+                                  onClick={() => {
+                                    setMobileNavOpen(false);
+                                    if (sub.kind === 'page') navigatePage(sub.page);
+                                    else openFormModal(sub.form);
+                                  }}
+                                  className="rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-amber-400 hover:text-[#061538]"
+                                >
+                                  {sub.label}
+                                </button>
+                              ))}
+                            </div>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => navigatePage(group.directPage!)}
+                            className="w-full rounded-lg bg-white/10 px-3 py-1.5 text-left text-xs font-extrabold text-white hover:bg-amber-400 hover:text-[#061538]"
+                          >
+                            {group.label}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          );
+        })()}
       </header>
 
       {/* TIER 4: 3 SLANTED GOLD-BORDERED OFFICIAL EXAM CARDS (WITH OFFICIAL WEBSITE LINKS) + LATEST NEWS TICKER */}
@@ -834,6 +1042,42 @@ export const AcademySiteTemplate: React.FC<{
           scholarshipFeeRupees={scholarshipFeeRupees}
           paymentPercentActive={paymentPercentActive}
           paymentPercent={PAYMENT_GATEWAY_PERCENT}
+        />
+      ) : activePage !== 'home' ? (
+        <AcademySubPages
+          page={activePage}
+          data={data}
+          academyName={academyName}
+          tagline={tagline}
+          aboutText={aboutText}
+          directorName={directorName}
+          directorTitle={directorTitle}
+          contactPhone={contactPhone}
+          contactEmail={contactEmail}
+          address={address}
+          websiteLabel={websiteLabel}
+          logoUrl={logoUrl}
+          initials={initialsOf(academyName)}
+          mediaUrl={mediaUrl}
+          registrationFeeRupees={registrationFeeRupees}
+          admissionFeeRupees={admissionFeeRupees}
+          scholarshipFeeRupees={scholarshipFeeRupees}
+          paymentPercent={PAYMENT_GATEWAY_PERCENT}
+          studyProducts={DEFAULT_STUDY_PRODUCTS}
+          results={DEFAULT_RESULTS}
+          faculty={DEFAULT_FACULTY}
+          whyChoosePoints={WHY_CHOOSE_POINTS}
+          examPatternRows={EXAM_PATTERN_ROWS}
+          onNavigatePage={navigatePage}
+          onOpenForm={openFormModal}
+          onBuyNote={openBuyNoteModal}
+          onOpenLiveStudyRoom={() => setActiveModal({ kind: 'live_study_room' })}
+          onOpenLiveMeet={() => { setMeetJoined(false); setActiveModal({ kind: 'live_meet' }); }}
+          onOpenProspectus={() => setActiveModal({ kind: 'prospectus' })}
+          onOpenStudentApp={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'student_app' }); }}
+          onOpenParentsApp={() => { setAppLoginLaunched(null); setActiveModal({ kind: 'parents_app' }); }}
+          onOpenStaffWeb={() => setActiveModal({ kind: 'staff_web' })}
+          onOpenLightbox={(idx) => setLightboxIndex(idx)}
         />
       ) : (
         <>
