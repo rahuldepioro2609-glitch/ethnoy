@@ -47,7 +47,7 @@ import { isPlatformStaffPath } from './utils/staffAccess';
 import { DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from './utils/examSchedule';
 import { LANGUAGE_LOCALES } from './utils/languageLogic';
 import { useLanguage } from './utils/languageContext';
-import { ADMIN_HOME_PATH, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, studentSignOutViewState, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
+import { ADMIN_HOME_PATH, customSiteSlugForHostname, instituteSignOutViewState, planSurfaceNavigation, requiredSurfaceForPath, studentSignOutViewState, surfaceHostnamesForLocalInstitutePreview, urlForSurface, type DisclosedSurfaceHostnames } from './utils/surfaceNavigation';
 import { clearPortalHintInBrowser, readPortalHintFromBrowser, savePortalHintInBrowser, type PortalHint } from './utils/portalHint';
 import { CANDIDATE_REDIRECT_INTENT_KEY, parseCandidateRedirectIntentFromSearch } from './utils/candidateRedirect';
 
@@ -659,9 +659,13 @@ export default function App() {
     return <Suspense fallback={RouteLoadingFallback}><PlatformStaffPortal pathname={pathname} navigate={navigate} onHome={() => navigate('/')} /></Suspense>;
   }
 
+  const customSiteSlug = customSiteSlugForHostname(window.location.hostname);
   const sitePath = pathname.match(/^\/i\/([^/]+)\/?$/);
   if (sitePath) {
     return <Suspense fallback={RouteLoadingFallback}><InstituteSitePage username={decodeURIComponent(sitePath[1])} onHome={() => navigate('/')} /></Suspense>;
+  }
+  if (customSiteSlug && (pathname === '/' || pathname === '/index.html')) {
+    return <Suspense fallback={RouteLoadingFallback}><InstituteSitePage username={customSiteSlug} onHome={() => navigate('/')} /></Suspense>;
   }
 
   if (/^\/ngo\/volunteer\/?$/.test(pathname)) {

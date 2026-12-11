@@ -4125,12 +4125,18 @@ if (existsSync(builtClient)) {
       return;
     }
     const siteMatch = PUBLIC_SITE_PATH_RE.exec(request.path);
-    const baseHtml = siteMatch ? readIndexHtml() : null;
-    if (!siteMatch || !baseHtml) {
+    const reqHost = String(request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || '')
+      .split(':')[0]
+      .trim()
+      .toLowerCase();
+    const customDomainSlug = (reqHost === 'growindiango.org' || reqHost === 'www.growindiango.org') ? 'growindia' : null;
+    const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
+    const baseHtml = resolvedSlug ? readIndexHtml() : null;
+    if (!resolvedSlug || !baseHtml) {
       response.sendFile(builtIndexPath);
       return;
     }
-    const slug = siteMatch[1].toLowerCase();
+    const slug = resolvedSlug;
     void (async () => {
       try {
         const { rows } = await pool.query(
@@ -4162,7 +4168,7 @@ if (existsSync(builtClient)) {
           const rendered = injectDynamicSiteMeta(baseHtml, {
             title: `${siteName} — Official Portal`,
             description: tagline,
-            url: `${origin}/i/${encodeURIComponent(slug)}`,
+            url: customDomainSlug ? `${origin}/` : `${origin}/i/${encodeURIComponent(slug)}`,
             imageUrl,
           });
           response.setHeader('Content-Type', 'text/html; charset=utf-8');

@@ -57,6 +57,17 @@ export const ADMIN_HOME_PATH = '/login/official';
 
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
+/** Dedicated custom domains mapped directly to a single published partner site at `/`. */
+export const CUSTOM_SITE_DOMAIN_SLUGS: Readonly<Record<string, string>> = Object.freeze({
+  'growindiango.org': 'growindia',
+  'www.growindiango.org': 'growindia',
+});
+
+export function customSiteSlugForHostname(hostname: string): string | null {
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, '');
+  return CUSTOM_SITE_DOMAIN_SLUGS[normalized] ?? null;
+}
+
 export function surfaceForRole(role: PortalRole): PortalSurface {
   return ROLE_SURFACE[role];
 }
@@ -116,6 +127,7 @@ export function planSurfaceNavigation(href: string, required: PortalSurface | nu
   if (required === 'admin') return onAdminHost ? { action: 'stay' } : { action: 'not_found' };
   if (onAdminHost && (required === null || required === 'marketing')) return { action: 'admin_home' };
   if (required === null) return { action: 'stay' };
+  if (required === 'marketing' && customSiteSlugForHostname(current)) return { action: 'stay' };
   if (hostnames[required]?.toLowerCase() === current) return { action: 'stay' };
   const url = urlForSurface(href, required, hostnames);
   return url ? { action: 'redirect', url } : { action: 'invalid' };
