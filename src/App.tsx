@@ -687,6 +687,7 @@ export default function App() {
       <EltnoyLiveEClassPortal
         onHome={() => navigate('/', { replace: true })}
         onEnquiry={() => navigate('/visitor-enquiry')}
+        onInstituteLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
       />
     );
   }

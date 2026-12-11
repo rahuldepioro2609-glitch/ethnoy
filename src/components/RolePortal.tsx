@@ -43,6 +43,7 @@ import {
   ShieldCheck,
   Upload,
   UserRound,
+  Video,
   Wallet,
   X,
   type LucideIcon,
@@ -84,6 +85,7 @@ import { WebsitePublishRequestSection } from './workspace/website/WebsitePublish
 import { StudentProfilePanel } from './StudentProfilePanel';
 import { NgoAdminPortal } from './ngo/NgoAdminPortal';
 import { OrganizationCategoryPortal } from './workspace/OrganizationCategoryPortal';
+import { LiveEClassDashboardSection } from './workspace/LiveEClassDashboardSection';
 import { CategoryDashboardOverview } from './workspace/CategoryDashboardOverview';
 import { CategoryReportsSection } from './workspace/CategoryReportsSection';
 import { CategorySectionBanner } from './workspace/CategorySectionBanner';
@@ -816,7 +818,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal', 'institute-live-eclass',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -1293,6 +1295,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     instituteOrgTypeCode === 'ET-002'
       ? { id: 'institute-ngo-portal', label: 'NGO Portal', icon: HeartHandshake }
       : { id: 'institute-category-portal', label: categoryPortalMeta[instituteOrgTypeCode].label, icon: categoryPortalMeta[instituteOrgTypeCode].icon },
+    ...(instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005'
+      ? [{ id: 'institute-live-eclass', label: 'Live E-Class', icon: Video }]
+      : []),
     { id: 'institute-profile', label: 'My Institute', icon: Building2 },
     // The same 5-step wizard as Exam Management → Create Examination (ExamManagementPanel), not the listing form.
     { id: 'institute-create-exam', label: 'Create Examination', icon: PlusCircle },
@@ -1319,7 +1324,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'ET-004': null,
     'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
-    'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-live-eclass', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-007': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-008': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
@@ -1391,6 +1396,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-website-publish': 'Check website readiness, track Super Admin approval, and submit your website to go live.',
     'institute-ngo-portal': 'Manage tenant-scoped NGO students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.',
     'institute-category-portal': instituteOrgTypeCode === 'ET-002' ? 'Manage organization operations.' : categoryPortalMeta[instituteOrgTypeCode].description,
+    'institute-live-eclass': 'Configure Monthly & Yearly Live E-Class fees, recharge ELTNOY Recording Credits, and host live classes for students.',
     'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
@@ -3411,6 +3417,15 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
               <div id="institute-category-portal" className="scroll-mt-28">
                 <OrganizationCategoryPortal
+                  orgTypeCode={instituteOrgTypeCode}
+                  instituteName={instituteDisplayName}
+                  centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                />
+              </div>
+            )}
+            {user.role === 'center' && activeInstituteSection === 'institute-live-eclass' && (instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005') && (
+              <div id="institute-live-eclass" className="scroll-mt-28">
+                <LiveEClassDashboardSection
                   orgTypeCode={instituteOrgTypeCode}
                   instituteName={instituteDisplayName}
                   centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
