@@ -4,7 +4,7 @@
 // Razorpay + UPI QR donation checkout, and all preserved ELTNOY institutional portals.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowRight, Award, BarChart3, BookOpen, Briefcase, Building2, Calendar, CheckCircle2, ChevronDown,
+  AlertTriangle, ArrowDown, ArrowRight, ArrowUp, Award, BarChart3, BookOpen, Briefcase, Building2, Calendar, CheckCircle2, ChevronDown,
   ChevronLeft, ChevronRight, ClipboardCheck, CreditCard, Download, ExternalLink, Eye, FileText, Gavel,
   Globe, GraduationCap, Headphones, Heart, HeartHandshake, Home, Image as ImageIcon, Leaf, LifeBuoy,
   ListChecks, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, MessageSquare, Network, Phone, Play,
@@ -153,6 +153,7 @@ function formatDayMonth(isoDate: string): { day: string; month: string } {
 function mapHrefToPage(href: string, id: string): NgoPageId | null {
   const key = `${id} ${href}`.toLowerCase();
   if (key.includes('free-education') || key.includes('free_education')) return 'free-education';
+  if (key.includes('student-login') || key.includes('admit-card') || key.includes('result')) return 'student-login';
   if (key.includes('scholarship')) return 'scholarship';
   if (key.includes('live-meet') || key.includes('live_meet') || key.includes('livemeet')) return 'live-meet';
   if (key.includes('partner') || key.includes('collaborat')) return 'become-partner';
@@ -187,6 +188,41 @@ const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' 
     <path d="M16.004 3.2c-7.06 0-12.8 5.74-12.8 12.8 0 2.26.59 4.46 1.71 6.4L3.1 28.8l6.58-1.73a12.76 12.76 0 0 0 6.32 1.67h.01c7.06 0 12.8-5.74 12.8-12.8 0-3.42-1.33-6.64-3.75-9.05A12.72 12.72 0 0 0 16.004 3.2zm0 23.38h-.01a10.6 10.6 0 0 1-5.41-1.48l-.39-.23-3.9 1.02 1.04-3.8-.25-.4a10.58 10.58 0 0 1-1.63-5.69c0-5.85 4.76-10.61 10.62-10.61 2.83 0 5.5 1.1 7.5 3.11a10.54 10.54 0 0 1 3.11 7.5c0 5.86-4.76 10.58-10.68 10.58zm5.82-7.94c-.32-.16-1.89-.93-2.18-1.04-.29-.11-.51-.16-.72.16-.21.32-.82 1.04-1.01 1.25-.19.21-.37.24-.69.08-.32-.16-1.35-.5-2.57-1.59-.95-.85-1.59-1.9-1.78-2.22-.19-.32-.02-.49.14-.65.14-.14.32-.37.48-.56.16-.19.21-.32.32-.53.11-.21.05-.4-.03-.56-.08-.16-.72-1.74-.99-2.38-.26-.62-.52-.54-.72-.55h-.61c-.21 0-.56.08-.85.4-.29.32-1.12 1.09-1.12 2.66 0 1.57 1.15 3.09 1.31 3.3.16.21 2.26 3.45 5.47 4.84.76.33 1.36.53 1.82.67.77.24 1.46.21 2.01.13.61-.09 1.89-.77 2.16-1.52.27-.75.27-1.38.19-1.52-.08-.13-.29-.21-.61-.37z" />
   </svg>
 );
+
+const SocialPlatformIcon: React.FC<{ id: 'youtube' | 'facebook' | 'instagram' | 'linkedin' | 'x'; className?: string }> = ({ id, className = 'h-4 w-4' }) => {
+  switch (id) {
+    case 'youtube':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z" />
+        </svg>
+      );
+    case 'facebook':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.6c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.4H7.5v3.2h2.7V22h3.3z" />
+        </svg>
+      );
+    case 'instagram':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M12 2.2c3.2 0 3.6 0 4.9.1 1.2.1 1.8.2 2.2.4.6.2 1 .5 1.4.9.4.4.7.8.9 1.4.2.4.4 1.1.4 2.2.1 1.3.1 1.6.1 4.8s0 3.6-.1 4.9c-.1 1.2-.2 1.8-.4 2.2-.2.6-.5 1-.9 1.4-.4.4-.8.7-1.4.9-.4.2-1.1.4-2.2.4-1.3.1-1.6.1-4.9.1s-3.6 0-4.9-.1c-1.2-.1-1.8-.2-2.2-.4-.6-.2-1-.5-1.4-.9-.4-.4-.7-.8-.9-1.4-.2-.4-.4-1.1-.4-2.2-.1-1.3-.1-1.6-.1-4.9s0-3.6.1-4.9c.1-1.2.2-1.8.4-2.2.2-.6.5-1 .9-1.4.4-.4.8-.7 1.4-.9.4-.2 1.1-.4 2.2-.4 1.3-.1 1.6-.1 4.9-.1zm0-2.2C8.7 0 8.3 0 7 .1 5.7.1 4.8.3 4 .6c-.8.3-1.5.7-2.2 1.4C1.1 2.7.7 3.4.4 4.2.1 5 0 5.9 0 7.2 0 8.5 0 8.9 0 12s0 3.5.1 4.8c.1 1.3.2 2.2.5 3 .3.8.7 1.5 1.4 2.2.7.7 1.4 1.1 2.2 1.4.8.3 1.7.5 3 .5 1.3.1 1.7.1 4.8.1s3.5 0 4.8-.1c1.3-.1 2.2-.2 3-.5.8-.3 1.5-.7 2.2-1.4.7-.7 1.1-1.4 1.4-2.2.3-.8.5-1.7.5-3 .1-1.3.1-1.7.1-4.8s0-3.5-.1-4.8c-.1-1.3-.2-2.2-.5-3-.3-.8-.7-1.5-1.4-2.2-.7-.7-1.4-1.1-2.2-1.4-.8-.3-1.7-.5-3-.5C15.5 0 15.1 0 12 0zm0 5.8a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4zm0 10.2a4 4 0 1 1 0-8 4 4 0 0 1 0 8zm6.4-11.9a1.4 1.4 0 1 0 0 2.9 1.4 1.4 0 0 0 0-2.9z" />
+        </svg>
+      );
+    case 'linkedin':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3V9zm7 0h3.8v1.7h.1c.5-1 1.8-2 3.7-2 4 0 4.7 2.6 4.7 6V21h-4v-5.5c0-1.3 0-3-1.8-3s-2.1 1.4-2.1 2.9V21h-4V9z" />
+        </svg>
+      );
+    case 'x':
+      return (
+        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+          <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+        </svg>
+      );
+  }
+};
 
 const FocusCardIcon: React.FC<{ kind: string }> = ({ kind }) => {
   switch (kind) {
@@ -223,6 +259,8 @@ export const NgoSiteTemplate: React.FC<{
     } else if (pageParam === 'verify-member' || verifyId) {
       setInitialMemberVerifyId(verifyId);
       setActivePage('verify-member');
+    } else if (pageParam === 'student-login' || pageParam === 'admit-card' || pageParam === 'results') {
+      setActivePage('student-login');
     } else if (pageParam === 'become-member') {
       setActivePage('become-member');
     } else if (pageParam === 'member-portal') {
@@ -492,8 +530,8 @@ export const NgoSiteTemplate: React.FC<{
       page: 'scholarship',
       subTabs: [
         { label: 'Apply for Scholarship', icon: ClipboardCheck, iconColor: 'text-[#087A35]', page: 'scholarship' },
-        { label: 'Admit Card', icon: CreditCard, iconColor: 'text-[#087A35]', href: admitCardHref, external: true },
-        { label: 'Results', icon: BarChart3, iconColor: 'text-[#087A35]', href: checkResultHref, external: true },
+        { label: 'Admit Card', icon: CreditCard, iconColor: 'text-[#087A35]', page: 'student-login' },
+        { label: 'Results', icon: BarChart3, iconColor: 'text-[#087A35]', page: 'student-login' },
       ],
     },
     {
@@ -519,7 +557,7 @@ export const NgoSiteTemplate: React.FC<{
       page: 'downloads',
       subTabs: [
         { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'downloads' },
-        { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', href: studentLoginHref, external: true },
+        { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', page: 'member-portal' },
         { label: 'Notices', icon: Megaphone, iconColor: 'text-[#1E3A8A]', page: 'notices' },
       ],
     },
@@ -742,8 +780,8 @@ export const NgoSiteTemplate: React.FC<{
     },
     { id: 't2-mem', name: 'Become a Member (Online Registration)', category: 'Membership', deadline: 'Active', url: becomeMemberHref, actionLabel: 'Register Now', page: 'become-member' },
     { id: 't2-vol', name: 'Volunteer Registration & Login Portal', category: 'Volunteer', deadline: 'Active', url: volunteerPortalHref, actionLabel: 'Volunteer Portal', page: 'apply-volunteer' },
-    { id: 't2-adm', name: 'Download Admit Card / Hall Ticket', category: 'Examination', deadline: 'Active', url: admitCardHref, actionLabel: 'Admit Card' },
-    { id: 't2-res', name: 'Check Examination / Scholarship Result', category: 'Results', deadline: 'Active', url: checkResultHref, actionLabel: 'Check Result' },
+    { id: 't2-adm', name: 'Download Admit Card / Hall Ticket', category: 'Examination', deadline: 'Active', url: admitCardHref, actionLabel: 'Admit Card', page: 'student-login' },
+    { id: 't2-res', name: 'Check Examination / Scholarship Result', category: 'Results', deadline: 'Active', url: checkResultHref, actionLabel: 'Check Result', page: 'student-login' },
   ];
   const importantLinkRows: NgoTableRow[] = (data.site.importantLinks ?? []).map((l, idx) => ({
     id: `imp-${idx}`,
@@ -876,29 +914,6 @@ export const NgoSiteTemplate: React.FC<{
             {!brandingRemoved && (
               <span className="hidden text-[10px] text-white/70 2xl:inline">Powered by {companyName}</span>
             )}
-            <div className="hidden items-center gap-1 sm:flex">
-              {['YT', 'FB', 'IG', 'IN', 'X'].map((code) => (
-                <a
-                  key={code}
-                  href="#ngo-contact"
-                  onClick={(e) => { e.preventDefault(); navigatePage('contact'); }}
-                  aria-label={code}
-                  className="grid h-5 w-5 place-items-center rounded bg-white/15 text-[9px] font-black text-white transition hover:bg-[#FF8A00]"
-                >
-                  {code}
-                </a>
-              ))}
-              <a
-                href={whatsappHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="WhatsApp"
-                title="Chat on WhatsApp"
-                className="grid h-5 w-5 place-items-center rounded bg-[#25D366] text-white transition hover:brightness-110"
-              >
-                <WhatsAppIcon className="h-3.5 w-3.5" />
-              </a>
-            </div>
             <select
               aria-label="Language selector"
               value={language}
@@ -1085,19 +1100,21 @@ export const NgoSiteTemplate: React.FC<{
                         <span className="block text-[11px] text-slate-500">Certificate, ID card, profile &amp; password</span>
                       </span>
                     </button>
-                    <a
+                    <button
+                      type="button"
                       role="menuitem"
-                      href={studentLoginHref}
-                      {...applyTargetProps}
-                      onClick={() => setLoginMenuOpen(false)}
-                      className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-[#F5F9F6]"
+                      onClick={() => {
+                        setLoginMenuOpen(false);
+                        navigatePage('student-login');
+                      }}
+                      className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
                     >
                       <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
                       <span>
-                        <span className="block text-xs font-extrabold">Student / Member Login</span>
+                        <span className="block text-xs font-extrabold">Student / Candidate Login</span>
                         <span className="block text-[11px] text-slate-500">Dashboard, admit cards &amp; results</span>
                       </span>
-                    </a>
+                    </button>
                     <button
                       type="button"
                       role="menuitem"
@@ -1374,7 +1391,7 @@ export const NgoSiteTemplate: React.FC<{
                 <button type="button" onClick={() => navigatePage('donate')} className="rounded-full bg-[#FF8A00] px-3.5 py-1.5 text-xs font-extrabold text-white">
                   Donate Now
                 </button>
-                <a href={studentLoginHref} {...applyTargetProps} className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">Student Login</a>
+                <button type="button" onClick={() => navigatePage('student-login')} className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">Student Login</button>
                 <button type="button" onClick={() => navigatePage('volunteer-portal')} className="rounded-full border border-white/40 px-3.5 py-1.5 text-xs font-bold text-white">Volunteer Login</button>
               </div>
             </div>
@@ -1930,6 +1947,14 @@ export const NgoSiteTemplate: React.FC<{
                   {visionText && visionText !== (aboutText || missionText) && (
                     <p className="text-slate-600">{visionText}</p>
                   )}
+                  <div className="pt-2 text-right">
+                    <p className="text-sm font-black text-[#102B55]">
+                      ~ {presidentMember?.fullName || 'Deevan Singh Dhakad'}
+                    </p>
+                    <p className="text-xs font-extrabold text-[#087A35]">
+                      {presidentMember?.designation || 'National President'}
+                    </p>
+                  </div>
                 </div>
 
                 {projects.length > 0 && (
@@ -2229,12 +2254,12 @@ export const NgoSiteTemplate: React.FC<{
               <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› Apply for Scholarship</button></li>
               <li><button type="button" onClick={() => navigatePage('apply-job')} className="hover:text-[#FF8A00]">› Job Opportunities</button></li>
               <li><button type="button" onClick={() => navigatePage('apply-volunteer')} className="hover:text-[#FF8A00]">› Volunteer Registration</button></li>
-              <li><a href={studentLoginHref} {...applyTargetProps} className="hover:text-[#FF8A00]">› Student Login &amp; Download Forms</a></li>
+              <li><button type="button" onClick={() => navigatePage('student-login')} className="hover:text-[#FF8A00]">› Student Login &amp; Download Forms</button></li>
               <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#FF8A00]">› Verify Certificate</button></li>
             </ul>
           </div>
 
-          {/* Col 4: Connect With Us + Section 16 WhatsApp Chat Button */}
+          {/* Col 4: Connect With Us + Social Media Icons + Section 16 WhatsApp Chat Button */}
           <div className="space-y-3 text-xs lg:col-span-3">
             <h3 className="text-sm font-extrabold text-white">Connect With Us</h3>
             <ul className="space-y-2 text-emerald-100/95">
@@ -2251,6 +2276,32 @@ export const NgoSiteTemplate: React.FC<{
                 <a href={`tel:${contactPhone.replace(/[\s-]/g, '')}`} className="hover:text-white">{contactPhone}</a>
               </li>
             </ul>
+
+            {/* Social Media Links with Icons */}
+            <div className="pt-1">
+              <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-200">Follow Us</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {([
+                  { id: 'youtube', label: 'YouTube', hoverBg: 'hover:bg-[#FF0000]' },
+                  { id: 'facebook', label: 'Facebook', hoverBg: 'hover:bg-[#1877F2]' },
+                  { id: 'instagram', label: 'Instagram', hoverBg: 'hover:bg-[#E1306C]' },
+                  { id: 'linkedin', label: 'LinkedIn', hoverBg: 'hover:bg-[#0A66C2]' },
+                  { id: 'x', label: 'X', hoverBg: 'hover:bg-black' },
+                ] as const).map((social) => (
+                  <button
+                    key={social.id}
+                    type="button"
+                    onClick={() => navigatePage('contact')}
+                    aria-label={social.label}
+                    title={social.label}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition ${social.hoverBg}`}
+                  >
+                    <SocialPlatformIcon id={social.id} className="h-3.5 w-3.5 shrink-0" />
+                    <span>{social.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {/* Section 16: WhatsApp Chat Button */}
             <a
@@ -2360,6 +2411,28 @@ export const NgoSiteTemplate: React.FC<{
           </div>
         )}
 
+        {/* Quick Scroll Up & Scroll Down Buttons */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="Scroll to top"
+            title="Scroll to top"
+            className="grid h-10 w-10 place-items-center rounded-full border-2 border-[#087A35] bg-white text-[#087A35] shadow-lg transition hover:scale-105 hover:bg-[#087A35] hover:text-white"
+          >
+            <ArrowUp className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })}
+            aria-label="Scroll to bottom"
+            title="Scroll to bottom"
+            className="grid h-10 w-10 place-items-center rounded-full border-2 border-[#102B55] bg-white text-[#102B55] shadow-lg transition hover:scale-105 hover:bg-[#102B55] hover:text-white"
+          >
+            <ArrowDown className="h-4 w-4" />
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => setChatOpen((v) => !v)}
@@ -2447,6 +2520,10 @@ export const NgoSiteTemplate: React.FC<{
         brandingRemoved={brandingRemoved}
         paymentGateway={paymentGateway}
         studentLoginHref={studentLoginHref}
+        onOpenStudentLogin={() => {
+          setDirectApplyTarget(null);
+          navigatePage('student-login');
+        }}
         onClose={() => setDirectApplyTarget(null)}
       />
 

@@ -142,6 +142,7 @@ export interface NgoScholarshipPortalProps {
   contactPhone?: string;
   siteSlug?: string;
   brandingRemoved?: boolean;
+  initialView?: 'home' | 'login' | 'otr-register';
   paymentGateway?: NgoPaymentGatewayConfig;
   onContactClick?: () => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
@@ -165,11 +166,16 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
   contactPhone,
   siteSlug,
   brandingRemoved = false,
+  initialView = 'home',
   paymentGateway,
   onContactClick,
   onOpenDirectApply,
 }) => {
-  const [view, setView] = useState<PortalView>('home');
+  const [view, setView] = useState<PortalView>(initialView);
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
   const [dashTab, setDashTab] = useState<DashboardTab>('overview');
   const [instructionsAccepted, setInstructionsAccepted] = useState(false);
 

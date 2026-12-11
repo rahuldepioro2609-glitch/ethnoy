@@ -77,8 +77,12 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, in-page Member/Volun
   assert.match(html, /Website Counter/);
   assert.match(html, /Become a Member \(Online Registration\)/);
   assert.match(html, /Volunteer Registration &amp; Login Portal/);
+  assert.match(html, /Follow Us/);
+  assert.match(html, /Scroll to top/);
+  assert.match(html, /Scroll to bottom/);
+  assert.match(html, /~ /);
   assert.doesNotMatch(html, /href="\/ngo\/volunteer\?site=growindia"/);
-  assert.match(html, /\/login\/candidate/);
+  assert.doesNotMatch(html, /href="\/login\/candidate/);
 });
 
 test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway cleanly', () => {
@@ -104,6 +108,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'impact',
     'free-education',
     'scholarship',
+    'student-login',
     'become-member',
     'verify-member',
     'member-portal',

@@ -98,6 +98,7 @@ interface PublicDirectApplyModalProps {
   brandingRemoved?: boolean;
   paymentGateway?: { upiId: string; upiPayeeName: string };
   studentLoginHref: string;
+  onOpenStudentLogin?: (regNumber?: string) => void;
   onClose: () => void;
 }
 
@@ -167,6 +168,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   brandingRemoved = false,
   paymentGateway,
   studentLoginHref,
+  onOpenStudentLogin,
   onClose,
 }) => {
   const [fullName, setFullName] = useState('');
@@ -557,12 +559,22 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
             <span className="hidden text-[11px] font-semibold text-purple-200 sm:inline">
               Official Online Registration Form
             </span>
-            <a
-              href={studentLoginHref}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
-            >
-              <LogIn className="h-3.5 w-3.5" /> Already Registered? Login
-            </a>
+            {onOpenStudentLogin ? (
+              <button
+                type="button"
+                onClick={() => onOpenStudentLogin()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+              >
+                <LogIn className="h-3.5 w-3.5" /> Already Registered? Login
+              </button>
+            ) : (
+              <a
+                href={studentLoginHref}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#15803D] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#166534]"
+              >
+                <LogIn className="h-3.5 w-3.5" /> Already Registered? Login
+              </a>
+            )}
           </div>
         </div>
       </div>
@@ -1500,14 +1512,26 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap justify-center gap-3 pt-1">
-                  <a
-                    href={loginWithRegHref}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2E1065] to-[#15803D] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110"
-                  >
-                    <LogIn className="h-4 w-4" />
-                    Login Now to Select Test Category, Center &amp; Language
-                    <ArrowRight className="h-4 w-4" />
-                  </a>
+                  {onOpenStudentLogin ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenStudentLogin(receipt.registrationNumber)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2E1065] to-[#15803D] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110"
+                    >
+                      <LogIn className="h-4 w-4" />
+                      Login Now to Select Test Category, Center &amp; Language
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <a
+                      href={loginWithRegHref}
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#2E1065] to-[#15803D] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110"
+                    >
+                      <LogIn className="h-4 w-4" />
+                      Login Now to Select Test Category, Center &amp; Language
+                      <ArrowRight className="h-4 w-4" />
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={onClose}

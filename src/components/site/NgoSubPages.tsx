@@ -95,6 +95,7 @@ export type NgoPageId =
   | 'impact'
   | 'free-education'
   | 'scholarship'
+  | 'student-login'
   | 'become-member'
   | 'verify-member'
   | 'member-portal'
@@ -4810,6 +4811,36 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </div>
           </section>
         )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // STUDENT LOGIN, ADMIT CARD & RESULTS PORTAL (In-Page Inside NGO Website)
+  // =========================================================================
+  if (page === 'student-login') {
+    return (
+      <div className="space-y-5">
+        <PageHeroBanner
+          icon={<GraduationCap className="h-7 w-7" />}
+          title="Student Login,"
+          highlight="Admit Card & Results"
+          subtitle="Sign in with your Registration Number / OTR ID to download your Admit Card, check Scholarship Results, and manage applications right here."
+          badgeText="In-Site Candidate Portal"
+        />
+        <NgoScholarshipPortal
+          organizationName={name}
+          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+          tagline={tagline}
+          contactEmail={contactEmail}
+          contactPhone={contactPhone}
+          siteSlug={siteSlug}
+          brandingRemoved={Boolean(data.site.brandingRemoved)}
+          initialView="login"
+          paymentGateway={paymentGateway}
+          onContactClick={() => onNavigatePage('contact')}
+          onOpenDirectApply={onOpenDirectApply}
+        />
       </div>
     );
   }
