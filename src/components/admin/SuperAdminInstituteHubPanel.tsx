@@ -495,6 +495,8 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
   const [editFees, setEditFees] = useState<Record<string, string>>({});
   const [editClosedNotice, setEditClosedNotice] = useState<string>(DEFAULT_PORTAL_CONTROLS.closedNotice);
   const [logoUploading, setLogoUploading] = useState(false);
+  const [digestBusy, setDigestBusy] = useState(false);
+  const [digestWhatsappUrl, setDigestWhatsappUrl] = useState<string | null>(null);
   const [examReturnReason, setExamReturnReason] = useState<Record<string, string>>({});
   const [creditAmount, setCreditAmount] = useState('');
   const [creditRef, setCreditRef] = useState('');
@@ -902,16 +904,53 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
       <div className="grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
         <aside className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm xl:max-h-[calc(100vh-140px)]">
           <div className="border-b border-slate-100 p-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-extrabold text-eltnoy-navy-800">Institutes List</h2>
-              <button
-                type="button"
-                onClick={() => void refreshAll()}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={digestBusy}
+                  onClick={() => {
+                    setDigestBusy(true);
+                    setBanner(null);
+                    void apiRequest<{ message: string; whatsappDigestUrl?: string }>('/api/admin/institutes-hub/send-digest', {
+                      method: 'POST',
+                      body: '{}',
+                    })
+                      .then((res) => {
+                        setDigestWhatsappUrl(res.whatsappDigestUrl ?? null);
+                        setBanner({ kind: 'success', text: res.message });
+                      })
+                      .catch((err) => {
+                        setBanner({ kind: 'error', text: err instanceof Error ? err.message : 'Could not send digest.' });
+                      })
+                      .finally(() => setDigestBusy(false));
+                  }}
+                  title="Email pending approvals digest & generate WhatsApp summary"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  {digestBusy ? 'Sending…' : 'Digest'}
+                </button>
+                {digestWhatsappUrl && (
+                  <a
+                    href={digestWhatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-xs font-bold text-white hover:brightness-105"
+                  >
+                    WhatsApp
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void refreshAll()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+              </div>
             </div>
             <div className="relative mt-3">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

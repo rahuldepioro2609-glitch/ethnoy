@@ -52,7 +52,7 @@ import {
   type OtrFieldErrors,
 } from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
-import { generateRegistrationConfirmationPdf, sendMembershipRenewalReminderEmail, sendOtrRegistrationEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
+import { buildWhatsAppReceiptUrl, generateReceiptPdf, generateRegistrationConfirmationPdf, sendMembershipRenewalReminderEmail, sendOtrRegistrationEmail, sendReceiptEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
 
 export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
   { fullName: 'Deevan Singh Dhakad', designation: 'National President / मुख्य संरक्षक', displayOrder: 1 },
@@ -1251,10 +1251,38 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ).catch(() => undefined);
     }
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
+    const resolvedOrgName = orgMeta?.name || institute.instituteName;
+    const refCode = String(rows[0].donation_code);
+    const amountLabel = formatInrFromPaise(Number(rows[0].amount_paise));
+    const receiptPayload = {
+      receiptType: 'Donation Receipt' as const,
+      referenceCode: refCode,
+      organizationName: resolvedOrgName,
+      organizationRegNo: orgMeta?.registrationNumber || '',
+      recipientName: donorName,
+      recipientEmail: email.toLowerCase(),
+      recipientPhone: mobile,
+      amountLabel,
+      paymentMode: 'UPI / QR',
+      paymentReference: normalizedUtr,
+      statusLabel: 'Submitted for Verification',
+      details: [
+        { label: 'Purpose / Cause', value: purpose || 'General Welfare' },
+        { label: 'Donor Type', value: donorType || 'Individual' },
+        ...(normalizedPan ? [{ label: 'PAN (80G)', value: normalizedPan }] : []),
+      ],
+      issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+    };
+    const receiptPdf = generateReceiptPdf(receiptPayload);
+    const emailResult = await sendReceiptEmail(receiptPayload, receiptPdf).catch(() => ({ status: 'failed' as const }));
+    const whatsappReceiptUrl = buildWhatsAppReceiptUrl(
+      mobile,
+      `Thank you ${donorName}! Your donation of ${amountLabel} to ${resolvedOrgName} has been received.\nReceipt No: ${refCode}\nUTR: ${normalizedUtr}\nStatus: Submitted for Verification`,
+    );
     response.status(201).json({
       donation: {
         id: String(rows[0].id),
-        referenceNumber: String(rows[0].donation_code),
+        referenceNumber: refCode,
         utrNumber: normalizedUtr,
         donorName,
         donorPan: normalizedPan,
@@ -1264,7 +1292,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         campaignId: cleanCampaignId,
         purpose,
         amountPaise: Number(rows[0].amount_paise),
-        instituteName: orgMeta?.name || institute.instituteName,
+        instituteName: resolvedOrgName,
         orgRegistrationNumber: orgMeta?.registrationNumber || '',
         orgEmail: orgMeta?.email || '',
         orgPhone: orgMeta?.phone || '',
@@ -1275,6 +1303,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         creditedToWallet: false,
         createdAt: rows[0].created_at,
       },
+      emailStatus: emailResult.status,
+      whatsappReceiptUrl,
       message: 'Thank you! Your donation has been submitted for verification and will be credited to the organization wallet once verified by ELTNOY Super Admin.',
     });
   }));
@@ -4708,8 +4738,36 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       [hashSessionToken(token), id, new Date(Date.now() + SESSION_TTL_MS)],
     );
     setNgoMemberSessionCookie(response, token);
+    const formattedMember = formatMembershipRow(insertedRow, orgMeta);
+    const memberFeeLabel = Number(insertedRow.fee_inr ?? 0) > 0 ? `Rs. ${Number(insertedRow.fee_inr).toLocaleString('en-IN')}` : 'Free';
+    const memberReceiptPayload = {
+      receiptType: 'Membership Confirmation' as const,
+      referenceCode: String(insertedRow.membership_code),
+      organizationName: orgMeta.name,
+      organizationRegNo: orgMeta.registrationNumber || '',
+      recipientName: String(insertedRow.applicant_name),
+      recipientEmail: String(insertedRow.email || ''),
+      recipientPhone: String(insertedRow.mobile || ''),
+      amountLabel: memberFeeLabel,
+      paymentMode: String(insertedRow.payment_mode || 'Online'),
+      paymentReference: String(insertedRow.utr_number || ''),
+      statusLabel: String(insertedRow.status || 'approved').toUpperCase(),
+      details: [
+        { label: 'Membership Category', value: String(insertedRow.category_label || insertedRow.category || 'Member') },
+        { label: 'Valid Until', value: insertedRow.valid_until ? new Date(String(insertedRow.valid_until)).toLocaleDateString('en-IN') : 'Lifetime' },
+      ],
+      issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+    };
+    const memberReceiptPdf = generateReceiptPdf(memberReceiptPayload);
+    const emailResult = await sendReceiptEmail(memberReceiptPayload, memberReceiptPdf).catch(() => ({ status: 'failed' as const }));
+    const whatsappReceiptUrl = buildWhatsAppReceiptUrl(
+      String(insertedRow.mobile || ''),
+      `Welcome ${String(insertedRow.applicant_name)}! Your ${orgMeta.name} Membership is registered.\nMembership No: ${String(insertedRow.membership_code)}\nCategory: ${String(insertedRow.category_label || insertedRow.category || 'Member')}\nFee: ${memberFeeLabel}`,
+    );
     response.status(201).json({
-      member: formatMembershipRow(insertedRow, orgMeta),
+      member: formattedMember,
+      emailStatus: emailResult.status,
+      whatsappReceiptUrl,
     });
   }));
 

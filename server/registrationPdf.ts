@@ -1001,3 +1001,297 @@ export async function sendMembershipRenewalReminderEmail(
     return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
   }
 }
+
+export interface GenericReceiptPdfPayload {
+  receiptType: 'Donation Receipt' | 'Membership Confirmation' | 'Live E-Class Enrollment';
+  referenceCode: string;
+  organizationName: string;
+  organizationRegNo?: string;
+  recipientName: string;
+  recipientEmail?: string;
+  recipientPhone?: string;
+  amountLabel: string;
+  paymentMode?: string;
+  paymentReference?: string;
+  statusLabel: string;
+  details: Array<{ label: string; value: string }>;
+  issuedAt: string;
+}
+
+/**
+ * Generates a pure-TypeScript A4 PDF 1.4 receipt (zero external dependencies)
+ * with diagonal ELTNOY Pvt Ltd watermark and structured payment/registration details.
+ */
+export function generateReceiptPdf(payload: GenericReceiptPdfPayload): Buffer {
+  const companyName = DEFAULT_COMPANY_NAME;
+  const companyEmail = DEFAULT_COMPANY_EMAIL;
+  const lines: string[] = [];
+
+  // Full-page light watermark
+  lines.push('q');
+  lines.push('0.94 0.94 0.97 rg');
+  for (let y = 80; y <= 760; y += 170) {
+    for (let x = 35; x <= 440; x += 220) {
+      lines.push(`BT /F2 20 Tf 0.85 0.52 -0.52 0.85 ${x} ${y} Tm (${pdfEscape(companyName)}) Tj ET`);
+    }
+  }
+  lines.push('Q');
+
+  // Header bar
+  lines.push('0.208 0.063 0.471 rg 36 742 523 68 re f');
+  lines.push(`1 1 1 rg BT /F2 17 Tf 52 782 Tm (${pdfEscape(payload.organizationName)}) Tj ET`);
+  lines.push(`0.88 0.86 0.98 rg BT /F1 10 Tf 52 764 Tm (${pdfEscape(payload.receiptType)}  |  Powered by ${pdfEscape(companyName)}) Tj ET`);
+  lines.push(`0.88 0.86 0.98 rg BT /F1 9 Tf 52 750 Tm (${pdfEscape(companyEmail)}${payload.organizationRegNo ? `  |  Reg: ${pdfEscape(payload.organizationRegNo)}` : ''}) Tj ET`);
+
+  // Reference & Amount highlight box
+  lines.push('0.95 0.97 0.96 rg 36 664 523 64 re f');
+  lines.push('0.80 0.88 0.83 RG 1 w 36 664 523 64 re S');
+  lines.push(`0.05 0.48 0.21 rg BT /F2 10 Tf 52 708 Tm (REFERENCE / RECEIPT NO.) Tj ET`);
+  lines.push(`0.06 0.14 0.30 rg BT /F2 16 Tf 52 686 Tm (${pdfEscape(payload.referenceCode)}) Tj ET`);
+  lines.push(`0.05 0.48 0.21 rg BT /F2 10 Tf 360 708 Tm (AMOUNT / FEE) Tj ET`);
+  lines.push(`0.06 0.14 0.30 rg BT /F2 16 Tf 360 686 Tm (${pdfEscape(payload.amountLabel)}) Tj ET`);
+
+  // Details table
+  const rows: Array<{ label: string; value: string }> = [
+    { label: 'Recipient Name', value: payload.recipientName },
+    ...(payload.recipientEmail ? [{ label: 'Email Address', value: payload.recipientEmail }] : []),
+    ...(payload.recipientPhone ? [{ label: 'Mobile Number', value: payload.recipientPhone }] : []),
+    { label: 'Status', value: payload.statusLabel },
+    ...(payload.paymentMode ? [{ label: 'Payment Mode', value: payload.paymentMode }] : []),
+    ...(payload.paymentReference ? [{ label: 'Payment / UTR Ref', value: payload.paymentReference }] : []),
+    { label: 'Issued Date', value: payload.issuedAt },
+    ...payload.details,
+  ];
+
+  let cursorY = 632;
+  for (const row of rows.slice(0, 14)) {
+    lines.push(`0.92 0.94 0.96 RG 0.5 w 36 ${cursorY - 8} m 559 ${cursorY - 8} l S`);
+    lines.push(`0.35 0.40 0.48 rg BT /F2 10 Tf 48 ${cursorY} Tm (${pdfEscape(row.label)}) Tj ET`);
+    const wrapped = wrapText(row.value || '-', 54).slice(0, 2);
+    wrapped.forEach((line, idx) => {
+      lines.push(`0.08 0.12 0.20 rg BT /F1 10 Tf 210 ${cursorY - idx * 13} Tm (${pdfEscape(line)}) Tj ET`);
+    });
+    cursorY -= wrapped.length > 1 ? 36 : 26;
+    if (cursorY < 110) break;
+  }
+
+  // Footer
+  lines.push('0.85 0.88 0.92 RG 0.8 w 36 86 m 559 86 l S');
+  lines.push(`0.40 0.45 0.52 rg BT /F1 8.5 Tf 48 68 Tm (This is a system-generated digital receipt issued via ${pdfEscape(companyName)} (${pdfEscape(companyEmail)}).) Tj ET`);
+  lines.push(`0.40 0.45 0.52 rg BT /F1 8.5 Tf 48 54 Tm (Keep Reference No. ${pdfEscape(payload.referenceCode)} safely for verification and future records.) Tj ET`);
+
+  const stream = lines.join('\n');
+  const objects: string[] = [
+    '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
+    '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
+    '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >> endobj',
+    '4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
+    '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj',
+    `6 0 obj << /Length ${Buffer.byteLength(stream, 'utf8')} >> stream\n${stream}\nendstream endobj`,
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets: number[] = [0];
+  for (const obj of objects) {
+    offsets.push(Buffer.byteLength(pdf, 'utf8'));
+    pdf += `${obj}\n`;
+  }
+  const xrefPos = Buffer.byteLength(pdf, 'utf8');
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer << /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  return Buffer.from(pdf, 'utf8');
+}
+
+export function buildWhatsAppReceiptUrl(phone: string | null | undefined, message: string): string {
+  const digits = String(phone || '').replace(/[^0-9]/g, '');
+  const normalized = digits.length === 10 ? `91${digits}` : digits;
+  const encoded = encodeURIComponent(message.trim());
+  return normalized.length >= 11 ? `https://wa.me/${normalized}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
+export async function sendReceiptEmail(
+  payload: GenericReceiptPdfPayload,
+  pdfBuffer: Buffer,
+): Promise<EmailPdfResult> {
+  if (!payload.recipientEmail || !payload.recipientEmail.includes('@')) {
+    return { status: 'not_configured', reason: 'Recipient email address is missing.' };
+  }
+  const env = process.env;
+  const from = env.RESEND_FROM?.trim() || 'onboarding@resend.dev';
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const safeOrg = payload.organizationName.replace(/[<>&]/g, '');
+  const safeName = payload.recipientName.replace(/[<>&]/g, '');
+  const safeRef = payload.referenceCode.replace(/[<>&]/g, '');
+  const safeAmount = payload.amountLabel.replace(/[<>&]/g, '');
+  const safeType = payload.receiptType.replace(/[<>&]/g, '');
+  const safeStatus = payload.statusLabel.replace(/[<>&]/g, '');
+  const detailRowsHtml = payload.details
+    .map((d) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#64748b;font-size:12px;">${d.label.replace(/[<>&]/g, '')}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-size:12px;font-weight:700;">${d.value.replace(/[<>&]/g, '')}</td></tr>`)
+    .join('');
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.recipientEmail],
+    subject: `${safeOrg} — ${safeType} (${safeRef})`,
+    text: [
+      `Dear ${payload.recipientName},`,
+      '',
+      `Thank you! Your ${payload.receiptType} has been generated by ${payload.organizationName}.`,
+      `Reference No.: ${payload.referenceCode}`,
+      `Amount: ${payload.amountLabel}`,
+      `Status: ${payload.statusLabel}`,
+      ...payload.details.map((d) => `${d.label}: ${d.value}`),
+      '',
+      'Your official PDF receipt is attached to this email.',
+      `— ${payload.organizationName} (${DEFAULT_COMPANY_NAME})`,
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
+      <div style="background:#351078;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">${safeOrg}</div>
+        <div style="font-size:12px;color:#ddd6fe;margin-top:2px;">${safeType}</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:22px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;">Dear <strong>${safeName}</strong>,</p>
+        <p>Your official <strong>${safeType}</strong> PDF is attached below.</p>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 16px;margin:16px 0;">
+          <div style="font-size:11px;text-transform:uppercase;color:#166534;font-weight:700;">Reference No. · ${safeStatus}</div>
+          <div style="font-size:20px;font-family:monospace;font-weight:900;color:#064e3b;margin-top:4px;">${safeRef} — ${safeAmount}</div>
+        </div>
+        <table style="width:100%;border-collapse:collapse;margin-top:12px;">${detailRowsHtml}</table>
+        <p style="font-size:11px;color:#64748b;margin-top:18px;margin-bottom:0;">Issued via ${DEFAULT_COMPANY_NAME} (${DEFAULT_COMPANY_EMAIL}).</p>
+      </div>
+    </div>`,
+    attachments: [
+      {
+        filename: `Receipt-${payload.referenceCode.replace(/[^A-Za-z0-9._-]/g, '_')}.pdf`,
+        content: pdfBuffer.toString('base64'),
+      },
+    ],
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) return { status: 'sent' };
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}
+
+export interface SuperAdminDigestEmailPayload {
+  to: string;
+  generatedAtText: string;
+  totals: {
+    pendingAccounts: number;
+    pendingWebsites: number;
+    pendingExams: number;
+    pendingDonations: number;
+    pendingWithdrawals: number;
+  };
+  topInstitutes: Array<{ name: string; pendingCount: number; summary: string }>;
+}
+
+export async function sendSuperAdminDigestEmail(
+  payload: SuperAdminDigestEmailPayload,
+): Promise<{ status: 'sent' | 'not_configured' | 'failed'; reason?: string }> {
+  const env = process.env;
+  const from = env.RESEND_FROM?.trim() || 'onboarding@resend.dev';
+  const apiKey = readResendApiKey(env);
+  if (!from || !apiKey) {
+    return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
+  }
+  const egressSetting = env.RESEND_EGRESS_ADDRESS?.trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  if (egressSetting && !egress) {
+    return { status: 'failed', reason: 'Invalid email egress configuration.' };
+  }
+
+  const t = payload.totals;
+  const totalPending =
+    t.pendingAccounts + t.pendingWebsites + t.pendingExams + t.pendingDonations + t.pendingWithdrawals;
+  const rowsHtml = payload.topInstitutes.length
+    ? payload.topInstitutes
+        .map((i) => `<tr><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f172a;font-size:12px;">${i.name.replace(/[<>&]/g, '')}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#b45309;font-weight:800;font-size:12px;">${i.pendingCount}</td><td style="padding:7px 10px;border-bottom:1px solid #e2e8f0;color:#475569;font-size:12px;">${i.summary.replace(/[<>&]/g, '')}</td></tr>`)
+        .join('')
+    : '<tr><td colspan="3" style="padding:10px;color:#059669;font-size:12px;font-weight:700;">All clear — no pending institution approvals right now!</td></tr>';
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    'Content-Type': 'application/json',
+  };
+  const body = JSON.stringify({
+    from,
+    to: [payload.to],
+    subject: `ELTNOY Super Admin Digest — ${totalPending} Pending Approval${totalPending === 1 ? '' : 's'}`,
+    text: [
+      `ELTNOY Super Admin Pending Approvals Digest (${payload.generatedAtText})`,
+      `Total Pending Items: ${totalPending}`,
+      `- Pending Accounts: ${t.pendingAccounts}`,
+      `- Pending Websites: ${t.pendingWebsites}`,
+      `- Pending Exams: ${t.pendingExams}`,
+      `- Pending Donations: ${t.pendingDonations}`,
+      `- Pending Withdrawals: ${t.pendingWithdrawals}`,
+      '',
+      ...payload.topInstitutes.map((i) => `• ${i.name}: ${i.pendingCount} pending (${i.summary})`),
+    ].join('\n'),
+    html: `<div style="font-family:Arial,sans-serif;max-width:640px;margin:0 auto;color:#1e293b;">
+      <div style="background:#1e1b4b;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
+        <div style="font-size:18px;font-weight:700;">ELTNOY Super Admin — Pending Approvals Digest</div>
+        <div style="font-size:12px;color:#c7d2fe;margin-top:2px;">${payload.generatedAtText.replace(/[<>&]/g, '')} · ${totalPending} total item(s)</div>
+      </div>
+      <div style="border:1px solid #e2e8f0;border-top:0;padding:20px;border-radius:0 0 10px 10px;">
+        <p style="margin-top:0;font-size:13px;">
+          Accounts: <strong>${t.pendingAccounts}</strong> ·
+          Websites: <strong>${t.pendingWebsites}</strong> ·
+          Exams: <strong>${t.pendingExams}</strong> ·
+          Donations: <strong>${t.pendingDonations}</strong> ·
+          Withdrawals: <strong>${t.pendingWithdrawals}</strong>
+        </p>
+        <table style="width:100%;border-collapse:collapse;margin-top:12px;">
+          <thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:7px 10px;font-size:11px;color:#64748b;">Institution</th><th style="padding:7px 10px;font-size:11px;color:#64748b;">Pending</th><th style="padding:7px 10px;font-size:11px;color:#64748b;">Breakdown</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>`,
+  });
+
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    try {
+      const status = egress
+        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
+        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      if (status >= 200 && status <= 299) return { status: 'sent' };
+      return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+  }
+}

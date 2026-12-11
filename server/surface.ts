@@ -923,6 +923,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('PATCH', '/api/admin/answer-keys/:examCode'),
   superAdmin('PATCH', '/api/admin/online-exams/:examCode'),
   superAdmin('GET', '/api/admin/institutes-hub'),
+  superAdmin('POST', '/api/admin/institutes-hub/send-digest'),
   superAdmin('GET', '/api/admin/institutes/:id/hub'),
   superAdmin('PUT', '/api/admin/institutes/:id/website-controls'),
   superAdmin('POST', '/api/admin/ngo-donations/:id/decision'),

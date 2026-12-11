@@ -6,6 +6,7 @@ import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest
 import { auditActor, recordAuditEvent } from './audit.js';
 import { pool } from './db.js';
 import { defaultBuilderContent, resolvePortalControls, type BuilderContentPayload, type OrgTypeCode } from '../src/utils/websiteBuilder.js';
+import { buildWhatsAppReceiptUrl, sendSuperAdminDigestEmail } from './registrationPdf.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
@@ -1951,6 +1952,94 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     } finally {
       client.release();
     }
+  }));
+
+  router.post('/admin/institutes-hub/send-digest', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const toOverride = typeof request.body?.toEmail === 'string' ? request.body.toEmail.trim() : '';
+    const actor = (request as AuthenticatedRequest).user as { email?: string; contactEmail?: string } | undefined;
+    const actorEmail = actor?.email || actor?.contactEmail || process.env.SUPER_ADMIN_DIGEST_EMAIL || 'support@eltnoy.com';
+    const targetEmail = toOverride && toOverride.includes('@') ? toOverride : actorEmail;
+
+    const [usersRes, websitesRes, examsRes, donationsRes, withdrawalsRes] = await Promise.all([
+      safeQuery(database, `SELECT id, display_name, account_status FROM users WHERE role = 'institute'`),
+      safeQuery(database, `SELECT institute_id, status, requested_slug FROM institute_websites`),
+      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE lifecycle_status = 'pending_approval')::int AS pending FROM institute_exams GROUP BY institute_id`),
+      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending_verification')::int AS pending FROM ngo_donations GROUP BY institute_id`),
+      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending')::int AS pending FROM institute_wallet_withdrawals GROUP BY institute_id`),
+    ]);
+
+    const websiteById = new Map(websitesRes.rows.map((r) => [String(r.institute_id), r]));
+    const examsById = new Map(examsRes.rows.map((r) => [String(r.institute_id), Number(r.pending ?? 0)]));
+    const donationsById = new Map(donationsRes.rows.map((r) => [String(r.institute_id), Number(r.pending ?? 0)]));
+    const withdrawalsById = new Map(withdrawalsRes.rows.map((r) => [String(r.institute_id), Number(r.pending ?? 0)]));
+
+    const totals = {
+      pendingAccounts: 0,
+      pendingWebsites: 0,
+      pendingExams: 0,
+      pendingDonations: 0,
+      pendingWithdrawals: 0,
+    };
+    const topInstitutes: Array<{ name: string; pendingCount: number; summary: string }> = [];
+
+    for (const u of usersRes.rows) {
+      const id = String(u.id);
+      const name = String(u.display_name || id);
+      const acc = u.account_status === 'pending' ? 1 : 0;
+      const w = websiteById.get(id);
+      const web = w?.status === 'pending_approval' || (w?.status === 'active' && Boolean(w?.requested_slug)) ? 1 : 0;
+      const ex = examsById.get(id) ?? 0;
+      const don = donationsById.get(id) ?? 0;
+      const wd = withdrawalsById.get(id) ?? 0;
+      totals.pendingAccounts += acc;
+      totals.pendingWebsites += web;
+      totals.pendingExams += ex;
+      totals.pendingDonations += don;
+      totals.pendingWithdrawals += wd;
+      const pendingCount = acc + web + ex + don + wd;
+      if (pendingCount > 0) {
+        const parts: string[] = [];
+        if (acc) parts.push('Account');
+        if (web) parts.push('Website');
+        if (ex) parts.push(`${ex} Exam`);
+        if (don) parts.push(`${don} Donation`);
+        if (wd) parts.push(`${wd} Withdrawal`);
+        topInstitutes.push({ name, pendingCount, summary: parts.join(', ') });
+      }
+    }
+    topInstitutes.sort((a, b) => b.pendingCount - a.pendingCount);
+
+    const generatedAtText = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    const emailResult = await sendSuperAdminDigestEmail({
+      to: targetEmail,
+      generatedAtText,
+      totals,
+      topInstitutes: topInstitutes.slice(0, 15),
+    });
+
+    const totalPending =
+      totals.pendingAccounts + totals.pendingWebsites + totals.pendingExams + totals.pendingDonations + totals.pendingWithdrawals;
+    const whatsappDigestText = [
+      `ELTNOY Super Admin Digest (${generatedAtText})`,
+      `Total Pending Approvals: ${totalPending}`,
+      `Accounts: ${totals.pendingAccounts} | Websites: ${totals.pendingWebsites} | Exams: ${totals.pendingExams} | Donations: ${totals.pendingDonations} | Withdrawals: ${totals.pendingWithdrawals}`,
+      ...topInstitutes.slice(0, 8).map((i) => `- ${i.name}: ${i.pendingCount} (${i.summary})`),
+    ].join('\n');
+    const whatsappDigestUrl = buildWhatsAppReceiptUrl(null, whatsappDigestText);
+
+    response.json({
+      ok: true,
+      emailStatus: emailResult.status,
+      emailReason: emailResult.reason,
+      targetEmail,
+      totals,
+      totalPending,
+      whatsappDigestUrl,
+      message:
+        emailResult.status === 'sent'
+          ? `Pending approvals digest emailed to ${targetEmail} (${totalPending} pending items).`
+          : `Digest ready (${totalPending} pending items). Email status: ${emailResult.status}. Use WhatsApp Summary to share immediately.`,
+    });
   }));
 
   return router;

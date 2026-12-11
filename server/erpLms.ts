@@ -4,6 +4,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
+import { buildWhatsAppReceiptUrl } from './registrationPdf.js';
 
 type Row = Record<string, unknown>;
 
@@ -771,15 +772,21 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     const authoritativeAmount =
       d.plan === 'yearly' ? Number(inst.yearly_fee_inr) : Number(inst.monthly_fee_inr);
 
+    const enrollmentId = randomUUID();
     const { rows } = await database.query(
       `INSERT INTO institute_eclass_enrollments
          (id, institute_id, student_name, roll_no, mobile, plan, amount_inr)
        VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
-      [randomUUID(), d.instituteId, d.studentName, d.rollNo, d.mobile, d.plan, authoritativeAmount],
+      [enrollmentId, d.instituteId, d.studentName, d.rollNo, d.mobile, d.plan, authoritativeAmount],
     );
 
-    response.status(201).json({ enrollment: mapEnrollment(rows[0]) });
+    const enrollment = mapEnrollment(rows[0]);
+    const whatsappReceiptUrl = buildWhatsAppReceiptUrl(
+      d.mobile,
+      `Live E-Class Enrollment Confirmed!\nStudent: ${d.studentName} (${d.rollNo})\nInstitute: ${String(inst.institute_name)}\nPlan: ${d.plan === 'yearly' ? 'Yearly' : 'Monthly'} (Rs. ${authoritativeAmount.toLocaleString('en-IN')})\nRef: ${enrollmentId.slice(0, 8).toUpperCase()}`,
+    );
+    response.status(201).json({ enrollment, whatsappReceiptUrl });
   }));
 
   return router;
