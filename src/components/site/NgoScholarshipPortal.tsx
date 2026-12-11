@@ -144,6 +144,7 @@ export interface NgoScholarshipPortalProps {
   brandingRemoved?: boolean;
   initialView?: 'home' | 'login' | 'otr-register';
   paymentGateway?: NgoPaymentGatewayConfig;
+  customFeeInr?: number;
   onContactClick?: () => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
 }
@@ -168,6 +169,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
   brandingRemoved = false,
   initialView = 'home',
   paymentGateway,
+  customFeeInr,
   onContactClick,
   onOpenDirectApply,
 }) => {
@@ -265,7 +267,10 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
-  const feeSplit = useMemo(() => calculateNgoScholarshipFeeSplit(NGO_SCHOLARSHIP_FORM_FEE_PAISE), []);
+  const effectiveFeePaise = typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0
+    ? Math.round(customFeeInr * 100)
+    : NGO_SCHOLARSHIP_FORM_FEE_PAISE;
+  const feeSplit = useMemo(() => calculateNgoScholarshipFeeSplit(effectiveFeePaise), [effectiveFeePaise]);
   const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
   const activeUpiPayee = paymentGateway?.upiPayeeName || 'ELTNOY';
   const scholarshipUpiUri = useMemo(

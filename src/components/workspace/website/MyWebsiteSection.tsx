@@ -1,14 +1,14 @@
 // Institute Workspace → My Website. Manages the Institute's public website (eltnoy.com/i/<username>), rendered by the
 // shared template. Every action calls the real API; the website goes live only after ELTNOY approval.
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Copy, Eye, Globe, Image as ImageIcon, Layout, Link2, Monitor, Palette, Plus, RefreshCw, RotateCcw, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, Trash2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, Copy, Eye, Globe, IndianRupee, Layout, Link2, Lock, Monitor, Palette, Plus, RefreshCw, RotateCcw, Send, Settings as SettingsIcon, ShieldCheck, Smartphone, Sparkles, ToggleRight, Trash2, Upload, XCircle } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
   BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
 import {
-  DEFAULT_WEBSITE_THEME, WEBSITE_THEME_PRESETS, defaultBuilderContent, resolveWebsiteTheme,
-  type BuilderContentPayload, type BuilderThemeConfig, type OrgTypeCode, type TemplateFamily,
+  DEFAULT_PORTAL_CONTROLS, DEFAULT_WEBSITE_THEME, WEBSITE_THEME_PRESETS, defaultBuilderContent, resolvePortalControls, resolveWebsiteTheme,
+  type BuilderContentPayload, type BuilderPortalControls, type BuilderPortalFeesConfig, type BuilderPortalFormToggles, type BuilderThemeConfig, type OrgTypeCode, type TemplateFamily,
 } from '../../../utils/websiteBuilder';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../../utils/settingsView';
@@ -42,7 +42,7 @@ interface BuilderState {
   completion: { percent: number; missingItems: string[]; readyForSubmission: boolean };
   draft: BuilderContentPayload;
 }
-type Tab = 'setup' | 'builder' | 'content' | 'appearance' | 'preview' | 'settings';
+type Tab = 'setup' | 'builder' | 'controls' | 'content' | 'appearance' | 'preview' | 'settings';
 const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
 const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requested', activation_requested: 'Sent for ELTNOY approval', approved: 'Approved by ELTNOY', rejected: 'Not approved by ELTNOY', suspended: 'Suspended by ELTNOY', restored: 'Restored by ELTNOY', unpublished: 'Taken offline by the institute' };
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
@@ -77,6 +77,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
   const tabs: Array<[Tab, string, React.ReactNode]> = [
     ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
     ['builder', 'Visual Website Editor', <Sparkles key="b" className="h-4 w-4" />],
+    ['controls', 'Forms & Fees', <ToggleRight key="f" className="h-4 w-4" />],
     ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
     ['appearance', 'Theme & Photos', <Palette key="a" className="h-4 w-4" />],
     ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
@@ -87,7 +88,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">Build your multi-section organization website with custom theme colors, photos, live Desktop/Mobile preview, and Super Admin approval workflow.</p>
+          <p className="text-sm text-slate-600">Manage your live website information, form open/close controls, fees, notices, theme colors, and photos anytime — updates publish live immediately. Logo, Institute Name &amp; Registration Number are locked to ELTNOY Super Admin.</p>
           {builder?.instituteCode && (
             <p className="mt-1 text-xs font-semibold text-brand-800">
               Institute ID: <span className="font-mono font-black">{builder.instituteCode}</span> · Completion: <strong>{builder.completion.percent}%</strong>
@@ -122,6 +123,7 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
           onOpenPublishRequest={onOpenPublishRequest}
         />
       )}
+      {data && tab === 'controls' && <FormsAndFeesTab data={data} builder={builder} done={done} fail={fail} />}
       {data && tab === 'content' && <ContentTab data={data} done={done} fail={fail} />}
       {data && tab === 'appearance' && <AppearanceTab data={data} builder={builder} done={done} fail={fail} />}
       {data && tab === 'preview' && <PreviewTab data={data} builder={builder} host={host} candidatePortal={candidatePortal} />}
@@ -267,9 +269,19 @@ const ContentTab: React.FC<TabProps> = ({ data, done, fail }) => {
   };
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <Panel title="Website information" description="Name, address and contacts come from your approved profile (change them in My Institute → Request Update).">
+      <Panel title="Website information" description="Edit tagline, about text, social links, and important links anytime — changes go live immediately. Institute Name, Logo & Registration Number are locked to Super Admin.">
         <form onSubmit={(event) => void save(event)} className="space-y-3" aria-label="Website information">
-          <label className="block text-xs font-bold text-slate-700">Website title<input className={input} maxLength={120} value={form.title} placeholder={data.facts?.name ?? ''} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-2">
+            <label className="block text-xs font-bold text-slate-700">
+              <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 text-amber-700" /> Institute / Website Name (Locked)</span>
+              <input className={`${input} cursor-not-allowed bg-slate-100 text-slate-600`} value={form.title || data.facts?.name || ''} readOnly disabled />
+            </label>
+            <label className="block text-xs font-bold text-slate-700">
+              <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 text-amber-700" /> Registration Number (Locked)</span>
+              <input className={`${input} cursor-not-allowed bg-slate-100 font-mono text-slate-600`} value={data.facts?.registrationNumber || 'Verified by ELTNOY Super Admin'} readOnly disabled />
+            </label>
+            <p className="text-[11px] font-medium text-amber-900 sm:col-span-2">Logo, Institute Name, and Registration Number are protected identity fields. Contact ELTNOY Super Admin if you ever need to change them.</p>
+          </div>
           <label className="block text-xs font-bold text-slate-700">Tagline<input className={input} maxLength={200} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} /></label>
           <label className="block text-xs font-bold text-slate-700">About the institute<textarea className={input} rows={5} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} /></label>
           <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2"><legend className="text-xs font-bold text-slate-700">Social media (https:// links)</legend>
@@ -496,16 +508,28 @@ const AppearanceTab: React.FC<TabProps & { builder: BuilderState | null }> = ({ 
 
       {!data.uploads.enabled && <p role="note" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Image uploads are switched off on this server until ELTNOY enables private file storage. Your website uses a monogram and ELTNOY gradient in place of uploaded branding.</p>}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {(['logo', 'banner', 'gallery'] as const).map((kind) => (
-          <Panel key={kind} title={kind === 'logo' ? 'Organization Logo' : kind === 'banner' ? 'Hero Banner Photo' : 'Gallery Photos (up to 12)'} description="PNG or JPG, up to 5 MB. Changes show on your live site.">
-            <ul className="grid grid-cols-2 gap-2">{current(kind).map((m) => (
-              <li key={m.id} className="relative"><img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={`${kind} image`} className={`w-full rounded-lg border border-slate-200 object-cover ${kind === 'logo' ? 'aspect-square object-contain' : 'aspect-video'}`} />
-                <button type="button" aria-label={`Remove ${kind} image`} onClick={() => remove(m.id)} className="absolute right-1 top-1 rounded-md bg-white/90 p-1 text-rose-700 shadow"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button></li>
-            ))}</ul>
-            {!current(kind).length && <p className="text-sm text-slate-500">No image yet.</p>}
-            {data.uploads.enabled && picker(kind)}
-          </Panel>
-        ))}
+        {(['logo', 'banner', 'gallery'] as const).map((kind) => {
+          const isLogoLocked = kind === 'logo';
+          return (
+            <Panel
+              key={kind}
+              title={isLogoLocked ? 'Organization Logo (Locked)' : kind === 'banner' ? 'Hero Banner Photo' : 'Gallery Photos (up to 12)'}
+              description={isLogoLocked ? 'Protected identity asset — only ELTNOY Super Admin can update or remove your logo.' : 'PNG or JPG, up to 5 MB. Changes show on your live site.'}
+            >
+              <ul className="grid grid-cols-2 gap-2">{current(kind).map((m) => (
+                <li key={m.id} className="relative"><img src={`/api/center/website/media/${encodeURIComponent(m.id)}/content`} alt={`${kind} image`} className={`w-full rounded-lg border border-slate-200 object-cover ${kind === 'logo' ? 'aspect-square object-contain' : 'aspect-video'}`} />
+                  {!isLogoLocked && <button type="button" aria-label={`Remove ${kind} image`} onClick={() => remove(m.id)} className="absolute right-1 top-1 rounded-md bg-white/90 p-1 text-rose-700 shadow"><Trash2 className="h-3.5 w-3.5" aria-hidden="true" /></button>}</li>
+              ))}</ul>
+              {!current(kind).length && <p className="text-sm text-slate-500">No image yet.</p>}
+              {isLogoLocked ? (
+                <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                  <span>Logo upload &amp; removal are locked for client login. Contact ELTNOY Super Admin to change your logo.</span>
+                </div>
+              ) : (data.uploads.enabled && picker(kind))}
+            </Panel>
+          );
+        })}
       </div>
 
       <Panel title="Mission & About Section Photo" description="Pick any uploaded banner or gallery photograph to feature inside the Mission / About section of your website.">
@@ -639,5 +663,177 @@ const SettingsTab: React.FC<TabProps> = ({ data, done, fail }) => {
         </Panel>
       </div>
     </div>
+  );
+};
+
+const FORM_TOGGLE_ITEMS: Array<{ key: keyof BuilderPortalFormToggles; label: string; desc: string }> = [
+  { key: 'scholarship', label: 'Scholarship Examination Form', desc: 'Online scholarship registration & fee payment portal.' },
+  { key: 'freeEducation', label: 'Free Education Programme', desc: 'Free education application form for students.' },
+  { key: 'membership', label: 'Become a Member Form', desc: 'Online membership registration form (verification & member login stay accessible).' },
+  { key: 'volunteer', label: 'Volunteer Registration Form', desc: 'New volunteer sign-up form (existing volunteer login stays accessible).' },
+  { key: 'job', label: 'Job & Recruitment Form', desc: 'Coordinator, educator & staff career applications.' },
+  { key: 'internship', label: 'Internship Application Form', desc: 'Student internship registration form.' },
+  { key: 'partnership', label: 'Partnership & Institutional Collaboration', desc: 'NGO partnership and school/college MoU forms.' },
+  { key: 'donation', label: 'Online Donation Portal', desc: 'Public donation / UPI contribution page.' },
+];
+
+const FEE_CONFIG_ITEMS: Array<{ key: keyof BuilderPortalFeesConfig; label: string; defaultHint: string }> = [
+  { key: 'scholarshipFeeInr', label: 'Scholarship Form Fee (₹)', defaultHint: 'Default: ₹400' },
+  { key: 'membershipFeeInr', label: 'Membership Registration Fee (₹)', defaultHint: 'Overrides paid membership category fee' },
+  { key: 'volunteerFeeInr', label: 'Volunteer Registration Fee (₹)', defaultHint: 'Default: ₹500' },
+  { key: 'partnershipFeeInr', label: 'Partnership Form Fee (₹)', defaultHint: 'Default: ₹5,000' },
+  { key: 'collaborationFeeInr', label: 'Institutional Collaboration Fee (₹)', defaultHint: 'Default: ₹1,000' },
+  { key: 'jobFeeInr', label: 'Job / Recruitment Form Fee (₹)', defaultHint: 'Default: ₹0 (Free)' },
+];
+
+const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = ({ data, builder, done, fail }) => {
+  const [controls, setControls] = useState<Required<BuilderPortalControls>>(() => resolvePortalControls(builder?.draft));
+  const [feeInputs, setFeeInputs] = useState<Record<string, string>>(() => {
+    const resolved = resolvePortalControls(builder?.draft);
+    return Object.fromEntries(
+      FEE_CONFIG_ITEMS.map(({ key }) => [key, typeof resolved.fees[key] === 'number' ? String(resolved.fees[key]) : '']),
+    );
+  });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const resolved = resolvePortalControls(builder?.draft);
+    setControls(resolved);
+    setFeeInputs(Object.fromEntries(
+      FEE_CONFIG_ITEMS.map(({ key }) => [key, typeof resolved.fees[key] === 'number' ? String(resolved.fees[key]) : '']),
+    ));
+  }, [builder]);
+
+  const saveControls = async (nextControls: Required<BuilderPortalControls>) => {
+    setSaving(true);
+    try {
+      const orgCode: OrgTypeCode = builder?.organizationTypeCode ?? (data.website.siteTemplate === 'ngo' ? 'ET-002' : data.website.siteTemplate === 'hospital' ? 'ET-003' : 'ET-001');
+      const templateFamily: TemplateFamily = builder?.templateFamily ?? 'premium_modern';
+      const baseDraft = builder?.draft ?? defaultBuilderContent(orgCode, data.facts?.name ?? data.website.title ?? 'Organization');
+      await apiRequest('/api/center/website-builder/draft', {
+        method: 'PUT',
+        body: JSON.stringify({
+          organizationTypeCode: orgCode,
+          templateFamily,
+          ...baseDraft,
+          portalControls: nextControls,
+        }),
+      });
+      done('Forms & Fees settings updated and published live immediately!');
+    } catch (e) {
+      fail(e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const fees: BuilderPortalFeesConfig = {};
+    for (const { key } of FEE_CONFIG_ITEMS) {
+      const raw = (feeInputs[key] ?? '').trim();
+      if (raw !== '') {
+        const parsed = Number(raw);
+        if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1_000_000) {
+          fail(new Error(`Please enter a valid non-negative rupee amount for ${key}.`));
+          return;
+        }
+        fees[key] = Math.round(parsed);
+      }
+    }
+    void saveControls({
+      forms: controls.forms,
+      fees,
+      closedNotice: controls.closedNotice.trim() || DEFAULT_PORTAL_CONTROLS.closedNotice,
+    });
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <Panel
+        title="Public Form Open / Close Controls"
+        description="Turn any website form Open or Closed anytime. Closed forms immediately show your custom notice on the live website — no Super Admin needed."
+      >
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          {FORM_TOGGLE_ITEMS.map(({ key, label, desc }) => {
+            const isOpen = controls.forms[key] !== false;
+            return (
+              <label
+                key={key}
+                className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3.5 transition ${isOpen ? 'border-emerald-200 bg-emerald-50/40' : 'border-rose-200 bg-rose-50/50'}`}
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-slate-900">{label}</p>
+                  <p className="mt-0.5 text-xs text-slate-600">{desc}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                    {isOpen ? 'Open' : 'Closed'}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={isOpen}
+                    onChange={(e) => setControls((prev) => ({ ...prev, forms: { ...prev.forms, [key]: e.target.checked } }))}
+                    className="h-4 w-4 accent-emerald-600"
+                  />
+                </div>
+              </label>
+            );
+          })}
+        </div>
+        <label className="mt-4 block text-xs font-bold text-slate-700">
+          Custom Closed-Form Notice (shown to visitors when a form is closed)
+          <textarea
+            className={input}
+            rows={2}
+            maxLength={400}
+            value={controls.closedNotice}
+            onChange={(e) => setControls((prev) => ({ ...prev, closedNotice: e.target.value }))}
+            placeholder={DEFAULT_PORTAL_CONTROLS.closedNotice}
+          />
+        </label>
+      </Panel>
+
+      <Panel
+        title="Form Fee Settings (Increase, Decrease, or Set ₹0 Free)"
+        description="Leave any box blank to keep the default fee, enter 0 to make a form Free, or enter any new ₹ amount to increase/decrease fees live."
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {FEE_CONFIG_ITEMS.map(({ key, label, defaultHint }) => (
+            <label key={key} className="block rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs font-bold text-slate-700">
+              <span className="flex items-center gap-1"><IndianRupee className="h-3.5 w-3.5 text-brand-700" /> {label}</span>
+              <input
+                type="number"
+                min={0}
+                max={1000000}
+                step={1}
+                className={input}
+                value={feeInputs[key] ?? ''}
+                onChange={(e) => setFeeInputs((prev) => ({ ...prev, [key]: e.target.value }))}
+                placeholder={defaultHint}
+              />
+              <span className="mt-1 block text-[11px] font-normal text-slate-500">{defaultHint}</span>
+            </label>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setFeeInputs(Object.fromEntries(FEE_CONFIG_ITEMS.map(({ key }) => [key, ''])))}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Reset Default Fees
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-4 w-4" /> {saving ? 'Publishing…' : 'Save & Publish Forms & Fees Live'}
+          </button>
+        </div>
+      </Panel>
+    </form>
   );
 };

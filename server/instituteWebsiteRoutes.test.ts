@@ -134,10 +134,58 @@ test('content: strict, https links only, compare-and-set on version, audited', a
     assert.equal((await run('put', '/center/website/content', { body, handler: world() })).status, 400, JSON.stringify(body));
   }
   assert.equal((await run('put', '/center/website/content', { body: { ...base, version: 2 }, handler: world() })).body?.code, 'VERSION_CONFLICT');
-  const ok = await run('put', '/center/website/content', { body: base, handler: world() });
+  const ok = await run('put', '/center/website/content', { body: base, handler: world({ site: { title: 'Verified Official Name' } }) });
   assert.deepEqual([ok.status, ok.audits], [200, ['institute_website.updated']]);
-  const off = await run('post', '/center/website/media', { query: { kind: 'logo' } });
+  assert.equal((ok.body!.website as { title: string }).title, 'Verified Official Name', 'client cannot overwrite verified website title');
+  const logoLocked = await run('post', '/center/website/media', { query: { kind: 'logo' } });
+  assert.deepEqual([logoLocked.status, logoLocked.body?.code], [403, 'LOGO_LOCKED']);
+  const off = await run('post', '/center/website/media', { query: { kind: 'banner' } });
   assert.deepEqual([off.status, off.body?.code], [503, 'UPLOADS_DISABLED']);
+});
+
+test('builder draft: locks instituteName and publishes immediately to published_json on live sites', async () => {
+  let savedPublishedJson: string | null = null;
+  const handler: Handler = (text, values) => {
+    if (text === WEBSITE_SQL.own || text === WEBSITE_SQL.lockOwn) {
+      return { rows: [site({ status: 'active', slug: 'rosevalley', title: 'Verified NGO Trust', tagline: 'Old', about: 'Old about' })] };
+    }
+    if (text.includes('SELECT organization_type_code, publish_status FROM institute_websites')) {
+      return { rows: [{ organization_type_code: 'ET-002', publish_status: 'published' }] };
+    }
+    if (text === PROFILE_SQL.profile) {
+      return { rows: [{ id: A, display_name: 'Verified NGO Trust', contact_email: 'ngo@synthetic.test' }] };
+    }
+    if (text.includes('INSERT INTO website_content') && text.includes('published_json')) {
+      savedPublishedJson = String(values[1] ?? '');
+      return { rows: [] };
+    }
+    if (text.includes('SELECT draft_json, published_json, updated_at FROM website_content')) {
+      const parsed = savedPublishedJson ? JSON.parse(savedPublishedJson) : null;
+      return { rows: [{ draft_json: parsed, published_json: parsed, updated_at: new Date() }] };
+    }
+    return undefined;
+  };
+  const res = await run('put', '/center/website-builder/draft', {
+    body: {
+      organizationTypeCode: 'ET-002',
+      templateFamily: 'premium_modern',
+      instituteName: 'Hacked Renamed NGO',
+      tagline: 'Updated Tagline',
+      about: 'Updated about section with more than twenty characters.',
+      portalControls: {
+        forms: { scholarship: false, freeEducation: true, membership: true, volunteer: true, job: true, internship: true, partnership: true, donation: true },
+        fees: { membershipFeeInr: 750, scholarshipFeeInr: 250 },
+        closedNotice: 'Scholarship form closed for this cycle.',
+      },
+    },
+    handler,
+  });
+  assert.equal(res.status, 200);
+  assert.ok(savedPublishedJson, 'live site self-service update writes directly to published_json');
+  const saved = JSON.parse(savedPublishedJson!);
+  assert.equal(saved.instituteName, 'Verified NGO Trust', 'instituteName stays locked to verified identity');
+  assert.equal(saved.portalControls.forms.scholarship, false);
+  assert.equal(saved.portalControls.fees.membershipFeeInr, 750);
 });
 
 test('video upload signatures accept MP4/WebM magic bytes and reject invalid payloads', () => {

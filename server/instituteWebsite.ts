@@ -399,13 +399,15 @@ export function createInstituteWebsiteRouter(
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
+      // Identity lock: Organization name / website title cannot be changed by client self-service.
+      const lockedTitle = String(current.title ?? '');
       const social = Object.fromEntries(Object.entries(data.socialLinks).filter(([, v]) => v));
       const { rows } = await client.query(WEBSITE_SQL.updateContent, [
-        user.id, data.version, data.title, data.tagline, data.about, JSON.stringify(social),
+        user.id, data.version, lockedTitle, data.tagline, data.about, JSON.stringify(social),
         JSON.stringify(data.importantLinks), JSON.stringify(data.showSections), data.siteTemplate ?? null,
       ]);
       if (!rows[0]) throw new HttpError(409, 'The website was changed in another window. Reload and try again.', 'VERSION_CONFLICT');
-      const changed: string[] = (['title', 'tagline', 'about'] as const).filter((k) => String(current[k] ?? '') !== data[k]);
+      const changed: string[] = (['tagline', 'about'] as const).filter((k) => String(current[k] ?? '') !== data[k]);
       if (data.siteTemplate && String(current.site_template ?? 'institute') !== data.siteTemplate) changed.push('site_template');
       if (JSON.stringify(current.social_links ?? {}) !== JSON.stringify(social)) changed.push('social_links');
       if (JSON.stringify(current.important_links ?? []) !== JSON.stringify(data.importantLinks)) changed.push('important_links');
@@ -449,6 +451,9 @@ export function createInstituteWebsiteRouter(
   router.post('/center/website/media', ...CENTER, imageLimiter, route(async (request, response) => {
     const kind = String(request.query.kind ?? '');
     if (!['logo', 'banner', 'gallery', 'video'].includes(kind)) throw new HttpError(400, 'Choose logo, banner, gallery or video.', 'INVALID_REQUEST');
+    if (kind === 'logo') {
+      throw new HttpError(403, 'Organization logo is locked to verified identity. Contact ELTNOY Super Admin to update the logo.', 'LOGO_LOCKED');
+    }
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) throw new HttpError(503, 'Media cannot be uploaded yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
     if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
@@ -494,6 +499,14 @@ export function createInstituteWebsiteRouter(
     body(empty, request);
     const user = userOf(request);
     await inTransaction(database, async (client) => {
+      const existing = await client.query(
+        'SELECT id, kind FROM institute_website_media WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL FOR UPDATE',
+        [id, user.id],
+      );
+      if (!existing.rows[0]) throw new HttpError(404, 'Media not found.', 'NOT_FOUND');
+      if (String(existing.rows[0].kind) === 'logo') {
+        throw new HttpError(403, 'Organization logo is locked to verified identity. Contact ELTNOY Super Admin to update the logo.', 'LOGO_LOCKED');
+      }
       const { rows } = await client.query(WEBSITE_SQL.removeMedia, [id, user.id]);
       if (!rows[0]) throw new HttpError(404, 'Media not found.', 'NOT_FOUND');
       await audit(client, { action: 'institute_website.media_changed', actor: auditActor(request), organizationId: user.id, resourceId: id, metadata: { kind: String(rows[0].kind), change: 'removed' } });
@@ -946,24 +959,28 @@ export function createInstituteWebsiteRouter(
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
-      const { rows: metaRows } = await client.query(
-        `SELECT organization_type_code, publish_status FROM institute_websites WHERE institute_id = $1`,
-        [user.id],
-      );
+      const [{ rows: metaRows }, profileRes, mediaRes] = await Promise.all([
+        client.query(`SELECT organization_type_code, publish_status FROM institute_websites WHERE institute_id = $1`, [user.id]),
+        client.query(PROFILE_SQL.profile, [user.id]),
+        client.query(WEBSITE_SQL.media, [user.id]),
+      ]);
       const orgCode = (data.organizationTypeCode || String(metaRows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
       const currentPublishStatus = String(metaRows[0]?.publish_status || 'draft');
-      const mediaRes = await client.query(WEBSITE_SQL.media, [user.id]);
+      const factsName = profileRes.rows[0] ? publicFacts(profileRes.rows[0]).name : '';
+      // Identity lock: Institute Name cannot be altered by client self-service edits.
+      const lockedInstituteName = String(current.title || factsName || '').trim();
+      const sanitizedData = { ...data, instituteName: lockedInstituteName };
       const hasLogo = mediaRes.rows.some((m) => m.kind === 'logo');
       const hasBanner = mediaRes.rows.some((m) => m.kind === 'banner');
       const photoCount = mediaRes.rows.filter((m) => m.kind === 'gallery').length;
       const username = current.slug ? String(current.slug) : current.requested_slug ? String(current.requested_slug) : null;
       const completion = evaluateWebsiteCompletion({
         username,
-        instituteName: data.instituteName,
-        about: data.about,
-        mission: data.mission,
-        contactEmail: data.contactEmail,
-        address: data.address,
+        instituteName: sanitizedData.instituteName,
+        about: sanitizedData.about,
+        mission: sanitizedData.mission,
+        contactEmail: sanitizedData.contactEmail,
+        address: sanitizedData.address,
         hasLogo,
         hasBanner,
         photoCount,
@@ -974,13 +991,25 @@ export function createInstituteWebsiteRouter(
         : currentPublishStatus;
       const mappedTemplate = mapOrgCodeToSiteTemplate(orgCode);
       if (isAlreadyLive) {
-        // Live website edits from an institute stay strictly in draft_json until Super Admin approves & publishes.
+        // Self-service live update: non-identity content, fees, and form toggles go live immediately.
         await client.query(
           `UPDATE institute_websites
-              SET completion_percent = $2,
+              SET tagline = $2,
+                  about = $3,
+                  completion_percent = $4,
+                  version = version + 1,
                   updated_at = now()
             WHERE institute_id = $1`,
-          [user.id, completion.percent],
+          [user.id, sanitizedData.tagline, sanitizedData.about, completion.percent],
+        );
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, published_json, updated_at)
+           VALUES ($1, $2::jsonb, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE
+             SET draft_json = EXCLUDED.draft_json,
+                 published_json = EXCLUDED.published_json,
+                 updated_at = now()`,
+          [user.id, JSON.stringify(sanitizedData)],
         );
       } else {
         await client.query(
@@ -996,18 +1025,18 @@ export function createInstituteWebsiteRouter(
                   version = version + 1,
                   updated_at = now()
             WHERE institute_id = $1`,
-          [user.id, orgCode, data.templateFamily, mappedTemplate, data.instituteName, data.tagline, data.about, completion.percent, nextPublishStatus],
+          [user.id, orgCode, sanitizedData.templateFamily, mappedTemplate, lockedInstituteName, sanitizedData.tagline, sanitizedData.about, completion.percent, nextPublishStatus],
+        );
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE
+             SET draft_json = EXCLUDED.draft_json,
+                 updated_at = now()`,
+          [user.id, JSON.stringify(sanitizedData)],
         );
       }
-      await client.query(
-        `INSERT INTO website_content (institute_id, draft_json, updated_at)
-         VALUES ($1, $2::jsonb, now())
-         ON CONFLICT (institute_id) DO UPDATE
-           SET draft_json = EXCLUDED.draft_json,
-               updated_at = now()`,
-        [user.id, JSON.stringify(data)],
-      );
-      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['builder_draft', data.templateFamily] } });
+      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: [isAlreadyLive ? 'builder_live_self_service' : 'builder_draft', sanitizedData.templateFamily] } });
       return loadBuilderSnapshot(client, user.id);
     });
     response.json(snapshot);

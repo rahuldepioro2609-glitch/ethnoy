@@ -236,8 +236,9 @@ test('NgoSiteTemplate renders all 17 GROW INDIA homepage sections including Team
   assert.match(html, /Programme Coordinator/);
   assert.match(html, /Support a Child&#x27;s Education Today!/);
   assert.match(html, /Building an Educated, Skilled and Compassionate India/);
-  assert.match(html, /Chat with Us/);
-  assert.match(html, /Hi! How can I help you today\?/);
+  assert.match(html, /Chat with us on WhatsApp/);
+  assert.match(html, /Scroll to top/);
+  assert.doesNotMatch(html, /Hi! How can I help you today\?/);
 
   const fallbackHtml = renderToStaticMarkup(
     React.createElement(NgoSiteTemplate, {

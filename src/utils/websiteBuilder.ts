@@ -490,6 +490,75 @@ export function resolveWebsiteTheme(theme?: Partial<BuilderThemeConfig> | null):
   };
 }
 
+export interface BuilderPortalFormToggles {
+  scholarship: boolean;
+  freeEducation: boolean;
+  membership: boolean;
+  volunteer: boolean;
+  job: boolean;
+  internship: boolean;
+  partnership: boolean;
+  donation: boolean;
+}
+
+export interface BuilderPortalFeesConfig {
+  scholarshipFeeInr?: number | null;
+  membershipFeeInr?: number | null;
+  volunteerFeeInr?: number | null;
+  partnershipFeeInr?: number | null;
+  collaborationFeeInr?: number | null;
+  jobFeeInr?: number | null;
+}
+
+export interface BuilderPortalControls {
+  forms: BuilderPortalFormToggles;
+  fees: BuilderPortalFeesConfig;
+  closedNotice?: string;
+}
+
+export const DEFAULT_PORTAL_CONTROLS: Readonly<Required<BuilderPortalControls>> = Object.freeze({
+  forms: Object.freeze({
+    scholarship: true,
+    freeEducation: true,
+    membership: true,
+    volunteer: true,
+    job: true,
+    internship: true,
+    partnership: true,
+    donation: true,
+  }),
+  fees: Object.freeze({}),
+  closedNotice: 'This form is currently closed by the organization. Please check back later or contact us for assistance.',
+});
+
+export function resolvePortalControls(cms?: Partial<BuilderContentPayload> | null): Required<BuilderPortalControls> {
+  const raw = cms?.portalControls;
+  return {
+    forms: {
+      scholarship: raw?.forms?.scholarship !== false,
+      freeEducation: raw?.forms?.freeEducation !== false,
+      membership: raw?.forms?.membership !== false,
+      volunteer: raw?.forms?.volunteer !== false,
+      job: raw?.forms?.job !== false,
+      internship: raw?.forms?.internship !== false,
+      partnership: raw?.forms?.partnership !== false,
+      donation: raw?.forms?.donation !== false,
+    },
+    fees: {
+      ...(typeof raw?.fees?.scholarshipFeeInr === 'number' ? { scholarshipFeeInr: raw.fees.scholarshipFeeInr } : {}),
+      ...(typeof raw?.fees?.membershipFeeInr === 'number' ? { membershipFeeInr: raw.fees.membershipFeeInr } : {}),
+      ...(typeof raw?.fees?.volunteerFeeInr === 'number' ? { volunteerFeeInr: raw.fees.volunteerFeeInr } : {}),
+      ...(typeof raw?.fees?.partnershipFeeInr === 'number' ? { partnershipFeeInr: raw.fees.partnershipFeeInr } : {}),
+      ...(typeof raw?.fees?.collaborationFeeInr === 'number' ? { collaborationFeeInr: raw.fees.collaborationFeeInr } : {}),
+      ...(typeof raw?.fees?.jobFeeInr === 'number' ? { jobFeeInr: raw.fees.jobFeeInr } : {}),
+    },
+    closedNotice:
+      typeof raw?.closedNotice === 'string' && raw.closedNotice.trim()
+        ? raw.closedNotice.trim()
+        : DEFAULT_PORTAL_CONTROLS.closedNotice,
+  };
+}
+
 export interface BuilderContentPayload {
   instituteName: string;
   tagline: string;
@@ -497,6 +566,7 @@ export interface BuilderContentPayload {
   mission: string;
   vision: string;
   theme?: BuilderThemeConfig;
+  portalControls?: BuilderPortalControls;
   missionBullets?: string[];
   hero?: BuilderHeroConfig;
   impactMetrics?: BuilderImpactMetric[];
@@ -538,6 +608,11 @@ export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', insti
     mission: '',
     vision: '',
     theme: { ...DEFAULT_WEBSITE_THEME },
+    portalControls: {
+      forms: { ...DEFAULT_PORTAL_CONTROLS.forms },
+      fees: {},
+      closedNotice: DEFAULT_PORTAL_CONTROLS.closedNotice,
+    },
     missionBullets: [],
     hero: {
       eyebrow: orgTypeCode === 'ET-002' ? 'TOGETHER WE CAN' : '',
@@ -670,6 +745,27 @@ export const builderDraftSchema = z.object({
     secondaryColor: z.string().trim().regex(HEX_COLOR_RE, 'Use a valid 6-digit hex color like #5126A5').default(DEFAULT_WEBSITE_THEME.secondaryColor),
     accentColor: z.string().trim().regex(HEX_COLOR_RE, 'Use a valid 6-digit hex color like #15945B').default(DEFAULT_WEBSITE_THEME.accentColor),
     missionImageId: z.string().trim().max(80).default(''),
+  }).strict().optional(),
+  portalControls: z.object({
+    forms: z.object({
+      scholarship: z.boolean().default(true),
+      freeEducation: z.boolean().default(true),
+      membership: z.boolean().default(true),
+      volunteer: z.boolean().default(true),
+      job: z.boolean().default(true),
+      internship: z.boolean().default(true),
+      partnership: z.boolean().default(true),
+      donation: z.boolean().default(true),
+    }).strict().default({ ...DEFAULT_PORTAL_CONTROLS.forms }),
+    fees: z.object({
+      scholarshipFeeInr: z.number().min(0).max(500000).nullable().optional(),
+      membershipFeeInr: z.number().min(0).max(500000).nullable().optional(),
+      volunteerFeeInr: z.number().min(0).max(500000).nullable().optional(),
+      partnershipFeeInr: z.number().min(0).max(500000).nullable().optional(),
+      collaborationFeeInr: z.number().min(0).max(500000).nullable().optional(),
+      jobFeeInr: z.number().min(0).max(500000).nullable().optional(),
+    }).strict().default({}),
+    closedNotice: z.string().trim().max(400).default(DEFAULT_PORTAL_CONTROLS.closedNotice),
   }).strict().optional(),
   missionBullets: z.array(z.string().trim().min(1).max(180)).max(8).default([]),
   hero: z.object({

@@ -4,7 +4,7 @@
 // Events, News/Blog, Hospital Doctors, Contact & Newsletter) with Media Library image selection.
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowDown, ArrowUp, CheckCircle2, Globe, Image as ImageIcon, Palette, Plus, Send, Table2, Trash2, Upload,
+  ArrowDown, ArrowUp, CheckCircle2, Globe, Image as ImageIcon, Lock, Palette, Plus, Send, Table2, Trash2, Upload,
 } from 'lucide-react';
 import { apiRequest } from '../../../api';
 import {
@@ -279,20 +279,23 @@ export const VisualBuilderEditor: React.FC<{
           ? 'Website updated and published live immediately!'
           : 'Website draft saved (live public site unchanged until published).');
       } else {
-        await apiRequest('/api/center/website-builder/draft', {
+        const res = await apiRequest<{ publishedLive?: boolean }>('/api/center/website-builder/draft', {
           method: 'PUT',
           body: JSON.stringify(payload),
         });
-        if (opts.submitForApproval) {
+        if (opts.submitForApproval && !res?.publishedLive) {
           await apiRequest('/api/center/website-builder/publish-request', {
             method: 'POST',
             body: JSON.stringify({}),
           });
           onSaved?.();
-          done('Website changes saved and sent to Super Admin for approval. Your live site will update once approved.');
+          done('Website changes saved and sent to Super Admin for first-time publish approval.');
+        } else if (res?.publishedLive || builder?.publishStatus === 'published') {
+          onSaved?.();
+          done('Website updated and published live immediately!');
         } else {
           onSaved?.();
-          done('Website draft saved! Your live site stays unchanged until you submit and Super Admin approves.');
+          done('Website draft saved! Submit for approval once ready to go live.');
         }
       }
     } catch (e) {
@@ -492,8 +495,19 @@ export const VisualBuilderEditor: React.FC<{
           {section === 'mission' && (
             <Panel title="About, Mission & Impact Metrics" description="Edit your organization overview, mission bullets, and verified impact statistics.">
               <div className="space-y-3">
-                <label className="block text-xs font-bold text-slate-700">Organization Display Name
-                  <input className={inputCls} maxLength={160} value={form.instituteName} onChange={(e) => setForm({ ...form, instituteName: e.target.value })} />
+                <label className="block text-xs font-bold text-slate-700">
+                  <span className="inline-flex items-center gap-1">
+                    {!isSuperAdmin && <Lock className="h-3.5 w-3.5 text-amber-700" />}
+                    Organization Display Name {!isSuperAdmin && '(Locked to Super Admin)'}
+                  </span>
+                  <input
+                    className={`${inputCls} ${!isSuperAdmin ? 'cursor-not-allowed bg-slate-100 text-slate-600' : ''}`}
+                    maxLength={160}
+                    value={form.instituteName}
+                    readOnly={!isSuperAdmin}
+                    disabled={!isSuperAdmin}
+                    onChange={(e) => { if (isSuperAdmin) setForm({ ...form, instituteName: e.target.value }); }}
+                  />
                 </label>
                 <label className="block text-xs font-bold text-slate-700">About Organization
                   <textarea className={inputCls} rows={4} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} />
@@ -960,7 +974,9 @@ export const VisualBuilderEditor: React.FC<{
         <p className="text-xs text-slate-600">
           {isSuperAdmin
             ? 'Super Admin edit mode: Save & Publish Live updates the public website immediately, or Save Draft Only to hold changes.'
-            : 'Institute edit mode: Changes save as a private draft and go live only after Super Admin approval.'}
+            : builder?.publishStatus === 'published'
+              ? 'Live self-service mode: Your changes publish live immediately (no Super Admin approval needed). Logo, Name & Registration Number remain locked.'
+              : 'Initial setup mode: Save draft or submit for first-time publish approval. Once live, all future edits publish immediately.'}
         </p>
         <div className="flex flex-wrap gap-2">
           {isSuperAdmin ? (
@@ -982,6 +998,15 @@ export const VisualBuilderEditor: React.FC<{
                 {saving === 'publish' ? 'Publishing Live…' : 'Save & Publish Live'}
               </button>
             </>
+          ) : builder?.publishStatus === 'published' ? (
+            <button
+              type="submit"
+              disabled={saving !== null}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
+            >
+              <Globe className="h-4 w-4" />
+              {saving !== null ? 'Publishing Live…' : 'Save & Publish Live'}
+            </button>
           ) : (
             <>
               <button

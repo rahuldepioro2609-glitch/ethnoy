@@ -80,6 +80,7 @@ export const NgoPartnershipForm: React.FC<{
   logoSrc: string;
   upiId?: string;
   upiPayeeName?: string;
+  customFeeInr?: number;
   onBack: () => void;
 }> = ({
   siteSlug,
@@ -87,8 +88,13 @@ export const NgoPartnershipForm: React.FC<{
   logoSrc,
   upiId = '8816876007@jio',
   upiPayeeName = 'ELTNOY',
+  customFeeInr,
   onBack,
 }) => {
+  const effectiveFeeInr = typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0
+    ? Math.round(customFeeInr)
+    : PARTNERSHIP_FORM_FEE_INR;
+  const effectiveFeePaise = effectiveFeeInr * 100;
   const [form, setForm] = useState({
     orgName: '',
     orgType: '',
@@ -133,10 +139,10 @@ export const NgoPartnershipForm: React.FC<{
     return buildUpiUri({
       upiId: activeUpiId,
       payeeName: activePayee,
-      amountPaise: PARTNERSHIP_FORM_FEE_PAISE,
+      amountPaise: effectiveFeePaise,
       note: `Partner Fee ${(form.orgName.trim() || siteSlug)}`.slice(0, 35),
     });
-  }, [form.orgName, siteSlug, activeUpiId, activePayee]);
+  }, [form.orgName, siteSlug, activeUpiId, activePayee, effectiveFeePaise]);
 
   const paymentQrSvg = useMemo(
     () => (paymentUpiUri ? generateQrSvgMarkup(paymentUpiUri) : ''),
@@ -182,7 +188,7 @@ export const NgoPartnershipForm: React.FC<{
     try {
       const refCode = `GI-PART-${Date.now().toString().slice(-6)}`;
       const summary = [
-        `Partnership Application (Ref: ${refCode} | Form Fee: Rs. ${PARTNERSHIP_FORM_FEE_INR} | UTR: ${cleanedUtr})`,
+        `Partnership Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | UTR: ${cleanedUtr})`,
         `Organization: ${form.orgName.trim()} (${form.orgType})`,
         `Reg No: ${form.regNumber.trim()} | Reg Date: ${form.regDate} | PAN: ${form.panNumber.trim() || 'N/A'}`,
         `Contact: ${form.contactName.trim()} (${form.designation.trim()}) | Mobile: ${form.mobile.trim()} | Alt: ${form.alternateNumber.trim() || 'N/A'} | WhatsApp: ${form.whatsappNumber.trim() || 'N/A'}`,
@@ -215,7 +221,7 @@ export const NgoPartnershipForm: React.FC<{
           donorName: `${form.orgName.trim()} (${form.contactName.trim()})`.slice(0, 160),
           mobile: form.mobile.trim(),
           email: form.email.trim(),
-          amountInr: PARTNERSHIP_FORM_FEE_INR,
+          amountInr: effectiveFeeInr,
           purpose: `Partnership Application Fee (${refCode})`.slice(0, 120),
           utrNumber: cleanedUtr,
         }),
@@ -312,7 +318,7 @@ export const NgoPartnershipForm: React.FC<{
             <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
               <Wallet className="mt-0.5 h-5 w-5 shrink-0 text-[#087A35]" />
               <span>
-                Your ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} payment is queued for <strong>ELTNOY Super Admin Payment Approval</strong>. Once approved, ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} is credited to the institute wallet and <strong>{form.orgName}</strong> appears in the institute&apos;s final Partnership List.
+                Your ₹{effectiveFeeInr.toLocaleString('en-IN')} payment is queued for <strong>ELTNOY Super Admin Payment Approval</strong>. Once approved, ₹{effectiveFeeInr.toLocaleString('en-IN')} is credited to the institute wallet and <strong>{form.orgName}</strong> appears in the institute&apos;s final Partnership List.
               </span>
             </div>
             <button
@@ -692,7 +698,7 @@ export const NgoPartnershipForm: React.FC<{
             <section className="relative rounded-2xl border-2 border-emerald-200 bg-emerald-50/30 px-4 pb-5 pt-7 shadow-2xs sm:px-5">
               <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
                 <QrCode className="h-4 w-4" />
-                <span>6. Partnership Form Fee Payment (₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} · ELTNOY UPI)</span>
+                <span>6. Partnership Form Fee Payment (₹{effectiveFeeInr.toLocaleString('en-IN')} · ELTNOY UPI)</span>
               </div>
 
               <div className="grid items-center gap-5 md:grid-cols-12">
@@ -700,7 +706,7 @@ export const NgoPartnershipForm: React.FC<{
                 <div className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-white p-4 text-center shadow-2xs md:col-span-5">
                   <div className="flex items-center gap-2">
                     <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-6 w-auto object-contain" />
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} Form Fee</span>
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">₹{effectiveFeeInr.toLocaleString('en-IN')} Form Fee</span>
                   </div>
                   {paymentQrSvg && (
                     <div
@@ -728,7 +734,7 @@ export const NgoPartnershipForm: React.FC<{
                       href={paymentUpiUri}
                       className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0B2545] px-3 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
                     >
-                      <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}
+                      <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{effectiveFeeInr.toLocaleString('en-IN')}
                     </a>
                   )}
                 </div>
@@ -738,9 +744,9 @@ export const NgoPartnershipForm: React.FC<{
                   <div className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs font-semibold text-emerald-950">
                     <p className="font-black text-[#087A35]">Payment &amp; Super Admin Verification</p>
                     <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5 text-slate-700">
-                      <li>Scan the QR code or pay <strong>₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{activeUpiId}</strong>.</li>
+                      <li>Scan the QR code or pay <strong>₹{effectiveFeeInr.toLocaleString('en-IN')}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{activeUpiId}</strong>.</li>
                       <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below before submitting.</li>
-                      <li>After <strong>Super Admin Payment Approval</strong>, ₹{PARTNERSHIP_FORM_FEE_INR.toLocaleString('en-IN')} credits to the institute wallet and your organization appears in the final Partnership List.</li>
+                      <li>After <strong>Super Admin Payment Approval</strong>, ₹{effectiveFeeInr.toLocaleString('en-IN')} credits to the institute wallet and your organization appears in the final Partnership List.</li>
                     </ol>
                   </div>
 

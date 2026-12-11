@@ -33,6 +33,7 @@ interface NgoMembershipPageProps {
   mode: 'register' | 'verify' | 'portal';
   initialSearchCode?: string;
   org: NgoOrgPrintMeta;
+  customFeeInr?: number;
 }
 
 type DashboardTab = 'documents' | 'profile' | 'photo' | 'password' | 'renew';
@@ -41,6 +42,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   mode,
   initialSearchCode = '',
   org,
+  customFeeInr,
 }) => {
   const [activeTab, setActiveTab] = useState<'register' | 'verify' | 'portal'>(mode);
 
@@ -206,7 +208,12 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialSearchCode, org.siteSlug]);
 
-  const activeCategoryConfig = getMembershipCategory(selectedCategory);
+  const effectiveCategoryFee = (cat: { feeInr: number }) =>
+    typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0 && cat.feeInr > 0
+      ? Math.round(customFeeInr)
+      : cat.feeInr;
+  const baseCategoryConfig = getMembershipCategory(selectedCategory);
+  const activeCategoryConfig = { ...baseCategoryConfig, feeInr: effectiveCategoryFee(baseCategoryConfig) };
   const activeTheme = activeCategoryConfig.cardTheme;
   const previewValidity = computeMembershipValidity(selectedCategory, new Date());
 
@@ -589,10 +596,10 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </div>
                     <div className="mt-3 pt-2 border-t border-slate-200/80 flex items-baseline justify-between">
                       <span className="text-base font-black" style={{ color: t.accentText }}>
-                        {cat.feeInr === 0 ? 'निःशुल्क' : `₹${cat.feeInr.toLocaleString('en-IN')}`}
+                        {effectiveCategoryFee(cat) === 0 ? 'निःशुल्क' : `₹${effectiveCategoryFee(cat).toLocaleString('en-IN')}`}
                       </span>
                       <span className="text-[10px] font-bold text-slate-500">
-                        {cat.feeInr === 0 ? 'Free' : cat.isLifetime ? 'One-Time' : 'Fee'}
+                        {effectiveCategoryFee(cat) === 0 ? 'Free' : cat.isLifetime ? 'One-Time' : 'Fee'}
                       </span>
                     </div>
                   </button>

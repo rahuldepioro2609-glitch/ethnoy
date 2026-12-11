@@ -30,6 +30,7 @@ import {
   Laptop,
   Leaf,
   Lightbulb,
+  Lock,
   Mail,
   MapPin,
   Megaphone,
@@ -58,6 +59,7 @@ import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { NgoScholarshipPortal } from './NgoScholarshipPortal';
 import { dateText } from '../../utils/settingsView';
+import { resolvePortalControls } from '../../utils/websiteBuilder';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { NgoPartnershipForm } from './NgoPartnershipForm';
@@ -628,6 +630,36 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       setCertBusy(false);
     }
   };
+
+  const portalControls = resolvePortalControls(data.site.builderContent);
+  const renderFormClosed = (formTitle: string, backPage: NgoPageId = 'home') => (
+    <div className="mx-auto max-w-2xl rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
+        <Lock className="h-7 w-7" />
+      </div>
+      <span className="mt-4 inline-flex items-center rounded-full bg-rose-100 px-3 py-1 text-xs font-black uppercase tracking-wider text-rose-700">
+        Form Currently Closed
+      </span>
+      <h2 className="mt-3 text-xl font-black text-[#0B2545]">{formTitle}</h2>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">{portalControls.closedNotice}</p>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={() => onNavigatePage('contact')}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B2545] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#133866]"
+        >
+          <Mail className="h-4 w-4" /> Contact Organization
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigatePage(backPage)}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" /> Go Back
+        </button>
+      </div>
+    </div>
+  );
 
   // =========================================================================
   // ABOUT US
@@ -4361,6 +4393,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // FREE EDUCATION PROGRAMME (Reference-faithful layout)
   // =========================================================================
   if (page === 'free-education') {
+    if (!portalControls.forms.freeEducation) {
+      return renderFormClosed('Free Education Programme Form');
+    }
     return (
       <div className="space-y-5">
         <PageHeroBanner
@@ -4465,6 +4500,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // SCHOLARSHIP PROGRAMME (Showcase + Dedicated NGO Scholarship Examination Portal)
   // =========================================================================
   if (page === 'scholarship') {
+    if (!portalControls.forms.scholarship) {
+      return renderFormClosed('Scholarship Examination Form');
+    }
     const scholarshipExams = data.examinations.filter((e) => e.section === 'scholarships');
     const scholarshipSchemes: Array<{
       title: string;
@@ -4777,6 +4815,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             siteSlug={siteSlug}
             brandingRemoved={Boolean(data.site.brandingRemoved)}
             paymentGateway={paymentGateway}
+            customFeeInr={portalControls.fees.scholarshipFeeInr ?? undefined}
             onContactClick={() => onNavigatePage('contact')}
             onOpenDirectApply={onOpenDirectApply}
           />
@@ -4838,6 +4877,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           brandingRemoved={Boolean(data.site.brandingRemoved)}
           initialView="login"
           paymentGateway={paymentGateway}
+          customFeeInr={portalControls.fees.scholarshipFeeInr ?? undefined}
           onContactClick={() => onNavigatePage('contact')}
           onOpenDirectApply={onOpenDirectApply}
         />
@@ -4868,12 +4908,16 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   }
 
   if (page === 'become-member' || page === 'verify-member' || page === 'member-portal') {
+    if (page === 'become-member' && !portalControls.forms.membership) {
+      return renderFormClosed('Become a Member Registration Form');
+    }
     const creatorName = data.institute?.head?.name?.trim() || name;
     const creatorDesignation = data.institute?.head?.designation?.trim() || 'Manager';
     return (
       <NgoMembershipPage
         mode={page === 'verify-member' ? 'verify' : page === 'member-portal' ? 'portal' : 'register'}
         initialSearchCode={initialMemberVerifyId}
+        customFeeInr={portalControls.fees.membershipFeeInr ?? undefined}
         org={{
           orgName: name,
           logoSrc: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg',
@@ -5212,6 +5256,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   }
 
   if (page === 'apply-partnership') {
+    if (!portalControls.forms.partnership) {
+      return renderFormClosed('Partnership Application Form', 'become-partner');
+    }
     return (
       <NgoPartnershipForm
         siteSlug={siteSlug || 'growindia'}
@@ -5219,12 +5266,16 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
+        customFeeInr={portalControls.fees.partnershipFeeInr ?? undefined}
         onBack={() => onNavigatePage('become-partner')}
       />
     );
   }
 
   if (page === 'apply-volunteer' || page === 'volunteer-portal') {
+    if (page === 'apply-volunteer' && !portalControls.forms.volunteer) {
+      return renderFormClosed('Volunteer Registration Form', 'volunteer');
+    }
     return (
       <NgoVolunteerPortal
         embedded
@@ -5234,12 +5285,16 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
+        customFeeInr={portalControls.fees.volunteerFeeInr ?? undefined}
         onBack={() => onNavigatePage('volunteer')}
       />
     );
   }
 
   if (page === 'institutional-collaboration') {
+    if (!portalControls.forms.partnership) {
+      return renderFormClosed('Institutional Collaboration Form', 'become-partner');
+    }
     return (
       <NgoInstitutionalCollaborationForm
         siteSlug={siteSlug || 'growindia'}
@@ -5247,12 +5302,16 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
+        customFeeInr={portalControls.fees.collaborationFeeInr ?? undefined}
         onBack={() => onNavigatePage('become-partner')}
       />
     );
   }
 
   if (page === 'internship') {
+    if (!portalControls.forms.internship) {
+      return renderFormClosed('Internship Application Form');
+    }
     return (
       <NgoInternshipPage
         siteSlug={siteSlug || 'growindia'}
@@ -5592,6 +5651,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // APPLY FOR JOB / RECRUITMENT (Auto-Connects to Current Job Form if Available)
   // =========================================================================
   if (page === 'apply-job') {
+    if (!portalControls.forms.job) {
+      return renderFormClosed('Job & Recruitment Application Form');
+    }
     const nowMs = Date.now();
     const activeRecruitmentExams = data.examinations.filter((e) => {
       if (e.section !== 'recruitment') return false;
@@ -5831,6 +5893,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // DONATE NOW (Grow India Institutional Donation Form -> ELTNOY UPI QR -> Wallet Credit)
   // =========================================================================
   if (page === 'donate') {
+    if (!portalControls.forms.donation) {
+      return renderFormClosed('Online Donation Portal');
+    }
     return (
       <NgoDonationForm
         siteSlug={siteSlug || 'growindia'}

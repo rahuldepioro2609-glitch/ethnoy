@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
-import { resolveWebsiteTheme } from '../../utils/websiteBuilder';
+import { resolvePortalControls, resolveWebsiteTheme } from '../../utils/websiteBuilder';
 import {
   NgoSubPages,
   type NgoPageId,
@@ -295,15 +295,7 @@ export const NgoSiteTemplate: React.FC<{
   const [selectedTeamMember, setSelectedTeamMember] = useState<HomepageTeamMember | null>(null);
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
 
-  // Interactive Chatbot state
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<Array<{ from: 'bot' | 'user'; text: string; action?: { label: string; page: NgoPageId } }>>([
-    {
-      from: 'bot',
-      text: 'Namaste! Welcome to GROW INDIA Education and Social Welfare Foundation. How can I help you today?',
-    },
-  ]);
+
 
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
   const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' });
@@ -749,37 +741,41 @@ export const NgoSiteTemplate: React.FC<{
   }));
   const table1Rows: NgoTableRow[] = [...liveExamRows, ...liveListingRows, ...customTable1Rows];
 
+  const portalControls = resolvePortalControls(cms);
   const table2Title = cms?.formTables?.table2Title?.trim() || 'Student Services, Admit Card, Results & Volunteer Portal';
   const builtInTable2: NgoTableRow[] = [
     {
       id: 't2-sch',
       name: 'Apply for Scholarship',
       category: 'Scholarship',
-      deadline: 'Active',
+      deadline: portalControls.forms.scholarship ? 'Active' : 'Closed',
       url: applyScholarshipHref,
-      actionLabel: 'Apply Now',
-      directTarget: { kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application' },
+      actionLabel: portalControls.forms.scholarship ? 'Apply Now' : 'Closed',
+      page: portalControls.forms.scholarship ? undefined : 'scholarship',
+      directTarget: portalControls.forms.scholarship ? { kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application' } : undefined,
     },
     {
       id: 't2-edu',
       name: 'Free Education Programme',
       category: 'Free Education',
-      deadline: 'Active',
+      deadline: portalControls.forms.freeEducation ? 'Active' : 'Closed',
       url: applyFreeEducationHref,
-      actionLabel: 'Apply Now',
-      directTarget: { kind: 'program', programType: 'free_education', title: 'Free Education Programme Application' },
+      actionLabel: portalControls.forms.freeEducation ? 'Apply Now' : 'Closed',
+      page: portalControls.forms.freeEducation ? undefined : 'free-education',
+      directTarget: portalControls.forms.freeEducation ? { kind: 'program', programType: 'free_education', title: 'Free Education Programme Application' } : undefined,
     },
     {
       id: 't2-job',
       name: 'Apply for Job / Recruitment',
       category: 'Recruitment',
-      deadline: 'Active',
+      deadline: portalControls.forms.job ? 'Active' : 'Closed',
       url: applyJobHref,
-      actionLabel: 'Apply Now',
-      directTarget: { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' },
+      actionLabel: portalControls.forms.job ? 'Apply Now' : 'Closed',
+      page: portalControls.forms.job ? undefined : 'apply-job',
+      directTarget: portalControls.forms.job ? { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' } : undefined,
     },
-    { id: 't2-mem', name: 'Become a Member (Online Registration)', category: 'Membership', deadline: 'Active', url: becomeMemberHref, actionLabel: 'Register Now', page: 'become-member' },
-    { id: 't2-vol', name: 'Volunteer Registration & Login Portal', category: 'Volunteer', deadline: 'Active', url: volunteerPortalHref, actionLabel: 'Volunteer Portal', page: 'apply-volunteer' },
+    { id: 't2-mem', name: 'Become a Member (Online Registration)', category: 'Membership', deadline: portalControls.forms.membership ? 'Active' : 'Closed', url: becomeMemberHref, actionLabel: portalControls.forms.membership ? 'Register Now' : 'Closed', page: 'become-member' },
+    { id: 't2-vol', name: 'Volunteer Registration & Login Portal', category: 'Volunteer', deadline: portalControls.forms.volunteer ? 'Active' : 'Closed', url: volunteerPortalHref, actionLabel: portalControls.forms.volunteer ? 'Volunteer Portal' : 'Closed', page: 'apply-volunteer' },
     { id: 't2-adm', name: 'Download Admit Card / Hall Ticket', category: 'Examination', deadline: 'Active', url: admitCardHref, actionLabel: 'Admit Card', page: 'student-login' },
     { id: 't2-res', name: 'Check Examination / Scholarship Result', category: 'Results', deadline: 'Active', url: checkResultHref, actionLabel: 'Check Result', page: 'student-login' },
   ];
@@ -805,31 +801,7 @@ export const NgoSiteTemplate: React.FC<{
     teamRailRef.current?.scrollBy({ left: dir * 280, behavior: 'smooth' });
   };
 
-  const handleChatSubmit = (textRaw?: string) => {
-    const q = (textRaw ?? chatInput).trim();
-    if (!q) return;
-    const lower = q.toLowerCase();
-    let reply = 'You can explore our Scholarships, Free Education, Volunteer Portal, or Donate online. Use the quick buttons below or visit Contact Us for direct help.';
-    let action: { label: string; page: NgoPageId } | undefined;
-    if (lower.includes('scholar')) {
-      reply = 'Applications for our Scholarship Test & Pratibha Pariksha are open! You can apply online directly.';
-      action = { label: 'Open Scholarship Portal', page: 'scholarship' };
-    } else if (lower.includes('donat') || lower.includes('sponsor') || lower.includes('pay')) {
-      reply = 'Every contribution supports a child’s education. You can donate via UPI QR or Razorpay Checkout.';
-      action = { label: 'Go to Donate Page', page: 'donate' };
-    } else if (lower.includes('volunt') || lower.includes('member')) {
-      reply = 'Join our network of 1,000+ volunteers across India to teach, mentor, and support community camps.';
-      action = { label: 'Join as Volunteer', page: 'volunteer' };
-    } else if (lower.includes('job') || lower.includes('recruit') || lower.includes('career')) {
-      reply = 'Check our active Block Coordinator, District Coordinator, and Educator openings on the Recruitment page.';
-      action = { label: 'View Job Openings', page: 'apply-job' };
-    } else if (lower.includes('contact') || lower.includes('phone') || lower.includes('email')) {
-      reply = `Reach us at ${contactEmail} or call ${contactPhone}.`;
-      action = { label: 'Open Contact Us', page: 'contact' };
-    }
-    setChatMessages((prev) => [...prev, { from: 'user', text: q }, { from: 'bot', text: reply, action }]);
-    setChatInput('');
-  };
+
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -2303,19 +2275,7 @@ export const NgoSiteTemplate: React.FC<{
               </div>
             </div>
 
-            {/* Section 16: WhatsApp Chat Button */}
-            <a
-              href={whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 inline-flex items-center gap-2.5 rounded-2xl bg-[#25D366] px-4 py-2.5 text-xs font-black text-white shadow-md transition hover:brightness-110"
-            >
-              <WhatsAppIcon className="h-5 w-5 shrink-0" />
-              <span className="text-left leading-tight">
-                <span className="block">Chat with Us</span>
-                <span className="block text-[10px] font-bold text-emerald-50">(Help &amp; Support)</span>
-              </span>
-            </a>
+
           </div>
         </div>
 
@@ -2346,102 +2306,25 @@ export const NgoSiteTemplate: React.FC<{
         <span className="hidden sm:inline">WhatsApp</span>
       </a>
 
-      {/* =====================================================================
-          SECTION 17: FLOATING INTERACTIVE CHATBOT WIDGET
-          ===================================================================== */}
-      <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-2">
-        {chatOpen && (
-          <div className="w-80 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-2xl sm:w-96">
-            <div className="flex items-center justify-between bg-[#087A35] px-4 py-3 text-white">
-              <div className="flex items-center gap-2">
-                <MessageCircle className="h-4 w-4 text-amber-300" />
-                <span className="text-xs font-extrabold">GROW INDIA Assistant</span>
-              </div>
-              <button type="button" onClick={() => setChatOpen(false)} aria-label="Close chatbot" className="rounded p-1 hover:bg-white/15">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="max-h-64 space-y-2.5 overflow-y-auto bg-[#F5F9F6] p-3.5 text-xs">
-              {chatMessages.map((msg, idx) => (
-                <div key={idx} className={msg.from === 'user' ? 'flex justify-end' : 'flex justify-start'}>
-                  <div className={`max-w-[85%] rounded-2xl px-3.5 py-2 leading-5 ${
-                    msg.from === 'user' ? 'bg-[#087A35] text-white' : 'border border-emerald-100 bg-white text-[#102B55]'
-                  }`}>
-                    <p>{msg.text}</p>
-                    {msg.action && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigatePage(msg.action!.page);
-                          setChatOpen(false);
-                        }}
-                        className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#FF8A00] px-3 py-1 text-[11px] font-extrabold text-white"
-                      >
-                        {msg.action.label} <ArrowRight className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-1.5 border-t border-slate-100 bg-white px-3 py-2">
-              {['Scholarship', 'Donate', 'Volunteer', 'Jobs'].map((chip) => (
-                <button
-                  key={chip}
-                  type="button"
-                  onClick={() => handleChatSubmit(chip)}
-                  className="rounded-full border border-emerald-200 bg-[#F5F9F6] px-2.5 py-1 text-[10px] font-bold text-[#087A35] hover:bg-emerald-100"
-                >
-                  {chip}
-                </button>
-              ))}
-            </div>
-            <form
-              onSubmit={(e) => { e.preventDefault(); handleChatSubmit(); }}
-              className="flex items-center gap-2 border-t border-slate-100 bg-white p-2.5"
-            >
-              <input
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask about scholarships, donations…"
-                className="flex-1 rounded-full border border-slate-200 px-3 py-1.5 text-xs outline-hidden focus:border-[#087A35]"
-              />
-              <button type="submit" className="rounded-full bg-[#087A35] px-3 py-1.5 text-xs font-extrabold text-white">Send</button>
-            </form>
-          </div>
-        )}
-
-        {/* Quick Scroll Up & Scroll Down Buttons */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-            aria-label="Scroll to top"
-            title="Scroll to top"
-            className="grid h-10 w-10 place-items-center rounded-full border-2 border-[#087A35] bg-white text-[#087A35] shadow-lg transition hover:scale-105 hover:bg-[#087A35] hover:text-white"
-          >
-            <ArrowUp className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })}
-            aria-label="Scroll to bottom"
-            title="Scroll to bottom"
-            className="grid h-10 w-10 place-items-center rounded-full border-2 border-[#102B55] bg-white text-[#102B55] shadow-lg transition hover:scale-105 hover:bg-[#102B55] hover:text-white"
-          >
-            <ArrowDown className="h-4 w-4" />
-          </button>
-        </div>
-
+      {/* Quick Scroll Up & Scroll Down Buttons (Bottom-Right) */}
+      <div className="fixed bottom-5 right-5 z-40 flex items-center gap-1.5">
         <button
           type="button"
-          onClick={() => setChatOpen((v) => !v)}
-          className="group flex items-center gap-2 rounded-full border-2 border-[#087A35] bg-white py-2 pl-4 pr-2 shadow-xl transition hover:scale-105"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Scroll to top"
+          title="Scroll to top"
+          className="grid h-10 w-10 place-items-center rounded-full border-2 border-[#087A35] bg-white text-[#087A35] shadow-lg transition hover:scale-105 hover:bg-[#087A35] hover:text-white"
         >
-          <span className="text-xs font-extrabold text-[#102B55]">Hi! How can I help you today?</span>
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-gradient-to-br from-[#087A35] to-[#21B34B] text-white shadow-sm">
-            <MessageCircle className="h-5 w-5" />
-          </span>
+          <ArrowUp className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })}
+          aria-label="Scroll to bottom"
+          title="Scroll to bottom"
+          className="grid h-10 w-10 place-items-center rounded-full border-2 border-[#102B55] bg-white text-[#102B55] shadow-lg transition hover:scale-105 hover:bg-[#102B55] hover:text-white"
+        >
+          <ArrowDown className="h-4 w-4" />
         </button>
       </div>
 

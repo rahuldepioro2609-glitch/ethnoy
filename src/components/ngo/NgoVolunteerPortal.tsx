@@ -178,6 +178,7 @@ export const NgoVolunteerPortal: React.FC<{
   logoSrc?: string;
   upiId?: string;
   upiPayeeName?: string;
+  customFeeInr?: number;
 }> = ({
   onBack,
   embedded = false,
@@ -187,7 +188,12 @@ export const NgoVolunteerPortal: React.FC<{
   logoSrc,
   upiId: propUpiId,
   upiPayeeName: propUpiPayeeName,
+  customFeeInr,
 }) => {
+  const effectiveFeeInr = typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0
+    ? Math.round(customFeeInr)
+    : VOLUNTEER_FORM_FEE_INR;
+  const effectiveFeePaise = effectiveFeeInr * 100;
   const initialSite = (() => {
     if (siteSlug && /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(siteSlug.trim().toLowerCase())) {
       return siteSlug.trim().toLowerCase();
@@ -327,7 +333,7 @@ export const NgoVolunteerPortal: React.FC<{
     return buildUpiUri({
       upiId,
       payeeName: upiPayeeName,
-      amountPaise: VOLUNTEER_FORM_FEE_PAISE,
+      amountPaise: effectiveFeePaise,
       note: `Volunteer Fee ${(reg.fullName.trim() || initialSite)}`.slice(0, 35),
     });
   }, [reg.fullName, initialSite, upiId, upiPayeeName]);
@@ -601,7 +607,7 @@ export const NgoVolunteerPortal: React.FC<{
           donorName: `${res.volunteer.fullName} (${res.volunteer.volunteerCode})`,
           mobile: reg.mobile.trim(),
           email: res.volunteer.email,
-          amountInr: VOLUNTEER_FORM_FEE_INR,
+          amountInr: effectiveFeeInr,
           purpose: `Volunteer Registration Fee (${res.volunteer.volunteerCode})`,
           utrNumber: cleanedUtr,
         }),
@@ -618,11 +624,11 @@ export const NgoVolunteerPortal: React.FC<{
       setPaymentReceipt({
         referenceNumber: payRes.donation.referenceNumber,
         utrNumber: payRes.donation.utrNumber,
-        amountInr: VOLUNTEER_FORM_FEE_INR,
+        amountInr: effectiveFeeInr,
         status: payRes.donation.status,
       });
       setNotice(
-        `Volunteer registration (${res.volunteer.volunteerCode}) & ₹${VOLUNTEER_FORM_FEE_INR} payment UTR submitted! Confirmation details emailed to ${res.volunteer.email}.`,
+        `Volunteer registration (${res.volunteer.volunteerCode}) & ₹${effectiveFeeInr} payment UTR submitted! Confirmation details emailed to ${res.volunteer.email}.`,
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (caught) {
@@ -1214,7 +1220,7 @@ export const NgoVolunteerPortal: React.FC<{
                 <section className="relative rounded-2xl border-2 border-emerald-200 bg-emerald-50/30 px-4 pb-5 pt-7 shadow-2xs sm:px-5">
                   <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
                     <QrCode className="h-4 w-4" />
-                    <span>Volunteer Form Fee Payment (₹{VOLUNTEER_FORM_FEE_INR} · ELTNOY UPI)</span>
+                    <span>Volunteer Form Fee Payment (₹{effectiveFeeInr} · ELTNOY UPI)</span>
                   </div>
 
                   <div className="grid items-center gap-5 md:grid-cols-12">
@@ -1222,7 +1228,7 @@ export const NgoVolunteerPortal: React.FC<{
                     <div className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-white p-4 text-center shadow-2xs md:col-span-5">
                       <div className="flex items-center gap-2">
                         <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-6 w-auto object-contain" />
-                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">₹{VOLUNTEER_FORM_FEE_INR} Form Fee</span>
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">₹{effectiveFeeInr} Form Fee</span>
                       </div>
                       {paymentQrSvg && (
                         <div
@@ -1250,7 +1256,7 @@ export const NgoVolunteerPortal: React.FC<{
                           href={paymentUpiUri}
                           className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#581C87] px-3 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
                         >
-                          <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{VOLUNTEER_FORM_FEE_INR}
+                          <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{effectiveFeeInr}
                         </a>
                       )}
                     </div>
@@ -1260,9 +1266,9 @@ export const NgoVolunteerPortal: React.FC<{
                       <div className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs font-semibold text-emerald-950">
                         <p className="font-black text-[#087A35]">Payment &amp; Super Admin Verification</p>
                         <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5 text-slate-700">
-                          <li>Scan the QR code or pay <strong>₹{VOLUNTEER_FORM_FEE_INR}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{upiId}</strong>.</li>
+                          <li>Scan the QR code or pay <strong>₹{effectiveFeeInr}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{upiId}</strong>.</li>
                           <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below before submitting.</li>
-                          <li>After <strong>Super Admin Payment Approval</strong>, ₹{VOLUNTEER_FORM_FEE_INR} credits to the institute wallet and your volunteer profile is added to the final list.</li>
+                          <li>After <strong>Super Admin Payment Approval</strong>, ₹{effectiveFeeInr} credits to the institute wallet and your volunteer profile is added to the final list.</li>
                         </ol>
                       </div>
 
@@ -1429,7 +1435,7 @@ export const NgoVolunteerPortal: React.FC<{
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-600">Registration Payment (₹{VOLUNTEER_FORM_FEE_INR})</span>
+                      <span className="font-semibold text-slate-600">Registration Payment (₹{effectiveFeeInr})</span>
                       <span className={`rounded-full px-2.5 py-0.5 font-bold uppercase ${
                         paymentInfo?.status === 'verified'
                           ? 'bg-emerald-100 text-emerald-800'
