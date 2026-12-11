@@ -104,6 +104,7 @@ export type NgoPageId =
   | 'institutional-collaboration'
   | 'volunteer'
   | 'apply-volunteer'
+  | 'volunteer-portal'
   | 'internship'
   | 'apply-job'
   | 'crowdfunding'
@@ -5192,10 +5193,11 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     );
   }
 
-  if (page === 'apply-volunteer') {
+  if (page === 'apply-volunteer' || page === 'volunteer-portal') {
     return (
       <NgoVolunteerPortal
         embedded
+        initialMode={page === 'volunteer-portal' ? 'login' : 'register'}
         siteSlug={siteSlug || 'growindia'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
@@ -5586,7 +5588,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           });
           return;
         }
-        window.open(applyJobHref, '_blank', 'noopener,noreferrer');
+        window.location.assign(applyJobHref);
         return;
       }
       if (primaryListing) {
@@ -5599,7 +5601,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           });
           return;
         }
-        window.open(primaryListing.applyUrl || applyJobHref, '_blank', 'noopener,noreferrer');
+        window.location.assign(primaryListing.applyUrl || applyJobHref);
       }
     };
 

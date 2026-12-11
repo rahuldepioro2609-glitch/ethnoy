@@ -59,7 +59,7 @@ const sampleSiteData: SiteData = {
   listings: [],
 };
 
-test('NgoSiteTemplate renders Home with GROWINDIA sections, Student Login CTAs, and separate Volunteer Portal link', () => {
+test('NgoSiteTemplate renders Home with GROWINDIA sections, in-page Member/Volunteer registration actions, and Student Login CTAs', () => {
   const html = renderToStaticMarkup(
     React.createElement(NgoSiteTemplate, {
       data: sampleSiteData,
@@ -75,7 +75,9 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, Student Login CTAs, 
   assert.match(html, /Our Mission/);
   assert.match(html, /Our Major Projects/);
   assert.match(html, /Website Counter/);
-  assert.match(html, /\/ngo\/volunteer\?site=growindia/);
+  assert.match(html, /Become a Member \(Online Registration\)/);
+  assert.match(html, /Volunteer Registration &amp; Login Portal/);
+  assert.doesNotMatch(html, /href="\/ngo\/volunteer\?site=growindia"/);
   assert.match(html, /\/login\/candidate/);
 });
 
@@ -110,6 +112,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'institutional-collaboration',
     'volunteer',
     'apply-volunteer',
+    'volunteer-portal',
     'internship',
     'apply-job',
     'crowdfunding',

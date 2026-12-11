@@ -172,6 +172,7 @@ const VOLUNTEER_WORK_AREAS: Array<{
 export const NgoVolunteerPortal: React.FC<{
   onBack: () => void;
   embedded?: boolean;
+  initialMode?: 'login' | 'register';
   siteSlug?: string;
   orgName?: string;
   logoSrc?: string;
@@ -180,6 +181,7 @@ export const NgoVolunteerPortal: React.FC<{
 }> = ({
   onBack,
   embedded = false,
+  initialMode: propInitialMode,
   siteSlug,
   orgName,
   logoSrc,
@@ -195,10 +197,18 @@ export const NgoVolunteerPortal: React.FC<{
       : '';
     return /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(raw) ? raw : 'growindia';
   })();
-  const initialMode = !embedded && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register';
+  const resolvedInitialMode: 'login' | 'register' =
+    propInitialMode ??
+    (!embedded && typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'login' ? 'login' : 'register');
 
-  const [authMode, setAuthMode] = useState<'login' | 'register'>(initialMode);
-  const [checkingSession, setCheckingSession] = useState(!embedded);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>(resolvedInitialMode);
+  const [checkingSession, setCheckingSession] = useState(!embedded || propInitialMode === 'login');
+
+  useEffect(() => {
+    if (propInitialMode) {
+      setAuthMode(propInitialMode);
+    }
+  }, [propInitialMode]);
   const [profile, setProfile] = useState<VolunteerProfile | null>(null);
   const [paymentInfo, setPaymentInfo] = useState<VolunteerPaymentInfo | null>(null);
   const [assignments, setAssignments] = useState<VolunteerAssignment[]>([]);
@@ -411,10 +421,10 @@ export const NgoVolunteerPortal: React.FC<{
   };
 
   useEffect(() => {
-    if (!embedded) {
+    if (!embedded || propInitialMode === 'login') {
       void loadWorkspace();
     }
-  }, [embedded, loadWorkspace]);
+  }, [embedded, propInitialMode, loadWorkspace]);
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();

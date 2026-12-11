@@ -159,6 +159,8 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('verify-member') || key.includes('verify_member')) return 'verify-member';
   if (key.includes('member-portal') || key.includes('member-login')) return 'member-portal';
   if (key.includes('member')) return 'become-member';
+  if (key.includes('volunteer-portal') || key.includes('volunteer-login')) return 'volunteer-portal';
+  if (key.includes('apply-volunteer')) return 'apply-volunteer';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
   if (key.includes('job') || key.includes('recruit')) return 'apply-job';
   if (key.includes('crowdfund') || key.includes('fundrais')) return 'crowdfunding';
@@ -225,6 +227,10 @@ export const NgoSiteTemplate: React.FC<{
       setActivePage('become-member');
     } else if (pageParam === 'member-portal') {
       setActivePage('member-portal');
+    } else if (pageParam === 'apply-volunteer') {
+      setActivePage('apply-volunteer');
+    } else if (pageParam === 'volunteer-portal') {
+      setActivePage('volunteer-portal');
     } else if (pageParam === 'live-meet') {
       setActivePage('live-meet');
     } else if (pageParam === 'crowdfunding') {
@@ -305,7 +311,8 @@ export const NgoSiteTemplate: React.FC<{
   const brandingRemoved = Boolean(data.site.brandingRemoved);
   const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology Pvt Ltd';
   const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
-  const applyTargetProps: Record<string, string> = preview ? { target: '_blank', rel: 'noopener noreferrer' } : {};
+  // Keep all NGO registrations and portal links inside the same tab instead of popping out new tabs
+  const applyTargetProps: Record<string, string> = {};
 
   // Fetch live statistics & GROW INDIA homepage CMS feed (team, stories, updates, Razorpay status)
   useEffect(() => {
@@ -497,7 +504,8 @@ export const NgoSiteTemplate: React.FC<{
         { label: 'Become a Member', icon: UserPlus, iconColor: 'text-[#087A35]', page: 'become-member' },
         { label: 'Member Login & Dashboard', icon: LogIn, iconColor: 'text-[#087A35]', page: 'member-portal' },
         { label: 'Verify Member ID', icon: Search, iconColor: 'text-[#087A35]', page: 'verify-member' },
-        { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'volunteer' },
+        { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#087A35]', page: 'apply-volunteer' },
+        { label: 'Volunteer Login & Dashboard', icon: HeartHandshake, iconColor: 'text-[#087A35]', page: 'volunteer-portal' },
         { label: 'Become a Partner', icon: HeartHandshake, iconColor: 'text-[#D97706]', page: 'become-partner' },
         { label: 'Donate Now', icon: Heart, iconColor: 'text-[#EA580C]', page: 'donate', highlight: true },
         { label: 'Internship', icon: Briefcase, iconColor: 'text-[#D97706]', page: 'internship' },
@@ -650,6 +658,7 @@ export const NgoSiteTemplate: React.FC<{
     url: string;
     actionLabel: string;
     directTarget?: DirectApplyTarget;
+    page?: NgoPageId;
   };
   const liveExamRows: NgoTableRow[] = data.examinations.map((exam) => ({
     id: `exam-${exam.id}`,
@@ -731,7 +740,8 @@ export const NgoSiteTemplate: React.FC<{
       actionLabel: 'Apply Now',
       directTarget: { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' },
     },
-    { id: 't2-vol', name: 'Dedicated Volunteer Portal (Separate Login)', category: 'Volunteer', deadline: 'Active', url: volunteerPortalHref, actionLabel: 'Volunteer Portal' },
+    { id: 't2-mem', name: 'Become a Member (Online Registration)', category: 'Membership', deadline: 'Active', url: becomeMemberHref, actionLabel: 'Register Now', page: 'become-member' },
+    { id: 't2-vol', name: 'Volunteer Registration & Login Portal', category: 'Volunteer', deadline: 'Active', url: volunteerPortalHref, actionLabel: 'Volunteer Portal', page: 'apply-volunteer' },
     { id: 't2-adm', name: 'Download Admit Card / Hall Ticket', category: 'Examination', deadline: 'Active', url: admitCardHref, actionLabel: 'Admit Card' },
     { id: 't2-res', name: 'Check Examination / Scholarship Result', category: 'Results', deadline: 'Active', url: checkResultHref, actionLabel: 'Check Result' },
   ];
@@ -1103,19 +1113,21 @@ export const NgoSiteTemplate: React.FC<{
                         <span className="block text-[11px] text-slate-500">One-time registration for all forms</span>
                       </span>
                     </button>
-                    <a
+                    <button
+                      type="button"
                       role="menuitem"
-                      href={volunteerLoginHref}
-                      {...applyTargetProps}
-                      onClick={() => setLoginMenuOpen(false)}
-                      className="flex items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 transition hover:bg-emerald-50/70"
+                      onClick={() => {
+                        setLoginMenuOpen(false);
+                        navigatePage('volunteer-portal');
+                      }}
+                      className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-emerald-50/70"
                     >
                       <HeartHandshake className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
                       <span>
                         <span className="block text-xs font-extrabold">Volunteer Login &amp; Dashboard</span>
                         <span className="block text-[11px] text-slate-500">ID card, tasks, hours &amp; certificates</span>
                       </span>
-                    </a>
+                    </button>
                   </div>
                 )}
               </div>
@@ -1363,7 +1375,7 @@ export const NgoSiteTemplate: React.FC<{
                   Donate Now
                 </button>
                 <a href={studentLoginHref} {...applyTargetProps} className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">Student Login</a>
-                <a href={volunteerPortalHref} className="rounded-full border border-white/40 px-3.5 py-1.5 text-xs font-bold text-white">Volunteer Login</a>
+                <button type="button" onClick={() => navigatePage('volunteer-portal')} className="rounded-full border border-white/40 px-3.5 py-1.5 text-xs font-bold text-white">Volunteer Login</button>
               </div>
             </div>
           )}
@@ -2029,8 +2041,16 @@ export const NgoSiteTemplate: React.FC<{
                               >
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </button>
+                            ) : row.page ? (
+                              <button
+                                type="button"
+                                onClick={() => navigatePage(row.page!)}
+                                className="inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06622A]"
+                              >
+                                {row.actionLabel} <ArrowRight className="h-3 w-3" />
+                              </button>
                             ) : (
-                              <a href={row.url} {...(row.url === volunteerPortalHref ? {} : applyTargetProps)} className="inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06622A]">
+                              <a href={row.url} {...applyTargetProps} className="inline-flex items-center gap-1 rounded-full bg-[#087A35] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#06622A]">
                                 {row.actionLabel} <ArrowRight className="h-3 w-3" />
                               </a>
                             )}
