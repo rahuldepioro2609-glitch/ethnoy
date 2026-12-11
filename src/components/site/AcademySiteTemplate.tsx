@@ -4,17 +4,18 @@
 // exams, and custom CMS details.
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowRight, Award, BarChart3, BookMarked, BookOpen, Brain, Briefcase,
+  ArrowDown, ArrowRight, ArrowUp, Award, BarChart3, BookMarked, BookOpen, Brain, Briefcase,
   Building2, CalendarDays, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   CreditCard, Eraser, ExternalLink, FileText, Globe, GraduationCap,
   Hand, Headphones, Home, Image as ImageIcon, Layers, Lock, Mail, MapPin, Megaphone,
-  Menu, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
+  Menu, MessageCircle, Mic, MicOff, MonitorPlay, PenTool, Percent, Phone, Play,
   Printer, Radio, School, ShieldAlert, ShieldCheck, ShoppingBag,
   Smartphone, Sparkles, Target, Trophy, UserCheck, Users, Video, VideoOff,
   Wallet, X,
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
+import { resolvePortalControls } from '../../utils/websiteBuilder';
 import { AcademyPortalForms, type AcademyPortalFormTarget } from './AcademyPortalForms';
 import { AcademySubPages, type AcademyPageId } from './AcademySubPages';
 import { AcademyLoginPortal, type AcademyLoginView } from './AcademyLoginPortal';
@@ -23,7 +24,26 @@ type AcademyModal =
   | null
   | { kind: 'live_study_room' }
   | { kind: 'live_meet' }
-  | { kind: 'prospectus' };
+  | { kind: 'prospectus' }
+  | { kind: 'live_eclass' };
+
+interface AcademyLiveEclassCatalogEntry {
+  instituteId: string;
+  instituteName: string;
+  orgTypeCode: string;
+  monthlyFeeInr: number;
+  yearlyFeeInr: number;
+  batchTitle: string;
+  location: string;
+}
+
+interface AcademyLiveEclassResult {
+  enrollmentId?: string;
+  studentName: string;
+  plan: 'monthly' | 'yearly';
+  amountInr: number;
+  whatsappReceiptUrl?: string;
+}
 
 interface StudyProduct {
   id: string;
@@ -175,6 +195,7 @@ export const AcademySiteTemplate: React.FC<{
   preview?: boolean;
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
   const cms = data.site.builderContent ?? null;
+  const portalControls = resolvePortalControls(cms);
   const isDemo = data.site.username === 'demo-academy';
   const brandingRemoved = Boolean(data.site.brandingRemoved);
   const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology Pvt Ltd';
@@ -199,8 +220,20 @@ export const AcademySiteTemplate: React.FC<{
   // Dynamic academy-adjustable admission fee (editable live in Staff Web Panel)
   const [admissionFeeRupees, setAdmissionFeeRupees] = useState<number>(2500);
   const [registrationFeeRupees] = useState<number>(500);
-  const [scholarshipFeeRupees] = useState<number>(500);
+  const scholarshipFeeRupees = portalControls.fees.scholarshipFeeInr ?? 500;
   const [paymentPercentActive, setPaymentPercentActive] = useState<boolean>(true);
+  const [closedFormNotice, setClosedFormNotice] = useState<string | null>(null);
+
+  // In-site Live E-Class Enrollment state
+  const [liveEclassLoading, setLiveEclassLoading] = useState(false);
+  const [liveEclassEntry, setLiveEclassEntry] = useState<AcademyLiveEclassCatalogEntry | null>(null);
+  const [eclassPlan, setEclassPlan] = useState<'monthly' | 'yearly'>('monthly');
+  const [eclassName, setEclassName] = useState('');
+  const [eclassRollNo, setEclassRollNo] = useState('');
+  const [eclassMobile, setEclassMobile] = useState('');
+  const [eclassSubmitting, setEclassSubmitting] = useState(false);
+  const [eclassError, setEclassError] = useState<string | null>(null);
+  const [eclassResult, setEclassResult] = useState<AcademyLiveEclassResult | null>(null);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [activeModal, setActiveModal] = useState<AcademyModal>(null);
@@ -340,7 +373,97 @@ export const AcademySiteTemplate: React.FC<{
     ? DEFAULT_STUDY_PRODUCTS
     : DEFAULT_STUDY_PRODUCTS.filter((p) => p.category === noteFilter);
 
+  const defaultEclassEntry: AcademyLiveEclassCatalogEntry = {
+    instituteId: data.site.username || 'academy-live',
+    instituteName: academyName,
+    orgTypeCode: 'ET-005',
+    monthlyFeeInr: 1999,
+    yearlyFeeInr: 18999,
+    batchTitle: `${academyName} Live E-Class (RMS / Sainik / RIMC)`,
+    location: address || 'Online Live Classroom',
+  };
+
+  const openLiveEclassModal = async () => {
+    setActivePortalForm(null);
+    setActiveLoginView(null);
+    setMobileNavOpen(false);
+    setOpenNavMenu(null);
+    setEclassError(null);
+    setEclassResult(null);
+    setActiveModal({ kind: 'live_eclass' });
+    if (liveEclassEntry) return;
+    setLiveEclassLoading(true);
+    try {
+      const res = await fetch('/api/public/live-eclass/catalog');
+      if (res.ok) {
+        const json = await res.json();
+        const list: AcademyLiveEclassCatalogEntry[] = Array.isArray(json?.institutes) ? json.institutes : [];
+        const matched =
+          list.find((inst) => inst.instituteName?.toLowerCase() === academyName.toLowerCase()) ||
+          list.find((inst) => inst.orgTypeCode === 'ET-005') ||
+          defaultEclassEntry;
+        setLiveEclassEntry(matched);
+      } else {
+        setLiveEclassEntry(defaultEclassEntry);
+      }
+    } catch {
+      setLiveEclassEntry(defaultEclassEntry);
+    } finally {
+      setLiveEclassLoading(false);
+    }
+  };
+
+  const submitLiveEclass = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const activeEntry = liveEclassEntry || defaultEclassEntry;
+    if (!eclassName.trim() || !eclassRollNo.trim() || !eclassMobile.trim()) {
+      setEclassError('Please enter Student Name, Roll No. / OTR ID, and Mobile Number.');
+      return;
+    }
+    setEclassSubmitting(true);
+    setEclassError(null);
+    try {
+      const res = await fetch('/api/public/live-eclass/enroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          instituteId: activeEntry.instituteId,
+          studentName: eclassName.trim(),
+          rollNo: eclassRollNo.trim(),
+          mobile: eclassMobile.trim(),
+          plan: eclassPlan,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEclassError(json?.error || 'Could not complete enrollment. Please try again.');
+        return;
+      }
+      const amountInr = eclassPlan === 'yearly' ? activeEntry.yearlyFeeInr : activeEntry.monthlyFeeInr;
+      setEclassResult({
+        enrollmentId: json?.enrollment?.id || json?.enrollment?.enrollmentId,
+        studentName: eclassName.trim(),
+        plan: eclassPlan,
+        amountInr,
+        whatsappReceiptUrl: json?.whatsappReceiptUrl,
+      });
+    } catch {
+      setEclassError('Network error while submitting enrollment. Please try again.');
+    } finally {
+      setEclassSubmitting(false);
+    }
+  };
+
   const openFormModal = (formType: 'registration' | 'admission' | 'scholarship' | 'job') => {
+    if (formType === 'scholarship' && !portalControls.forms.scholarship) {
+      setClosedFormNotice(portalControls.closedNotice);
+      return;
+    }
+    if (formType === 'job' && !portalControls.forms.job) {
+      setClosedFormNotice(portalControls.closedNotice);
+      return;
+    }
+    setClosedFormNotice(null);
     setActiveModal(null);
     setActiveLoginView(null);
     setMobileNavOpen(false);
@@ -1701,9 +1824,16 @@ export const AcademySiteTemplate: React.FC<{
             {/* Form 3: Scholarship Form Rs. 500 */}
             <article className="flex flex-col justify-between rounded-2xl border border-amber-300 bg-gradient-to-b from-amber-50/70 to-white p-5">
               <div>
-                <span className="inline-block rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
-                  Fixed Fee · ₹{scholarshipFeeRupees}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-block rounded-lg bg-amber-600 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
+                    Fixed Fee · ₹{scholarshipFeeRupees}
+                  </span>
+                  {!portalControls.forms.scholarship && (
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-black uppercase text-slate-600">
+                      Closed
+                    </span>
+                  )}
+                </div>
                 <h3 className="mt-3 font-serif text-lg font-black text-[#0B1F4D]">Scholarship Form</h3>
                 <p className="mt-1.5 text-xs leading-5 text-slate-600">
                   All-India Cadet Talent Scholarship Exam — win up to 100% fee waiver on RMS / Sainik / RIMC batches.
@@ -1712,22 +1842,43 @@ export const AcademySiteTemplate: React.FC<{
                   <div className="flex justify-between"><span>Scholarship Fee:</span><strong>₹{scholarshipFeeRupees}</strong></div>
                   <div className="flex justify-between text-emerald-700"><span>Payment % ({PAYMENT_GATEWAY_PERCENT}%):</span><strong>+₹{calcPaymentBreakdown(scholarshipFeeRupees).gatewayFee}</strong></div>
                 </div>
+                {!portalControls.forms.scholarship && (
+                  <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                    {portalControls.closedNotice}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
+                disabled={!portalControls.forms.scholarship}
                 onClick={() => openFormModal('scholarship')}
-                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-amber-700"
+                className={`mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-extrabold ${
+                  portalControls.forms.scholarship
+                    ? 'bg-amber-600 text-white hover:bg-amber-700'
+                    : 'cursor-not-allowed bg-slate-200 text-slate-500'
+                }`}
               >
-                Open Scholarship Form <ArrowRight className="h-3.5 w-3.5" />
+                {portalControls.forms.scholarship ? (
+                  <>Open Scholarship Form <ArrowRight className="h-3.5 w-3.5" /></>
+                ) : (
+                  'Applications Closed'
+                )}
               </button>
             </article>
 
             {/* Form 4: Job / Recruitment Form */}
             <article className="flex flex-col justify-between rounded-2xl border border-rose-200 bg-gradient-to-b from-rose-50/60 to-white p-5">
               <div>
-                <span className="inline-block rounded-lg bg-rose-700 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
-                  Academy Careers · Open
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-block rounded-lg bg-rose-700 px-2.5 py-1 text-[10px] font-extrabold uppercase text-white">
+                    {portalControls.forms.job ? 'Academy Careers · Open' : 'Academy Careers · Closed'}
+                  </span>
+                  {!portalControls.forms.job && (
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-black uppercase text-slate-600">
+                      Closed
+                    </span>
+                  )}
+                </div>
                 <h3 className="mt-3 font-serif text-lg font-black text-[#0B1F4D]">Job / Faculty Form</h3>
                 <p className="mt-1.5 text-xs leading-5 text-slate-600">
                   Apply for Online Maths/English/GK Faculty, Doubt Mentor, Counsellor &amp; Academic Coordinator roles.
@@ -1736,13 +1887,27 @@ export const AcademySiteTemplate: React.FC<{
                   <div className="flex justify-between"><span>Application Fee:</span><strong className="text-emerald-700">Free (₹0)</strong></div>
                   <div className="flex justify-between text-slate-500"><span>Interview Mode:</span><strong>Live Meet</strong></div>
                 </div>
+                {!portalControls.forms.job && (
+                  <p className="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900">
+                    {portalControls.closedNotice}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
+                disabled={!portalControls.forms.job}
                 onClick={() => openFormModal('job')}
-                className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-rose-800"
+                className={`mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-extrabold ${
+                  portalControls.forms.job
+                    ? 'bg-rose-700 text-white hover:bg-rose-800'
+                    : 'cursor-not-allowed bg-slate-200 text-slate-500'
+                }`}
               >
-                Open Job Form <Briefcase className="h-3.5 w-3.5" />
+                {portalControls.forms.job ? (
+                  <>Open Job Form <Briefcase className="h-3.5 w-3.5" /></>
+                ) : (
+                  'Applications Closed'
+                )}
               </button>
             </article>
           </div>
@@ -2045,6 +2210,9 @@ export const AcademySiteTemplate: React.FC<{
               <button type="button" onClick={() => setActiveModal({ kind: 'live_study_room' })} className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-rose-700">
                 <Radio className="h-3.5 w-3.5" /> Open Live Study Room
               </button>
+              <button type="button" onClick={openLiveEclassModal} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-amber-300 hover:bg-blue-950">
+                <Video className="h-3.5 w-3.5" /> Live E-Class Enroll
+              </button>
             </div>
           </div>
 
@@ -2092,6 +2260,8 @@ export const AcademySiteTemplate: React.FC<{
             <button type="button" onClick={() => openLoginView('parent')} className="hover:text-amber-300">Parent Login</button>
             <span>·</span>
             <button type="button" onClick={() => openLoginView('staff')} className="hover:text-amber-300">Staff Login</button>
+            <span>·</span>
+            <button type="button" onClick={openLiveEclassModal} className="hover:text-amber-300">Live E-Class</button>
             <span>·</span>
             <button type="button" onClick={() => setActiveModal({ kind: 'prospectus' })} className="hover:text-amber-300">Prospectus</button>
           </div>
@@ -2394,6 +2564,202 @@ export const AcademySiteTemplate: React.FC<{
       )}
 
 
+
+      {/* MODAL D: IN-SITE LIVE E-CLASS ENROLLMENT */}
+      {activeModal?.kind === 'live_eclass' && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs" onClick={() => setActiveModal(null)}>
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border-2 border-[#F5C542] bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-blue-800">
+                  <Video className="h-3.5 w-3.5" /> In-Site Live E-Class
+                </span>
+                <h3 className="mt-1.5 font-serif text-xl font-black text-[#0B1F4D]">
+                  {(liveEclassEntry || defaultEclassEntry).batchTitle}
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Enroll directly on {academyName}&apos;s website with Monthly or One-Time Yearly plan.
+                </p>
+              </div>
+              <button type="button" onClick={() => setActiveModal(null)} className="rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {liveEclassLoading ? (
+              <div className="py-10 text-center text-xs font-bold text-[#0B1F4D]">
+                Loading Live E-Class fee plans...
+              </div>
+            ) : eclassResult ? (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+                  <div className="flex items-center gap-2 text-sm font-black text-emerald-800">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" /> Live E-Class Enrollment Confirmed
+                  </div>
+                  <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <dt className="text-emerald-700">Student</dt>
+                      <dd className="font-bold">{eclassResult.studentName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-emerald-700">Plan</dt>
+                      <dd className="font-bold capitalize">{eclassResult.plan}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-emerald-700">Fee Amount</dt>
+                      <dd className="font-bold">₹{eclassResult.amountInr.toLocaleString('en-IN')}</dd>
+                    </div>
+                    {eclassResult.enrollmentId && (
+                      <div>
+                        <dt className="text-emerald-700">Enrollment ID</dt>
+                        <dd className="font-bold">{eclassResult.enrollmentId}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {eclassResult.whatsappReceiptUrl && (
+                    <a
+                      href={eclassResult.whatsappReceiptUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] px-4 py-2.5 text-xs font-black text-white shadow-xs transition"
+                    >
+                      <MessageCircle className="h-4 w-4" /> WhatsApp Receipt
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal(null)}
+                    className="rounded-xl bg-[#0B1F4D] hover:bg-blue-950 px-4 py-2.5 text-xs font-bold text-white"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={submitLiveEclass} className="mt-4 space-y-4">
+                <div className="grid grid-cols-2 gap-3">
+                  {([
+                    ['monthly', 'Monthly Plan', (liveEclassEntry || defaultEclassEntry).monthlyFeeInr, 'per month'],
+                    ['yearly', 'One-Time Yearly', (liveEclassEntry || defaultEclassEntry).yearlyFeeInr, 'full academic year'],
+                  ] as const).map(([planKey, label, fee, sub]) => (
+                    <button
+                      key={planKey}
+                      type="button"
+                      onClick={() => setEclassPlan(planKey)}
+                      className={`rounded-xl border-2 p-3.5 text-left transition ${
+                        eclassPlan === planKey
+                          ? 'border-[#0B1F4D] bg-amber-50/70'
+                          : 'border-slate-200 bg-white hover:border-amber-300'
+                      }`}
+                    >
+                      <p className="text-[11px] font-black uppercase tracking-wider text-blue-800">{label}</p>
+                      <p className="mt-1 font-serif text-xl font-black text-[#0B1F4D]">
+                        ₹{fee.toLocaleString('en-IN')}
+                      </p>
+                      <p className="text-[11px] text-slate-500">{sub}</p>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-3">
+                  <label className="block text-xs font-bold text-[#0B1F4D]">
+                    Student Full Name
+                    <input
+                      type="text"
+                      required
+                      value={eclassName}
+                      onChange={(e) => setEclassName(e.target.value)}
+                      placeholder="Enter cadet / student name"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0B1F4D] focus:outline-none"
+                    />
+                  </label>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block text-xs font-bold text-[#0B1F4D]">
+                      Roll No. / OTR ID
+                      <input
+                        type="text"
+                        required
+                        value={eclassRollNo}
+                        onChange={(e) => setEclassRollNo(e.target.value)}
+                        placeholder="e.g. CAD-2026-01"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0B1F4D] focus:outline-none"
+                      />
+                    </label>
+                    <label className="block text-xs font-bold text-[#0B1F4D]">
+                      Mobile Number
+                      <input
+                        type="tel"
+                        required
+                        value={eclassMobile}
+                        onChange={(e) => setEclassMobile(e.target.value)}
+                        placeholder="10-digit mobile"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#0B1F4D] focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {eclassError && (
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                    {eclassError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={eclassSubmitting}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1F4D] hover:bg-blue-950 disabled:opacity-60 px-5 py-3 text-sm font-black text-amber-300 shadow-md transition"
+                >
+                  {eclassSubmitting ? 'Enrolling...' : 'Confirm Live E-Class Enrollment'}
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Closed Form Notice Banner Toast */}
+      {closedFormNotice && (
+        <div role="alert" className="fixed bottom-5 left-4 z-50 max-w-sm rounded-2xl border-2 border-amber-400 bg-[#061333] px-4 py-3 text-xs text-white shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <p className="font-semibold leading-relaxed text-amber-100">{closedFormNotice}</p>
+            <button
+              type="button"
+              onClick={() => setClosedFormNotice(null)}
+              aria-label="Dismiss notice"
+              className="rounded-md p-1 text-slate-300 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Fixed Bottom-Right Scroll Up / Scroll Down Buttons */}
+      <div className="fixed bottom-5 right-4 z-40 flex flex-col gap-2">
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="Scroll to top"
+          title="Scroll to top"
+          className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#F5C542] bg-[#061333] text-amber-300 shadow-lg transition hover:scale-105 hover:bg-[#0D275C]"
+        >
+          <ArrowUp className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })}
+          aria-label="Scroll to bottom"
+          title="Scroll to bottom"
+          className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#F5C542] bg-[#8C1119] text-white shadow-lg transition hover:scale-105 hover:bg-[#A61721]"
+        >
+          <ArrowDown className="h-4 w-4" />
+        </button>
+      </div>
 
       {/* Gallery Lightbox */}
       {lightboxIndex !== null && data.media.gallery[lightboxIndex] && (
