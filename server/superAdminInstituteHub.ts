@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { auditActor, recordAuditEvent } from './audit.js';
 import { pool } from './db.js';
+import { resolvePortalControls, type BuilderContentPayload } from '../src/utils/websiteBuilder.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
@@ -376,6 +377,8 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ngoStaffReportsRes,
       volunteerAssignmentsAggRes,
       ngoPackagesRes,
+      websiteContentRes,
+      websiteLogoRes,
     ] = await Promise.all([
       safeQuery(
         database,
@@ -599,9 +602,29 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           WHERE audience = 'ngo' AND is_active = TRUE
           ORDER BY display_order ASC, base_fee_paise ASC`,
       ),
+      safeQuery(
+        database,
+        `SELECT published_json, draft_json, updated_at
+           FROM website_content
+          WHERE institute_id = $1`,
+        [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT id
+           FROM institute_website_media
+          WHERE institute_id = $1 AND kind = 'logo'
+          ORDER BY uploaded_at DESC
+          LIMIT 1`,
+        [instituteId],
+      ),
     ]);
 
     const w = websiteRes.rows[0];
+    const wc = websiteContentRes.rows[0];
+    const cmsPayload = (wc?.published_json ?? wc?.draft_json ?? null) as Partial<BuilderContentPayload> | null;
+    const portalControls = resolvePortalControls(cmsPayload);
+    const logoMediaId = websiteLogoRes.rows[0]?.id ? String(websiteLogoRes.rows[0].id) : null;
     const idn = identRes.rows[0];
     const v = verifRes.rows[0];
     const orgCode = String(w?.organization_type_code || idn?.organization_type_code || 'ET-001');
@@ -742,6 +765,9 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             statusReason: String(w.status_reason ?? ''),
             activatedAt: iso(w.activated_at),
             updatedAt: iso(w.updated_at),
+            contentUpdatedAt: iso(wc?.updated_at),
+            logoMediaId,
+            portalControls,
           }
         : null,
       exams: examsRes.rows.map((row) => ({

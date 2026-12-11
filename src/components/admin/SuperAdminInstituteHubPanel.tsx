@@ -14,15 +14,19 @@ import {
   Heart,
   HeartHandshake,
   IndianRupee,
+  Lock,
   RefreshCw,
   Search,
   ShieldCheck,
+  ToggleRight,
   Users,
   Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { dateTimeText } from '../../utils/settingsView';
+import type { BuilderPortalControls } from '../../utils/websiteBuilder';
 import { SUPER_ADMIN_ONLY_TEXT, withdrawalPaymentState } from '../../utils/adminPermissions';
 
 interface HubInstituteListItem {
@@ -96,6 +100,9 @@ interface HubDetailResponse {
     statusReason: string;
     activatedAt: string | null;
     updatedAt: string | null;
+    contentUpdatedAt?: string | null;
+    logoMediaId?: string | null;
+    portalControls?: Required<BuilderPortalControls>;
   } | null;
   exams: Array<{
     id: string;
@@ -1247,6 +1254,129 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       </>
                     )}
                   </div>
+
+                  {detail.website && (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
+                            <ToggleRight className="h-5 w-5 text-brand-700" /> Client Website Controls — Forms, Fees &amp; Locked Identity
+                          </h3>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Live self-service settings managed by this institution. Logo, Institute Name &amp; Registration Number are locked to Super Admin.
+                          </p>
+                        </div>
+                        {(detail.website.contentUpdatedAt || detail.website.updatedAt) && (
+                          <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
+                            Updated {dateTimeText(detail.website.contentUpdatedAt || detail.website.updatedAt)}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Locked Identity Strip */}
+                      <div className="mt-4 grid gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 sm:grid-cols-3">
+                        <div className="flex items-center gap-3">
+                          {detail.website.logoMediaId ? (
+                            <img
+                              src={`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media/${encodeURIComponent(detail.website.logoMediaId)}/content`}
+                              alt="Institution logo"
+                              className="h-11 w-11 shrink-0 rounded-lg border border-amber-200 bg-white object-contain p-0.5"
+                            />
+                          ) : (
+                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-white text-xs font-black text-amber-800">
+                              NO LOGO
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                              <Lock className="h-3 w-3" /> Logo (Locked)
+                            </p>
+                            <p className="truncate text-xs font-semibold text-slate-700">
+                              {detail.website.logoMediaId ? 'Uploaded · Super Admin only' : 'Not uploaded yet'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                            <Lock className="h-3 w-3" /> Institute / Website Name (Locked)
+                          </p>
+                          <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900">
+                            {detail.website.title || detail.institute.displayName}
+                          </p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                            <Lock className="h-3 w-3" /> Registration Number (Locked)
+                          </p>
+                          <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-900">
+                            {detail.institute.registrationNumber || '—'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {detail.website.portalControls && (
+                        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                          {/* 8 Public Form Toggles */}
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                            <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">Public Forms Open / Closed Status</h4>
+                            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {([
+                                ['scholarship', 'Scholarship Form'],
+                                ['freeEducation', 'Free Education'],
+                                ['membership', 'Become a Member'],
+                                ['volunteer', 'Volunteer Form'],
+                                ['job', 'Job / Recruitment'],
+                                ['internship', 'Internship Form'],
+                                ['partnership', 'Partnership & MoU'],
+                                ['donation', 'Online Donation'],
+                              ] as const).map(([key, label]) => {
+                                const isOpen = detail.website?.portalControls?.forms?.[key] !== false;
+                                return (
+                                  <div key={key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                                    <span className="font-semibold text-slate-800">{label}</span>
+                                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                      {isOpen ? 'Open' : 'Closed'}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+                              <strong className="text-slate-800">Closed-Form Notice:</strong> {detail.website.portalControls.closedNotice}
+                            </p>
+                          </div>
+
+                          {/* 6 Form Fees */}
+                          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                            <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                              <IndianRupee className="h-3.5 w-3.5 text-brand-700" /> Active Public Form Fees (Client-Configured)
+                            </h4>
+                            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              {([
+                                ['scholarshipFeeInr', 'Scholarship Fee', '₹400 (Default)'],
+                                ['membershipFeeInr', 'Membership Fee', 'Category Default'],
+                                ['volunteerFeeInr', 'Volunteer Fee', '₹500 (Default)'],
+                                ['partnershipFeeInr', 'Partnership Fee', '₹5,000 (Default)'],
+                                ['collaborationFeeInr', 'Collaboration Fee', '₹1,000 (Default)'],
+                                ['jobFeeInr', 'Job / Recruitment Fee', '₹0 (Default)'],
+                              ] as const).map(([key, label, fallback]) => {
+                                const custom = detail.website?.portalControls?.fees?.[key];
+                                const hasCustom = typeof custom === 'number';
+                                return (
+                                  <div key={key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                                    <span className="font-semibold text-slate-800">{label}</span>
+                                    <span className={`font-mono font-extrabold ${hasCustom ? 'text-brand-800' : 'text-slate-500'}`}>
+                                      {hasCustom ? (custom === 0 ? '₹0 (Free)' : `₹${custom.toLocaleString('en-IN')}`) : fallback}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
