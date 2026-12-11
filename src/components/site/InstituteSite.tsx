@@ -15,6 +15,7 @@ import {
 import { dateText } from '../../utils/settingsView';
 import { AcademySiteTemplate } from './AcademySiteTemplate';
 import { NgoSiteTemplate } from './NgoSiteTemplate';
+import { SchoolSiteTemplate } from './SchoolSiteTemplate';
 import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
 
 export interface SiteExam {
@@ -138,6 +139,8 @@ export const InstituteSite: React.FC<{
   if (isNgo) return <NgoSiteTemplate {...props} />;
   const isAcademy = props.data.site.organizationTypeCode === 'ET-005' || props.data.site.siteTemplate === 'academy';
   if (isAcademy) return <AcademySiteTemplate {...props} />;
+  const isSchool = props.data.site.organizationTypeCode === 'ET-001' || props.data.site.siteTemplate === 'school';
+  if (isSchool) return <SchoolSiteTemplate {...props} />;
   return <InstitutionalSiteView {...props} />;
 };
 

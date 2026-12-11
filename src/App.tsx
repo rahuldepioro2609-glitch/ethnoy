@@ -10,6 +10,7 @@ import { PublicHome } from './components/PublicHome';
 import { CertificateCheckPage } from './components/CertificateCheckPage';
 import { VisitorEnquiryPage } from './components/VisitorEnquiryPage';
 import { EltnoyLiveMeetPortal } from './components/EltnoyLiveMeetPortal';
+import { EltnoyLiveEClassPortal } from './components/EltnoyLiveEClassPortal';
 import React, { useState, useEffect } from 'react';
 import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
@@ -681,6 +682,15 @@ export default function App() {
     );
   }
 
+  if (/^\/live-eclass\/?$/.test(pathname)) {
+    return (
+      <EltnoyLiveEClassPortal
+        onHome={() => navigate('/', { replace: true })}
+        onEnquiry={() => navigate('/visitor-enquiry')}
+      />
+    );
+  }
+
   if (pathname === '/sign-out/institute' || pathname === '/sign-out/student') {
     const isStudentSignOut = pathname === '/sign-out/student';
     const signOutState = isStudentSignOut
@@ -851,6 +861,7 @@ export default function App() {
         onOpenInstituteDashboard={() => navigate('/login/center')}
         onOpenPricing={() => navigate('/visitor-enquiry')}
         onOpenLiveMeet={() => navigate('/live-meet')}
+        onOpenLiveEClass={() => navigate('/live-eclass')}
         instituteReturn={activeRemoteSession}
         examinations={publishedExams}
         activeNavTab={activeNavTab}

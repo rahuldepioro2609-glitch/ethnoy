@@ -16,6 +16,7 @@ import {
   Code2,
   ClipboardCheck,
   Video,
+  GraduationCap,
   Home,
   Briefcase,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ interface StickyNavbarProps {
   onOpenInstituteDashboard: () => void;
   onOpenPricing?: () => void;
   onOpenLiveMeet?: () => void;
+  onOpenLiveEClass?: () => void;
   /**
    * Shown under the logo when this browser is signed in on a sibling portal (display-only hint,
    * utils/portalHint.ts). `href` always points at that portal's dashboard.
@@ -63,6 +65,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onOpenInstituteDashboard,
   onOpenPricing,
   onOpenLiveMeet,
+  onOpenLiveEClass,
   instituteReturn,
   activeNavTab,
   setActiveNavTab,
@@ -91,6 +94,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
     { label: 'Web Designing', icon: Code2, color: 'text-amber-600', target: 'eltnoy-solutions' },
     { label: 'Exam Management', icon: ClipboardCheck, color: 'text-rose-600', target: 'eltnoy-solutions' },
     { label: 'Live Meet', icon: Video, color: 'text-violet-600', target: 'eltnoy-solutions' },
+    { label: 'Live E-Class', icon: GraduationCap, color: 'text-emerald-600', target: 'eltnoy-solutions' },
   ];
 
   const mobileLinks: { label: string; activeTab?: string; onClick: () => void }[] = [
@@ -149,6 +153,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
       onClick: () => {
         setActiveNavTab('Live Meet');
         if (onOpenLiveMeet) onOpenLiveMeet();
+        else scrollToSection('eltnoy-solutions');
+      },
+    },
+    {
+      label: 'Live E-Class',
+      activeTab: 'Live E-Class',
+      onClick: () => {
+        setActiveNavTab('Live E-Class');
+        if (onOpenLiveEClass) onOpenLiveEClass();
         else scrollToSection('eltnoy-solutions');
       },
     },
@@ -225,6 +238,9 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       if (item.label === 'Live Meet' && onOpenLiveMeet) {
                         setActiveNavTab('Live Meet');
                         onOpenLiveMeet();
+                      } else if (item.label === 'Live E-Class' && onOpenLiveEClass) {
+                        setActiveNavTab('Live E-Class');
+                        onOpenLiveEClass();
                       } else {
                         setActiveNavTab('Solutions');
                         scrollToSection(item.target);
@@ -429,7 +445,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <span>Careers (Eltnoy Team)</span>
             </button>
 
-            {/* 8. Contact Us + Live Meet Button right beside it */}
+            {/* 8. Contact Us + Live Meet & Live E-Class Buttons right beside it */}
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -456,6 +472,18 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 <Video className="h-3.5 w-3.5" />
                 <span>Live Meet</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveNavTab('Live E-Class');
+                  if (onOpenLiveEClass) onOpenLiveEClass();
+                  else scrollToSection('eltnoy-solutions');
+                }}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#059669] to-[#0D9488] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
+              >
+                <GraduationCap className="h-3.5 w-3.5" />
+                <span>Live E-Class</span>
+              </button>
             </div>
           </nav>
         </div>
@@ -473,15 +501,18 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               className={
                 item.label === 'Live Meet'
                   ? 'inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs'
-                  : `rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                      item.activeTab === activeNavTab
-                        ? 'border-blue-300 bg-blue-50 text-[#0B224B]'
-                        : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'
-                    }`
+                  : item.label === 'Live E-Class'
+                    ? 'inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#059669] to-[#0D9488] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs'
+                    : `rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        item.activeTab === activeNavTab
+                          ? 'border-blue-300 bg-blue-50 text-[#0B224B]'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'
+                      }`
               }
             >
               {item.label === 'Live Meet' && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
               {item.label === 'Live Meet' && <Video className="h-3.5 w-3.5" />}
+              {item.label === 'Live E-Class' && <GraduationCap className="h-3.5 w-3.5" />}
               <span>{item.label}</span>
             </button>
           ))}

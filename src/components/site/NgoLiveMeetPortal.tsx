@@ -30,9 +30,11 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
+  Minimize2,
   MonitorOff,
   MonitorUp,
   Pause,
@@ -42,11 +44,14 @@ import {
   PlusCircle,
   Radio,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
   Square,
+  Trash2,
   Trophy,
+  Upload,
   User,
   UserCheck,
   Users,
@@ -56,6 +61,8 @@ import {
   Wifi,
   X,
   XCircle,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type { NgoPageId } from './NgoSubPages';
 
@@ -118,14 +125,13 @@ interface LivePoll {
   createdBy: string;
 }
 
-interface RecordingItem {
+interface SharedPdfDocument {
   id: string;
-  title: string;
-  roomCode: string;
-  recordedAt: string;
-  durationLabel: string;
+  name: string;
   sizeLabel: string;
-  blobUrl?: string;
+  dataUrl: string;
+  uploadedBy: string;
+  uploadedAt: string;
 }
 
 interface AttendanceEntry {
@@ -143,7 +149,9 @@ type SyncEvent =
   | { type: 'poll-vote'; pollId: string; optionId: string }
   | { type: 'hand-raise'; name: string; raised: boolean }
   | { type: 'participant-join'; entry: AttendanceEntry }
-  | { type: 'room-update'; title: string; code: string };
+  | { type: 'room-update'; title: string; code: string }
+  | { type: 'pdf-share'; pdf: SharedPdfDocument | null }
+  | { type: 'pdf-request' };
 
 const LIVE_MEET_ROLES: readonly LiveMeetRoleConfig[] = [
   {
@@ -337,8 +345,8 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     isVerified: false,
   });
 
-  // Organization Room state
-  const [orgSidebarTab, setOrgSidebarTab] = useState<'live' | 'schedule' | 'meetings' | 'attendings' | 'attendance' | 'reports'>('live');
+  // Organization Room state (NGO Live Meet is strictly non-recording)
+  const [orgSidebarTab, setOrgSidebarTab] = useState<'live' | 'schedule' | 'meetings' | 'attendance' | 'reports'>('live');
   const [orgShowRightPanel, setOrgShowRightPanel] = useState(true);
   const [orgLiveStreamOn, setOrgLiveStreamOn] = useState(false);
   const [orgActionBanner, setOrgActionBanner] = useState('');
@@ -367,11 +375,13 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const [participantSidebarOpen, setParticipantSidebarOpen] = useState(true);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
-  // Recording (MediaRecorder)
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingSeconds, setRecordingSeconds] = useState(0);
-  const [recordings, setRecordings] = useState<RecordingItem[]>([]);
-  const [previewRecording, setPreviewRecording] = useState<RecordingItem | null>(null);
+  // PDF Presentation Board (5th bottom slot — Organizer sub-view + Viewer Full-Screen view-only, NO download)
+  const [sharedPdf, setSharedPdf] = useState<SharedPdfDocument | null>(null);
+  const [organizerPdfOpen, setOrganizerPdfOpen] = useState(true);
+  const [organizerPdfZoom, setOrganizerPdfZoom] = useState(100);
+  const [viewerPdfFullscreen, setViewerPdfFullscreen] = useState(false);
+  const [viewerPdfZoom, setViewerPdfZoom] = useState(100);
+  const [pdfUploadError, setPdfUploadError] = useState('');
 
   // Interactive Polls
   const [pollModalOpen, setPollModalOpen] = useState(false);
@@ -388,7 +398,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
 
-  // Media refs
+  // Media & PDF refs
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const camStreamRef = useRef<MediaStream | null>(null);
@@ -396,9 +406,8 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const screenStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioRafRef = useRef<number | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
-  const recordingStartSecRef = useRef<number>(0);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const sharedPdfRef = useRef<SharedPdfDocument | null>(null);
   const broadcastRef = useRef<BroadcastChannel | null>(null);
 
   const activeRoleConfig = useMemo(
@@ -511,6 +520,10 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   }, []);
 
   useEffect(() => {
+    sharedPdfRef.current = sharedPdf;
+  }, [sharedPdf]);
+
+  useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
     const channel = new BroadcastChannel(`ngo-live-meet-${org.siteSlug || 'default'}`);
     broadcastRef.current = channel;
@@ -541,6 +554,17 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       } else if (msg.type === 'participant-join') {
         setAttendanceList((prev) => (prev.some((a) => a.id === msg.entry.id) ? prev : [...prev, msg.entry]));
         setOrgActionBanner(`${msg.entry.name} (${msg.entry.role}) joined the meeting.`);
+      } else if (msg.type === 'pdf-share') {
+        setSharedPdf(msg.pdf);
+        if (!msg.pdf) setViewerPdfFullscreen(false);
+      } else if (msg.type === 'pdf-request') {
+        if (sharedPdfRef.current) {
+          try {
+            channel.postMessage({ type: 'pdf-share', pdf: sharedPdfRef.current } satisfies SyncEvent);
+          } catch {
+            // Ignore channel post errors
+          }
+        }
       }
     };
     return () => {
@@ -548,6 +572,13 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       broadcastRef.current = null;
     };
   }, [org.siteSlug]);
+
+  // Ask organizer tab for any active PDF when participant enters the room
+  useEffect(() => {
+    if (view === 'participant-room') {
+      postSync({ type: 'pdf-request' });
+    }
+  }, [view, postSync]);
 
   // Gateway ticker auto-rotate
   useEffect(() => {
@@ -567,15 +598,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     return () => window.clearInterval(timer);
   }, [view]);
 
-  // Recording timer
-  useEffect(() => {
-    if (!isRecording) return;
-    const timer = window.setInterval(() => {
-      setRecordingSeconds((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isRecording]);
-
   const stopScreenShare = useCallback(() => {
     if (screenStreamRef.current) {
       screenStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -587,28 +609,21 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     setScreenSharing(false);
   }, []);
 
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
-    setIsRecording(false);
-  }, []);
-
   const handleLeaveMeeting = useCallback(
     (exitNotice?: string) => {
-      stopRecording();
       stopScreenShare();
       setCamOn(false);
       setMicOn(false);
       setHandRaised(false);
       setPollModalOpen(false);
+      setViewerPdfFullscreen(false);
       setMediaNotice('');
       setOrgActionBanner('');
       if (exitNotice) setGatewayNotice(exitNotice);
       setView('gateway');
       void fetchPublicMeetings();
     },
-    [stopRecording, stopScreenShare, fetchPublicMeetings],
+    [stopScreenShare, fetchPublicMeetings],
   );
 
   // Poll meeting status every 10s while inside Participant Room; auto-exit if host ends/cancels
@@ -811,79 +826,60 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     }
   };
 
-  const handleToggleRecording = () => {
-    if (isRecording) {
-      stopRecording();
+  const handleOrganizerPdfUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    setPdfUploadError('');
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setPdfUploadError('Only PDF files (.pdf) are supported for Live Presentation.');
       return;
     }
-    if (typeof MediaRecorder === 'undefined') {
-      setMediaNotice('Browser recording (MediaRecorder) is not supported on this device.');
+    if (file.size > 15 * 1024 * 1024) {
+      setPdfUploadError('PDF file size must be 15 MB or less.');
       return;
     }
-    const tracks: MediaStreamTrack[] = [];
-    if (screenStreamRef.current) {
-      tracks.push(...screenStreamRef.current.getVideoTracks());
-    } else if (camStreamRef.current) {
-      tracks.push(...camStreamRef.current.getVideoTracks());
-    }
-    if (micStreamRef.current) {
-      tracks.push(...micStreamRef.current.getAudioTracks());
-    }
-    if (tracks.length === 0) {
-      setMediaNotice('Please turn ON Camera, Microphone, or Share Screen before starting recording.');
-      return;
-    }
-    try {
-      const combined = new MediaStream(tracks);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-        ? 'video/webm;codecs=vp8,opus'
-        : MediaRecorder.isTypeSupported('video/webm')
-          ? 'video/webm'
-          : '';
-      const recorder = mimeType ? new MediaRecorder(combined, { mimeType }) : new MediaRecorder(combined);
-      recordedChunksRef.current = [];
-      recordingStartSecRef.current = 0;
-      setRecordingSeconds(0);
-      recorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) {
+        setPdfUploadError('Could not read the selected PDF file.');
+        return;
+      }
+      const nextPdf: SharedPdfDocument = {
+        id: `pdf-${Date.now()}`,
+        name: file.name,
+        sizeLabel: formatBytes(file.size),
+        dataUrl,
+        uploadedBy: orgSessionUser.name,
+        uploadedAt: formatTimeNow(),
       };
-      recorder.onstop = () => {
-        const blob = new Blob(recordedChunksRef.current, { type: mimeType || 'video/webm' });
-        const blobUrl = URL.createObjectURL(blob);
-        const dur = formatDuration(recordingStartSecRef.current || 1);
-        const code = orgMeetingCode || 'LIVE';
-        const newRec: RecordingItem = {
-          id: `rec-${Date.now()}`,
-          title: `${activeMeetingTitle} (${code})`,
-          roomCode: code,
-          recordedAt: `Today • ${formatTimeNow()}`,
-          durationLabel: dur,
-          sizeLabel: formatBytes(blob.size),
-          blobUrl,
-        };
-        setRecordings((prev) => [newRec, ...prev]);
-        setOrgActionBanner(`Recording saved (${dur}, ${newRec.sizeLabel}) — open Recordings tab to play or download.`);
-      };
-      recorder.start(1000);
-      mediaRecorderRef.current = recorder;
-      setIsRecording(true);
-      setMediaNotice('');
-      setOrgActionBanner('Recording started. Click Stop REC anytime to save .webm video.');
-    } catch {
-      setMediaNotice('Could not start recording with the current media tracks.');
-    }
+      setSharedPdf(nextPdf);
+      setOrganizerPdfOpen(true);
+      setOrganizerPdfZoom(100);
+      postSync({ type: 'pdf-share', pdf: nextPdf });
+      setOrgActionBanner(`PDF "${file.name}" uploaded to Slot 5 — viewers can click to open Full Screen (View Only).`);
+    };
+    reader.onerror = () => {
+      setPdfUploadError('Failed to read PDF file. Please try again.');
+    };
+    reader.readAsDataURL(file);
   };
 
-  useEffect(() => {
-    recordingStartSecRef.current = recordingSeconds;
-  }, [recordingSeconds]);
+  const handleClearSharedPdf = () => {
+    setSharedPdf(null);
+    setOrganizerPdfOpen(false);
+    setOrganizerPdfZoom(100);
+    setViewerPdfFullscreen(false);
+    postSync({ type: 'pdf-share', pdf: null });
+    setOrgActionBanner('Presentation PDF removed from Slot 5.');
+  };
 
   useEffect(() => {
     return () => {
       stopScreenShare();
-      stopRecording();
     };
-  }, [stopScreenShare, stopRecording]);
+  }, [stopScreenShare]);
 
   const handleCopyInviteLink = async (codeOverride?: string) => {
     const code = codeOverride || orgMeetingCode;
@@ -1277,12 +1273,13 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       `${org.orgName} — Live Meet Session Report`,
       `Meeting Title: ${activeMeetingTitle}`,
       `Room Code: ${orgMeetingCode || 'N/A'}`,
+      `Mode: NGO Live Meet (Strictly Non-Recording)`,
       `Host: ${orgSessionUser.name} (${orgSessionUser.designation})`,
       `Elapsed Duration: ${formatDuration(elapsedSeconds)}`,
       `Participants Recorded: ${attendanceList.length}`,
       `Chat Messages: ${chatMessages.length}`,
       `Polls Conducted: ${polls.length}`,
-      `Recordings Saved: ${recordings.length}`,
+      `Shared PDF Document: ${sharedPdf ? `${sharedPdf.name} (${sharedPdf.sizeLabel})` : 'None'}`,
       '',
       '--- Attendance ---',
       ...attendanceList.map((a, i) => `${i + 1}. ${a.name} (${a.role}) — ${a.status} @ ${a.joinedAt}`),
@@ -1329,18 +1326,16 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                     {orgMeetingCode}
                   </span>
                 )}
-                {isRecording && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black animate-pulse">
-                    REC {formatDuration(recordingSeconds)}
-                  </span>
-                )}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 border border-white/20 text-amber-200 text-[10px] font-black">
+                  <ShieldCheck className="w-3 h-3" /> NON-RECORDING
+                </span>
                 {orgLiveStreamOn && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-[#0B2545] text-[10px] font-black animate-pulse">
                     <Radio className="w-3 h-3" /> STREAMING
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-200 font-semibold mt-0.5">Verified Organization Host Room</p>
+              <p className="text-[11px] text-slate-200 font-semibold mt-0.5">Verified Organization Host Room • Live Only (No Recording)</p>
             </div>
           </div>
 
@@ -1350,7 +1345,19 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
               { label: camOn ? 'Cam On' : 'Video', icon: camOn ? Video : VideoOff, onClick: () => setCamOn((v) => !v), active: camOn },
               { label: micOn ? 'Mic On' : 'Audio', icon: micOn ? Mic : Phone, onClick: () => setMicOn((v) => !v), active: micOn },
               { label: screenSharing ? 'Stop Share' : 'Share Screen', icon: screenSharing ? MonitorOff : MonitorUp, onClick: handleToggleScreenShare, active: screenSharing },
-              { label: isRecording ? 'Stop REC' : 'Record', icon: isRecording ? Square : Radio, onClick: handleToggleRecording, active: isRecording },
+              {
+                label: sharedPdf ? (organizerPdfOpen ? 'Hide PDF' : 'Open PDF') : 'Upload PDF',
+                icon: FileText,
+                onClick: () => {
+                  setOrgSidebarTab('live');
+                  if (sharedPdf) {
+                    setOrganizerPdfOpen((v) => !v);
+                  } else {
+                    pdfInputRef.current?.click();
+                  }
+                },
+                active: Boolean(sharedPdf && organizerPdfOpen),
+              },
               { label: 'Polls', icon: BarChart3, onClick: () => setPollModalOpen(true), active: pollModalOpen },
               { label: copiedInvite ? 'Copied!' : 'Copy Invite', icon: copiedInvite ? Check : Link2, onClick: () => handleCopyInviteLink(), active: copiedInvite },
             ].map((item) => {
@@ -1393,16 +1400,26 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           </div>
         </header>
 
-        {(orgActionBanner || mediaNotice) && (
+        {/* Hidden PDF Input for 5th Bottom Slot */}
+        <input
+          ref={pdfInputRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          onChange={handleOrganizerPdfUpload}
+          className="hidden"
+        />
+
+        {(orgActionBanner || mediaNotice || pdfUploadError) && (
           <div className={`border-b px-4 py-2 text-xs font-bold flex items-center justify-between gap-2 ${
-            mediaNotice
+            pdfUploadError || mediaNotice
               ? 'bg-amber-950/90 border-amber-500/40 text-amber-100'
               : 'bg-emerald-900/90 border-emerald-500/40 text-emerald-100'
           }`}>
-            <span>{mediaNotice || orgActionBanner}</span>
+            <span>{pdfUploadError || mediaNotice || orgActionBanner}</span>
             <button
               type="button"
               onClick={() => {
+                setPdfUploadError('');
                 setMediaNotice('');
                 setOrgActionBanner('');
               }}
@@ -1423,7 +1440,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 { id: 'live' as const, label: 'Live Stage', icon: Video },
                 { id: 'meetings' as const, label: `My Meetings (${hostMeetings.length})`, icon: LayoutGrid },
                 { id: 'schedule' as const, label: 'Create / Schedule', icon: Calendar },
-                { id: 'attendings' as const, label: `Recordings (${recordings.length})`, icon: Play },
                 { id: 'attendance' as const, label: `Attendance (${attendanceList.length})`, icon: UserCheck },
                 { id: 'reports' as const, label: 'Reports', icon: BarChart3 },
               ].map((tab) => {
@@ -1449,9 +1465,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
             <div className="rounded-xl bg-gradient-to-b from-[#173058] to-[#0E2240] border border-white/10 p-3.5 text-center">
               <ShieldCheck className="w-7 h-7 mx-auto text-emerald-300 mb-1.5" />
-              <p className="text-xs font-black text-amber-300">Host-Gated Access</p>
+              <p className="text-xs font-black text-amber-300">NGO Live Meet</p>
               <p className="text-[11px] text-slate-200 mt-1 leading-snug">
-                Participants can only join rooms you set to LIVE.
+                Strictly non-recording. Upload a PDF in Slot 5 to present topics live without writing.
               </p>
             </div>
           </aside>
@@ -1487,63 +1503,233 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   </div>
                 </div>
               ) : (
-                <div className="relative rounded-2xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#13294B] to-[#0B1E38] min-h-[360px] flex-1 flex items-center justify-center">
-                  {screenSharing ? (
-                    <video
-                      ref={screenVideoRef}
-                      autoPlay
-                      muted
-                      playsInline
-                      className="w-full h-full object-contain bg-black"
-                    />
-                  ) : camOn && camLive ? (
-                    <video
-                      ref={localVideoRef}
-                      autoPlay
-                      muted
-                      playsInline
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-center p-6 gap-3">
-                      <div className="w-24 h-24 rounded-full bg-white/10 border-2 border-emerald-400 flex items-center justify-center">
-                        <img src={org.logoSrc} alt={org.orgName} className="w-16 h-16 object-contain" />
+                <div className="flex-1 flex flex-col gap-3">
+                  {/* Main Camera Stage + Optional Organizer PDF Sub-View */}
+                  <div className={`grid gap-3 flex-1 ${sharedPdf && organizerPdfOpen ? 'grid-cols-1 xl:grid-cols-12' : 'grid-cols-1'}`}>
+                    {/* Main Organizer Camera Stage */}
+                    <div className={`relative rounded-2xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#13294B] to-[#0B1E38] min-h-[300px] flex items-center justify-center ${sharedPdf && organizerPdfOpen ? 'xl:col-span-6' : ''}`}>
+                      {screenSharing ? (
+                        <video
+                          ref={screenVideoRef}
+                          autoPlay
+                          muted
+                          playsInline
+                          className="w-full h-full object-contain bg-black"
+                        />
+                      ) : camOn && camLive ? (
+                        <video
+                          ref={localVideoRef}
+                          autoPlay
+                          muted
+                          playsInline
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center text-center p-6 gap-3">
+                          <div className="w-24 h-24 rounded-full bg-white/10 border-2 border-emerald-400 flex items-center justify-center">
+                            <img src={org.logoSrc} alt={org.orgName} className="w-16 h-16 object-contain" />
+                          </div>
+                          <div>
+                            <p className="text-lg font-black text-white">{orgSessionUser.name}</p>
+                            <p className="text-xs text-emerald-300 font-bold">{orgSessionUser.designation} • {org.orgName}</p>
+                            <p className="text-[11px] text-slate-300 mt-1">Main Organizer Camera • Use Slot 5 below to upload a PDF topic sheet.</p>
+                          </div>
+                        </div>
+                      )}
+
+                      {screenSharing && camOn && camLive && (
+                        <div className="absolute bottom-16 right-3 w-36 h-24 rounded-xl overflow-hidden border-2 border-emerald-400 shadow-lg bg-black">
+                          <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
+                        </div>
+                      )}
+
+                      <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-sm text-white rounded-xl px-3 py-1.5 flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                        <span className="text-xs font-black">{activeMeeting.title}</span>
+                        <span className="font-mono text-[11px] text-emerald-300">{activeMeeting.roomCode}</span>
                       </div>
-                      <div>
-                        <p className="text-lg font-black text-white">{orgSessionUser.name}</p>
-                        <p className="text-xs text-emerald-300 font-bold">{orgSessionUser.designation} • {org.orgName}</p>
-                        <p className="text-[11px] text-slate-300 mt-1">Camera is off. Click &ldquo;Start Video&rdquo; or &ldquo;Share Screen&rdquo; below.</p>
+
+                      <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-black/70 backdrop-blur-sm rounded-xl px-3.5 py-2">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full ${
+                              micOn ? (micLevel > 15 ? 'bg-emerald-400 scale-125' : 'bg-emerald-400') : 'bg-red-500'
+                            } transition-transform`}
+                          />
+                          <div>
+                            <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name} (Host)</p>
+                            <p className="text-[11px] text-slate-200">
+                              {micOn && micLive ? `Mic Live (${micLevel > 12 ? 'Speaking' : 'Quiet'})` : 'Mic Muted'}
+                            </p>
+                          </div>
+                        </div>
+                        <Pin className="w-4 h-4 text-emerald-300" />
                       </div>
                     </div>
-                  )}
 
-                  {screenSharing && camOn && camLive && (
-                    <div className="absolute bottom-16 right-3 w-36 h-24 rounded-xl overflow-hidden border-2 border-emerald-400 shadow-lg bg-black">
-                      <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
-                    </div>
-                  )}
-
-                  <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-sm text-white rounded-xl px-3 py-1.5 flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-                    <span className="text-xs font-black">{activeMeeting.title}</span>
-                    <span className="font-mono text-[11px] text-emerald-300">{activeMeeting.roomCode}</span>
+                    {/* Organizer PDF Sub-View (Scroll + Zoom In/Out/Reset + Replace/Remove) */}
+                    {sharedPdf && organizerPdfOpen && (
+                      <div className="xl:col-span-6 rounded-2xl border-2 border-amber-400/70 bg-[#0D1F3C] flex flex-col overflow-hidden min-h-[300px]">
+                        <div className="bg-[#132B52] border-b border-white/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-4 h-4 text-amber-300 shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-xs font-black text-white truncate" title={sharedPdf.name}>
+                                Organizer PDF Sub-View — {sharedPdf.name}
+                              </p>
+                              <p className="text-[10px] text-emerald-300 font-semibold">
+                                Viewers see this in Slot 5 (Full Screen • View Only, No Download)
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setOrganizerPdfZoom((z) => Math.max(50, z - 25))}
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+                              title="Zoom Out"
+                            >
+                              <ZoomOut className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="px-1.5 text-[11px] font-mono font-bold text-amber-200">{organizerPdfZoom}%</span>
+                            <button
+                              type="button"
+                              onClick={() => setOrganizerPdfZoom((z) => Math.min(250, z + 25))}
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+                              title="Zoom In"
+                            >
+                              <ZoomIn className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOrganizerPdfZoom(100)}
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+                              title="Reset Zoom"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => pdfInputRef.current?.click()}
+                              className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold"
+                              title="Replace PDF"
+                            >
+                              Replace
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleClearSharedPdf}
+                              className="p-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white"
+                              title="Remove PDF"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOrganizerPdfOpen(false)}
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+                              title="Minimize Sub-View"
+                            >
+                              <Minimize2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex-1 overflow-auto bg-slate-900 p-2 max-h-[380px]">
+                          <div
+                            style={{
+                              width: `${organizerPdfZoom}%`,
+                              minWidth: '100%',
+                              height: `${Math.round(360 * (organizerPdfZoom / 100))}px`,
+                            }}
+                          >
+                            <iframe
+                              title={`Organizer PDF Sub-View: ${sharedPdf.name}`}
+                              src={`${sharedPdf.dataUrl}#toolbar=0&navpanes=0&scrollbar=1`}
+                              className="w-full h-full rounded-lg bg-white border-0"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-black/70 backdrop-blur-sm rounded-xl px-3.5 py-2">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full ${
-                          micOn ? (micLevel > 15 ? 'bg-emerald-400 scale-125' : 'bg-emerald-400') : 'bg-red-500'
-                        } transition-transform`}
-                      />
-                      <div>
-                        <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name} (Host)</p>
-                        <p className="text-[11px] text-slate-200">
-                          {micOn && micLive ? `Mic Live (${micLevel > 12 ? 'Speaking' : 'Quiet'})` : 'Mic Muted'}
-                        </p>
-                      </div>
+                  {/* 5-Tile Bottom Strip: 4 Co-Speaker Camera Slots + 5th Slot = PDF Upload / Presentation Board */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    {[0, 1, 2, 3].map((slotIdx) => {
+                      const guest = attendanceList.filter((a) => a.status !== 'Host')[slotIdx];
+                      return (
+                        <div
+                          key={`org-cam-slot-${slotIdx}`}
+                          className="rounded-xl border border-white/15 bg-[#0E2240] p-2.5 flex flex-col items-center justify-center text-center min-h-[96px] relative"
+                        >
+                          <span className="absolute top-1.5 left-2 text-[9px] font-mono text-slate-400">
+                            Cam {slotIdx + 1}
+                          </span>
+                          {guest ? (
+                            <>
+                              <span className="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-200 flex items-center justify-center text-xs font-black">
+                                {guest.name.charAt(0).toUpperCase()}
+                              </span>
+                              <p className="text-[11px] font-extrabold text-white truncate max-w-full mt-1.5">{guest.name}</p>
+                              <p className="text-[9px] text-emerald-300 truncate max-w-full">{guest.role}</p>
+                            </>
+                          ) : (
+                            <>
+                              <Video className="w-5 h-5 text-slate-500 mb-1" />
+                              <p className="text-[10px] font-bold text-slate-300">Speaker Slot {slotIdx + 1}</p>
+                              <p className="text-[9px] text-slate-500">Waiting to join</p>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* 5th Bottom Slot: PDF Upload & Presentation Board */}
+                    <div
+                      className={`rounded-xl border-2 p-2.5 flex flex-col items-center justify-center text-center min-h-[96px] relative transition ${
+                        sharedPdf
+                          ? 'border-amber-400 bg-gradient-to-br from-amber-500/20 to-[#132B52]'
+                          : 'border-dashed border-emerald-400/70 bg-emerald-950/40 hover:bg-emerald-900/40'
+                      }`}
+                    >
+                      <span className="absolute top-1.5 left-2 text-[9px] font-black uppercase tracking-wide text-amber-300">
+                        Slot 5 • PDF
+                      </span>
+                      {sharedPdf ? (
+                        <>
+                          <FileText className="w-5 h-5 text-amber-300 mt-2" />
+                          <p className="text-[11px] font-black text-white truncate max-w-full mt-1" title={sharedPdf.name}>
+                            {sharedPdf.name}
+                          </p>
+                          <div className="flex items-center gap-1.5 mt-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setOrganizerPdfOpen((v) => !v)}
+                              className="px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-300 text-[#0B2545] text-[10px] font-black"
+                            >
+                              {organizerPdfOpen ? 'Hide View' : 'Sub-View'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => pdfInputRef.current?.click()}
+                              className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold"
+                            >
+                              Change
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => pdfInputRef.current?.click()}
+                          className="w-full h-full flex flex-col items-center justify-center gap-1 pt-2"
+                        >
+                          <Upload className="w-5 h-5 text-emerald-300" />
+                          <p className="text-[11px] font-black text-white">Upload PDF</p>
+                          <p className="text-[9px] text-emerald-200">Present topic without writing</p>
+                        </button>
+                      )}
                     </div>
-                    <Pin className="w-4 h-4 text-emerald-300" />
                   </div>
                 </div>
               )
@@ -1726,59 +1912,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   </div>
                 )}
               </div>
-            ) : orgSidebarTab === 'attendings' ? (
-              <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-lg font-black flex items-center gap-2">
-                    <Play className="w-5 h-5 text-purple-600" /> Session Recordings ({recordings.length})
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOrgSidebarTab('live');
-                      handleToggleRecording();
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold text-white ${
-                      isRecording ? 'bg-red-600' : 'bg-purple-600 hover:bg-purple-700'
-                    }`}
-                  >
-                    {isRecording ? <Square className="w-3.5 h-3.5" /> : <Radio className="w-3.5 h-3.5" />}
-                    {isRecording ? 'Stop Recording' : 'Start Recording'}
-                  </button>
-                </div>
-                {recordings.length === 0 ? (
-                  <p className="text-xs text-slate-500">No recordings captured in this session yet. Turn ON camera/mic/screen and click Record.</p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {recordings.map((rec) => (
-                      <div key={rec.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-black text-[#0B2545]">{rec.title}</p>
-                          <p className="text-xs text-slate-600 mt-0.5">{rec.recordedAt} • {rec.durationLabel} • {rec.sizeLabel}</p>
-                        </div>
-                        {rec.blobUrl && (
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewRecording(rec)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-extrabold"
-                            >
-                              <Play className="w-3.5 h-3.5" /> Play
-                            </button>
-                            <a
-                              href={rec.blobUrl}
-                              download={`${rec.roomCode.toLowerCase()}-recording.webm`}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087A35] text-white text-xs font-extrabold"
-                            >
-                              <Download className="w-3.5 h-3.5" /> Download
-                            </a>
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
             ) : orgSidebarTab === 'attendance' ? (
               <div className="bg-white text-[#0B2545] rounded-2xl p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1856,7 +1989,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                     { label: 'Duration', value: formatDuration(elapsedSeconds), tone: 'bg-emerald-50 border-emerald-200 text-[#087A35]' },
                     { label: 'Joined', value: String(attendanceList.length), tone: 'bg-sky-50 border-sky-200 text-sky-800' },
                     { label: 'Chat', value: String(chatMessages.length), tone: 'bg-purple-50 border-purple-200 text-purple-800' },
-                    { label: 'Recordings', value: String(recordings.length), tone: 'bg-amber-50 border-amber-200 text-amber-800' },
+                    { label: 'PDF Board', value: sharedPdf ? 'LIVE' : 'None', tone: 'bg-amber-50 border-amber-200 text-amber-800' },
                   ].map((stat) => (
                     <div key={stat.label} className={`rounded-xl border p-3.5 ${stat.tone}`}>
                       <p className="text-[11px] font-bold uppercase tracking-wide opacity-80">{stat.label}</p>
@@ -1913,13 +2046,20 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 </button>
                 <button
                   type="button"
-                  onClick={handleToggleRecording}
+                  onClick={() => {
+                    setOrgSidebarTab('live');
+                    if (sharedPdf) {
+                      setOrganizerPdfOpen((v) => !v);
+                    } else {
+                      pdfInputRef.current?.click();
+                    }
+                  }}
                   className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
-                    isRecording ? 'bg-rose-600 text-white animate-pulse' : 'bg-[#193258] text-slate-100 hover:bg-[#224375]'
+                    sharedPdf ? 'bg-amber-500 text-[#0B2545]' : 'bg-[#193258] text-slate-100 hover:bg-[#224375]'
                   }`}
                 >
-                  {isRecording ? <Square className="w-4 h-4" /> : <Radio className="w-4 h-4" />}
-                  <span>{isRecording ? 'Stop REC' : 'Record'}</span>
+                  <FileText className="w-4 h-4" />
+                  <span>{sharedPdf ? (organizerPdfOpen ? 'Hide PDF' : 'PDF View') : 'Upload PDF'}</span>
                 </button>
                 {activeMeeting?.status === 'live' && (
                   <button
@@ -2109,20 +2249,6 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           </div>
         )}
 
-        {/* Recording Playback Modal */}
-        {previewRecording?.blobUrl && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" onClick={() => setPreviewRecording(null)}>
-            <div className="bg-white text-[#0B2545] rounded-2xl max-w-2xl w-full p-4 space-y-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-              <div className="flex items-center justify-between">
-                <h4 className="text-sm font-black">{previewRecording.title}</h4>
-                <button type="button" onClick={() => setPreviewRecording(null)}>
-                  <X className="w-4 h-4 text-slate-500" />
-                </button>
-              </div>
-              <video src={previewRecording.blobUrl} controls autoPlay className="w-full max-h-[65vh] rounded-xl bg-black" />
-            </div>
-          </div>
-        )}
       </div>
     );
   }
@@ -2193,6 +2319,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600 text-[11px] font-black">
                   <span className="w-2 h-2 rounded-full bg-white animate-pulse" /> LIVE NOW
                 </span>
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 border border-white/20 text-amber-200 text-[10px] font-black">
+                  <ShieldCheck className="w-3 h-3" /> NON-RECORDING
+                </span>
                 <p className="text-xs sm:text-sm font-extrabold">{activeMeeting.title}</p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
@@ -2232,7 +2361,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
             {/* Host Stage + Participant Self Video */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
-              <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-gradient-to-br from-[#1B2A4A] to-[#0E172E] min-h-[280px] flex flex-col items-center justify-center p-6 text-center text-white">
+              <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-gradient-to-br from-[#1B2A4A] to-[#0E172E] min-h-[260px] flex flex-col items-center justify-center p-6 text-center text-white">
                 <div className="w-20 h-20 rounded-full bg-white p-2 shadow-lg flex items-center justify-center mb-3">
                   <img src={org.logoSrc} alt={org.orgName} className="w-full h-full object-contain" />
                 </div>
@@ -2249,7 +2378,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 </div>
               </div>
 
-              <div className="relative rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#1C2A4D] to-[#121C36] min-h-[280px] flex items-center justify-center">
+              <div className="relative rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#1C2A4D] to-[#121C36] min-h-[260px] flex items-center justify-center">
                 {camOn && camLive ? (
                   <video
                     ref={localVideoRef}
@@ -2288,6 +2417,71 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   )}
                 </div>
               </div>
+            </div>
+
+            {/* 5-Tile Bottom Strip: 4 Co-Participant Camera Slots + Slot 5 = Live PDF Presentation Board (Click for Full Screen, View Only) */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {[0, 1, 2, 3].map((slotIdx) => {
+                const peer = attendanceList.filter((a) => a.name !== participantSession.name)[slotIdx];
+                return (
+                  <div
+                    key={`viewer-cam-slot-${slotIdx}`}
+                    className="rounded-xl border border-white/15 bg-[#19134A] p-2.5 flex flex-col items-center justify-center text-center min-h-[92px] relative text-white"
+                  >
+                    <span className="absolute top-1.5 left-2 text-[9px] font-mono text-indigo-300">
+                      Cam {slotIdx + 1}
+                    </span>
+                    {peer ? (
+                      <>
+                        <span className="w-9 h-9 rounded-full bg-indigo-500/30 border border-indigo-300 text-white flex items-center justify-center text-xs font-black">
+                          {peer.name.charAt(0).toUpperCase()}
+                        </span>
+                        <p className="text-[11px] font-extrabold truncate max-w-full mt-1.5">{peer.name}</p>
+                        <p className="text-[9px] text-emerald-300 truncate max-w-full">{peer.role}</p>
+                      </>
+                    ) : (
+                      <>
+                        <Video className="w-5 h-5 text-indigo-400/70 mb-1" />
+                        <p className="text-[10px] font-bold text-indigo-200">Participant {slotIdx + 1}</p>
+                        <p className="text-[9px] text-indigo-300/70">Open Slot</p>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* 5th Bottom Slot: Live PDF Presentation Board (View Only, Click to Open Full Screen) */}
+              {sharedPdf ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewerPdfZoom(100);
+                    setViewerPdfFullscreen(true);
+                  }}
+                  className="rounded-xl border-2 border-amber-400 bg-gradient-to-br from-amber-500/25 to-[#241B63] hover:brightness-110 p-2.5 flex flex-col items-center justify-center text-center min-h-[92px] relative text-white transition group"
+                >
+                  <span className="absolute top-1.5 left-2 text-[9px] font-black uppercase tracking-wide text-amber-300">
+                    Slot 5 • PDF
+                  </span>
+                  <Maximize2 className="w-3.5 h-3.5 text-amber-300 absolute top-1.5 right-2 group-hover:scale-110 transition" />
+                  <FileText className="w-5 h-5 text-amber-300 mt-2" />
+                  <p className="text-[11px] font-black truncate max-w-full mt-1" title={sharedPdf.name}>
+                    {sharedPdf.name}
+                  </p>
+                  <span className="mt-1 px-2 py-0.5 rounded bg-amber-400 text-[#0B2545] text-[9px] font-black">
+                    Click Full Screen (View Only)
+                  </span>
+                </button>
+              ) : (
+                <div className="rounded-xl border border-dashed border-indigo-400/50 bg-[#19134A]/80 p-2.5 flex flex-col items-center justify-center text-center min-h-[92px] relative text-indigo-200">
+                  <span className="absolute top-1.5 left-2 text-[9px] font-black uppercase tracking-wide text-indigo-300">
+                    Slot 5 • PDF
+                  </span>
+                  <FileText className="w-5 h-5 text-indigo-400/80 mt-2" />
+                  <p className="text-[10px] font-bold text-white mt-1">PDF Board</p>
+                  <p className="text-[9px] text-indigo-300/80">Waiting for host PDF</p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -2486,6 +2680,86 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             </button>
           </div>
         </footer>
+
+        {/* Full-Screen View-Only PDF Modal for Viewer (Scroll + Zoom In/Out/Reset, Strictly NO Download) */}
+        {viewerPdfFullscreen && sharedPdf && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Full-screen PDF viewer: ${sharedPdf.name}`}
+            onContextMenu={(e) => e.preventDefault()}
+            className="fixed inset-0 z-50 bg-slate-950/95 text-white flex flex-col select-none"
+          >
+            <div className="bg-[#13103A] border-b border-white/15 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FileText className="w-5 h-5 text-amber-300 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-black text-white truncate">{sharedPdf.name}</p>
+                  <p className="text-[11px] text-amber-200 font-semibold">
+                    Shared by {sharedPdf.uploadedBy} • Scroll &amp; Zoom Enabled • Strictly View Only (No Download)
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black">
+                  <Lock className="w-3 h-3" /> VIEW ONLY • NO DOWNLOAD
+                </span>
+                <div className="flex items-center gap-1 bg-white/10 rounded-xl p-1">
+                  <button
+                    type="button"
+                    onClick={() => setViewerPdfZoom((z) => Math.max(50, z - 25))}
+                    className="p-1.5 rounded-lg hover:bg-white/15 text-white"
+                    title="Zoom Out"
+                  >
+                    <ZoomOut className="w-4 h-4" />
+                  </button>
+                  <span className="px-2 text-xs font-mono font-black text-amber-200">{viewerPdfZoom}%</span>
+                  <button
+                    type="button"
+                    onClick={() => setViewerPdfZoom((z) => Math.min(250, z + 25))}
+                    className="p-1.5 rounded-lg hover:bg-white/15 text-white"
+                    title="Zoom In"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewerPdfZoom(100)}
+                    className="p-1.5 rounded-lg hover:bg-white/15 text-white"
+                    title="Reset Zoom"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewerPdfFullscreen(false)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-black"
+                >
+                  <X className="w-4 h-4" /> Close Full Screen
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-auto p-3 sm:p-5 bg-slate-900">
+              <div
+                className="mx-auto"
+                style={{
+                  width: `${viewerPdfZoom}%`,
+                  minWidth: '100%',
+                  height: `${Math.round(82 * (viewerPdfZoom / 100))}vh`,
+                }}
+              >
+                <iframe
+                  title={`View-Only PDF: ${sharedPdf.name}`}
+                  src={`${sharedPdf.dataUrl}#toolbar=0&navpanes=0&scrollbar=1`}
+                  className="w-full h-full rounded-xl bg-white border-0 shadow-2xl"
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
