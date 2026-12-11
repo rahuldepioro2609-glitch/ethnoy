@@ -7,8 +7,8 @@ import {
   BRANDING_REMOVAL_FEE_PAISE, CUSTOM_DOMAIN_FEE_PAISE, SECTION_KEYS, SECTION_LABEL, SITE_TEMPLATES, SITE_TEMPLATE_META, SOCIAL_KEYS, WEBSITE_STATUS_LABEL, checkUsername, sitePath, siteUrl, subdomainUrl, type SiteTemplate, type WebsiteStatus,
 } from '../../../utils/instituteWebsite';
 import {
-  DEFAULT_PORTAL_CONTROLS, DEFAULT_WEBSITE_THEME, WEBSITE_THEME_PRESETS, defaultBuilderContent, resolvePortalControls, resolveWebsiteTheme,
-  type BuilderContentPayload, type BuilderPortalControls, type BuilderPortalFeesConfig, type BuilderPortalFormToggles, type BuilderThemeConfig, type OrgTypeCode, type TemplateFamily,
+  DEFAULT_PORTAL_CONTROLS, DEFAULT_WEBSITE_THEME, WEBSITE_THEME_PRESETS, defaultBuilderContent, evaluateFormLimitStatus, resolvePortalControls, resolveWebsiteTheme,
+  type BuilderContentPayload, type BuilderPortalControls, type BuilderPortalFeesConfig, type BuilderPortalFormLimitRule, type BuilderPortalFormLimits, type BuilderPortalFormToggles, type BuilderThemeConfig, type OrgTypeCode, type ProgramApplicationCounts, type ProgramLimitFormKey, type TemplateFamily,
 } from '../../../utils/websiteBuilder';
 import { urlForSurface, type DisclosedSurfaceHostnames } from '../../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../../utils/settingsView';
@@ -33,6 +33,7 @@ interface Payload {
   notices: Array<{ id: string; title: string; body: string; linkUrl: string; published: boolean; publishedAt: string | null; updatedAt: string | null }>;
   events: Array<{ id: string; action: string; side: string; username: string | null; message: string; at: string | null }>;
   facts: SiteData['institute']; uploads: { enabled: boolean; maxBytes: number; maxVideoBytes: number; maxVideos: number }; examinations: SiteExam[]; listings: SiteListing[];
+  programApplicationCounts?: ProgramApplicationCounts;
 }
 interface BuilderState {
   instituteCode: string | null;
@@ -41,6 +42,7 @@ interface BuilderState {
   publishStatus: string;
   completion: { percent: number; missingItems: string[]; readyForSubmission: boolean };
   draft: BuilderContentPayload;
+  programApplicationCounts?: ProgramApplicationCounts;
 }
 type Tab = 'setup' | 'builder' | 'controls' | 'content' | 'appearance' | 'preview' | 'settings';
 const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
@@ -77,12 +79,18 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
   const tabs: Array<[Tab, string, React.ReactNode]> = [
     ['setup', 'Website Setup', <Globe key="s" className="h-4 w-4" />],
     ['builder', 'Visual Website Editor', <Sparkles key="b" className="h-4 w-4" />],
-    ['controls', 'Forms & Fees', <ToggleRight key="f" className="h-4 w-4" />],
+    ['controls', 'Forms, Limits & Fees', <ToggleRight key="f" className="h-4 w-4" />],
     ['content', 'Info & Notices', <Layout key="c" className="h-4 w-4" />],
     ['appearance', 'Theme & Photos', <Palette key="a" className="h-4 w-4" />],
     ['preview', 'Live Preview', <Eye key="p" className="h-4 w-4" />],
     ['settings', 'Settings & White-Label', <SettingsIcon key="t" className="h-4 w-4" />],
   ];
+  const liveCounts = data?.programApplicationCounts ?? builder?.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
+  const livePublicHref = data?.website.status === 'active'
+    ? (data.website.customDomainStatus === 'active' && data.website.customDomain
+      ? `https://${data.website.customDomain.replace(/^https?:\/\//i, '')}`
+      : (data.website.username ? siteUrl(data.website.username, host) : null))
+    : null;
 
   return (
     <div className="space-y-4">
@@ -104,6 +112,30 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
           <button type="button" onClick={() => { setNotice(null); reloadAll(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700"><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Refresh</button>
         </div>
       </div>
+      {data && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/70 via-white to-brand-50/60 p-3.5 shadow-2xs">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={STATUS_TONE[data.website.status]}>{WEBSITE_STATUS_LABEL[data.website.status]}</Badge>
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">Self-Service · Instant Live Sync</span>
+              {livePublicHref && (
+                <a href={livePublicHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-extrabold text-brand-800 underline decoration-brand-300 hover:text-brand-600">
+                  <Globe className="h-3.5 w-3.5" /> {livePublicHref.replace(/^https?:\/\//i, '')}
+                </a>
+              )}
+            </div>
+            <p className="text-xs text-slate-600">
+              Live Applications Received — Scholarship: <strong className="text-slate-900">{liveCounts.scholarship}</strong> · Jobs: <strong className="text-slate-900">{liveCounts.job}</strong> · Free Education: <strong className="text-slate-900">{liveCounts.freeEducation}</strong>
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => setTab('builder')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-800">Edit Sections</button>
+            <button type="button" onClick={() => setTab('controls')} className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100">Form Limits &amp; Fees</button>
+            <button type="button" onClick={() => setTab('content')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-800">Notices &amp; Links</button>
+            <button type="button" onClick={() => setTab('appearance')} className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-brand-300 hover:text-brand-800">Theme &amp; Photos</button>
+          </div>
+        </div>
+      )}
       <div role="tablist" aria-label="Website sections" className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {tabs.map(([key, label, icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setNotice(null); }} className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === key ? 'border-brand-600 text-brand-800' : 'border-transparent text-slate-600 hover:text-slate-900'}`}>{icon}{label}</button>)}
       </div>
@@ -590,6 +622,7 @@ function previewData(data: Payload, builder: BuilderState | null): SiteData {
     institute: data.facts, media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id), videos: media('video').map((m) => m.id) },
     notices: data.notices.filter((n) => n.published).map((n) => ({ id: n.id, title: n.title, body: n.body, linkUrl: n.linkUrl, publishedAt: n.publishedAt })),
     examinations: data.examinations, listings: data.listings,
+    programApplicationCounts: data.programApplicationCounts ?? builder?.programApplicationCounts,
   };
 }
 
@@ -686,6 +719,12 @@ const FEE_CONFIG_ITEMS: Array<{ key: keyof BuilderPortalFeesConfig; label: strin
   { key: 'jobFeeInr', label: 'Job / Recruitment Form Fee (₹)', defaultHint: 'Default: ₹0 (Free)' },
 ];
 
+const FORM_LIMIT_ITEMS: Array<{ key: ProgramLimitFormKey; label: string; desc: string }> = [
+  { key: 'scholarship', label: 'Scholarship Form Limit', desc: 'Auto-close scholarship registrations once the seat cap or last date is reached.' },
+  { key: 'job', label: 'Job / Recruitment Form Limit', desc: 'Cap total job/recruitment applications and enforce deadline + 1-per-applicant lock.' },
+  { key: 'freeEducation', label: 'Free Education Form Limit', desc: 'Control total seats and last date for the Free Education programme.' },
+];
+
 const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = ({ data, builder, done, fail }) => {
   const [controls, setControls] = useState<Required<BuilderPortalControls>>(() => resolvePortalControls(builder?.draft));
   const [feeInputs, setFeeInputs] = useState<Record<string, string>>(() => {
@@ -694,7 +733,28 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
       FEE_CONFIG_ITEMS.map(({ key }) => [key, typeof resolved.fees[key] === 'number' ? String(resolved.fees[key]) : '']),
     );
   });
+  const [limitInputs, setLimitInputs] = useState<Record<ProgramLimitFormKey, { maxApplications: string; deadline: string; onePerApplicant: boolean }>>(() => {
+    const resolved = resolvePortalControls(builder?.draft);
+    return {
+      scholarship: {
+        maxApplications: typeof resolved.limits.scholarship?.maxApplications === 'number' ? String(resolved.limits.scholarship.maxApplications) : '',
+        deadline: resolved.limits.scholarship?.deadline ?? '',
+        onePerApplicant: resolved.limits.scholarship?.onePerApplicant === true,
+      },
+      job: {
+        maxApplications: typeof resolved.limits.job?.maxApplications === 'number' ? String(resolved.limits.job.maxApplications) : '',
+        deadline: resolved.limits.job?.deadline ?? '',
+        onePerApplicant: resolved.limits.job?.onePerApplicant === true,
+      },
+      freeEducation: {
+        maxApplications: typeof resolved.limits.freeEducation?.maxApplications === 'number' ? String(resolved.limits.freeEducation.maxApplications) : '',
+        deadline: resolved.limits.freeEducation?.deadline ?? '',
+        onePerApplicant: resolved.limits.freeEducation?.onePerApplicant === true,
+      },
+    };
+  });
   const [saving, setSaving] = useState(false);
+  const counts: ProgramApplicationCounts = data.programApplicationCounts ?? builder?.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
 
   useEffect(() => {
     const resolved = resolvePortalControls(builder?.draft);
@@ -702,6 +762,23 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
     setFeeInputs(Object.fromEntries(
       FEE_CONFIG_ITEMS.map(({ key }) => [key, typeof resolved.fees[key] === 'number' ? String(resolved.fees[key]) : '']),
     ));
+    setLimitInputs({
+      scholarship: {
+        maxApplications: typeof resolved.limits.scholarship?.maxApplications === 'number' ? String(resolved.limits.scholarship.maxApplications) : '',
+        deadline: resolved.limits.scholarship?.deadline ?? '',
+        onePerApplicant: resolved.limits.scholarship?.onePerApplicant === true,
+      },
+      job: {
+        maxApplications: typeof resolved.limits.job?.maxApplications === 'number' ? String(resolved.limits.job.maxApplications) : '',
+        deadline: resolved.limits.job?.deadline ?? '',
+        onePerApplicant: resolved.limits.job?.onePerApplicant === true,
+      },
+      freeEducation: {
+        maxApplications: typeof resolved.limits.freeEducation?.maxApplications === 'number' ? String(resolved.limits.freeEducation.maxApplications) : '',
+        deadline: resolved.limits.freeEducation?.deadline ?? '',
+        onePerApplicant: resolved.limits.freeEducation?.onePerApplicant === true,
+      },
+    });
   }, [builder]);
 
   const saveControls = async (nextControls: Required<BuilderPortalControls>) => {
@@ -741,9 +818,35 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
         fees[key] = Math.round(parsed);
       }
     }
+    const limits: BuilderPortalFormLimits = {};
+    for (const { key, label } of FORM_LIMIT_ITEMS) {
+      const row = limitInputs[key];
+      const maxRaw = row.maxApplications.trim();
+      let maxApplications: number | null = null;
+      if (maxRaw !== '') {
+        const parsed = Number(maxRaw);
+        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 1_000_000) {
+          fail(new Error(`Enter a valid positive seat cap (1 to 1,000,000) for ${label}.`));
+          return;
+        }
+        maxApplications = Math.floor(parsed);
+      }
+      const deadlineRaw = row.deadline.trim();
+      if (deadlineRaw && !/^\d{4}-\d{2}-\d{2}$/.test(deadlineRaw)) {
+        fail(new Error(`Enter a valid YYYY-MM-DD deadline for ${label}.`));
+        return;
+      }
+      const rule: BuilderPortalFormLimitRule = {
+        maxApplications,
+        deadline: deadlineRaw || null,
+        onePerApplicant: row.onePerApplicant,
+      };
+      limits[key] = rule;
+    }
     void saveControls({
       forms: controls.forms,
       fees,
+      limits,
       closedNotice: controls.closedNotice.trim() || DEFAULT_PORTAL_CONTROLS.closedNotice,
     });
   };
@@ -795,6 +898,93 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
       </Panel>
 
       <Panel
+        title="Scholarship, Job & Free Education Application Limits"
+        description="Set a maximum seat cap, auto-close last date (IST), and 1-application-per-applicant lock. Once full or expired, the public form closes automatically and blocks extra submissions server-side."
+      >
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {FORM_LIMIT_ITEMS.map(({ key, label, desc }) => {
+            const row = limitInputs[key];
+            const parsedMax = row.maxApplications.trim() ? Math.floor(Number(row.maxApplications.trim())) : null;
+            const previewEval = evaluateFormLimitStatus(
+              {
+                maxApplications: parsedMax && parsedMax > 0 ? parsedMax : null,
+                deadline: row.deadline.trim() || null,
+                onePerApplicant: row.onePerApplicant,
+              },
+              counts[key] ?? 0,
+            );
+            const pct = previewEval.maxApplications ? Math.min(100, Math.round((previewEval.usedCount / previewEval.maxApplications) * 100)) : 0;
+            const isManuallyClosed = controls.forms[key] === false;
+            const tone = isManuallyClosed || !previewEval.open ? 'red' : (previewEval.remaining !== null && previewEval.remaining <= 5 ? 'amber' : 'green');
+            const statusText = isManuallyClosed ? 'Manually Closed' : (!previewEval.open ? (previewEval.badgeLabel || 'Auto-Closed') : (previewEval.badgeLabel || 'Open · Unlimited'));
+            return (
+              <div key={key} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="text-sm font-extrabold text-slate-900">{label}</h4>
+                    <Badge tone={tone}>{statusText}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">{desc}</p>
+
+                  <div className="mt-3 rounded-xl border border-slate-200 bg-white p-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-600">Received (Active)</span>
+                      <span className="font-black text-slate-900">
+                        {previewEval.usedCount.toLocaleString('en-IN')}
+                        {previewEval.maxApplications ? ` / ${previewEval.maxApplications.toLocaleString('en-IN')}` : ' (No cap)'}
+                      </span>
+                    </div>
+                    {previewEval.maxApplications !== null && (
+                      <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={`h-full rounded-full transition-all ${pct >= 100 ? 'bg-rose-600' : pct >= 85 ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 space-y-2.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Max Applications (blank = unlimited)
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000000}
+                        step={1}
+                        className={input}
+                        value={row.maxApplications}
+                        onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], maxApplications: e.target.value } }))}
+                        placeholder="e.g. 500"
+                      />
+                    </label>
+                    <label className="block text-xs font-bold text-slate-700">
+                      Auto-Close Last Date (IST, inclusive)
+                      <input
+                        type="date"
+                        className={input}
+                        value={row.deadline}
+                        onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], deadline: e.target.value } }))}
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={row.onePerApplicant}
+                        onChange={(e) => setLimitInputs((prev) => ({ ...prev, [key]: { ...prev[key], onePerApplicant: e.target.checked } }))}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                      <span>1 application per applicant (Mobile/Email lock)</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Panel>
+
+      <Panel
         title="Form Fee Settings (Increase, Decrease, or Set ₹0 Free)"
         description="Leave any box blank to keep the default fee, enter 0 to make a form Free, or enter any new ₹ amount to increase/decrease fees live."
       >
@@ -830,7 +1020,7 @@ const FormsAndFeesTab: React.FC<TabProps & { builder: BuilderState | null }> = (
             disabled={saving}
             className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
           >
-            <CheckCircle2 className="h-4 w-4" /> {saving ? 'Publishing…' : 'Save & Publish Forms & Fees Live'}
+            <CheckCircle2 className="h-4 w-4" /> {saving ? 'Publishing…' : 'Save & Publish Forms, Limits & Fees Live'}
           </button>
         </div>
       </Panel>

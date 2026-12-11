@@ -1847,6 +1847,23 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         collaborationFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
         jobFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
       }),
+      limits: z.object({
+        scholarship: z.object({
+          maxApplications: z.number().int().min(1).max(1_000_000).nullable().optional(),
+          deadline: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+          onePerApplicant: z.boolean().optional(),
+        }).optional(),
+        job: z.object({
+          maxApplications: z.number().int().min(1).max(1_000_000).nullable().optional(),
+          deadline: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+          onePerApplicant: z.boolean().optional(),
+        }).optional(),
+        freeEducation: z.object({
+          maxApplications: z.number().int().min(1).max(1_000_000).nullable().optional(),
+          deadline: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+          onePerApplicant: z.boolean().optional(),
+        }).optional(),
+      }).optional(),
       closedNotice: z.string().trim().max(400).optional(),
     }).optional(),
   });
@@ -1910,10 +1927,18 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         const basePayload: BuilderContentPayload = existingRaw
           ? { ...defaultBuilderContent(orgCode, nextDisplayName), ...existingRaw }
           : defaultBuilderContent(orgCode, nextDisplayName);
+        const existingLimits = resolvePortalControls(basePayload).limits;
         const nextPayload: BuilderContentPayload = {
           ...basePayload,
           instituteName: nextDisplayName,
-          ...(portalControls ? { portalControls: resolvePortalControls({ portalControls }) } : {}),
+          ...(portalControls ? {
+            portalControls: resolvePortalControls({
+              portalControls: {
+                ...portalControls,
+                limits: portalControls.limits ?? existingLimits,
+              },
+            }),
+          } : {}),
         };
         const jsonStr = JSON.stringify(nextPayload);
         const actorId = (request as AuthenticatedRequest).user!.id;

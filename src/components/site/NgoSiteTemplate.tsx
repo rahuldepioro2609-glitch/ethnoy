@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
-import { resolvePortalControls, resolveWebsiteTheme } from '../../utils/websiteBuilder';
+import { evaluateFormLimitStatus, resolvePortalControls, resolveWebsiteTheme } from '../../utils/websiteBuilder';
 import {
   NgoSubPages,
   type NgoPageId,
@@ -742,37 +742,49 @@ export const NgoSiteTemplate: React.FC<{
   const table1Rows: NgoTableRow[] = [...liveExamRows, ...liveListingRows, ...customTable1Rows];
 
   const portalControls = resolvePortalControls(cms);
+  const appCounts = data.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
+  const scholarshipLimit = evaluateFormLimitStatus(portalControls.limits.scholarship, appCounts.scholarship);
+  const freeEduLimit = evaluateFormLimitStatus(portalControls.limits.freeEducation, appCounts.freeEducation);
+  const jobLimit = evaluateFormLimitStatus(portalControls.limits.job, appCounts.job);
+  const scholarshipOpen = portalControls.forms.scholarship !== false && scholarshipLimit.open;
+  const freeEduOpen = portalControls.forms.freeEducation !== false && freeEduLimit.open;
+  const jobOpen = portalControls.forms.job !== false && jobLimit.open;
+  const formatLimitMeta = (isOpen: boolean, ev: ReturnType<typeof evaluateFormLimitStatus>) => {
+    if (!isOpen) return ev.badgeLabel || 'Closed';
+    if (ev.badgeLabel) return ev.badgeLabel;
+    return 'Active';
+  };
   const table2Title = cms?.formTables?.table2Title?.trim() || 'Student Services, Admit Card, Results & Volunteer Portal';
   const builtInTable2: NgoTableRow[] = [
     {
       id: 't2-sch',
       name: 'Apply for Scholarship',
-      category: 'Scholarship',
-      deadline: portalControls.forms.scholarship ? 'Active' : 'Closed',
+      category: scholarshipLimit.badgeLabel ? `Scholarship · ${scholarshipLimit.badgeLabel}` : 'Scholarship',
+      deadline: formatLimitMeta(scholarshipOpen, scholarshipLimit),
       url: applyScholarshipHref,
-      actionLabel: portalControls.forms.scholarship ? 'Apply Now' : 'Closed',
-      page: portalControls.forms.scholarship ? undefined : 'scholarship',
-      directTarget: portalControls.forms.scholarship ? { kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application' } : undefined,
+      actionLabel: scholarshipOpen ? 'Apply Now' : (scholarshipLimit.limitReached ? 'Full' : 'Closed'),
+      page: scholarshipOpen ? undefined : 'scholarship',
+      directTarget: scholarshipOpen ? { kind: 'program', programType: 'scholarship', title: 'Scholarship Programme Application', deadline: scholarshipLimit.deadline ?? undefined } : undefined,
     },
     {
       id: 't2-edu',
       name: 'Free Education Programme',
-      category: 'Free Education',
-      deadline: portalControls.forms.freeEducation ? 'Active' : 'Closed',
+      category: freeEduLimit.badgeLabel ? `Free Education · ${freeEduLimit.badgeLabel}` : 'Free Education',
+      deadline: formatLimitMeta(freeEduOpen, freeEduLimit),
       url: applyFreeEducationHref,
-      actionLabel: portalControls.forms.freeEducation ? 'Apply Now' : 'Closed',
-      page: portalControls.forms.freeEducation ? undefined : 'free-education',
-      directTarget: portalControls.forms.freeEducation ? { kind: 'program', programType: 'free_education', title: 'Free Education Programme Application' } : undefined,
+      actionLabel: freeEduOpen ? 'Apply Now' : (freeEduLimit.limitReached ? 'Full' : 'Closed'),
+      page: freeEduOpen ? undefined : 'free-education',
+      directTarget: freeEduOpen ? { kind: 'program', programType: 'free_education', title: 'Free Education Programme Application', deadline: freeEduLimit.deadline ?? undefined } : undefined,
     },
     {
       id: 't2-job',
       name: 'Apply for Job / Recruitment',
-      category: 'Recruitment',
-      deadline: portalControls.forms.job ? 'Active' : 'Closed',
+      category: jobLimit.badgeLabel ? `Recruitment · ${jobLimit.badgeLabel}` : 'Recruitment',
+      deadline: formatLimitMeta(jobOpen, jobLimit),
       url: applyJobHref,
-      actionLabel: portalControls.forms.job ? 'Apply Now' : 'Closed',
-      page: portalControls.forms.job ? undefined : 'apply-job',
-      directTarget: portalControls.forms.job ? { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' } : undefined,
+      actionLabel: jobOpen ? 'Apply Now' : (jobLimit.limitReached ? 'Full' : 'Closed'),
+      page: jobOpen ? undefined : 'apply-job',
+      directTarget: jobOpen ? { kind: 'program', programType: 'job', title: 'Job & Recruitment Application', deadline: jobLimit.deadline ?? undefined } : undefined,
     },
     { id: 't2-mem', name: 'Become a Member (Online Registration)', category: 'Membership', deadline: portalControls.forms.membership ? 'Active' : 'Closed', url: becomeMemberHref, actionLabel: portalControls.forms.membership ? 'Register Now' : 'Closed', page: 'become-member' },
     { id: 't2-vol', name: 'Volunteer Registration & Login Portal', category: 'Volunteer', deadline: portalControls.forms.volunteer ? 'Active' : 'Closed', url: volunteerPortalHref, actionLabel: portalControls.forms.volunteer ? 'Volunteer Portal' : 'Closed', page: 'apply-volunteer' },

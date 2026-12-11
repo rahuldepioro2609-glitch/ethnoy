@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { SECTION_LABEL, type SectionKey, type SiteTemplate } from '../../utils/instituteWebsite';
 import {
-  ORG_TYPE_BY_CODE, type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
+  ORG_TYPE_BY_CODE, type BuilderContentPayload, type OrgTypeCode, type ProgramApplicationCounts, type TemplateFamily,
 } from '../../utils/websiteBuilder';
 import { dateText } from '../../utils/settingsView';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
@@ -98,6 +98,7 @@ export interface SiteData {
   examinations: SiteExam[];
   listings: SiteListing[];
   paymentGateway?: { upiId: string; upiPayeeName: string };
+  programApplicationCounts?: ProgramApplicationCounts;
 }
 
 const enabled = (data: SiteData, key: SectionKey) => data.site.showSections[key] !== false;

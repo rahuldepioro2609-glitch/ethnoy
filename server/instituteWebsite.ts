@@ -314,13 +314,33 @@ export function createInstituteWebsiteRouter(
   const event = (client: QueryClient, instituteId: string, action: string, side: 'institute' | 'eltnoy', actorId: string, slug: string | null, message = '') =>
     client.query(WEBSITE_SQL.event, [randomUUID(), instituteId, action, side, actorId, slug, message]);
 
+  async function loadProgramApplicationCounts(client: QueryClient, instituteId: string) {
+    const counts = { scholarship: 0, job: 0, freeEducation: 0 };
+    const res = await client.query(
+      `SELECT program_type, COUNT(*)::int AS n
+         FROM ngo_program_applications
+        WHERE institute_id = $1 AND status <> 'rejected'
+        GROUP BY program_type`,
+      [instituteId],
+    ).catch(() => ({ rows: [] as Row[] }));
+    for (const row of res.rows) {
+      const pt = String(row.program_type ?? '');
+      const n = Number(row.n ?? 0) || 0;
+      if (pt === 'scholarship') counts.scholarship = n;
+      else if (pt === 'job') counts.job = n;
+      else if (pt === 'free_education') counts.freeEducation = n;
+    }
+    return counts;
+  }
+
   // ----- Institute -----
   router.get('/center/website', ...CENTER, route(async (request, response) => {
     const id = userOf(request).id;
     const site = await inTransaction(database, (client) => own(client, id));
-    const [media, notices, events, profile, exams, listings] = await Promise.all([
+    const [media, notices, events, profile, exams, listings, programApplicationCounts] = await Promise.all([
       database.query(WEBSITE_SQL.media, [id]), database.query(WEBSITE_SQL.notices, [id]), database.query(WEBSITE_SQL.events, [id]),
       database.query(PROFILE_SQL.profile, [id]), database.query(WEBSITE_SQL.publicExams, [id]), database.query(WEBSITE_SQL.publicListings, [id]),
+      loadProgramApplicationCounts(database, id),
     ]);
     const policy = getInstitutionDocumentPolicy();
     response.set('Cache-Control', 'no-store').json({
@@ -328,6 +348,7 @@ export function createInstituteWebsiteRouter(
       facts: profile.rows[0] ? publicFacts(profile.rows[0]) : null,
       uploads: { enabled: policy.uploadEnabled, maxBytes: IMAGE_MAX_BYTES, maxVideoBytes: VIDEO_MAX_BYTES, maxVideos: MAX_VIDEOS },
       examinations: exams.rows.map(publicExam), listings: listings.rows.map(publicListing),
+      programApplicationCounts,
     });
   }));
 
@@ -787,7 +808,7 @@ export function createInstituteWebsiteRouter(
     const site = rows[0];
     if (!site) { response.status(404).json({ status: 'not_found' }); return; }
     const instituteId = String(site.institute_id);
-    const [profile, notices, exams, listings, media, metaRes, paymentRes] = await Promise.all([
+    const [profile, notices, exams, listings, media, metaRes, paymentRes, programApplicationCounts] = await Promise.all([
       database.query(PROFILE_SQL.profile, [instituteId]), database.query(WEBSITE_SQL.publicNotices, [instituteId]),
       database.query(WEBSITE_SQL.publicExams, [instituteId]), database.query(WEBSITE_SQL.publicListings, [instituteId]),
       database.query(WEBSITE_SQL.publicMediaList, [instituteId]),
@@ -800,6 +821,7 @@ export function createInstituteWebsiteRouter(
         [instituteId],
       ).catch(() => ({ rows: [] as Row[] })),
       database.query(`SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`).catch(() => ({ rows: [] as Row[] })),
+      loadProgramApplicationCounts(database, instituteId),
     ]);
     const show = (site.show_sections ?? {}) as Record<string, boolean>;
     const examRows = exams.rows.map(publicExam);
@@ -832,6 +854,7 @@ export function createInstituteWebsiteRouter(
       notices: notices.rows.map((row) => ({ id: String(row.id), title: String(row.title), body: String(row.body ?? ''), linkUrl: String(row.link_url ?? ''), publishedAt: iso(row.published_at) })),
       examinations: examRows,
       listings: listings.rows.map(publicListing),
+      programApplicationCounts,
     });
   }));
 
@@ -857,7 +880,7 @@ export function createInstituteWebsiteRouter(
 
   async function loadBuilderSnapshot(client: QueryClient, instituteId: string) {
     await client.query(WEBSITE_SQL.ensure, [instituteId]);
-    const [siteRes, idnRes, contentRes, domainRes, reqRes, verRes, mediaRes, profileRes] = await Promise.all([
+    const [siteRes, idnRes, contentRes, domainRes, reqRes, verRes, mediaRes, profileRes, programApplicationCounts] = await Promise.all([
       client.query(
         `SELECT ${WEBSITE_COLUMNS}, organization_type_code, template_family, publish_status, completion_percent, live_version
            FROM institute_websites WHERE institute_id = $1`,
@@ -870,6 +893,7 @@ export function createInstituteWebsiteRouter(
       client.query(`SELECT version_number, template_family, created_at FROM website_versions WHERE institute_id = $1 ORDER BY version_number DESC LIMIT 15`, [instituteId]),
       client.query(WEBSITE_SQL.media, [instituteId]),
       client.query(PROFILE_SQL.profile, [instituteId]),
+      loadProgramApplicationCounts(client, instituteId),
     ]);
     const site = siteRes.rows[0];
     const orgCode = (String(site?.organization_type_code || idnRes.rows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
@@ -945,6 +969,7 @@ export function createInstituteWebsiteRouter(
         publishedAt: iso(v.created_at),
       })),
       facts,
+      programApplicationCounts,
     };
   }
 

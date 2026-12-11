@@ -59,7 +59,7 @@ import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { NgoScholarshipPortal } from './NgoScholarshipPortal';
 import { dateText } from '../../utils/settingsView';
-import { resolvePortalControls } from '../../utils/websiteBuilder';
+import { evaluateFormLimitStatus, resolvePortalControls, type FormLimitEvaluation } from '../../utils/websiteBuilder';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { NgoPartnershipForm } from './NgoPartnershipForm';
@@ -632,16 +632,22 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   };
 
   const portalControls = resolvePortalControls(data.site.builderContent);
-  const renderFormClosed = (formTitle: string, backPage: NgoPageId = 'home') => (
+  const appCounts = data.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
+  const renderFormClosed = (
+    formTitle: string,
+    backPage: NgoPageId = 'home',
+    customReason?: string,
+    badgeText = 'Form Currently Closed',
+  ) => (
     <div className="mx-auto max-w-2xl rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
       <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
         <Lock className="h-7 w-7" />
       </div>
       <span className="mt-4 inline-flex items-center rounded-full bg-rose-100 px-3 py-1 text-xs font-black uppercase tracking-wider text-rose-700">
-        Form Currently Closed
+        {badgeText}
       </span>
       <h2 className="mt-3 text-xl font-black text-[#0B2545]">{formTitle}</h2>
-      <p className="mt-2 text-sm leading-relaxed text-slate-600">{portalControls.closedNotice}</p>
+      <p className="mt-2 text-sm leading-relaxed text-slate-600">{customReason || portalControls.closedNotice}</p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <button
           type="button"
@@ -660,6 +666,29 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       </div>
     </div>
   );
+
+  const renderLimitBanner = (ev: FormLimitEvaluation) => {
+    if (ev.maxApplications === null && !ev.deadline && !ev.onePerApplicant) return null;
+    const lowSeats = ev.maxApplications !== null && ev.remaining !== null && ev.remaining <= Math.max(5, Math.ceil(ev.maxApplications * 0.15));
+    return (
+      <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs font-bold shadow-2xs ${lowSeats ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-emerald-200 bg-emerald-50/80 text-emerald-950'}`}>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-black uppercase ${lowSeats ? 'bg-amber-200 text-amber-900' : 'bg-emerald-600 text-white'}`}>
+            {lowSeats ? 'Limited Seats Left' : 'Applications Open'}
+          </span>
+          {ev.maxApplications !== null && ev.remaining !== null && (
+            <span>{ev.remaining.toLocaleString('en-IN')} of {ev.maxApplications.toLocaleString('en-IN')} seats remaining ({ev.usedCount.toLocaleString('en-IN')} received)</span>
+          )}
+          {ev.deadline && (
+            <span className="rounded-full bg-white/80 px-2.5 py-0.5 text-slate-800 ring-1 ring-slate-200">Last Date: {ev.deadline}</span>
+          )}
+        </div>
+        {ev.onePerApplicant && (
+          <span className="text-[11px] font-semibold text-slate-700">1 application per applicant (mobile/email verified)</span>
+        )}
+      </div>
+    );
+  };
 
   // =========================================================================
   // ABOUT US
@@ -4393,8 +4422,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // FREE EDUCATION PROGRAMME (Reference-faithful layout)
   // =========================================================================
   if (page === 'free-education') {
-    if (!portalControls.forms.freeEducation) {
-      return renderFormClosed('Free Education Programme Form');
+    const freeEduLimit = evaluateFormLimitStatus(portalControls.limits.freeEducation, appCounts.freeEducation);
+    if (!portalControls.forms.freeEducation || !freeEduLimit.open) {
+      return renderFormClosed(
+        'Free Education Programme Form',
+        'home',
+        !portalControls.forms.freeEducation ? undefined : (freeEduLimit.reason ?? undefined),
+        !portalControls.forms.freeEducation ? 'Form Currently Closed' : (freeEduLimit.badgeLabel ?? 'Form Currently Closed'),
+      );
     }
     return (
       <div className="space-y-5">
@@ -4405,6 +4440,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           subtitle="Quality education for every child, especially for the underprivileged, so that no child is left behind."
           badgeText="Education for All"
         />
+        {renderLimitBanner(freeEduLimit)}
 
         {/* Middle 3-column grid: About | Programme Benefits | Programme Highlights */}
         <div className="grid gap-4 lg:grid-cols-12">
@@ -4500,8 +4536,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // SCHOLARSHIP PROGRAMME (Showcase + Dedicated NGO Scholarship Examination Portal)
   // =========================================================================
   if (page === 'scholarship') {
-    if (!portalControls.forms.scholarship) {
-      return renderFormClosed('Scholarship Examination Form');
+    const scholarshipLimit = evaluateFormLimitStatus(portalControls.limits.scholarship, appCounts.scholarship);
+    if (!portalControls.forms.scholarship || !scholarshipLimit.open) {
+      return renderFormClosed(
+        'Scholarship Examination Form',
+        'home',
+        !portalControls.forms.scholarship ? undefined : (scholarshipLimit.reason ?? undefined),
+        !portalControls.forms.scholarship ? 'Form Currently Closed' : (scholarshipLimit.badgeLabel ?? 'Form Currently Closed'),
+      );
     }
     const scholarshipExams = data.examinations.filter((e) => e.section === 'scholarships');
     const scholarshipSchemes: Array<{
@@ -4590,6 +4632,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
 
     return (
       <div className="space-y-6">
+        {renderLimitBanner(scholarshipLimit)}
         {/* Scholarship Program Visual Showcase */}
         <section className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-white p-5 shadow-lg sm:p-8">
           <div
@@ -5651,8 +5694,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // APPLY FOR JOB / RECRUITMENT (Auto-Connects to Current Job Form if Available)
   // =========================================================================
   if (page === 'apply-job') {
-    if (!portalControls.forms.job) {
-      return renderFormClosed('Job & Recruitment Application Form');
+    const jobLimit = evaluateFormLimitStatus(portalControls.limits.job, appCounts.job);
+    if (!portalControls.forms.job || !jobLimit.open) {
+      return renderFormClosed(
+        'Job & Recruitment Application Form',
+        'home',
+        !portalControls.forms.job ? undefined : (jobLimit.reason ?? undefined),
+        !portalControls.forms.job ? 'Form Currently Closed' : (jobLimit.badgeLabel ?? 'Form Currently Closed'),
+      );
     }
     const nowMs = Date.now();
     const activeRecruitmentExams = data.examinations.filter((e) => {
@@ -5716,6 +5765,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
 
     return (
       <div className="space-y-6">
+        {renderLimitBanner(jobLimit)}
         <section className="relative overflow-hidden rounded-3xl border border-emerald-200 bg-gradient-to-br from-[#F0FDF4] via-white to-[#EFF6FF] p-5 shadow-md sm:p-8">
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3">

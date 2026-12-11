@@ -510,10 +510,48 @@ export interface BuilderPortalFeesConfig {
   jobFeeInr?: number | null;
 }
 
+export interface BuilderPortalFormLimitRule {
+  maxApplications?: number | null;
+  deadline?: string | null;
+  onePerApplicant?: boolean;
+}
+
+export type ProgramLimitFormKey = 'scholarship' | 'job' | 'freeEducation';
+
+export interface BuilderPortalFormLimits {
+  scholarship?: BuilderPortalFormLimitRule;
+  job?: BuilderPortalFormLimitRule;
+  freeEducation?: BuilderPortalFormLimitRule;
+}
+
+export interface ProgramApplicationCounts {
+  scholarship: number;
+  job: number;
+  freeEducation: number;
+}
+
 export interface BuilderPortalControls {
   forms: BuilderPortalFormToggles;
   fees: BuilderPortalFeesConfig;
+  limits?: BuilderPortalFormLimits;
   closedNotice?: string;
+}
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function sanitizeLimitRule(rule?: BuilderPortalFormLimitRule | null): BuilderPortalFormLimitRule {
+  if (!rule || typeof rule !== 'object') return {};
+  const out: BuilderPortalFormLimitRule = {};
+  if (typeof rule.maxApplications === 'number' && Number.isFinite(rule.maxApplications) && rule.maxApplications > 0) {
+    out.maxApplications = Math.floor(rule.maxApplications);
+  }
+  if (typeof rule.deadline === 'string' && ISO_DATE_RE.test(rule.deadline.trim())) {
+    out.deadline = rule.deadline.trim();
+  }
+  if (rule.onePerApplicant === true) {
+    out.onePerApplicant = true;
+  }
+  return out;
 }
 
 export const DEFAULT_PORTAL_CONTROLS: Readonly<Required<BuilderPortalControls>> = Object.freeze({
@@ -528,6 +566,11 @@ export const DEFAULT_PORTAL_CONTROLS: Readonly<Required<BuilderPortalControls>> 
     donation: true,
   }),
   fees: Object.freeze({}),
+  limits: Object.freeze({
+    scholarship: Object.freeze({}),
+    job: Object.freeze({}),
+    freeEducation: Object.freeze({}),
+  }),
   closedNotice: 'This form is currently closed by the organization. Please check back later or contact us for assistance.',
 });
 
@@ -552,10 +595,86 @@ export function resolvePortalControls(cms?: Partial<BuilderContentPayload> | nul
       ...(typeof raw?.fees?.collaborationFeeInr === 'number' ? { collaborationFeeInr: raw.fees.collaborationFeeInr } : {}),
       ...(typeof raw?.fees?.jobFeeInr === 'number' ? { jobFeeInr: raw.fees.jobFeeInr } : {}),
     },
+    limits: {
+      scholarship: sanitizeLimitRule(raw?.limits?.scholarship),
+      job: sanitizeLimitRule(raw?.limits?.job),
+      freeEducation: sanitizeLimitRule(raw?.limits?.freeEducation),
+    },
     closedNotice:
       typeof raw?.closedNotice === 'string' && raw.closedNotice.trim()
         ? raw.closedNotice.trim()
         : DEFAULT_PORTAL_CONTROLS.closedNotice,
+  };
+}
+
+export interface FormLimitEvaluation {
+  open: boolean;
+  usedCount: number;
+  maxApplications: number | null;
+  remaining: number | null;
+  deadline: string | null;
+  onePerApplicant: boolean;
+  limitReached: boolean;
+  deadlinePassed: boolean;
+  badgeLabel: string | null;
+  reason: string | null;
+}
+
+export function getTodayIstDateString(now: Date = new Date()): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(now);
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback to UTC+5:30 offset calculation if ICU timeZone is unavailable
+  }
+  const istMs = now.getTime() + 330 * 60_000;
+  return new Date(istMs).toISOString().slice(0, 10);
+}
+
+export function evaluateFormLimitStatus(
+  rule: BuilderPortalFormLimitRule | undefined,
+  usedCount: number,
+  todayIst: string = getTodayIstDateString(),
+): FormLimitEvaluation {
+  const cleanUsed = Math.max(0, Math.floor(Number.isFinite(usedCount) ? usedCount : 0));
+  const max = typeof rule?.maxApplications === 'number' && Number.isFinite(rule.maxApplications) && rule.maxApplications > 0
+    ? Math.floor(rule.maxApplications)
+    : null;
+  const deadline = typeof rule?.deadline === 'string' && ISO_DATE_RE.test(rule.deadline.trim())
+    ? rule.deadline.trim()
+    : null;
+  const onePerApplicant = rule?.onePerApplicant === true;
+  const deadlinePassed = Boolean(deadline && todayIst > deadline);
+  const limitReached = Boolean(max !== null && cleanUsed >= max);
+  const remaining = max !== null ? Math.max(0, max - cleanUsed) : null;
+  let badgeLabel: string | null = null;
+  let reason: string | null = null;
+  if (deadlinePassed) {
+    badgeLabel = 'Deadline Passed';
+    reason = `Applications closed after the last date (${deadline}).`;
+  } else if (limitReached) {
+    badgeLabel = 'Applications Full';
+    reason = `Maximum application limit (${max}) has been reached. No seats remaining.`;
+  }
+  return {
+    open: !deadlinePassed && !limitReached,
+    usedCount: cleanUsed,
+    maxApplications: max,
+    remaining,
+    deadline,
+    onePerApplicant,
+    limitReached,
+    deadlinePassed,
+    badgeLabel,
+    reason,
   };
 }
 
@@ -611,6 +730,7 @@ export const defaultBuilderContent = (orgTypeCode: OrgTypeCode = 'ET-001', insti
     portalControls: {
       forms: { ...DEFAULT_PORTAL_CONTROLS.forms },
       fees: {},
+      limits: { scholarship: {}, job: {}, freeEducation: {} },
       closedNotice: DEFAULT_PORTAL_CONTROLS.closedNotice,
     },
     missionBullets: [],
@@ -765,6 +885,23 @@ export const builderDraftSchema = z.object({
       collaborationFeeInr: z.number().min(0).max(500000).nullable().optional(),
       jobFeeInr: z.number().min(0).max(500000).nullable().optional(),
     }).strict().default({}),
+    limits: z.object({
+      scholarship: z.object({
+        maxApplications: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        deadline: z.string().trim().regex(ISO_DATE_RE, 'Use YYYY-MM-DD date format').nullable().optional(),
+        onePerApplicant: z.boolean().optional(),
+      }).strict().optional(),
+      job: z.object({
+        maxApplications: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        deadline: z.string().trim().regex(ISO_DATE_RE, 'Use YYYY-MM-DD date format').nullable().optional(),
+        onePerApplicant: z.boolean().optional(),
+      }).strict().optional(),
+      freeEducation: z.object({
+        maxApplications: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        deadline: z.string().trim().regex(ISO_DATE_RE, 'Use YYYY-MM-DD date format').nullable().optional(),
+        onePerApplicant: z.boolean().optional(),
+      }).strict().optional(),
+    }).strict().optional(),
     closedNotice: z.string().trim().max(400).default(DEFAULT_PORTAL_CONTROLS.closedNotice),
   }).strict().optional(),
   missionBullets: z.array(z.string().trim().min(1).max(180)).max(8).default([]),

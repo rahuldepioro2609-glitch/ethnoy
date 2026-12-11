@@ -29,6 +29,12 @@ import {
 import { pool } from './db.js';
 import { computeMembershipValidity, getMembershipCategory } from '../src/utils/ngoMembership.js';
 import {
+  evaluateFormLimitStatus,
+  resolvePortalControls,
+  type BuilderContentPayload,
+  type ProgramLimitFormKey,
+} from '../src/utils/websiteBuilder.js';
+import {
   DocumentHttpError,
   SUPPORTED_DOCUMENT_MEDIA_TYPES,
   cleanupUpload,
@@ -1074,6 +1080,77 @@ async function resolveLiveInstituteBySlug(
   };
 }
 
+const PROGRAM_TYPE_TO_LIMIT_KEY: Record<'scholarship' | 'free_education' | 'job', ProgramLimitFormKey> = {
+  scholarship: 'scholarship',
+  free_education: 'freeEducation',
+  job: 'job',
+};
+
+async function assertProgramFormAllowed(
+  database: NgoDbPool,
+  instituteId: string,
+  programType: 'scholarship' | 'free_education' | 'job',
+  applicant: { email?: string; mobile?: string; userId?: string },
+): Promise<{ allowed: true } | { allowed: false; status: number; error: string }> {
+  const limitKey = PROGRAM_TYPE_TO_LIMIT_KEY[programType];
+  const contentRes = await database.query(
+    `SELECT published_json, draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
+    [instituteId],
+  ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+  const contentRow = contentRes.rows[0];
+  const payload = (contentRow?.published_json ?? contentRow?.draft_json ?? null) as Partial<BuilderContentPayload> | null;
+  const portalControls = resolvePortalControls(payload);
+
+  if (portalControls.forms[limitKey] === false) {
+    return { allowed: false, status: 403, error: portalControls.closedNotice };
+  }
+
+  const countRes = await database.query(
+    `SELECT COUNT(*)::int AS n FROM ngo_program_applications
+     WHERE institute_id = $1 AND program_type = $2 AND status <> 'rejected'`,
+    [instituteId, programType],
+  ).catch(() => ({ rows: [{ n: 0 }] as Record<string, unknown>[] }));
+  const usedCount = Number(countRes.rows[0]?.n ?? 0) || 0;
+  const evaluation = evaluateFormLimitStatus(portalControls.limits[limitKey], usedCount);
+  if (!evaluation.open) {
+    return {
+      allowed: false,
+      status: 409,
+      error: evaluation.reason || portalControls.closedNotice,
+    };
+  }
+
+  if (evaluation.onePerApplicant) {
+    const emailLower = (applicant.email ?? '').trim().toLowerCase();
+    const mobile10 = (applicant.mobile ?? '').replace(/[^0-9]/g, '').slice(-10);
+    const userId = (applicant.userId ?? '').trim();
+    if (emailLower || mobile10 || userId) {
+      const dupRes = await database.query(
+        `SELECT id FROM ngo_program_applications
+         WHERE institute_id = $1
+           AND program_type = $2
+           AND status <> 'rejected'
+           AND (
+             ($3 <> '' AND lower(COALESCE(applicant_email, '')) = $3)
+             OR ($4 <> '' AND right(regexp_replace(COALESCE(applicant_mobile, ''), '[^0-9]', '', 'g'), 10) = $4)
+             OR ($5 <> '' AND user_id::text = $5)
+           )
+         LIMIT 1`,
+        [instituteId, programType, emailLower, mobile10, userId],
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      if (dupRes.rows.length > 0) {
+        return {
+          allowed: false,
+          status: 409,
+          error: 'You have already submitted an application for this form (1 application per applicant limit is active).',
+        };
+      }
+    }
+  }
+
+  return { allowed: true };
+}
+
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next) => {
     void handler(request, response).catch((error: unknown) => {
@@ -1564,6 +1641,14 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const d = parsed.data;
+    const limitCheck = await assertProgramFormAllowed(database, institute.instituteId, d.programType, {
+      email: d.email.toLowerCase(),
+      mobile: normalizeTenDigitMobile(d.mobile),
+    });
+    if (!limitCheck.allowed) {
+      response.status(limitCheck.status).json({ error: limitCheck.error });
+      return;
+    }
     const id = randomUUID();
     const prefix = d.programType === 'scholarship' ? 'SCH' : d.programType === 'free_education' ? 'EDU' : 'JOB';
     const applicationCode = generateUniqueCode(prefix);
@@ -2114,9 +2199,17 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: 'Enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
       return;
     }
+    const emailLower = d.email.toLowerCase();
+    const limitCheck = await assertProgramFormAllowed(database, institute.instituteId, 'scholarship', {
+      email: emailLower,
+      mobile: normalizeTenDigitMobile(d.mobile),
+    });
+    if (!limitCheck.allowed) {
+      response.status(limitCheck.status).json({ error: limitCheck.error });
+      return;
+    }
     const normalizedUtr = normalizeUtr(d.utrNumber);
     const split = calculateNgoScholarshipFeeSplit(NGO_SCHOLARSHIP_FORM_FEE_PAISE);
-    const emailLower = d.email.toLowerCase();
     const aadhaarDigits = (d.aadhaarNumber || '').replace(/[^0-9]/g, '');
     const aadhaarLast4 = aadhaarDigits.length === 12 ? aadhaarDigits.slice(-4) : '';
     const aadhaarHash = aadhaarDigits.length === 12 ? createHash('sha256').update(aadhaarDigits).digest('hex') : '';
@@ -2543,6 +2636,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const institute = await resolveLiveInstituteBySlug(database, instituteUsername);
     if (!institute) {
       response.status(404).json({ error: 'Target organization website not found.' });
+      return;
+    }
+    const limitCheck = await assertProgramFormAllowed(database, institute.instituteId, programType, {
+      userId: user.id,
+      email: typeof formData.email === 'string' ? formData.email.toLowerCase() : '',
+      mobile: typeof formData.mobile === 'string' ? normalizeTenDigitMobile(formData.mobile) : '',
+    });
+    if (!limitCheck.allowed) {
+      response.status(limitCheck.status).json({ error: limitCheck.error });
       return;
     }
     const id = randomUUID();
