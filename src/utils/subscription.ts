@@ -156,6 +156,8 @@ export interface HomepageVerifiedInstitute {
   portalPath: string;
   packageName: string;
   displayOrder: number;
+  organizationTypeCode?: string | null;
+  siteTemplate?: string | null;
 }
 
 export const INCLUDED_INSTITUTE_FEATURES: readonly string[] = Object.freeze([

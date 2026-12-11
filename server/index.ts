@@ -1509,15 +1509,32 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), asyncRoute
   const [profile, forms, profileChanges, entries, withdrawals, balance] = await Promise.all(
     centerWorkspaceQueries(user!.id).map(({ text, values }) => pool.query(text, values)),
   );
-  const [orgWebsiteRes, orgIdentRes] = await Promise.all([
-    pool.query('SELECT organization_type_code FROM institute_websites WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+  const [orgWebsiteRes, orgIdentRes, orgIdentityProfileRes] = await Promise.all([
+    pool.query('SELECT organization_type_code, site_template FROM institute_websites WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
     pool.query('SELECT organization_type_code, institute_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    pool.query('SELECT institute_type FROM institute_identity_profiles WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
-  const organizationTypeCode = String(
-    orgWebsiteRes.rows[0]?.organization_type_code
-    || orgIdentRes.rows[0]?.organization_type_code
-    || 'ET-001',
-  );
+  const validOrgTypeCodes = new Set<string>(ORG_TYPE_CODES);
+  const templateToOrgCode: Record<string, string> = {
+    school: 'ET-001',
+    ngo: 'ET-002',
+    coaching: 'ET-003',
+    college: 'ET-004',
+    academy: 'ET-005',
+    university: 'ET-006',
+    skill: 'ET-007',
+    corporate: 'ET-008',
+  };
+  const rawWebsiteOrgCode = String(orgWebsiteRes.rows[0]?.organization_type_code || '').trim().toUpperCase();
+  const rawIdentOrgCode = String(orgIdentRes.rows[0]?.organization_type_code || '').trim().toUpperCase();
+  const rawProfileOrgCode = String(orgIdentityProfileRes.rows[0]?.institute_type || '').trim().toUpperCase();
+  const rawSiteTemplate = String(orgWebsiteRes.rows[0]?.site_template || '').trim().toLowerCase();
+  const organizationTypeCode =
+    (validOrgTypeCodes.has(rawWebsiteOrgCode) ? rawWebsiteOrgCode : '')
+    || (validOrgTypeCodes.has(rawIdentOrgCode) ? rawIdentOrgCode : '')
+    || (validOrgTypeCodes.has(rawProfileOrgCode) ? rawProfileOrgCode : '')
+    || templateToOrgCode[rawSiteTemplate]
+    || 'ET-001';
   const instituteCode = orgIdentRes.rows[0]?.institute_code ? String(orgIdentRes.rows[0].institute_code) : null;
   const wallet = balance.rows[0];
   response.json({

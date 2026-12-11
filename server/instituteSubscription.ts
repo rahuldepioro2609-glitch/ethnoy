@@ -921,13 +921,18 @@ export function createInstituteSubscriptionRouter(
   router.get('/public/homepage-institutes', publicLimiter, route(async (_request, response) => {
     const { rows } = await database.query(
       `SELECT
-         l.institute_id,
-         l.display_order,
+         u.id AS institute_id,
+         COALESCE(
+           l.display_order,
+           CASE WHEN w.site_template = 'ngo' OR w.organization_type_code = 'ET-002' THEN 10 ELSE 100 END
+         ) AS display_order,
          l.tagline_override,
          u.display_name AS institute_name,
          w.slug,
          w.tagline AS website_tagline,
-         s.package_name,
+         COALESCE(w.organization_type_code, ident.organization_type_code) AS organization_type_code,
+         w.site_template,
+         COALESCE(s.package_name, '') AS package_name,
          (
            SELECT m.id
            FROM institute_website_media m
@@ -935,18 +940,27 @@ export function createInstituteSubscriptionRouter(
            ORDER BY m.created_at DESC
            LIMIT 1
          ) AS logo_media_id
-       FROM institute_homepage_listings l
-       JOIN institute_subscriptions s ON s.institute_id = l.institute_id
-       JOIN users u ON u.id = l.institute_id AND u.role = 'center' AND u.account_status = 'approved'
-       JOIN institute_websites w ON w.institute_id = l.institute_id AND w.status = 'active' AND w.slug IS NOT NULL
+       FROM institute_websites w
+       JOIN users u ON u.id = w.institute_id AND u.role = 'center' AND u.account_status = 'approved'
+       LEFT JOIN institute_homepage_listings l ON l.institute_id = u.id
+       LEFT JOIN institute_subscriptions s
+         ON s.institute_id = u.id
+        AND s.status = 'active'
+        AND (s.expires_at IS NULL OR s.expires_at > NOW())
+       LEFT JOIN institute_identifiers ident ON ident.institute_id = u.id
        LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
-       WHERE l.is_eligible = TRUE
-         AND l.is_approved = TRUE
-         AND l.is_visible = TRUE
-         AND s.status = 'active'
-         AND (s.expires_at IS NULL OR s.expires_at > NOW())
+       WHERE w.status = 'active'
+         AND w.slug IS NOT NULL
+         AND TRIM(w.slug) <> ''
          AND iv.suspended_at IS NULL
-       ORDER BY l.display_order ASC, u.display_name ASC
+         AND COALESCE(l.is_approved, TRUE) = TRUE
+         AND COALESCE(l.is_visible, TRUE) = TRUE
+       ORDER BY
+         COALESCE(
+           l.display_order,
+           CASE WHEN w.site_template = 'ngo' OR w.organization_type_code = 'ET-002' THEN 10 ELSE 100 END
+         ) ASC,
+         u.display_name ASC
        LIMIT 40`,
     );
     const institutes: HomepageVerifiedInstitute[] = rows.map((row) => {
@@ -961,6 +975,8 @@ export function createInstituteSubscriptionRouter(
         portalPath: `/i/${encodeURIComponent(slug)}`,
         packageName: String(row.package_name ?? ''),
         displayOrder: Number(row.display_order ?? 100),
+        organizationTypeCode: row.organization_type_code ? String(row.organization_type_code) : null,
+        siteTemplate: row.site_template ? String(row.site_template) : null,
       };
     });
     response.set('Cache-Control', 'no-store').json({ institutes });
