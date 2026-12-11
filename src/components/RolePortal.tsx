@@ -84,6 +84,7 @@ import { WebsitePublishRequestSection } from './workspace/website/WebsitePublish
 import { StudentProfilePanel } from './StudentProfilePanel';
 import { NgoAdminPortal } from './ngo/NgoAdminPortal';
 import { OrganizationCategoryPortal } from './workspace/OrganizationCategoryPortal';
+import { CategoryDashboardOverview } from './workspace/CategoryDashboardOverview';
 import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../utils/websiteBuilder';
 import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination } from '../utils/candidateRedirect';
 import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
@@ -1321,11 +1322,31 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'ET-007': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-008': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-subscription', 'institute-reports', 'institute-settings']),
   };
+  const categoryLabelOverrides: Partial<Record<OrgTypeCode, Partial<Record<string, string>>>> = {
+    'ET-001': { 'institute-profile': 'My School Profile', 'institute-website': 'My School Website', 'institute-wallet': 'Fees & Wallet' },
+    'ET-002': { 'institute-profile': 'My NGO Profile', 'institute-website': 'My NGO Website', 'institute-wallet': 'Donations & Wallet', 'institute-staff': 'Team & Staff Roles' },
+    'ET-003': { 'institute-profile': 'My Hospital Profile', 'institute-website': 'My Hospital Website', 'institute-wallet': 'Billing & Wallet', 'institute-staff': 'Doctors & Staff' },
+    'ET-004': { 'institute-profile': 'My College Profile', 'institute-website': 'My College Website', 'institute-wallet': 'Fees & Wallet' },
+    'ET-005': { 'institute-profile': 'My Academy Profile', 'institute-create-exam': 'Create Mock / Entrance Exam', 'institute-website': 'My Academy Website', 'institute-wallet': 'Fees & Wallet', 'institute-staff': 'Faculty & Staff' },
+    'ET-006': { 'institute-profile': 'My Company Profile', 'institute-website': 'My Company Website', 'institute-wallet': 'Billing & Wallet', 'institute-staff': 'HR & Staff' },
+    'ET-007': { 'institute-profile': 'Department Profile', 'institute-website': 'Department Website' },
+    'ET-008': { 'institute-profile': 'PSU Profile', 'institute-website': 'Official PSU Website' },
+  };
   const allowedCategorySections = allowedIdsByCategory[instituteOrgTypeCode];
-  const instituteNavItems = allowedCategorySections
+  const labelOverrideMap = categoryLabelOverrides[instituteOrgTypeCode] ?? {};
+  const instituteNavItems = (allowedCategorySections
     ? allInstituteNavItems.filter((item) => allowedCategorySections.has(item.id))
-    : allInstituteNavItems;
+    : allInstituteNavItems).map((item) => ({
+      ...item,
+      label: labelOverrideMap[item.id] ?? item.label,
+    }));
   const selectedInstituteSection = instituteNavItems.find((item) => item.id === activeInstituteSection) ?? instituteNavItems[0];
+  useEffect(() => {
+    if (user.role !== 'center') return;
+    if (!instituteNavItems.some((item) => item.id === activeInstituteSection)) {
+      setActiveInstituteSection('institute-overview');
+    }
+  }, [user.role, instituteOrgTypeCode, activeInstituteSection]);
   const candidateNavItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'profile', label: 'My Profile', icon: UserRound },
@@ -2392,12 +2413,19 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             Exam Management's), so the shell header is not repeated above it. */}
         {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
           <div>
-            <p className={`text-xs font-bold uppercase tracking-[0.16em] ${
-              user.role === 'candidate' ? 'text-blue-800' : 'text-sky-800'
-            }`}>{t(theme.eyebrow)}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className={`text-xs font-bold uppercase tracking-[0.16em] ${
+                user.role === 'candidate' ? 'text-blue-800' : 'text-sky-800'
+              }`}>{t(theme.eyebrow)}</p>
+              {user.role === 'center' && (
+                <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${instituteOrgMeta.badgeClass}`}>
+                  {instituteOrgMeta.shortLabel} · {instituteOrgMeta.code}
+                </span>
+              )}
+            </div>
             <h1 className="mt-1 text-2xl font-black text-eltnoy-navy-800 sm:text-3xl">{user.role === 'center' ? activeInstituteSection === 'institute-overview' ? t('Welcome back, {name}').replace('{name}', instituteDisplayName) : t(selectedInstituteSection.label) : user.role === 'candidate' ? activeCandidateSection === 'dashboard' ? `Welcome back, ${user.name}` : t(selectedCandidateSection.label) : `${t(detail.title.replace('Login', '').trim())} ${t('Dashboard')}`}</h1>
             {/* Sections with their own header row show their own description and actions (no second description). */}
-            {!(user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection)) && <p className="mt-1 text-sm text-slate-600">{user.role === 'center' ? t(instituteSectionDescriptions[activeInstituteSection]) : user.role === 'candidate' ? t(candidateSectionDescriptions[activeCandidateSection]) : t(theme.description)}</p>}
+            {!(user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection)) && <p className="mt-1 text-sm text-slate-600">{user.role === 'center' ? (activeInstituteSection === 'institute-overview' && instituteOrgTypeCode !== 'ET-001' ? instituteOrgMeta.description : t(instituteSectionDescriptions[activeInstituteSection])) : user.role === 'candidate' ? t(candidateSectionDescriptions[activeCandidateSection]) : t(theme.description)}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {/* Overview: "Create institute form" and "Verify candidate" live in its Quick actions card (not repeated here). */}
@@ -2850,19 +2878,52 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
 
             {user.role === 'center' && activeInstituteSection === 'institute-overview' && (
-              <InstituteDashboardOverview
-                centerCode={user.id}
-                forms={list('forms')}
-                checkins={list('checkins')}
-                summary={data.dashboardSummary}
-                workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
-                checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
-                availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
-                onOpenForms={() => jumpToInstituteSection('institute-forms')}
-                onVerifyCandidate={() => jumpToInstituteSection('institute-checkins')}
-                onOpenProfile={() => jumpToInstituteSection('institute-profile')}
-                onOpenWallet={openWallet}
-              />
+              instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' ? (
+                <div className="space-y-5">
+                  <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 shadow-xs ${instituteOrgTypeCode === 'ET-004' ? 'border-purple-200 bg-gradient-to-r from-purple-50 via-white to-indigo-50' : 'border-blue-200 bg-gradient-to-r from-blue-50 via-white to-sky-50'}`}>
+                    <div>
+                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${instituteOrgMeta.badgeClass}`}>
+                        {instituteOrgMeta.shortLabel} Workspace · {instituteOrgMeta.code}
+                      </span>
+                      <p className="mt-1.5 text-sm font-semibold text-slate-700">{categoryPortalMeta[instituteOrgTypeCode].description}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => jumpToInstituteSection('institute-category-portal')}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0B2545] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#1D4ED8]"
+                    >
+                      Open {categoryPortalMeta[instituteOrgTypeCode].label} →
+                    </button>
+                  </div>
+                  <InstituteDashboardOverview
+                    centerCode={user.id}
+                    forms={list('forms')}
+                    checkins={list('checkins')}
+                    summary={data.dashboardSummary}
+                    workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
+                    checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
+                    availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
+                    onOpenForms={() => jumpToInstituteSection('institute-forms')}
+                    onVerifyCandidate={() => jumpToInstituteSection('institute-checkins')}
+                    onOpenProfile={() => jumpToInstituteSection('institute-profile')}
+                    onOpenWallet={openWallet}
+                  />
+                </div>
+              ) : (
+                <CategoryDashboardOverview
+                  orgTypeCode={instituteOrgTypeCode}
+                  instituteName={instituteDisplayName}
+                  instituteCode={typeof rawCenterProfile.institute_code === 'string' && rawCenterProfile.institute_code ? rawCenterProfile.institute_code : user.id}
+                  forms={list('forms')}
+                  checkins={list('checkins')}
+                  summary={data.dashboardSummary}
+                  workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
+                  checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
+                  availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
+                  onNavigateSection={jumpToInstituteSection}
+                  onOpenWallet={openWallet}
+                />
+              )
             )}
             {user.role === 'official' && tab === 'overview' && (
               <div className="space-y-5">
