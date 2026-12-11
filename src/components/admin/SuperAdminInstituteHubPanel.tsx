@@ -15,10 +15,14 @@ import {
   HeartHandshake,
   IndianRupee,
   Lock,
+  Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   ToggleRight,
+  Trash2,
+  Upload,
   Users,
   Wallet,
   X,
@@ -26,7 +30,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { dateTimeText } from '../../utils/settingsView';
-import type { BuilderPortalControls } from '../../utils/websiteBuilder';
+import { DEFAULT_PORTAL_CONTROLS, resolvePortalControls, type BuilderPortalControls, type BuilderPortalFeesConfig, type BuilderPortalFormToggles } from '../../utils/websiteBuilder';
 import { SUPER_ADMIN_ONLY_TEXT, withdrawalPaymentState } from '../../utils/adminPermissions';
 
 interface HubInstituteListItem {
@@ -484,6 +488,13 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
 
   const [accountReason, setAccountReason] = useState('');
   const [websiteReason, setWebsiteReason] = useState('');
+  const [editingControls, setEditingControls] = useState(false);
+  const [editDisplayName, setEditDisplayName] = useState('');
+  const [editRegNumber, setEditRegNumber] = useState('');
+  const [editForms, setEditForms] = useState<BuilderPortalFormToggles>({ ...DEFAULT_PORTAL_CONTROLS.forms });
+  const [editFees, setEditFees] = useState<Record<string, string>>({});
+  const [editClosedNotice, setEditClosedNotice] = useState<string>(DEFAULT_PORTAL_CONTROLS.closedNotice);
+  const [logoUploading, setLogoUploading] = useState(false);
   const [examReturnReason, setExamReturnReason] = useState<Record<string, string>>({});
   const [creditAmount, setCreditAmount] = useState('');
   const [creditRef, setCreditRef] = useState('');
@@ -1255,83 +1266,256 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                     )}
                   </div>
 
-                  {detail.website && (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
-                            <ToggleRight className="h-5 w-5 text-brand-700" /> Client Website Controls — Forms, Fees &amp; Locked Identity
-                          </h3>
-                          <p className="mt-0.5 text-xs text-slate-500">
-                            Live self-service settings managed by this institution. Logo, Institute Name &amp; Registration Number are locked to Super Admin.
-                          </p>
-                        </div>
-                        {(detail.website.contentUpdatedAt || detail.website.updatedAt) && (
-                          <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
-                            Updated {dateTimeText(detail.website.contentUpdatedAt || detail.website.updatedAt)}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Locked Identity Strip */}
-                      <div className="mt-4 grid gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 sm:grid-cols-3">
-                        <div className="flex items-center gap-3">
-                          {detail.website.logoMediaId ? (
-                            <img
-                              src={`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media/${encodeURIComponent(detail.website.logoMediaId)}/content`}
-                              alt="Institution logo"
-                              className="h-11 w-11 shrink-0 rounded-lg border border-amber-200 bg-white object-contain p-0.5"
-                            />
-                          ) : (
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-white text-xs font-black text-amber-800">
-                              NO LOGO
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                              <Lock className="h-3 w-3" /> Logo (Locked)
-                            </p>
-                            <p className="truncate text-xs font-semibold text-slate-700">
-                              {detail.website.logoMediaId ? 'Uploaded · Super Admin only' : 'Not uploaded yet'}
+                  {detail.website && (() => {
+                    const resolved = resolvePortalControls({ portalControls: detail.website.portalControls });
+                    const formMeta: Array<[keyof BuilderPortalFormToggles, string]> = [
+                      ['scholarship', 'Scholarship Form'],
+                      ['freeEducation', 'Free Education'],
+                      ['membership', 'Become a Member'],
+                      ['volunteer', 'Volunteer Form'],
+                      ['job', 'Job / Recruitment'],
+                      ['internship', 'Internship Form'],
+                      ['partnership', 'Partnership & MoU'],
+                      ['donation', 'Online Donation'],
+                    ];
+                    const feeMeta: Array<[keyof BuilderPortalFeesConfig, string, string]> = [
+                      ['scholarshipFeeInr', 'Scholarship Fee', '₹400 (Default)'],
+                      ['membershipFeeInr', 'Membership Fee', 'Category Default'],
+                      ['volunteerFeeInr', 'Volunteer Fee', '₹500 (Default)'],
+                      ['partnershipFeeInr', 'Partnership Fee', '₹5,000 (Default)'],
+                      ['collaborationFeeInr', 'Collaboration Fee', '₹1,000 (Default)'],
+                      ['jobFeeInr', 'Job / Recruitment Fee', '₹0 (Default)'],
+                    ];
+                    const startEditControls = () => {
+                      setEditDisplayName(detail.website?.title || detail.institute.displayName || '');
+                      setEditRegNumber(detail.institute.registrationNumber || '');
+                      setEditForms({ ...resolved.forms });
+                      setEditFees(Object.fromEntries(feeMeta.map(([k]) => [k, typeof resolved.fees[k] === 'number' ? String(resolved.fees[k]) : ''])));
+                      setEditClosedNotice(resolved.closedNotice);
+                      setEditingControls(true);
+                    };
+                    const saveAdminControls = () => {
+                      const nextFees: BuilderPortalFeesConfig = {};
+                      for (const [key] of feeMeta) {
+                        const raw = (editFees[key] ?? '').trim();
+                        if (raw !== '') {
+                          const parsed = Number(raw);
+                          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1_000_000) {
+                            setBanner({ kind: 'error', text: `Invalid rupee fee entered for ${key}.` });
+                            return;
+                          }
+                          nextFees[key] = Math.round(parsed);
+                        }
+                      }
+                      if (editDisplayName.trim().length < 2) {
+                        setBanner({ kind: 'error', text: 'Institute / Website Name must be at least 2 characters.' });
+                        return;
+                      }
+                      void runAction('admin-website-controls', async () => {
+                        await apiRequest(`/api/admin/institutes/${encodeURIComponent(detail.institute.id)}/website-controls`, {
+                          method: 'PUT',
+                          body: JSON.stringify({
+                            displayName: editDisplayName.trim(),
+                            registrationNumber: editRegNumber.trim(),
+                            portalControls: {
+                              forms: editForms,
+                              fees: nextFees,
+                              closedNotice: editClosedNotice.trim() || DEFAULT_PORTAL_CONTROLS.closedNotice,
+                            },
+                          }),
+                        });
+                        setEditingControls(false);
+                        return 'Institution identity, forms & fees updated and published live!';
+                      });
+                    };
+                    const handleAdminLogoUpload = async (file: File | undefined) => {
+                      if (!file) return;
+                      if (!['image/png', 'image/jpeg'].includes(file.type)) {
+                        setBanner({ kind: 'error', text: 'Choose a PNG or JPG logo image.' });
+                        return;
+                      }
+                      if (file.size > 5 * 1024 * 1024) {
+                        setBanner({ kind: 'error', text: 'Logo image must be under 5 MB.' });
+                        return;
+                      }
+                      setLogoUploading(true);
+                      try {
+                        const res = await fetch(`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media?kind=logo`, {
+                          method: 'POST',
+                          credentials: 'include',
+                          headers: { 'Content-Type': 'application/octet-stream' },
+                          body: file,
+                        });
+                        const body = await res.json().catch(() => ({})) as { error?: string };
+                        if (!res.ok) throw new Error(body.error || `Logo upload failed (${res.status}).`);
+                        setBanner({ kind: 'success', text: 'Organization logo updated live!' });
+                        await loadDetail(detail.institute.id);
+                        await loadDirectory();
+                      } catch (err) {
+                        setBanner({ kind: 'error', text: err instanceof Error ? err.message : 'Logo upload failed.' });
+                      } finally {
+                        setLogoUploading(false);
+                      }
+                    };
+                    const handleAdminLogoRemove = (mediaId: string) => {
+                      if (!window.confirm('Remove this institution logo from the live website?')) return;
+                      void runAction('admin-logo-remove', async () => {
+                        await apiRequest(`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media/${encodeURIComponent(mediaId)}/remove`, {
+                          method: 'POST',
+                          body: '{}',
+                        });
+                        return 'Organization logo removed.';
+                      });
+                    };
+                    return (
+                      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
+                              <ToggleRight className="h-5 w-5 text-brand-700" /> Client Website Controls — Forms, Fees &amp; Locked Identity
+                            </h3>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              Super Admin can directly edit locked identity fields (Logo, Name, Registration No.) and override any live form or fee right here.
                             </p>
                           </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {(detail.website.contentUpdatedAt || detail.website.updatedAt) && (
+                              <span className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-600">
+                                Updated {dateTimeText(detail.website.contentUpdatedAt || detail.website.updatedAt)}
+                              </span>
+                            )}
+                            {!editingControls ? (
+                              <button
+                                type="button"
+                                onClick={startEditControls}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-600"
+                              >
+                                <Pencil className="h-3.5 w-3.5" /> Edit Identity, Forms &amp; Fees
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setEditingControls(false)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                            <Lock className="h-3 w-3" /> Institute / Website Name (Locked)
-                          </p>
-                          <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900">
-                            {detail.website.title || detail.institute.displayName}
-                          </p>
-                        </div>
-                        <div className="min-w-0">
-                          <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                            <Lock className="h-3 w-3" /> Registration Number (Locked)
-                          </p>
-                          <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-900">
-                            {detail.institute.registrationNumber || '—'}
-                          </p>
-                        </div>
-                      </div>
 
-                      {detail.website.portalControls && (
+                        {/* Locked Identity Strip (Super Admin Editable) */}
+                        <div className="mt-4 grid gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 sm:grid-cols-3">
+                          <div className="flex items-center gap-3">
+                            {detail.website.logoMediaId ? (
+                              <img
+                                src={`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media/${encodeURIComponent(detail.website.logoMediaId)}/content`}
+                                alt="Institution logo"
+                                className="h-12 w-12 shrink-0 rounded-lg border border-amber-200 bg-white object-contain p-0.5"
+                              />
+                            ) : (
+                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-amber-200 bg-white text-[10px] font-black text-amber-800">
+                                NO LOGO
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                                <Lock className="h-3 w-3" /> Logo (Super Admin)
+                              </p>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <label className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100">
+                                  <Upload className="h-3 w-3" />
+                                  {logoUploading ? 'Uploading…' : detail.website.logoMediaId ? 'Replace' : 'Upload'}
+                                  <input
+                                    type="file"
+                                    accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+                                    className="sr-only"
+                                    disabled={logoUploading}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      void handleAdminLogoUpload(f);
+                                    }}
+                                  />
+                                </label>
+                                {detail.website.logoMediaId && (
+                                  <button
+                                    type="button"
+                                    disabled={busyKey !== null}
+                                    onClick={() => handleAdminLogoRemove(detail.website!.logoMediaId!)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                                  >
+                                    <Trash2 className="h-3 w-3" /> Remove
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                              <Lock className="h-3 w-3" /> Institute / Website Name
+                            </p>
+                            {editingControls ? (
+                              <input
+                                type="text"
+                                maxLength={160}
+                                value={editDisplayName}
+                                onChange={(e) => setEditDisplayName(e.target.value)}
+                                className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                              />
+                            ) : (
+                              <p className="mt-0.5 truncate text-sm font-extrabold text-slate-900">
+                                {detail.website.title || detail.institute.displayName}
+                              </p>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                              <Lock className="h-3 w-3" /> Registration Number
+                            </p>
+                            {editingControls ? (
+                              <input
+                                type="text"
+                                maxLength={80}
+                                value={editRegNumber}
+                                onChange={(e) => setEditRegNumber(e.target.value)}
+                                placeholder="e.g. GI/NGO/2024/MP/01786"
+                                className="mt-1 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900"
+                              />
+                            ) : (
+                              <p className="mt-0.5 truncate font-mono text-sm font-bold text-slate-900">
+                                {detail.institute.registrationNumber || '—'}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
                         <div className="mt-4 grid gap-4 lg:grid-cols-2">
                           {/* 8 Public Form Toggles */}
                           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                             <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">Public Forms Open / Closed Status</h4>
                             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                              {([
-                                ['scholarship', 'Scholarship Form'],
-                                ['freeEducation', 'Free Education'],
-                                ['membership', 'Become a Member'],
-                                ['volunteer', 'Volunteer Form'],
-                                ['job', 'Job / Recruitment'],
-                                ['internship', 'Internship Form'],
-                                ['partnership', 'Partnership & MoU'],
-                                ['donation', 'Online Donation'],
-                              ] as const).map(([key, label]) => {
-                                const isOpen = detail.website?.portalControls?.forms?.[key] !== false;
-                                return (
+                              {formMeta.map(([key, label]) => {
+                                const isOpen = editingControls ? editForms[key] !== false : resolved.forms[key] !== false;
+                                return editingControls ? (
+                                  <label
+                                    key={key}
+                                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${isOpen ? 'border-emerald-200 bg-emerald-50/40' : 'border-rose-200 bg-rose-50/50'}`}
+                                  >
+                                    <span className="font-semibold text-slate-800">{label}</span>
+                                    <span className="flex items-center gap-1.5">
+                                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
+                                        {isOpen ? 'Open' : 'Closed'}
+                                      </span>
+                                      <input
+                                        type="checkbox"
+                                        checked={isOpen}
+                                        onChange={(e) => setEditForms((prev) => ({ ...prev, [key]: e.target.checked }))}
+                                        className="h-4 w-4 accent-emerald-600"
+                                      />
+                                    </span>
+                                  </label>
+                                ) : (
                                   <div key={key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                                     <span className="font-semibold text-slate-800">{label}</span>
                                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${isOpen ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
@@ -1341,28 +1525,48 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                 );
                               })}
                             </div>
-                            <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
-                              <strong className="text-slate-800">Closed-Form Notice:</strong> {detail.website.portalControls.closedNotice}
-                            </p>
+                            {editingControls ? (
+                              <label className="mt-3 block text-[11px] font-bold text-slate-700">
+                                Custom Closed-Form Notice
+                                <textarea
+                                  rows={2}
+                                  maxLength={400}
+                                  value={editClosedNotice}
+                                  onChange={(e) => setEditClosedNotice(e.target.value)}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+                                />
+                              </label>
+                            ) : (
+                              <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px] text-slate-600">
+                                <strong className="text-slate-800">Closed-Form Notice:</strong> {resolved.closedNotice}
+                              </p>
+                            )}
                           </div>
 
                           {/* 6 Form Fees */}
                           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                             <h4 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600">
-                              <IndianRupee className="h-3.5 w-3.5 text-brand-700" /> Active Public Form Fees (Client-Configured)
+                              <IndianRupee className="h-3.5 w-3.5 text-brand-700" /> Active Public Form Fees (Override ₹)
                             </h4>
                             <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                              {([
-                                ['scholarshipFeeInr', 'Scholarship Fee', '₹400 (Default)'],
-                                ['membershipFeeInr', 'Membership Fee', 'Category Default'],
-                                ['volunteerFeeInr', 'Volunteer Fee', '₹500 (Default)'],
-                                ['partnershipFeeInr', 'Partnership Fee', '₹5,000 (Default)'],
-                                ['collaborationFeeInr', 'Collaboration Fee', '₹1,000 (Default)'],
-                                ['jobFeeInr', 'Job / Recruitment Fee', '₹0 (Default)'],
-                              ] as const).map(([key, label, fallback]) => {
-                                const custom = detail.website?.portalControls?.fees?.[key];
+                              {feeMeta.map(([key, label, fallback]) => {
+                                const custom = resolved.fees[key];
                                 const hasCustom = typeof custom === 'number';
-                                return (
+                                return editingControls ? (
+                                  <label key={key} className="block rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                                    <span className="font-semibold text-slate-800">{label}</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000000}
+                                      step={1}
+                                      value={editFees[key] ?? ''}
+                                      onChange={(e) => setEditFees((prev) => ({ ...prev, [key]: e.target.value }))}
+                                      placeholder={fallback}
+                                      className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1 font-mono text-xs font-bold text-slate-900"
+                                    />
+                                  </label>
+                                ) : (
                                   <div key={key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
                                     <span className="font-semibold text-slate-800">{label}</span>
                                     <span className={`font-mono font-extrabold ${hasCustom ? 'text-brand-800' : 'text-slate-500'}`}>
@@ -1372,11 +1576,30 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                 );
                               })}
                             </div>
+                            {editingControls && (
+                              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditFees(Object.fromEntries(feeMeta.map(([k]) => [k, ''])))}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" /> Reset Default Fees
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyKey !== null}
+                                  onClick={saveAdminControls}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-50"
+                                >
+                                  <CheckCircle2 className="h-4 w-4" /> {busyKey === 'admin-website-controls' ? 'Publishing…' : 'Save & Publish Live'}
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
-                      )}
-                    </div>
-                  )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

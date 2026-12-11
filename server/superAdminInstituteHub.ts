@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { auditActor, recordAuditEvent } from './audit.js';
 import { pool } from './db.js';
-import { resolvePortalControls, type BuilderContentPayload } from '../src/utils/websiteBuilder.js';
+import { defaultBuilderContent, resolvePortalControls, type BuilderContentPayload, type OrgTypeCode } from '../src/utils/websiteBuilder.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
@@ -1822,6 +1822,135 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       subscription: rows[0],
       message: `Activated ${String(pkg.name)} until ${expiresAt.toISOString().slice(0, 10)}.`,
     });
+  }));
+
+  const adminWebsiteControlsSchema = z.object({
+    displayName: z.string().trim().min(2, 'Institute name must be at least 2 characters.').max(160).optional(),
+    registrationNumber: z.string().trim().max(80).optional(),
+    portalControls: z.object({
+      forms: z.object({
+        scholarship: z.boolean(),
+        freeEducation: z.boolean(),
+        membership: z.boolean(),
+        volunteer: z.boolean(),
+        job: z.boolean(),
+        internship: z.boolean(),
+        partnership: z.boolean(),
+        donation: z.boolean(),
+      }),
+      fees: z.object({
+        scholarshipFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
+        membershipFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
+        volunteerFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
+        partnershipFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
+        collaborationFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
+        jobFeeInr: z.number().int().min(0).max(1_000_000).nullable().optional(),
+      }),
+      closedNotice: z.string().trim().max(400).optional(),
+    }).optional(),
+  });
+
+  router.put('/admin/institutes/:id/website-controls', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const instituteId = String(request.params.id ?? '').trim();
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
+    const parsed = adminWebsiteControlsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid website controls payload.' });
+      return;
+    }
+    const { displayName, registrationNumber, portalControls } = parsed.data;
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const userRes = await client.query(
+        `SELECT id, display_name, registration_number FROM users WHERE id = $1 AND role = 'institute' FOR UPDATE`,
+        [instituteId],
+      );
+      const instUser = userRes.rows[0];
+      if (!instUser) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Institute not found.' });
+        return;
+      }
+
+      const nextDisplayName = displayName ?? String(instUser.display_name ?? '');
+      const nextRegNo = registrationNumber !== undefined ? registrationNumber : String(instUser.registration_number ?? '');
+      if (displayName !== undefined || registrationNumber !== undefined) {
+        await client.query(
+          `UPDATE users
+              SET display_name = $2,
+                  registration_number = NULLIF($3, '')
+            WHERE id = $1`,
+          [instituteId, nextDisplayName, nextRegNo],
+        );
+      }
+
+      const webRes = await client.query(
+        `SELECT organization_type_code, title FROM institute_websites WHERE institute_id = $1 FOR UPDATE`,
+        [instituteId],
+      );
+      const orgCode = (String(webRes.rows[0]?.organization_type_code || 'ET-001')) as OrgTypeCode;
+      if (webRes.rows[0] && displayName !== undefined) {
+        await client.query(
+          `UPDATE institute_websites SET title = $2, version = version + 1, updated_at = NOW() WHERE institute_id = $1`,
+          [instituteId, nextDisplayName],
+        );
+      }
+
+      if (portalControls !== undefined || displayName !== undefined) {
+        const wcRes = await client.query(
+          `SELECT draft_json, published_json FROM website_content WHERE institute_id = $1 FOR UPDATE`,
+          [instituteId],
+        );
+        const existingRaw = (wcRes.rows[0]?.published_json ?? wcRes.rows[0]?.draft_json ?? null) as Partial<BuilderContentPayload> | null;
+        const basePayload: BuilderContentPayload = existingRaw
+          ? { ...defaultBuilderContent(orgCode, nextDisplayName), ...existingRaw }
+          : defaultBuilderContent(orgCode, nextDisplayName);
+        const nextPayload: BuilderContentPayload = {
+          ...basePayload,
+          instituteName: nextDisplayName,
+          ...(portalControls ? { portalControls: resolvePortalControls({ portalControls }) } : {}),
+        };
+        const jsonStr = JSON.stringify(nextPayload);
+        const actorId = (request as AuthenticatedRequest).user!.id;
+        await client.query(
+          `INSERT INTO website_content (institute_id, draft_json, published_json, updated_by, updated_at)
+           VALUES ($1, $2::jsonb, $2::jsonb, $3, NOW())
+           ON CONFLICT (institute_id) DO UPDATE SET
+             draft_json = EXCLUDED.draft_json,
+             published_json = EXCLUDED.published_json,
+             updated_by = EXCLUDED.updated_by,
+             updated_at = NOW()`,
+          [instituteId, jsonStr, actorId],
+        );
+      }
+
+      const changedFields: string[] = [];
+      if (displayName !== undefined) changedFields.push('displayName');
+      if (registrationNumber !== undefined) changedFields.push('registrationNumber');
+      if (portalControls !== undefined) changedFields.push('portalControls');
+      await recordAuditEvent(client, {
+        action: 'institute_website.updated',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: instituteId,
+        metadata: { changed_fields: changedFields.length ? changedFields : ['super_admin_override'] },
+      });
+
+      await client.query('COMMIT');
+      response.json({
+        ok: true,
+        message: 'Institution identity, forms & fee controls updated and published live.',
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }));
 
   return router;
