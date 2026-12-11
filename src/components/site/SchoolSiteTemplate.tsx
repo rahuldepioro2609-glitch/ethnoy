@@ -526,6 +526,52 @@ export const SchoolSiteTemplate: React.FC<{
       </div>
 
       <main className="max-w-7xl mx-auto px-4 py-12 space-y-12">
+        {/* School Campus Highlights Strip */}
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[
+            {
+              icon: BookOpen,
+              title: 'Nursery – Class XII',
+              subtitle: 'Foundational, Preparatory, Middle & Senior Secondary wings',
+              accent: 'bg-[#0F3D2E]/10 text-[#0F3D2E] border-[#0F3D2E]/20',
+            },
+            {
+              icon: Users,
+              title: 'NEP-Aligned Curriculum',
+              subtitle: 'Activity-based learning, labs, sports & board mentorship',
+              accent: 'bg-[#8B1E3F]/10 text-[#8B1E3F] border-[#8B1E3F]/20',
+            },
+            {
+              icon: Video,
+              title: 'Live E-Class + LMS',
+              subtitle: 'Interactive live classes, PDF notes & recorded LMS replays',
+              accent: 'bg-[#C89B3C]/15 text-[#7A5912] border-[#C89B3C]/30',
+            },
+            {
+              icon: ShieldCheck,
+              title: '100% Digital School ERP',
+              subtitle: 'Online admissions, attendance, fee receipts & parent circulars',
+              accent: 'bg-[#0F3D2E]/10 text-[#0F3D2E] border-[#0F3D2E]/20',
+            },
+          ].map((item) => {
+            const IconComp = item.icon;
+            return (
+              <div
+                key={item.title}
+                className="rounded-2xl bg-white border border-[#E5DEC9] p-5 shadow-sm hover:shadow-md transition-shadow flex items-start gap-3.5"
+              >
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${item.accent}`}>
+                  <IconComp className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-[#0F3D2E]">{item.title}</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">{item.subtitle}</p>
+                </div>
+              </div>
+            );
+          })}
+        </section>
+
         {/* Academic Wings (Nursery – XII) */}
         <section id="school-wings" className="scroll-mt-24">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-6">

@@ -86,6 +86,7 @@ import { StudentProfilePanel } from './StudentProfilePanel';
 import { NgoAdminPortal } from './ngo/NgoAdminPortal';
 import { OrganizationCategoryPortal } from './workspace/OrganizationCategoryPortal';
 import { LiveEClassDashboardSection } from './workspace/LiveEClassDashboardSection';
+import { SharedErpLmsPortal } from './workspace/SharedErpLmsPortal';
 import { CategoryDashboardOverview } from './workspace/CategoryDashboardOverview';
 import { CategoryReportsSection } from './workspace/CategoryReportsSection';
 import { CategorySectionBanner } from './workspace/CategorySectionBanner';
@@ -1282,10 +1283,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   })();
   const instituteOrgMeta = ORG_TYPE_BY_CODE[instituteOrgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
   const categoryPortalMeta: Record<Exclude<OrgTypeCode, 'ET-002'>, { label: string; icon: LucideIcon; description: string }> = {
-    'ET-001': { label: 'School ERP Portal', icon: Building2, description: 'Manage classes, student admissions, school fees, homework, transport routes, and circulars.' },
+    'ET-001': { label: 'School ERP & LMS', icon: Building2, description: 'Unified School ERP & LMS: manage admissions, classes, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-003': { label: 'Hospital Portal', icon: HeartPulse, description: 'Manage OPD appointments, doctors, wards & ICU beds, lab reports, billing, and emergency dispatch.' },
     'ET-004': { label: 'College Portal', icon: Landmark, description: 'Manage departments, degree programs, semester admissions, faculty, placements, and library.' },
-    'ET-005': { label: 'Academy Portal', icon: GraduationCap, description: 'Manage courses & batches, admissions, mock test series, LMS study material, faculty, and fees.' },
+    'ET-005': { label: 'Academy ERP & LMS', icon: GraduationCap, description: 'Unified Academy ERP & LMS: manage batches, admissions, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-006': { label: 'Industry Portal', icon: Factory, description: 'Manage products & inventory, B2B client orders, workforce HR, and ISO/QA compliance.' },
     'ET-007': { label: 'Government Portal', icon: Landmark, description: 'Manage public schemes, tenders, circulars/GOs, and citizen grievance redressal.' },
     'ET-008': { label: 'PSU Portal', icon: ShieldCheck, description: 'Manage PSU projects, e-procurement tenders, recruitment drives, and compliance.' },
@@ -3416,11 +3417,20 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-ngo-portal' && <div id="institute-ngo-portal" className="scroll-mt-28"><NgoAdminPortal /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
               <div id="institute-category-portal" className="scroll-mt-28">
-                <OrganizationCategoryPortal
-                  orgTypeCode={instituteOrgTypeCode}
-                  instituteName={instituteDisplayName}
-                  centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
-                />
+                {instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005' ? (
+                  <SharedErpLmsPortal
+                    orgTypeCode={instituteOrgTypeCode}
+                    instituteName={instituteDisplayName}
+                    centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                    onOpenLiveEClass={() => jumpToInstituteSection('institute-live-eclass')}
+                  />
+                ) : (
+                  <OrganizationCategoryPortal
+                    orgTypeCode={instituteOrgTypeCode}
+                    instituteName={instituteDisplayName}
+                    centerCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  />
+                )}
               </div>
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-live-eclass' && (instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005') && (
