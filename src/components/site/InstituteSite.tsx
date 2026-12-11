@@ -1,7 +1,7 @@
 // Master Multi-Tenant Public Website Template (Education/NGO & Hospital) at eltnoy.com/i/<username>
 // and www.<username>.eltnoy.com. Institutional Deep Navy, White, Royal Purple & Gold design system
 // with direct student login (no generic login dropdown) and DB-enforced ₹20,000 white-label control.
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import {
   Activity, ArrowRight, Award, Bell, BookOpen, Briefcase, Building2, CalendarDays,
   ChevronLeft, ChevronRight, Clock, ExternalLink, Globe, GraduationCap, IdCard,
@@ -13,10 +13,18 @@ import {
   ORG_TYPE_BY_CODE, type BuilderContentPayload, type OrgTypeCode, type TemplateFamily,
 } from '../../utils/websiteBuilder';
 import { dateText } from '../../utils/settingsView';
-import { AcademySiteTemplate } from './AcademySiteTemplate';
-import { NgoSiteTemplate } from './NgoSiteTemplate';
-import { SchoolSiteTemplate } from './SchoolSiteTemplate';
-import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
+import type { DirectApplyTarget } from './PublicDirectApplyModal';
+
+const AcademySiteTemplate = lazy(() => import('./AcademySiteTemplate').then((m) => ({ default: m.AcademySiteTemplate })));
+const NgoSiteTemplate = lazy(() => import('./NgoSiteTemplate').then((m) => ({ default: m.NgoSiteTemplate })));
+const SchoolSiteTemplate = lazy(() => import('./SchoolSiteTemplate').then((m) => ({ default: m.SchoolSiteTemplate })));
+const PublicDirectApplyModal = lazy(() => import('./PublicDirectApplyModal').then((m) => ({ default: m.PublicDirectApplyModal })));
+
+const SiteTemplateFallback = (
+  <div className="grid min-h-screen place-items-center bg-slate-50 p-10 text-sm font-semibold text-slate-600">
+    Loading website…
+  </div>
+);
 
 export interface SiteExam {
   id: string;
@@ -136,11 +144,11 @@ export const InstituteSite: React.FC<{
   preview?: boolean;
 }> = (props) => {
   const isNgo = props.data.site.organizationTypeCode === 'ET-002' || props.data.site.siteTemplate === 'ngo';
-  if (isNgo) return <NgoSiteTemplate {...props} />;
+  if (isNgo) return <Suspense fallback={SiteTemplateFallback}><NgoSiteTemplate {...props} /></Suspense>;
   const isAcademy = props.data.site.organizationTypeCode === 'ET-005' || props.data.site.siteTemplate === 'academy';
-  if (isAcademy) return <AcademySiteTemplate {...props} />;
+  if (isAcademy) return <Suspense fallback={SiteTemplateFallback}><AcademySiteTemplate {...props} /></Suspense>;
   const isSchool = props.data.site.organizationTypeCode === 'ET-001' || props.data.site.siteTemplate === 'school';
-  if (isSchool) return <SchoolSiteTemplate {...props} />;
+  if (isSchool) return <Suspense fallback={SiteTemplateFallback}><SchoolSiteTemplate {...props} /></Suspense>;
   return <InstitutionalSiteView {...props} />;
 };
 
@@ -1514,20 +1522,24 @@ const InstitutionalSiteView: React.FC<{
         </div>
       )}
 
-      <PublicDirectApplyModal
-        target={directApplyTarget}
-        siteSlug={siteSlug}
-        preview={preview}
-        organizationName={name}
-        organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
-        organizationTagline={rawTagline}
-        organizationAddress={address}
-        organizationRegCode={data.institute?.registrationNumber}
-        brandingRemoved={brandingRemoved}
-        paymentGateway={data.paymentGateway}
-        studentLoginHref={candidateUrl(candidatePortal, { site: siteSlug })}
-        onClose={() => setDirectApplyTarget(null)}
-      />
+      {directApplyTarget && (
+        <Suspense fallback={null}>
+          <PublicDirectApplyModal
+            target={directApplyTarget}
+            siteSlug={siteSlug}
+            preview={preview}
+            organizationName={name}
+            organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+            organizationTagline={rawTagline}
+            organizationAddress={address}
+            organizationRegCode={data.institute?.registrationNumber}
+            brandingRemoved={brandingRemoved}
+            paymentGateway={data.paymentGateway}
+            studentLoginHref={candidateUrl(candidatePortal, { site: siteSlug })}
+            onClose={() => setDirectApplyTarget(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Privacy Policy / Terms Modal */}
       {policyModal && (

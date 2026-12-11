@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -56,8 +56,6 @@ import { adminMfaStartStatus } from '../utils/adminMfa';
 import { StudentAuthPanel } from './StudentAuthPanel';
 import { StudentGoogleLinkCard } from './StudentGoogleLinkCard';
 import { emailOnlyVerification, googleNotice, isChallenge, signInAvailable, unavailableMessage, verificationMessage, type ProviderStatus, type VerificationChallengeView } from '../utils/authVerification';
-import { OnlineExamRunner } from './OnlineExamRunner';
-import { ExamApplyModal } from './ExamApplyModal';
 import { formatPaperLanguageLabel } from '../utils/onlineExamTranslations';
 import type { ExamItem } from '../data/portalData';
 import { BrandLogo } from './BrandLogo';
@@ -67,51 +65,61 @@ import type { DisclosedSurfaceHostnames } from '../utils/surfaceNavigation';
 import { describeOnlineExamAttempt } from '../utils/onlineExamDashboard';
 import { adminPermissions, canLoadAdminSection, canSeeAdminTab, SUPER_ADMIN_ONLY_TEXT, withdrawalPaymentState } from '../utils/adminPermissions';
 import { DashboardSectionLoader, getDashboardSectionContentState, type DashboardSectionStatusMap } from '../utils/dashboardData';
-import { InstitutionDocumentManagement } from './InstitutionDocumentManagement';
 import { PendingInstitutionSubmission } from './PendingInstitutionSubmission';
-import { PlatformStaffAdminPanel } from './staff/PlatformStaffAdminPanel';
-import { StaffRolesSection } from './staff/roles/StaffRolesSection';
-import { InstituteVerificationPanel } from './admin/InstituteVerificationPanel';
-import { AuditLogPanel } from './admin/AuditLogPanel';
-import { MeritListPanel } from './admin/MeritListPanel';
-import { InstituteWorkspaceReviewPanel } from './admin/InstituteWorkspaceReviewPanel';
 import { InstituteDashboardOverview } from './InstituteDashboardOverview';
-import { QuestionReviewPanel } from './admin/QuestionReviewPanel';
-import { RecordReviewPanel } from './admin/RecordReviewPanel';
-import { ExamManagementPanel } from './workspace/ExamManagementPanel';
-import { MyInstituteSection } from './workspace/profile/MyInstituteSection';
-import { MyWebsiteSection } from './workspace/website/MyWebsiteSection';
-import { WebsitePublishRequestSection } from './workspace/website/WebsitePublishRequestSection';
-import { StudentProfilePanel } from './StudentProfilePanel';
-import { NgoAdminPortal } from './ngo/NgoAdminPortal';
-import { OrganizationCategoryPortal } from './workspace/OrganizationCategoryPortal';
-import { LiveEClassDashboardSection } from './workspace/LiveEClassDashboardSection';
-import { SharedErpLmsPortal } from './workspace/SharedErpLmsPortal';
 import { CategoryDashboardOverview } from './workspace/CategoryDashboardOverview';
-import { CategoryReportsSection } from './workspace/CategoryReportsSection';
 import { CategorySectionBanner } from './workspace/CategorySectionBanner';
 import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../utils/websiteBuilder';
 import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination } from '../utils/candidateRedirect';
-import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
-import { ProfileRequestQueue } from './admin/ProfileRequestQueue';
-import { WebsiteQueue } from './admin/WebsiteQueue';
-import { SubscriptionPaymentsQueue } from './admin/SubscriptionPaymentsQueue';
-import { RegistrationReviewPanel } from './admin/RegistrationReviewPanel';
-import { SuperAdminInstituteHubPanel } from './admin/SuperAdminInstituteHubPanel';
-import { SuperAdminEltnoyWalletPanel } from './admin/SuperAdminEltnoyWalletPanel';
-import { MarketingEnquiryRegisterPanel } from './admin/MarketingEnquiryRegisterPanel';
 import type { SubscriptionStatus } from '../utils/subscription';
 import { NotificationBell } from './NotificationBell';
-import { SettingsSupportSection } from './workspace/settings/SettingsSupportSection';
-import { InstituteSupportQueue } from './admin/InstituteSupportQueue';
-import { PaymentsFeesPanel } from './workspace/PaymentsFeesPanel';
-import { TrainingPanel } from './workspace/TrainingPanel';
-import { InstituteAdvancedSection, type InstituteAdvancedSectionId } from './InstituteAdvancedSection';
-import { InstituteExamOperations } from './InstituteExamOperations';
+import type { InstituteAdvancedSectionId } from './InstituteAdvancedSection';
 import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
-import { InstituteRegistrationWizard } from './InstituteRegistrationWizard';
+
+const OnlineExamRunner = lazy(() => import('./OnlineExamRunner').then((m) => ({ default: m.OnlineExamRunner })));
+const ExamApplyModal = lazy(() => import('./ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
+const InstitutionDocumentManagement = lazy(() => import('./InstitutionDocumentManagement').then((m) => ({ default: m.InstitutionDocumentManagement })));
+const PlatformStaffAdminPanel = lazy(() => import('./staff/PlatformStaffAdminPanel').then((m) => ({ default: m.PlatformStaffAdminPanel })));
+const StaffRolesSection = lazy(() => import('./staff/roles/StaffRolesSection').then((m) => ({ default: m.StaffRolesSection })));
+const InstituteVerificationPanel = lazy(() => import('./admin/InstituteVerificationPanel').then((m) => ({ default: m.InstituteVerificationPanel })));
+const AuditLogPanel = lazy(() => import('./admin/AuditLogPanel').then((m) => ({ default: m.AuditLogPanel })));
+const MeritListPanel = lazy(() => import('./admin/MeritListPanel').then((m) => ({ default: m.MeritListPanel })));
+const InstituteWorkspaceReviewPanel = lazy(() => import('./admin/InstituteWorkspaceReviewPanel').then((m) => ({ default: m.InstituteWorkspaceReviewPanel })));
+const QuestionReviewPanel = lazy(() => import('./admin/QuestionReviewPanel').then((m) => ({ default: m.QuestionReviewPanel })));
+const RecordReviewPanel = lazy(() => import('./admin/RecordReviewPanel').then((m) => ({ default: m.RecordReviewPanel })));
+const ExamManagementPanel = lazy(() => import('./workspace/ExamManagementPanel').then((m) => ({ default: m.ExamManagementPanel })));
+const MyInstituteSection = lazy(() => import('./workspace/profile/MyInstituteSection').then((m) => ({ default: m.MyInstituteSection })));
+const MyWebsiteSection = lazy(() => import('./workspace/website/MyWebsiteSection').then((m) => ({ default: m.MyWebsiteSection })));
+const WebsitePublishRequestSection = lazy(() => import('./workspace/website/WebsitePublishRequestSection').then((m) => ({ default: m.WebsitePublishRequestSection })));
+const StudentProfilePanel = lazy(() => import('./StudentProfilePanel').then((m) => ({ default: m.StudentProfilePanel })));
+const NgoAdminPortal = lazy(() => import('./ngo/NgoAdminPortal').then((m) => ({ default: m.NgoAdminPortal })));
+const OrganizationCategoryPortal = lazy(() => import('./workspace/OrganizationCategoryPortal').then((m) => ({ default: m.OrganizationCategoryPortal })));
+const LiveEClassDashboardSection = lazy(() => import('./workspace/LiveEClassDashboardSection').then((m) => ({ default: m.LiveEClassDashboardSection })));
+const SharedErpLmsPortal = lazy(() => import('./workspace/SharedErpLmsPortal').then((m) => ({ default: m.SharedErpLmsPortal })));
+const CategoryReportsSection = lazy(() => import('./workspace/CategoryReportsSection').then((m) => ({ default: m.CategoryReportsSection })));
+const SubscriptionPaymentsSection = lazy(() => import('./workspace/subscription/SubscriptionPaymentsSection').then((m) => ({ default: m.SubscriptionPaymentsSection })));
+const ProfileRequestQueue = lazy(() => import('./admin/ProfileRequestQueue').then((m) => ({ default: m.ProfileRequestQueue })));
+const WebsiteQueue = lazy(() => import('./admin/WebsiteQueue').then((m) => ({ default: m.WebsiteQueue })));
+const SubscriptionPaymentsQueue = lazy(() => import('./admin/SubscriptionPaymentsQueue').then((m) => ({ default: m.SubscriptionPaymentsQueue })));
+const RegistrationReviewPanel = lazy(() => import('./admin/RegistrationReviewPanel').then((m) => ({ default: m.RegistrationReviewPanel })));
+const SuperAdminInstituteHubPanel = lazy(() => import('./admin/SuperAdminInstituteHubPanel').then((m) => ({ default: m.SuperAdminInstituteHubPanel })));
+const SuperAdminEltnoyWalletPanel = lazy(() => import('./admin/SuperAdminEltnoyWalletPanel').then((m) => ({ default: m.SuperAdminEltnoyWalletPanel })));
+const MarketingEnquiryRegisterPanel = lazy(() => import('./admin/MarketingEnquiryRegisterPanel').then((m) => ({ default: m.MarketingEnquiryRegisterPanel })));
+const SettingsSupportSection = lazy(() => import('./workspace/settings/SettingsSupportSection').then((m) => ({ default: m.SettingsSupportSection })));
+const InstituteSupportQueue = lazy(() => import('./admin/InstituteSupportQueue').then((m) => ({ default: m.InstituteSupportQueue })));
+const PaymentsFeesPanel = lazy(() => import('./workspace/PaymentsFeesPanel').then((m) => ({ default: m.PaymentsFeesPanel })));
+const TrainingPanel = lazy(() => import('./workspace/TrainingPanel').then((m) => ({ default: m.TrainingPanel })));
+const InstituteAdvancedSection = lazy(() => import('./InstituteAdvancedSection').then((m) => ({ default: m.InstituteAdvancedSection })));
+const InstituteExamOperations = lazy(() => import('./InstituteExamOperations').then((m) => ({ default: m.InstituteExamOperations })));
+const InstituteRegistrationWizard = lazy(() => import('./InstituteRegistrationWizard').then((m) => ({ default: m.InstituteRegistrationWizard })));
+
+const PanelLoadingFallback = (
+  <div className="grid min-h-[240px] place-items-center rounded-2xl border border-slate-200 bg-white p-8 text-sm font-semibold text-slate-600 shadow-xs">
+    Loading workspace section…
+  </div>
+);
 
 export type PortalRole = 'candidate' | 'center' | 'official';
 
@@ -440,15 +448,17 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
 
   if (role === 'center' && isRegistering && !isResubmitting && !verification && !showSubmissionAccess) {
     return (
-      <InstituteRegistrationWizard
-        onInstituteLogin={() => changeRegistrationMode(false)}
-        onSubmitted={(registrationMessage, started) => {
-          setSubmissionAccessMessage(registrationMessage);
-          setShowSubmissionAccess(true);
-          setPassword('');
-          if (isChallenge(started)) setVerification(started);
-        }}
-      />
+      <Suspense fallback={PanelLoadingFallback}>
+        <InstituteRegistrationWizard
+          onInstituteLogin={() => changeRegistrationMode(false)}
+          onSubmitted={(registrationMessage, started) => {
+            setSubmissionAccessMessage(registrationMessage);
+            setShowSubmissionAccess(true);
+            setPassword('');
+            if (isChallenge(started)) setVerification(started);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -2418,6 +2428,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           </aside>
         )}
         <div className={`min-w-0 flex-1 ${user.role === 'official' ? 'px-4 py-5 sm:px-6 sm:py-7 lg:px-8' : ''}`}>
+        <Suspense fallback={PanelLoadingFallback}>
         {/* One page heading per section. The Create Examination wizard brings its own heading (it is the same wizard as
             Exam Management's), so the shell header is not repeated above it. */}
         {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
@@ -3525,30 +3536,35 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <section className="overflow-x-auto rounded-2xl border border-eltnoy-border bg-white shadow-sm"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-brand-50 text-xs uppercase text-brand-900"><tr><th className="p-4">Application</th><th className="p-4">Roll number</th><th className="p-4">Exam</th><th className="p-4">Status</th><th className="p-4">Published</th><th className="p-4">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{filteredList('results').map((item) => <tr key={String(item.id)}><td className="p-4 font-mono">{String(item.application_number)}</td><td className="p-4">{String(item.roll_number)}</td><td className="p-4">{String(item.exam_code)}</td><td className="p-4">{item.is_published ? 'Published' : 'Draft'}</td><td className="p-4">{new Date(String(item.published_at)).toLocaleString()}</td><td className="p-4">{permissions.canPublishResults ? <button type="button" onClick={() => void publishAdminRecord(`/api/admin/results/${encodeURIComponent(String(item.id))}`, !Boolean(item.is_published), 'Result')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">{item.is_published ? 'Unpublish' : 'Publish result'}</button> : <span className="text-xs text-slate-500">Super Admin only</span>}</td></tr>)}</tbody></table></section>
               </section>
             )}
+        </Suspense>
         </div>
       </div>
-      {activeOnlineExam && (
-        <OnlineExamRunner
-          examCode={activeOnlineExam.code}
-          examName={activeOnlineExam.name}
-          languageMedium={activeOnlineExam.languageMedium}
-          onClose={() => {
-            setActiveOnlineExam(null);
-            void refresh();
-          }}
-          onSubmitted={() => void refresh()}
-        />
-      )}
-      <ExamApplyModal
-        exam={candidateApplyExam}
-        otrProfile={record('studentProfile')}
-        onClose={() => setCandidateApplyExam(null)}
-        onApplicationComplete={(applicationNumberValue) => {
-          setNotice(`Application ${applicationNumberValue} submitted successfully.`);
-          setActiveCandidateSection('applications');
-          void refresh();
-        }}
-      />
+      <Suspense fallback={null}>
+        {activeOnlineExam && (
+          <OnlineExamRunner
+            examCode={activeOnlineExam.code}
+            examName={activeOnlineExam.name}
+            languageMedium={activeOnlineExam.languageMedium}
+            onClose={() => {
+              setActiveOnlineExam(null);
+              void refresh();
+            }}
+            onSubmitted={() => void refresh()}
+          />
+        )}
+        {candidateApplyExam && (
+          <ExamApplyModal
+            exam={candidateApplyExam}
+            otrProfile={record('studentProfile')}
+            onClose={() => setCandidateApplyExam(null)}
+            onApplicationComplete={(applicationNumberValue) => {
+              setNotice(`Application ${applicationNumberValue} submitted successfully.`);
+              setActiveCandidateSection('applications');
+              void refresh();
+            }}
+          />
+        )}
+      </Suspense>
     </main>
   );
 };

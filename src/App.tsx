@@ -3,35 +3,46 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { InstituteSitePage } from './components/site/InstituteSitePage';
-import { NgoVolunteerPortal } from './components/ngo/NgoVolunteerPortal';
-import { NgoStaffPortal } from './components/ngo/NgoStaffPortal';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { PublicHome } from './components/PublicHome';
-import { CertificateCheckPage } from './components/CertificateCheckPage';
-import { VisitorEnquiryPage } from './components/VisitorEnquiryPage';
-import { EltnoyLiveMeetPortal } from './components/EltnoyLiveMeetPortal';
-import { EltnoyLiveEClassPortal } from './components/EltnoyLiveEClassPortal';
-import React, { useState, useEffect } from 'react';
 import { TopUtilityBar } from './components/TopUtilityBar';
 import { StickyNavbar } from './components/StickyNavbar';
 import { FooterValueProp } from './components/FooterValueProp';
 import { VerifiedInstitutesStrip } from './components/VerifiedInstitutesStrip';
-import { AdmitCardModal } from './components/AdmitCardModal';
-import { CbtMockExamModal } from './components/CbtMockExamModal';
-import { GlobalSearchModal } from './components/GlobalSearchModal';
-import { CenterLocatorModal } from './components/CenterLocatorModal';
-import { NoticeDetailModal } from './components/NoticeDetailModal';
-import { ExamApplyModal } from './components/ExamApplyModal';
-import { CandidateResultModal } from './components/CandidateResultModal';
-import { AnswerKeyObjectionModal } from './components/AnswerKeyObjectionModal';
-import { FeedbackSlideOut } from './components/FeedbackSlideOut';
-import { PublicDirectApplyModal, type DirectApplyTarget } from './components/site/PublicDirectApplyModal';
+import type { DirectApplyTarget } from './components/site/PublicDirectApplyModal';
 import { ExamItem, NoticeItem } from './data/portalData';
 import { ArrowRight, Bell, CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
-import { PortalRole, RoleDashboard, RoleLoginPage } from './components/RolePortal';
-import { InstituteSignOutPage } from './components/InstituteSignOutPage';
-import { PlatformStaffPortal } from './components/staff/PlatformStaffPortal';
+import type { PortalRole } from './components/RolePortal';
+
+const InstituteSitePage = lazy(() => import('./components/site/InstituteSitePage').then((m) => ({ default: m.InstituteSitePage })));
+const NgoVolunteerPortal = lazy(() => import('./components/ngo/NgoVolunteerPortal').then((m) => ({ default: m.NgoVolunteerPortal })));
+const NgoStaffPortal = lazy(() => import('./components/ngo/NgoStaffPortal').then((m) => ({ default: m.NgoStaffPortal })));
+const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPage').then((m) => ({ default: m.CertificateCheckPage })));
+const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
+const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
+const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
+const RoleDashboard = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleDashboard })));
+const RoleLoginPage = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleLoginPage })));
+const InstituteSignOutPage = lazy(() => import('./components/InstituteSignOutPage').then((m) => ({ default: m.InstituteSignOutPage })));
+const PlatformStaffPortal = lazy(() => import('./components/staff/PlatformStaffPortal').then((m) => ({ default: m.PlatformStaffPortal })));
+
+const AdmitCardModal = lazy(() => import('./components/AdmitCardModal').then((m) => ({ default: m.AdmitCardModal })));
+const CbtMockExamModal = lazy(() => import('./components/CbtMockExamModal').then((m) => ({ default: m.CbtMockExamModal })));
+const GlobalSearchModal = lazy(() => import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })));
+const CenterLocatorModal = lazy(() => import('./components/CenterLocatorModal').then((m) => ({ default: m.CenterLocatorModal })));
+const NoticeDetailModal = lazy(() => import('./components/NoticeDetailModal').then((m) => ({ default: m.NoticeDetailModal })));
+const ExamApplyModal = lazy(() => import('./components/ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
+const CandidateResultModal = lazy(() => import('./components/CandidateResultModal').then((m) => ({ default: m.CandidateResultModal })));
+const AnswerKeyObjectionModal = lazy(() => import('./components/AnswerKeyObjectionModal').then((m) => ({ default: m.AnswerKeyObjectionModal })));
+const FeedbackSlideOut = lazy(() => import('./components/FeedbackSlideOut').then((m) => ({ default: m.FeedbackSlideOut })));
+const PublicDirectApplyModal = lazy(() => import('./components/site/PublicDirectApplyModal').then((m) => ({ default: m.PublicDirectApplyModal })));
+
+const RouteLoadingFallback = (
+  <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-10 text-center text-sm font-semibold text-slate-600">
+    Loading portal…
+  </main>
+);
 import { isPlatformStaffPath } from './utils/staffAccess';
 import { DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from './utils/examSchedule';
 import { LANGUAGE_LOCALES } from './utils/languageLogic';
@@ -645,50 +656,54 @@ export default function App() {
   }
 
   if (platformStaffPage) {
-    return <PlatformStaffPortal pathname={pathname} navigate={navigate} onHome={() => navigate('/')} />;
+    return <Suspense fallback={RouteLoadingFallback}><PlatformStaffPortal pathname={pathname} navigate={navigate} onHome={() => navigate('/')} /></Suspense>;
   }
 
   const sitePath = pathname.match(/^\/i\/([^/]+)\/?$/);
   if (sitePath) {
-    return <InstituteSitePage username={decodeURIComponent(sitePath[1])} onHome={() => navigate('/')} />;
+    return <Suspense fallback={RouteLoadingFallback}><InstituteSitePage username={decodeURIComponent(sitePath[1])} onHome={() => navigate('/')} /></Suspense>;
   }
 
   if (/^\/ngo\/volunteer\/?$/.test(pathname)) {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
     const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
-    return <NgoVolunteerPortal onBack={() => navigate(backPath)} />;
+    return <Suspense fallback={RouteLoadingFallback}><NgoVolunteerPortal onBack={() => navigate(backPath)} /></Suspense>;
   }
 
   if (/^\/ngo\/staff\/?$/.test(pathname)) {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
     const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
-    return <NgoStaffPortal onBack={() => navigate(backPath)} />;
+    return <Suspense fallback={RouteLoadingFallback}><NgoStaffPortal onBack={() => navigate(backPath)} /></Suspense>;
   }
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {
-    return <CertificateCheckPage initialCode={new URLSearchParams(window.location.search).get('code') ?? ''} onHome={() => navigate('/')} />;
+    return <Suspense fallback={RouteLoadingFallback}><CertificateCheckPage initialCode={new URLSearchParams(window.location.search).get('code') ?? ''} onHome={() => navigate('/')} /></Suspense>;
   }
 
   if (/^\/visitor-enquiry\/?$/.test(pathname)) {
-    return <VisitorEnquiryPage onHome={() => navigate('/')} />;
+    return <Suspense fallback={RouteLoadingFallback}><VisitorEnquiryPage onHome={() => navigate('/')} /></Suspense>;
   }
 
   if (/^\/live-meet\/?$/.test(pathname)) {
     return (
-      <EltnoyLiveMeetPortal
-        onHome={() => navigate('/', { replace: true })}
-        onEnquiry={() => navigate('/visitor-enquiry')}
-      />
+      <Suspense fallback={RouteLoadingFallback}>
+        <EltnoyLiveMeetPortal
+          onHome={() => navigate('/', { replace: true })}
+          onEnquiry={() => navigate('/visitor-enquiry')}
+        />
+      </Suspense>
     );
   }
 
   if (/^\/live-eclass\/?$/.test(pathname)) {
     return (
-      <EltnoyLiveEClassPortal
-        onHome={() => navigate('/', { replace: true })}
-        onEnquiry={() => navigate('/visitor-enquiry')}
-        onInstituteLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
-      />
+      <Suspense fallback={RouteLoadingFallback}>
+        <EltnoyLiveEClassPortal
+          onHome={() => navigate('/', { replace: true })}
+          onEnquiry={() => navigate('/visitor-enquiry')}
+          onInstituteLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
+        />
+      </Suspense>
     );
   }
 
@@ -711,14 +726,16 @@ export default function App() {
       ? urlForSurface(`${window.location.origin}/`, 'marketing', surfaceHostnames) ?? '/'
       : '/';
     return (
-      <InstituteSignOutPage
-        role={isStudentSignOut ? 'candidate' : 'center'}
-        state={signOutState}
-        accountName={loggedInUser?.name}
-        marketingHome={marketingHome}
-        onSignOut={() => void handleLogout(true)}
-        onCancel={() => navigate(isStudentSignOut ? '/dashboard/candidate' : '/dashboard/center')}
-      />
+      <Suspense fallback={RouteLoadingFallback}>
+        <InstituteSignOutPage
+          role={isStudentSignOut ? 'candidate' : 'center'}
+          state={signOutState}
+          accountName={loggedInUser?.name}
+          marketingHome={marketingHome}
+          onSignOut={() => void handleLogout(true)}
+          onCancel={() => navigate(isStudentSignOut ? '/dashboard/candidate' : '/dashboard/center')}
+        />
+      </Suspense>
     );
   }
 
@@ -769,13 +786,15 @@ export default function App() {
       );
     }
     return (
-      <RoleLoginPage
-        role={loginRole}
-        surfaceHostnames={surfaceHostnames}
-        initialNotice={sessionNotice}
-        onBack={() => (loginRole === 'candidate' ? navigateToCandidatePublicSite(true) : navigate('/', { replace: true }))}
-        onLogin={handlePortalLogin}
-      />
+      <Suspense fallback={RouteLoadingFallback}>
+        <RoleLoginPage
+          role={loginRole}
+          surfaceHostnames={surfaceHostnames}
+          initialNotice={sessionNotice}
+          onBack={() => (loginRole === 'candidate' ? navigateToCandidatePublicSite(true) : navigate('/', { replace: true }))}
+          onLogin={handlePortalLogin}
+        />
+      </Suspense>
     );
   }
 
@@ -805,24 +824,26 @@ export default function App() {
             </button>
           </div>
         )}
-        <RoleDashboard
-          user={{
-            name: loggedInUser.name,
-            id: loggedInUser.id,
-            role: loggedInUser.accountRole,
-            isSuperAdmin: loggedInUser.isSuperAdmin,
-          }}
-          onLogout={handleLogout}
-          onHome={() => (loggedInUser.accountRole === 'candidate' ? navigateToCandidatePublicSite() : navigate('/'))}
-          onOpenAdmitCard={() => {
-            navigate('/');
-            handleOpenAdmitCard();
-          }}
-          onOpenResults={() => {
-            navigate('/');
-            handleOpenResults();
-          }}
-        />
+        <Suspense fallback={RouteLoadingFallback}>
+          <RoleDashboard
+            user={{
+              name: loggedInUser.name,
+              id: loggedInUser.id,
+              role: loggedInUser.accountRole,
+              isSuperAdmin: loggedInUser.isSuperAdmin,
+            }}
+            onLogout={handleLogout}
+            onHome={() => (loggedInUser.accountRole === 'candidate' ? navigateToCandidatePublicSite() : navigate('/'))}
+            onOpenAdmitCard={() => {
+              navigate('/');
+              handleOpenAdmitCard();
+            }}
+            onOpenResults={() => {
+              navigate('/');
+              handleOpenResults();
+            }}
+          />
+        </Suspense>
       </>
     );
   }
@@ -957,77 +978,97 @@ export default function App() {
         onOpenExams={() => document.getElementById('exam-list')?.scrollIntoView({ behavior: 'smooth' })}
       />
 
-      {/* Interactive Modals */}
-      <AdmitCardModal
-        isOpen={isAdmitCardOpen}
-        onClose={() => setIsAdmitCardOpen(false)}
-        publishedExams={publishedExams}
-      />
+      {/* Interactive Modals (lazy-loaded on demand) */}
+      <Suspense fallback={null}>
+        {isAdmitCardOpen && (
+          <AdmitCardModal
+            isOpen={isAdmitCardOpen}
+            onClose={() => setIsAdmitCardOpen(false)}
+            publishedExams={publishedExams}
+          />
+        )}
 
-      <CbtMockExamModal
-        isOpen={isMockExamOpen}
-        onClose={() => setIsMockExamOpen(false)}
-      />
+        {isMockExamOpen && (
+          <CbtMockExamModal
+            isOpen={isMockExamOpen}
+            onClose={() => setIsMockExamOpen(false)}
+          />
+        )}
 
-      <GlobalSearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onSelectExam={(exam) => {
-          setSelectedExamFilter(exam.id);
-          window.scrollTo({ top: 600, behavior: 'smooth' });
-        }}
-        onSelectNotice={(notice) => setActiveNotice(notice)}
-        onOpenAdmitCard={handleOpenAdmitCard}
-        onOpenMockExam={handleOpenMockExam}
-        examinations={publishedExams}
-        notices={portalNotices}
-      />
+        {isSearchOpen && (
+          <GlobalSearchModal
+            isOpen={isSearchOpen}
+            onClose={() => setIsSearchOpen(false)}
+            onSelectExam={(exam) => {
+              setSelectedExamFilter(exam.id);
+              window.scrollTo({ top: 600, behavior: 'smooth' });
+            }}
+            onSelectNotice={(notice) => setActiveNotice(notice)}
+            onOpenAdmitCard={handleOpenAdmitCard}
+            onOpenMockExam={handleOpenMockExam}
+            examinations={publishedExams}
+            notices={portalNotices}
+          />
+        )}
 
-      <CenterLocatorModal
-        isOpen={isCenterLocatorOpen}
-        onClose={() => setIsCenterLocatorOpen(false)}
-      />
+        {isCenterLocatorOpen && (
+          <CenterLocatorModal
+            isOpen={isCenterLocatorOpen}
+            onClose={() => setIsCenterLocatorOpen(false)}
+          />
+        )}
 
-      <NoticeDetailModal
-        notice={activeNotice}
-        onClose={() => setActiveNotice(null)}
-      />
+        {activeNotice && (
+          <NoticeDetailModal
+            notice={activeNotice}
+            onClose={() => setActiveNotice(null)}
+          />
+        )}
 
-      <ExamApplyModal
-        exam={activeApplyExam}
-        onClose={() => setActiveApplyExam(null)}
-        onApplicationComplete={(appNo) => {
-          setSystemAlert(`Application registration successful! Generated Application No: ${appNo}`);
-        }}
-      />
+        {activeApplyExam && (
+          <ExamApplyModal
+            exam={activeApplyExam}
+            onClose={() => setActiveApplyExam(null)}
+            onApplicationComplete={(appNo) => {
+              setSystemAlert(`Application registration successful! Generated Application No: ${appNo}`);
+            }}
+          />
+        )}
 
-      {/* Candidate Result & Rank Card Portal */}
-      <CandidateResultModal
-        isOpen={isResultOpen}
-        onClose={() => setIsResultOpen(false)}
-        publishedExams={publishedExams}
-      />
+        {/* Candidate Result & Rank Card Portal */}
+        {isResultOpen && (
+          <CandidateResultModal
+            isOpen={isResultOpen}
+            onClose={() => setIsResultOpen(false)}
+            publishedExams={publishedExams}
+          />
+        )}
 
-      {/* Answer Key & Objection Tracker */}
-      <AnswerKeyObjectionModal
-        isOpen={isAnswerKeyOpen}
-        onClose={() => setIsAnswerKeyOpen(false)}
-      />
+        {/* Answer Key & Objection Tracker */}
+        {isAnswerKeyOpen && (
+          <AnswerKeyObjectionModal
+            isOpen={isAnswerKeyOpen}
+            onClose={() => setIsAnswerKeyOpen(false)}
+          />
+        )}
 
-      {/* Persistent Feedback & Bug Report Slide-out Panel */}
-      <FeedbackSlideOut
-        isOpen={isFeedbackOpen}
-        onOpen={handleOpenGrievance}
-        onClose={() => setIsFeedbackOpen(false)}
-        loggedInUser={loggedInUser}
-      />
+        {/* Persistent Feedback & Bug Report Slide-out Panel */}
+        <FeedbackSlideOut
+          isOpen={isFeedbackOpen}
+          onOpen={handleOpenGrievance}
+          onClose={() => setIsFeedbackOpen(false)}
+          loggedInUser={loggedInUser}
+        />
 
-      <PublicDirectApplyModal
-        target={directApplyTarget}
-        organizationName="ELTNOY Technology"
-        studentLoginHref="/login/candidate"
-        onClose={() => setDirectApplyTarget(null)}
-      />
+        {directApplyTarget && (
+          <PublicDirectApplyModal
+            target={directApplyTarget}
+            organizationName="ELTNOY Technology"
+            studentLoginHref="/login/candidate"
+            onClose={() => setDirectApplyTarget(null)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }
