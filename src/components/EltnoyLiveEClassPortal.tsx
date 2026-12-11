@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   Coins,
   CreditCard,
   GraduationCap,
+  Loader2,
   Lock,
   MessageSquare,
   Play,
@@ -16,10 +17,12 @@ import {
   Sparkles,
   Video,
 } from 'lucide-react';
+import { apiRequest } from '../api';
 import {
   EClassInstitute,
   EClassOrgKind,
   FeePlanType,
+  LiveEClassEnrollment,
   readEClassCatalog,
   recordEClassEnrollment,
 } from './workspace/LiveEClassDashboardSection';
@@ -60,6 +63,44 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
   const [rollNo, setRollNo] = useState('');
   const [mobile, setMobile] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await apiRequest<{ institutes: EClassInstitute[] }>(
+          '/api/public/live-eclass/catalog'
+        );
+        if (cancelled || !Array.isArray(res.institutes) || res.institutes.length === 0) return;
+        const dbInstitutes: EClassInstitute[] = res.institutes.map((inst) => ({
+          ...inst,
+          creditLedger: Array.isArray(inst.creditLedger) ? inst.creditLedger : [],
+          sessions: Array.isArray(inst.sessions) ? inst.sessions : [],
+          source: 'db',
+        }));
+        const dbIds = new Set(dbInstitutes.map((i) => i.id));
+        const dbCodes = new Set(
+          dbInstitutes.map((i) => i.centerCode).filter((c): c is string => Boolean(c))
+        );
+        setCatalog((prev) => ({
+          ...prev,
+          institutes: [
+            ...dbInstitutes,
+            ...prev.institutes.filter(
+              (inst) => !dbIds.has(inst.id) && (!inst.centerCode || !dbCodes.has(inst.centerCode))
+            ),
+          ],
+        }));
+        setSelectedInstituteId((current) => current || dbInstitutes[0]?.id || '');
+      } catch {
+        // Keep local/seed catalog when backend is unavailable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Active Student Classroom state after fee payment
   const [activeStudentRoom, setActiveStudentRoom] = useState<{
@@ -88,32 +129,61 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
     ? Math.max(0, selectedInstitute.monthlyFee * 12 - selectedInstitute.yearlyFee)
     : 0;
 
-  const handleStudentPayAndJoin = (e: React.FormEvent) => {
+  const handleStudentPayAndJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedInstitute) return;
+    if (!selectedInstitute || submitting) return;
     if (!studentName.trim() || !rollNo.trim()) {
       setErrorMsg('Please enter Student Full Name and Roll No. / OTR ID to proceed.');
       return;
     }
     setErrorMsg(null);
+    setSubmitting(true);
 
-    recordEClassEnrollment({
-      instituteId: selectedInstitute.id,
-      studentName: studentName.trim(),
-      rollNo: rollNo.trim(),
-      mobile: mobile.trim(),
-      plan: selectedPlan,
-      amount: selectedFeeAmount,
-    });
-    setCatalog(readEClassCatalog());
+    try {
+      let amountPaid = selectedFeeAmount;
+      if (selectedInstitute.source === 'db') {
+        const res = await apiRequest<{ enrollment: LiveEClassEnrollment }>(
+          '/api/public/live-eclass/enroll',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              instituteId: selectedInstitute.id,
+              studentName: studentName.trim(),
+              rollNo: rollNo.trim(),
+              mobile: mobile.trim(),
+              plan: selectedPlan,
+            }),
+          }
+        );
+        if (typeof res.enrollment?.amount === 'number' && res.enrollment.amount > 0) {
+          amountPaid = res.enrollment.amount;
+        }
+      } else {
+        recordEClassEnrollment({
+          instituteId: selectedInstitute.id,
+          studentName: studentName.trim(),
+          rollNo: rollNo.trim(),
+          mobile: mobile.trim(),
+          plan: selectedPlan,
+          amount: selectedFeeAmount,
+        });
+        setCatalog(readEClassCatalog());
+      }
 
-    setActiveStudentRoom({
-      institute: selectedInstitute,
-      studentName: studentName.trim(),
-      rollNo: rollNo.trim(),
-      plan: selectedPlan,
-      amountPaid: selectedFeeAmount,
-    });
+      setActiveStudentRoom({
+        institute: selectedInstitute,
+        studentName: studentName.trim(),
+        rollNo: rollNo.trim(),
+        plan: selectedPlan,
+        amountPaid,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to process enrollment right now. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleSendDoubt = (e: React.FormEvent) => {
@@ -486,7 +556,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
                   <p className="text-xs text-emerald-100">{selectedInstitute.batchTitle}</p>
                 </div>
 
-                <form onSubmit={handleStudentPayAndJoin} className="p-6 space-y-4">
+                <form onSubmit={(e) => void handleStudentPayAndJoin(e)} className="p-6 space-y-4">
                   <div>
                     <div className="text-xs font-bold text-slate-700 mb-2">
                       Choose Fee Plan (Set by {selectedInstitute.name})
@@ -565,10 +635,17 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
 
                   <button
                     type="submit"
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E64] px-5 py-3 text-sm font-bold text-white shadow hover:bg-[#09554d] transition"
+                    disabled={submitting}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E64] px-5 py-3 text-sm font-bold text-white shadow hover:bg-[#09554d] transition disabled:opacity-60"
                   >
-                    <Play className="h-4 w-4" />
-                    Pay ₹{selectedFeeAmount.toLocaleString('en-IN')} &amp; Join Live E-Class
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4" />
+                    )}
+                    {submitting
+                      ? 'Confirming Enrollment...'
+                      : `Pay ₹${selectedFeeAmount.toLocaleString('en-IN')} & Join Live E-Class`}
                   </button>
 
                   <div className="flex items-center gap-2 text-[11px] text-slate-500">

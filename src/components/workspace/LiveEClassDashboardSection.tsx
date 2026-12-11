@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
+  Cloud,
+  CloudOff,
   Coins,
   CreditCard,
   GraduationCap,
   IndianRupee,
+  Loader2,
   Mic,
   MicOff,
   Play,
@@ -18,6 +21,7 @@ import {
   VideoOff,
   Wallet,
 } from 'lucide-react';
+import { apiRequest } from '../../api';
 
 export const LIVE_ECLASS_STORAGE_KEY = 'eltnoy:live-eclass:catalog:v1';
 
@@ -67,6 +71,7 @@ export interface EClassInstitute {
   recordingCredits: number;
   sessions: LiveEClassSession[];
   creditLedger: RecordingCreditTxn[];
+  source?: 'db' | 'seed';
 }
 
 export interface LiveEClassCatalogState {
@@ -100,6 +105,7 @@ export const INITIAL_ECLASS_INSTITUTES: EClassInstitute[] = [
     monthlyFee: 1999,
     yearlyFee: 18999,
     recordingCredits: 12,
+    source: 'seed',
     sessions: [
       {
         id: 'sess-shiksha-1',
@@ -149,6 +155,7 @@ export const INITIAL_ECLASS_INSTITUTES: EClassInstitute[] = [
     monthlyFee: 999,
     yearlyFee: 9999,
     recordingCredits: 20,
+    source: 'seed',
     sessions: [
       {
         id: 'sess-gs-1',
@@ -182,6 +189,7 @@ export const INITIAL_ECLASS_INSTITUTES: EClassInstitute[] = [
     monthlyFee: 850,
     yearlyFee: 8500,
     recordingCredits: 8,
+    source: 'seed',
     sessions: [
       {
         id: 'sess-vb-1',
@@ -289,6 +297,26 @@ export function recordEClassEnrollment(
   return created;
 }
 
+interface ApiLiveEClassResponse {
+  settings: {
+    id: string;
+    instituteId: string;
+    orgTypeCode: 'ET-001' | 'ET-005';
+    kind: EClassOrgKind;
+    name: string;
+    centerCode: string;
+    city: string;
+    batchTitle: string;
+    instructorName: string;
+    monthlyFee: number;
+    yearlyFee: number;
+    recordingCredits: number;
+  };
+  sessions: LiveEClassSession[];
+  creditLedger: RecordingCreditTxn[];
+  enrollments: LiveEClassEnrollment[];
+}
+
 export interface LiveEClassDashboardSectionProps {
   orgTypeCode: 'ET-001' | 'ET-005';
   instituteName: string;
@@ -309,11 +337,14 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
   );
 
   const [catalog, setCatalog] = useState<LiveEClassCatalogState>(() => readEClassCatalog());
+  const [syncState, setSyncState] = useState<'loading' | 'live' | 'offline'>('loading');
+  const [busy, setBusy] = useState(false);
+  const [dbInstitute, setDbInstitute] = useState<EClassInstitute | null>(null);
+  const [dbEnrollments, setDbEnrollments] = useState<LiveEClassEnrollment[] | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardSubTab>('classes');
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Ensure the logged-in institute has its own record in shared catalog
-  const ownInstitute = useMemo<EClassInstitute>(() => {
+  const fallbackInstitute = useMemo<EClassInstitute>(() => {
     const existing = catalog.institutes.find(
       (item) => item.id === normalizedId || item.centerCode === centerCode
     );
@@ -346,15 +377,41 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
     };
   }, [catalog.institutes, centerCode, instituteName, kind, normalizedId]);
 
-  useEffect(() => {
-    const exists = catalog.institutes.some(
-      (item) => item.id === normalizedId || item.centerCode === centerCode
-    );
-    if (!exists) {
-      const next = upsertEClassInstitute(ownInstitute);
-      setCatalog(next);
+  const ownInstitute = dbInstitute ?? fallbackInstitute;
+
+  const loadFromBackend = useCallback(async () => {
+    setSyncState('loading');
+    try {
+      const data = await apiRequest<ApiLiveEClassResponse>('/api/center/live-eclass');
+      const hydrated: EClassInstitute = {
+        id: data.settings.instituteId,
+        centerCode: data.settings.centerCode || centerCode,
+        name: data.settings.name || instituteName,
+        kind: data.settings.kind,
+        city: data.settings.city,
+        batchTitle: data.settings.batchTitle,
+        instructorName: data.settings.instructorName,
+        monthlyFee: data.settings.monthlyFee,
+        yearlyFee: data.settings.yearlyFee,
+        recordingCredits: data.settings.recordingCredits,
+        sessions: Array.isArray(data.sessions) ? data.sessions : [],
+        creditLedger: Array.isArray(data.creditLedger) ? data.creditLedger : [],
+        source: 'db',
+      };
+      setDbInstitute(hydrated);
+      setDbEnrollments(Array.isArray(data.enrollments) ? data.enrollments : []);
+      setCatalog(upsertEClassInstitute(hydrated));
+      const active = hydrated.sessions.find((s) => s.status === 'live') ?? null;
+      if (active) setActiveHostSession(active);
+      setSyncState('live');
+    } catch {
+      setSyncState('offline');
     }
-  }, [catalog.institutes, centerCode, normalizedId, ownInstitute]);
+  }, [centerCode, instituteName]);
+
+  useEffect(() => {
+    void loadFromBackend();
+  }, [loadFromBackend]);
 
   // Fee plan form state
   const [batchTitle, setBatchTitle] = useState(ownInstitute.batchTitle);
@@ -369,7 +426,7 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
     setCity(ownInstitute.city);
     setMonthlyFee(String(ownInstitute.monthlyFee));
     setYearlyFee(String(ownInstitute.yearlyFee));
-  }, [ownInstitute]);
+  }, [ownInstitute.batchTitle, ownInstitute.instructorName, ownInstitute.city, ownInstitute.monthlyFee, ownInstitute.yearlyFee]);
 
   // New Live E-Class composer
   const [newClassTitle, setNewClassTitle] = useState('');
@@ -385,8 +442,10 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
   );
 
   const instituteEnrollments = useMemo(
-    () => catalog.enrollments.filter((enr) => enr.instituteId === ownInstitute.id),
-    [catalog.enrollments, ownInstitute.id]
+    () =>
+      dbEnrollments ??
+      catalog.enrollments.filter((enr) => enr.instituteId === ownInstitute.id),
+    [dbEnrollments, catalog.enrollments, ownInstitute.id]
   );
 
   const totalFeesCollected = useMemo(
@@ -401,8 +460,9 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
     }, 4500);
   };
 
-  const handleSaveFeePlan = (e: React.FormEvent) => {
+  const handleSaveFeePlan = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const parsedMonthly = Math.max(0, Math.round(Number(monthlyFee) || 0));
     const parsedYearly = Math.max(0, Math.round(Number(yearlyFee) || 0));
     if (parsedMonthly <= 0 || parsedYearly <= 0) {
@@ -410,48 +470,107 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
       return;
     }
 
-    const updated: EClassInstitute = {
-      ...ownInstitute,
-      name: instituteName || ownInstitute.name,
+    const payload = {
       batchTitle: batchTitle.trim() || ownInstitute.batchTitle,
       instructorName: instructorName.trim() || ownInstitute.instructorName,
       city: city.trim() || ownInstitute.city,
       monthlyFee: parsedMonthly,
       yearlyFee: parsedYearly,
     };
-    setCatalog(upsertEClassInstitute(updated));
-    flashNotice(
-      `Saved! Public /live-eclass now shows ₹${parsedMonthly.toLocaleString('en-IN')}/mo and ₹${parsedYearly.toLocaleString('en-IN')}/yr for your institute.`
-    );
+
+    setBusy(true);
+    try {
+      if (syncState === 'live') {
+        const res = await apiRequest<{ settings: ApiLiveEClassResponse['settings'] }>(
+          '/api/center/live-eclass/settings',
+          { method: 'PUT', body: JSON.stringify(payload) }
+        );
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          name: res.settings.name || instituteName || ownInstitute.name,
+          batchTitle: res.settings.batchTitle,
+          instructorName: res.settings.instructorName,
+          city: res.settings.city,
+          monthlyFee: res.settings.monthlyFee,
+          yearlyFee: res.settings.yearlyFee,
+          recordingCredits: res.settings.recordingCredits,
+        };
+        setDbInstitute(updated);
+        setCatalog(upsertEClassInstitute(updated));
+      } else {
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          name: instituteName || ownInstitute.name,
+          ...payload,
+        };
+        setCatalog(upsertEClassInstitute(updated));
+      }
+      flashNotice(
+        `Saved to database! Public /live-eclass now shows ₹${parsedMonthly.toLocaleString('en-IN')}/mo and ₹${parsedYearly.toLocaleString('en-IN')}/yr for your institute.`
+      );
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Failed to save fee plan.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleRechargePack = (pack: CreditPack) => {
-    const txn: RecordingCreditTxn = {
-      id: `txn-${Date.now()}`,
-      type: 'recharge',
-      creditsDelta: pack.credits,
-      amountInr: pack.priceInr,
-      note: `ELTNOY ${pack.label} (${pack.credits} Recording Credits)`,
-      createdAt: new Date().toLocaleString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    };
-    const updated: EClassInstitute = {
-      ...ownInstitute,
-      recordingCredits: ownInstitute.recordingCredits + pack.credits,
-      creditLedger: [txn, ...ownInstitute.creditLedger],
-    };
-    setCatalog(upsertEClassInstitute(updated));
-    flashNotice(
-      `Recharged +${pack.credits} ELTNOY Recording Credits (₹${pack.priceInr.toLocaleString('en-IN')}). New balance: ${updated.recordingCredits} credits.`
-    );
+  const handleRechargePack = async (pack: CreditPack) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (syncState === 'live') {
+        const res = await apiRequest<{
+          settings: ApiLiveEClassResponse['settings'];
+          transaction: RecordingCreditTxn;
+        }>('/api/center/live-eclass/credits/recharge', {
+          method: 'POST',
+          body: JSON.stringify({ packId: pack.id }),
+        });
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          recordingCredits: res.settings.recordingCredits,
+          creditLedger: [res.transaction, ...ownInstitute.creditLedger],
+        };
+        setDbInstitute(updated);
+        setCatalog(upsertEClassInstitute(updated));
+        flashNotice(
+          `Recharged +${pack.credits} ELTNOY Recording Credits (₹${pack.priceInr.toLocaleString('en-IN')}). New balance: ${updated.recordingCredits} credits.`
+        );
+      } else {
+        const txn: RecordingCreditTxn = {
+          id: `txn-${Date.now()}`,
+          type: 'recharge',
+          creditsDelta: pack.credits,
+          amountInr: pack.priceInr,
+          note: `ELTNOY ${pack.label} (${pack.credits} Recording Credits)`,
+          createdAt: new Date().toLocaleString('en-IN', {
+            day: '2-digit',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        };
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          recordingCredits: ownInstitute.recordingCredits + pack.credits,
+          creditLedger: [txn, ...ownInstitute.creditLedger],
+        };
+        setCatalog(upsertEClassInstitute(updated));
+        flashNotice(
+          `Recharged +${pack.credits} ELTNOY Recording Credits (₹${pack.priceInr.toLocaleString('en-IN')}). New balance: ${updated.recordingCredits} credits.`
+        );
+      }
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Credit recharge failed.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleStartLiveClass = (e: React.FormEvent) => {
+  const handleStartLiveClass = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     const trimmedTitle = newClassTitle.trim() || `${ownInstitute.batchTitle} — Live Session`;
 
     if (recordThisClass && ownInstitute.recordingCredits <= 0) {
@@ -462,71 +581,125 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
       return;
     }
 
-    const session: LiveEClassSession = {
-      id: `sess-${Date.now()}`,
-      title: trimmedTitle,
-      instructor: ownInstitute.instructorName,
-      scheduleLabel: newClassSchedule.trim() || 'Live Now',
-      recorded: recordThisClass,
-      status: 'live',
-      startedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    const nextCredits = recordThisClass
-      ? Math.max(0, ownInstitute.recordingCredits - 1)
-      : ownInstitute.recordingCredits;
-
-    const nextLedger: RecordingCreditTxn[] = recordThisClass
-      ? [
-          {
-            id: `txn-use-${Date.now()}`,
-            type: 'usage',
-            creditsDelta: -1,
-            note: `Cloud Recording: ${trimmedTitle}`,
-            createdAt: 'Just now',
-          },
-          ...ownInstitute.creditLedger,
-        ]
-      : ownInstitute.creditLedger;
-
-    const updated: EClassInstitute = {
-      ...ownInstitute,
-      recordingCredits: nextCredits,
-      sessions: [session, ...ownInstitute.sessions],
-      creditLedger: nextLedger,
-    };
-    setCatalog(upsertEClassInstitute(updated));
-    setActiveHostSession(session);
-    setNewClassTitle('');
-    flashNotice(
-      recordThisClass
-        ? `Live E-Class started with Cloud Recording ON (1 ELTNOY Credit deducted; ${nextCredits} left).`
-        : 'Live E-Class started (Non-Recorded mode; 0 credits used).'
-    );
+    setBusy(true);
+    try {
+      if (syncState === 'live') {
+        const res = await apiRequest<{
+          session: LiveEClassSession;
+          settings: ApiLiveEClassResponse['settings'];
+          transaction: RecordingCreditTxn | null;
+        }>('/api/center/live-eclass/sessions', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: trimmedTitle,
+            scheduleLabel: newClassSchedule.trim() || 'Live Now',
+            recorded: recordThisClass,
+          }),
+        });
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          recordingCredits: res.settings.recordingCredits,
+          sessions: [res.session, ...ownInstitute.sessions],
+          creditLedger: res.transaction
+            ? [res.transaction, ...ownInstitute.creditLedger]
+            : ownInstitute.creditLedger,
+        };
+        setDbInstitute(updated);
+        setCatalog(upsertEClassInstitute(updated));
+        setActiveHostSession(res.session);
+        setNewClassTitle('');
+        flashNotice(
+          recordThisClass
+            ? `Live E-Class started with Cloud Recording ON (1 ELTNOY Credit deducted; ${res.settings.recordingCredits} left).`
+            : 'Live E-Class started (Non-Recorded mode; 0 credits used).'
+        );
+      } else {
+        const session: LiveEClassSession = {
+          id: `sess-${Date.now()}`,
+          title: trimmedTitle,
+          instructor: ownInstitute.instructorName,
+          scheduleLabel: newClassSchedule.trim() || 'Live Now',
+          recorded: recordThisClass,
+          status: 'live',
+          startedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+        };
+        const nextCredits = recordThisClass
+          ? Math.max(0, ownInstitute.recordingCredits - 1)
+          : ownInstitute.recordingCredits;
+        const nextLedger: RecordingCreditTxn[] = recordThisClass
+          ? [
+              {
+                id: `txn-use-${Date.now()}`,
+                type: 'usage',
+                creditsDelta: -1,
+                note: `Cloud Recording: ${trimmedTitle}`,
+                createdAt: 'Just now',
+              },
+              ...ownInstitute.creditLedger,
+            ]
+          : ownInstitute.creditLedger;
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          recordingCredits: nextCredits,
+          sessions: [session, ...ownInstitute.sessions],
+          creditLedger: nextLedger,
+        };
+        setCatalog(upsertEClassInstitute(updated));
+        setActiveHostSession(session);
+        setNewClassTitle('');
+        flashNotice(
+          recordThisClass
+            ? `Live E-Class started with Cloud Recording ON (1 ELTNOY Credit deducted; ${nextCredits} left).`
+            : 'Live E-Class started (Non-Recorded mode; 0 credits used).'
+        );
+      }
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Could not start Live E-Class.');
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleEndHostSession = () => {
-    if (!activeHostSession) return;
-    const endedId = activeHostSession.id;
-    const nextSessions = ownInstitute.sessions.map((s) =>
-      s.id === endedId
-        ? {
-            ...s,
-            status: s.recorded ? ('recorded' as const) : ('scheduled' as const),
-          }
-        : s
-    );
-    const updated: EClassInstitute = {
-      ...ownInstitute,
-      sessions: nextSessions,
-    };
-    setCatalog(upsertEClassInstitute(updated));
-    setActiveHostSession(null);
-    flashNotice(
-      activeHostSession.recorded
-        ? 'Live class ended and recording saved to your LMS library.'
-        : 'Live class ended.'
-    );
+  const handleEndHostSession = async () => {
+    if (!activeHostSession || busy) return;
+    const endedSession = activeHostSession;
+    setBusy(true);
+    try {
+      if (syncState === 'live') {
+        const res = await apiRequest<{ session: LiveEClassSession }>(
+          `/api/center/live-eclass/sessions/${encodeURIComponent(endedSession.id)}/end`,
+          { method: 'POST' }
+        );
+        const updated: EClassInstitute = {
+          ...ownInstitute,
+          sessions: ownInstitute.sessions.map((s) =>
+            s.id === endedSession.id ? res.session : s
+          ),
+        };
+        setDbInstitute(updated);
+        setCatalog(upsertEClassInstitute(updated));
+      } else {
+        const nextSessions = ownInstitute.sessions.map((s) =>
+          s.id === endedSession.id
+            ? {
+                ...s,
+                status: s.recorded ? ('recorded' as const) : ('scheduled' as const),
+              }
+            : s
+        );
+        setCatalog(upsertEClassInstitute({ ...ownInstitute, sessions: nextSessions }));
+      }
+      setActiveHostSession(null);
+      flashNotice(
+        endedSession.recorded
+          ? 'Live class ended and recording saved to your PostgreSQL LMS library.'
+          : 'Live class ended.'
+      );
+    } catch (err) {
+      flashNotice(err instanceof Error ? err.message : 'Could not end Live E-Class.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const monthlySavings = Math.max(0, ownInstitute.monthlyFee * 12 - ownInstitute.yearlyFee);
@@ -537,14 +710,42 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
       <div className="rounded-2xl bg-gradient-to-r from-[#0B1F3A] via-[#0F3558] to-[#0D5C54] p-6 text-white shadow-lg">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide text-emerald-200">
-              {kind === 'school' ? (
-                <Building2 className="h-3.5 w-3.5" />
-              ) : (
-                <GraduationCap className="h-3.5 w-3.5" />
-              )}
-              {kind === 'school' ? 'School Live E-Class Console' : 'Academy Live E-Class Console'} •
-              Authenticated Institute Dashboard
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide text-emerald-200">
+                {kind === 'school' ? (
+                  <Building2 className="h-3.5 w-3.5" />
+                ) : (
+                  <GraduationCap className="h-3.5 w-3.5" />
+                )}
+                {kind === 'school' ? 'School Live E-Class Console' : 'Academy Live E-Class Console'} •
+                Authenticated Institute Dashboard
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${
+                  syncState === 'live'
+                    ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-300/30'
+                    : syncState === 'loading'
+                      ? 'bg-white/15 text-white/90'
+                      : 'bg-amber-400/20 text-amber-100 border border-amber-300/30'
+                }`}
+              >
+                {syncState === 'live' ? (
+                  <>
+                    <Cloud className="h-3 w-3" />
+                    PostgreSQL Live
+                  </>
+                ) : syncState === 'loading' ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Syncing...
+                  </>
+                ) : (
+                  <>
+                    <CloudOff className="h-3 w-3" />
+                    Local Cache
+                  </>
+                )}
+              </span>
             </div>
             <h2 className="text-2xl font-bold tracking-tight">
               {ownInstitute.name} — Live E-Class Control Center
@@ -623,7 +824,6 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
       {/* TAB 1: LIVE CLASSES & HOST STAGE */}
       {activeTab === 'classes' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Active Host Stage OR New Class Launcher */}
           <div className="lg:col-span-7 space-y-6">
             {activeHostSession ? (
               <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 text-white shadow-lg">
@@ -686,8 +886,9 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
                       </button>
                       <button
                         type="button"
-                        onClick={handleEndHostSession}
-                        className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                        disabled={busy}
+                        onClick={() => void handleEndHostSession()}
+                        className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
                       >
                         End Live Class
                       </button>
@@ -710,7 +911,7 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
               </div>
             ) : (
               <form
-                onSubmit={handleStartLiveClass}
+                onSubmit={(e) => void handleStartLiveClass(e)}
                 className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
               >
                 <div className="flex items-center justify-between">
@@ -775,16 +976,16 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
 
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E64] px-5 py-3 text-sm font-bold text-white shadow hover:bg-[#09554d] transition"
+                  disabled={busy}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0D6E64] px-5 py-3 text-sm font-bold text-white shadow hover:bg-[#09554d] transition disabled:opacity-60"
                 >
-                  <Play className="h-4 w-4" />
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                   Launch Live E-Class Inside Dashboard
                 </button>
               </form>
             )}
           </div>
 
-          {/* Right Column: Recent & Recorded Classes */}
           <div className="lg:col-span-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-base font-bold text-slate-900">
@@ -839,7 +1040,7 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
       {/* TAB 2: STUDENT FEE PLANS */}
       {activeTab === 'fees' && (
         <form
-          onSubmit={handleSaveFeePlan}
+          onSubmit={(e) => void handleSaveFeePlan(e)}
           className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-5 max-w-3xl"
         >
           <div>
@@ -920,9 +1121,10 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
 
           <button
             type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-[#0D6E64] px-5 py-2.5 text-sm font-bold text-white shadow hover:bg-[#09554d] transition"
+            disabled={busy}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#0D6E64] px-5 py-2.5 text-sm font-bold text-white shadow hover:bg-[#09554d] transition disabled:opacity-60"
           >
-            <Save className="h-4 w-4" />
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
             Save Fee Plan &amp; Publish to /live-eclass
           </button>
         </form>
@@ -960,8 +1162,9 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleRechargePack(pack)}
-                  className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1F3A] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#14335e] transition"
+                  disabled={busy}
+                  onClick={() => void handleRechargePack(pack)}
+                  className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1F3A] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#14335e] transition disabled:opacity-60"
                 >
                   <Plus className="h-4 w-4" />
                   Recharge ₹{pack.priceInr.toLocaleString('en-IN')}

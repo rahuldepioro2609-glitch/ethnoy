@@ -26,7 +26,11 @@ import {
   Video,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
-import { readEClassCatalog } from './LiveEClassDashboardSection';
+import {
+  LiveEClassEnrollment,
+  LiveEClassSession,
+  readEClassCatalog,
+} from './LiveEClassDashboardSection';
 
 type SuiteMode = 'erp' | 'lms';
 
@@ -341,12 +345,15 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
   const [draft, setDraft] = useState({ col1: '', col2: '', col3: '', col4: '', col5: '', status: '' });
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
+  const [dbEClassSessions, setDbEClassSessions] = useState<LiveEClassSession[] | null>(null);
+  const [dbEClassEnrollments, setDbEClassEnrollments] = useState<LiveEClassEnrollment[] | null>(null);
+
   const normalizedInstituteId = useMemo(
     () => `inst-own-${centerCode.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
     [centerCode],
   );
 
-  // Pull live recorded sessions and student fee payments from Live E-Class storage
+  // Pull live recorded sessions and student fee payments from PostgreSQL (with local fallback)
   const eclassCatalog = useMemo(() => readEClassCatalog(), [activeTab, suite]);
   const ownEClassInstitute = useMemo(
     () =>
@@ -356,15 +363,16 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
     [eclassCatalog.institutes, normalizedInstituteId, centerCode],
   );
   const recordedEClassSessions = useMemo(
-    () => (ownEClassInstitute?.sessions ?? []).filter((s) => s.recorded),
-    [ownEClassInstitute],
+    () => (dbEClassSessions ?? ownEClassInstitute?.sessions ?? []).filter((s) => s.recorded),
+    [dbEClassSessions, ownEClassInstitute],
   );
   const eclassEnrollments = useMemo(
     () =>
-      ownEClassInstitute
+      dbEClassEnrollments ??
+      (ownEClassInstitute
         ? eclassCatalog.enrollments.filter((e) => e.instituteId === ownEClassInstitute.id)
-        : [],
-    [eclassCatalog.enrollments, ownEClassInstitute],
+        : []),
+    [dbEClassEnrollments, eclassCatalog.enrollments, ownEClassInstitute],
   );
 
   const showFlash = useCallback((text: string, kind: 'success' | 'error' = 'success', ms = 3500) => {
@@ -375,14 +383,34 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
   const fetchFromBackend = useCallback(async (announce = false) => {
     setSyncState('loading');
     try {
-      const data = await apiRequest<{ orgTypeCode: string; records: ApiErpLmsRecord[] }>(
-        '/api/center/erp-lms/records',
-      );
-      const grouped = groupApiRecords(Array.isArray(data.records) ? data.records : []);
-      setStore(grouped);
-      saveLocalCache(storageKey, grouped);
-      setSyncState('live');
-      if (announce) showFlash('Synced ERP & LMS records from PostgreSQL.', 'success', 2200);
+      const [recordsRes, eclassRes] = await Promise.allSettled([
+        apiRequest<{ orgTypeCode: string; records: ApiErpLmsRecord[] }>(
+          '/api/center/erp-lms/records',
+        ),
+        apiRequest<{
+          sessions: LiveEClassSession[];
+          enrollments: LiveEClassEnrollment[];
+        }>('/api/center/live-eclass'),
+      ]);
+
+      if (eclassRes.status === 'fulfilled') {
+        setDbEClassSessions(Array.isArray(eclassRes.value.sessions) ? eclassRes.value.sessions : []);
+        setDbEClassEnrollments(
+          Array.isArray(eclassRes.value.enrollments) ? eclassRes.value.enrollments : [],
+        );
+      }
+
+      if (recordsRes.status === 'fulfilled') {
+        const grouped = groupApiRecords(
+          Array.isArray(recordsRes.value.records) ? recordsRes.value.records : [],
+        );
+        setStore(grouped);
+        saveLocalCache(storageKey, grouped);
+        setSyncState('live');
+        if (announce) showFlash('Synced ERP, LMS & Live E-Class records from PostgreSQL.', 'success', 2200);
+      } else {
+        throw recordsRes.reason;
+      }
     } catch {
       const fallback = loadStore(storageKey);
       const hasAnyLocal = Object.values(fallback).some((rows) => rows.length > 0);
