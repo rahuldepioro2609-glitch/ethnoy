@@ -1,9 +1,11 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Award,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   Globe,
   IdCard,
@@ -11,6 +13,7 @@ import {
   MapPin,
   Phone,
   Printer,
+  QrCode,
   ShieldCheck,
   Target,
   User,
@@ -106,6 +109,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 }) => {
   const idCardRef = useRef<HTMLDivElement | null>(null);
   const certRef = useRef<HTMLDivElement | null>(null);
+  const [copiedVerify, setCopiedVerify] = useState(false);
 
   const joiningIso = volunteer.joinedAt || new Date().toISOString();
   const validUptoIso = addOneYear(joiningIso);
@@ -189,8 +193,24 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
               <p className="text-xs text-slate-600">
                 Volunteer No. <span className="font-mono font-bold text-[#087A35]">{volunteer.volunteerCode}</span> • Role: <strong>{volunteer.roleTitle}</strong>
               </p>
+              <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
+                <QrCode className="w-3.5 h-3.5" /> Event Check-In QR Pass embedded — scan to verify volunteer status live
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(verifyUrl).catch(() => undefined);
+                  }
+                  setCopiedVerify(true);
+                  window.setTimeout(() => setCopiedVerify(false), 2000);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0B2545] text-xs font-extrabold transition"
+              >
+                {copiedVerify ? <><Check className="w-3.5 h-3.5 text-emerald-600" /> Link Copied</> : <><Copy className="w-3.5 h-3.5" /> Copy Verify Link</>}
+              </button>
               {onPhotoUpload && (
                 <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-[#087A35] text-xs font-extrabold cursor-pointer transition">
                   <Camera className="w-3.5 h-3.5" /> Update Photo

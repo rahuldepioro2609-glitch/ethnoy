@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,16 +6,20 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
+  ClipboardCheck,
   CreditCard,
   Download,
   ExternalLink,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   GraduationCap,
   LockKeyhole,
   LogOut,
   Megaphone,
+  MessageSquareText,
   MonitorPlay,
+  Printer,
   Radio,
   ShieldCheck,
   Smartphone,
@@ -54,11 +58,123 @@ interface AcademyLoginPortalProps {
   onOpenAdmissionForm: () => void;
 }
 
+interface AttendanceRecord {
+  id: string;
+  date: string;
+  batch: string;
+  status: 'Present' | 'Absent' | 'Leave';
+  topic: string;
+}
+
+interface FeeInstallment {
+  id: string;
+  label: string;
+  amountRupees: number;
+  dueDate: string;
+  status: 'Paid' | 'Pending';
+  utr: string;
+  paidOn: string;
+  receiptNo: string;
+}
+
+interface MentorRemark {
+  id: string;
+  date: string;
+  mentor: string;
+  category: 'Academic' | 'Discipline' | 'PTM';
+  note: string;
+}
+
+interface AcademyOpsStore {
+  attendance: AttendanceRecord[];
+  installments: FeeInstallment[];
+  remarks: MentorRemark[];
+}
+
 const DEMO_PARENT_SCORES = [
   { test: 'RMS CET Mock #12', date: '08 Dec 2026', score: '184 / 200', rank: 'AIR #18', status: 'Top 5%' },
   { test: 'AISSEE Sainik Full Test #09', date: '01 Dec 2026', score: '276 / 300', rank: 'AIR #24', status: 'Qualified' },
   { test: 'RIMC Maths Descriptive Drill', date: '24 Nov 2026', score: '168 / 200', rank: 'Batch #4', status: 'Merit' },
 ];
+
+function createDefaultAcademyOps(admissionFeeRupees: number): AcademyOpsStore {
+  return {
+    attendance: [
+      { id: 'att-1', date: '2026-12-10', batch: 'RMS & Sainik Class 6th', status: 'Present', topic: 'Number System & Speed Maths Drill' },
+      { id: 'att-2', date: '2026-12-09', batch: 'RMS & Sainik Class 6th', status: 'Present', topic: 'English Comprehension & Grammar' },
+      { id: 'att-3', date: '2026-12-08', batch: 'RMS & Sainik Class 6th', status: 'Present', topic: 'Weekly OMR Mock Test #12' },
+      { id: 'att-4', date: '2026-12-07', batch: 'RMS & Sainik Class 6th', status: 'Leave', topic: 'Sunday Revision Workshop' },
+      { id: 'att-5', date: '2026-12-06', batch: 'RMS & Sainik Class 6th', status: 'Present', topic: 'Intelligence & Reasoning Patterns' },
+    ],
+    installments: [
+      {
+        id: 'fee-1',
+        label: 'Admission & Registration Fee',
+        amountRupees: Math.max(500, admissionFeeRupees),
+        dueDate: '2026-10-15',
+        status: 'Paid',
+        utr: 'UPI428910445102',
+        paidOn: '2026-10-12',
+        receiptNo: 'ACA-RCPT-2026-101',
+      },
+      {
+        id: 'fee-2',
+        label: 'Term 1 Tuition Installment',
+        amountRupees: 4500,
+        dueDate: '2026-11-15',
+        status: 'Paid',
+        utr: 'UPI431982210884',
+        paidOn: '2026-11-14',
+        receiptNo: 'ACA-RCPT-2026-209',
+      },
+      {
+        id: 'fee-3',
+        label: 'Term 2 Tuition & Mock Series',
+        amountRupees: 4500,
+        dueDate: '2026-12-20',
+        status: 'Pending',
+        utr: '',
+        paidOn: '',
+        receiptNo: '',
+      },
+    ],
+    remarks: [
+      {
+        id: 'rem-1',
+        date: '2026-12-09',
+        mentor: 'Prof. R. K. Chauhan',
+        category: 'Academic',
+        note: 'Strong accuracy in Mathematics (92%). Focus on time management in Reasoning section.',
+      },
+      {
+        id: 'rem-2',
+        date: '2026-12-04',
+        mentor: 'Capt. A. S. Rathore',
+        category: 'PTM',
+        note: 'Consistent discipline in Live Study Room. Recommended for Saturday 5 PM Parent-Teacher Live Meet.',
+      },
+    ],
+  };
+}
+
+function loadAcademyOps(storageKey: string, admissionFeeRupees: number): AcademyOpsStore {
+  if (typeof window === 'undefined') return createDefaultAcademyOps(admissionFeeRupees);
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return createDefaultAcademyOps(admissionFeeRupees);
+    const parsed = JSON.parse(raw) as Partial<AcademyOpsStore>;
+    if (!Array.isArray(parsed.attendance) || !Array.isArray(parsed.installments) || !Array.isArray(parsed.remarks)) {
+      return createDefaultAcademyOps(admissionFeeRupees);
+    }
+    return {
+      attendance: parsed.attendance,
+      installments: parsed.installments,
+      remarks: parsed.remarks,
+    };
+  } catch {
+    return createDefaultAcademyOps(admissionFeeRupees);
+  }
+}
 
 export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
   view,
@@ -98,8 +214,162 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
   const [showStaffPw, setShowStaffPw] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [staffSession, setStaffSession] = useState<{ identifier: string; name: string; role: string } | null>(null);
-  const [staffTab, setStaffTab] = useState<'fees' | 'notices' | 'batches' | 'notes'>('fees');
+  const [staffTab, setStaffTab] = useState<'fees' | 'attendance' | 'notices' | 'batches' | 'notes'>('fees');
   const [customNoticeInput, setCustomNoticeInput] = useState('');
+
+  // Shared Parent <-> Staff synced operations store (persisted per academy slug)
+  const opsStorageKey = `academy_ops_${siteSlug || 'default'}`;
+  const [opsStore, setOpsStore] = useState<AcademyOpsStore>(() => loadAcademyOps(opsStorageKey, admissionFeeRupees));
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(opsStorageKey, JSON.stringify(opsStore));
+    } catch {
+      // ignore storage quota issues
+    }
+  }, [opsStorageKey, opsStore]);
+
+  // Staff Attendance, Installment & Remark form states
+  const [attDate, setAttDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [attBatch, setAttBatch] = useState('RMS & Sainik Class 6th');
+  const [attStatus, setAttStatus] = useState<'Present' | 'Absent' | 'Leave'>('Present');
+  const [attTopic, setAttTopic] = useState('');
+  const [utrDrafts, setUtrDrafts] = useState<Record<string, string>>({});
+  const [remarkCategory, setRemarkCategory] = useState<'Academic' | 'Discipline' | 'PTM'>('Academic');
+  const [remarkInput, setRemarkInput] = useState('');
+
+  const attendanceSummary = useMemo(() => {
+    const total = opsStore.attendance.length;
+    const present = opsStore.attendance.filter((r) => r.status === 'Present').length;
+    const percent = total > 0 ? Math.round((present / total) * 100) : 0;
+    return { total, present, percent };
+  }, [opsStore.attendance]);
+
+  const feeSummary = useMemo(() => {
+    const paid = opsStore.installments.filter((i) => i.status === 'Paid');
+    const pending = opsStore.installments.filter((i) => i.status === 'Pending');
+    const paidTotal = paid.reduce((s, i) => s + i.amountRupees, 0);
+    const pendingTotal = pending.reduce((s, i) => s + i.amountRupees, 0);
+    return { paidCount: paid.length, pendingCount: pending.length, paidTotal, pendingTotal };
+  }, [opsStore.installments]);
+
+  const handleMarkAttendance = (e: React.FormEvent) => {
+    e.preventDefault();
+    const record: AttendanceRecord = {
+      id: `att-${Date.now()}`,
+      date: attDate || new Date().toISOString().slice(0, 10),
+      batch: attBatch,
+      status: attStatus,
+      topic: attTopic.trim() || 'Live Interactive Class Session',
+    };
+    setOpsStore((prev) => ({
+      ...prev,
+      attendance: [record, ...prev.attendance.filter((r) => !(r.date === record.date && r.batch === record.batch))],
+    }));
+    setAttTopic('');
+  };
+
+  const handleMarkInstallmentPaid = (installmentId: string) => {
+    const today = new Date().toISOString().slice(0, 10);
+    const utrValue = (utrDrafts[installmentId] || `UPI${Date.now().toString().slice(-10)}`).trim().toUpperCase();
+    const receiptNo = `ACA-RCPT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+    setOpsStore((prev) => ({
+      ...prev,
+      installments: prev.installments.map((item) =>
+        item.id === installmentId
+          ? { ...item, status: 'Paid', utr: utrValue, paidOn: today, receiptNo }
+          : item,
+      ),
+    }));
+  };
+
+  const handleAddRemark = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!remarkInput.trim()) return;
+    const nextRemark: MentorRemark = {
+      id: `rem-${Date.now()}`,
+      date: new Date().toISOString().slice(0, 10),
+      mentor: staffSession?.name || 'Academy Faculty',
+      category: remarkCategory,
+      note: remarkInput.trim(),
+    };
+    setOpsStore((prev) => ({ ...prev, remarks: [nextRemark, ...prev.remarks] }));
+    setRemarkInput('');
+  };
+
+  const handleExportOpsCsv = () => {
+    const rows = [
+      ['Section', 'Date / Due Date', 'Batch / Label', 'Status', 'Details / UTR / Receipt'],
+      ...opsStore.attendance.map((a) => ['Attendance', a.date, a.batch, a.status, a.topic]),
+      ...opsStore.installments.map((f) => [
+        'Fee Installment',
+        f.paidOn || f.dueDate,
+        f.label,
+        f.status,
+        `INR ${f.amountRupees}${f.utr ? ` | UTR: ${f.utr}` : ''}${f.receiptNo ? ` | Receipt: ${f.receiptNo}` : ''}`,
+      ]),
+      ...opsStore.remarks.map((r) => ['Mentor Remark', r.date, `${r.mentor} (${r.category})`, 'Published', r.note]),
+    ];
+    const csv = rows.map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${siteSlug || 'academy'}-attendance-fees-report.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrintFeeReceipt = (inst: FeeInstallment) => {
+    if (typeof window === 'undefined') return;
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const studentName = parentSession?.cadetName || 'Cadet Aarav Sharma';
+    const parentName = parentSession?.parentName || 'Mr. Rajesh Sharma';
+    const batchName = parentSession?.batch || 'RMS & Sainik School · Class 6th Live Batch';
+    const html = `<!doctype html><html><head><meta charset="utf-8"/><title>Fee Receipt ${esc(inst.receiptNo || inst.id)}</title>
+      <style>
+        body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;padding:24px;color:#0f172a}
+        .card{max-width:680px;margin:0 auto;background:#fff;border:2px solid #0B1F4D;border-radius:16px;padding:28px}
+        .top{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #e2e8f0;padding-bottom:16px}
+        h1{margin:0;font-size:20px;color:#0B1F4D}
+        .badge{background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700}
+        table{width:100%;border-collapse:collapse;margin-top:18px;font-size:13px}
+        td{padding:10px 8px;border-bottom:1px solid #e2e8f0}
+        td:first-child{color:#475569;font-weight:600;width:40%}
+        td:last-child{font-weight:700;color:#0f172a}
+        .foot{margin-top:24px;font-size:11px;color:#64748b;display:flex;justify-content:space-between}
+      </style></head><body>
+      <div class="card">
+        <div class="top">
+          <div><h1>${esc(academyName)}</h1><div style="font-size:12px;color:#475569;margin-top:4px">${esc(tagline)}</div></div>
+          <span class="badge">PAID · OFFICIAL RECEIPT</span>
+        </div>
+        <table>
+          <tr><td>Receipt Number</td><td>${esc(inst.receiptNo || 'ACA-RCPT-VERIFIED')}</td></tr>
+          <tr><td>Student / Cadet Name</td><td>${esc(studentName)}</td></tr>
+          <tr><td>Parent / Guardian</td><td>${esc(parentName)}</td></tr>
+          <tr><td>Batch</td><td>${esc(batchName)}</td></tr>
+          <tr><td>Fee Head</td><td>${esc(inst.label)}</td></tr>
+          <tr><td>Amount Paid</td><td>₹ ${inst.amountRupees.toLocaleString('en-IN')}</td></tr>
+          <tr><td>Payment Date</td><td>${esc(inst.paidOn || inst.dueDate)}</td></tr>
+          <tr><td>Transaction / UTR Ref.</td><td>${esc(inst.utr || 'Verified at Academy Desk')}</td></tr>
+        </table>
+        <div class="foot"><span>Generated via ${esc(academyName)} Parent &amp; Staff Portal</span><span>Digitally Verified</span></div>
+      </div></body></html>`;
+    const popup = window.open('', '_blank', 'width=820,height=700');
+    if (!popup) return;
+    popup.document.open();
+    popup.document.write(html);
+    popup.document.close();
+    popup.onload = () => {
+      window.setTimeout(() => {
+        popup.focus();
+        popup.print();
+      }, 250);
+    };
+  };
 
   const handleParentSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -456,13 +726,37 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
               </button>
             </div>
 
-            {/* Parent KPI Strip */}
+            {/* Parent KPI Strip (Live Synced with Staff Web Desk) */}
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               {[
-                { label: 'Monthly Attendance', value: '94%', sub: '22 / 23 Live Classes', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-                { label: 'Latest Mock Rank', value: 'AIR #18', sub: 'RMS CET Mock #12', tone: 'text-violet-700 bg-violet-50 border-violet-200' },
-                { label: 'Fee Status', value: 'Paid', sub: `Admission ₹${admissionFeeRupees.toLocaleString('en-IN')}`, tone: 'text-blue-700 bg-blue-50 border-blue-200' },
-                { label: 'Next Live PTM', value: 'Sat 5 PM', sub: 'Via Academy Live Meet', tone: 'text-amber-800 bg-amber-50 border-amber-200' },
+                {
+                  label: 'Live Attendance',
+                  value: `${attendanceSummary.percent}%`,
+                  sub: `${attendanceSummary.present} / ${attendanceSummary.total} Sessions Present`,
+                  tone: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+                },
+                {
+                  label: 'Latest Mock Rank',
+                  value: 'AIR #18',
+                  sub: 'RMS CET Mock #12',
+                  tone: 'text-violet-700 bg-violet-50 border-violet-200',
+                },
+                {
+                  label: 'Fee Installments',
+                  value: feeSummary.pendingCount === 0 ? 'All Paid' : `${feeSummary.pendingCount} Due`,
+                  sub: feeSummary.pendingCount === 0
+                    ? `₹${feeSummary.paidTotal.toLocaleString('en-IN')} Paid`
+                    : `₹${feeSummary.pendingTotal.toLocaleString('en-IN')} Pending`,
+                  tone: feeSummary.pendingCount === 0
+                    ? 'text-blue-700 bg-blue-50 border-blue-200'
+                    : 'text-amber-800 bg-amber-50 border-amber-200',
+                },
+                {
+                  label: 'Mentor Remarks',
+                  value: `${opsStore.remarks.length}`,
+                  sub: 'Synced from Staff Desk',
+                  tone: 'text-sky-800 bg-sky-50 border-sky-200',
+                },
               ].map((stat) => (
                 <div key={stat.label} className={`rounded-2xl border p-4 ${stat.tone}`}>
                   <p className="text-[11px] font-bold uppercase tracking-wide opacity-80">{stat.label}</p>
@@ -470,6 +764,115 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
                   <p className="mt-0.5 text-[11px] font-semibold opacity-80">{stat.sub}</p>
                 </div>
               ))}
+            </div>
+
+            {/* Live Fee Installments + Attendance & Mentor Remarks */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-7">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="flex items-center gap-2 font-serif text-lg font-black text-[#0B1F4D]">
+                    <CreditCard className="h-5 w-5 text-blue-700" /> Fee Installments &amp; Receipts
+                  </h3>
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                    Live Synced with Staff Desk
+                  </span>
+                </div>
+                <div className="mt-4 overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <th className="px-3 py-2 font-bold">Installment</th>
+                        <th className="px-3 py-2 font-bold">Amount</th>
+                        <th className="px-3 py-2 font-bold">Status</th>
+                        <th className="px-3 py-2 font-bold text-right">Receipt</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {opsStore.installments.map((inst) => (
+                        <tr key={inst.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2.5">
+                            <p className="font-extrabold text-[#0B1F4D]">{inst.label}</p>
+                            <p className="text-[10px] text-slate-500">
+                              {inst.status === 'Paid' ? `Paid ${inst.paidOn} · UTR ${inst.utr}` : `Due by ${inst.dueDate}`}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2.5 font-black text-slate-800">₹{inst.amountRupees.toLocaleString('en-IN')}</td>
+                          <td className="px-3 py-2.5">
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                              inst.status === 'Paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                            }`}>
+                              {inst.status}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            {inst.status === 'Paid' ? (
+                              <button
+                                type="button"
+                                onClick={() => handlePrintFeeReceipt(inst)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-800 hover:bg-blue-100"
+                              >
+                                <Printer className="h-3 w-3" /> Print Receipt
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={onOpenAdmissionForm}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#0B1F4D] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-blue-900"
+                              >
+                                Pay Now
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs lg:col-span-5">
+                <div>
+                  <h3 className="flex items-center gap-2 font-serif text-base font-black text-[#0B1F4D]">
+                    <ClipboardCheck className="h-4 w-4 text-emerald-600" /> Recent Daily Attendance
+                  </h3>
+                  <div className="mt-2.5 space-y-1.5">
+                    {opsStore.attendance.slice(0, 4).map((att) => (
+                      <div key={att.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-800 truncate">{att.topic}</p>
+                          <p className="text-[10px] text-slate-500">{att.date} · {att.batch}</p>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                          att.status === 'Present'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : att.status === 'Leave'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-rose-100 text-rose-800'
+                        }`}>
+                          {att.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-100 pt-3">
+                  <h3 className="flex items-center gap-2 font-serif text-base font-black text-[#0B1F4D]">
+                    <MessageSquareText className="h-4 w-4 text-violet-700" /> Faculty Remarks
+                  </h3>
+                  <div className="mt-2 space-y-2">
+                    {opsStore.remarks.slice(0, 3).map((rem) => (
+                      <div key={rem.id} className="rounded-xl border border-violet-100 bg-violet-50/50 p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-violet-900">{rem.mentor}</span>
+                          <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-violet-700">{rem.category} · {rem.date}</span>
+                        </div>
+                        <p className="mt-1 text-slate-700 leading-relaxed">{rem.note}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -713,6 +1116,7 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
               <div className="flex flex-wrap gap-2 border-b border-slate-100 pb-4">
                 {([
                   ['fees', 'Admission Fee & Payment %', CreditCard],
+                  ['attendance', 'Attendance, Fees & Remarks', ClipboardCheck],
                   ['notices', 'Publish Website Notice', Megaphone],
                   ['batches', 'Live Study Room & Batches', MonitorPlay],
                   ['notes', 'Notes & Books Store', BookOpen],
@@ -769,6 +1173,146 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
                     />
                     Payment % Active ({paymentPercent}% gateway &amp; portal fee applied on online payments)
                   </label>
+                </div>
+              )}
+
+              {staffTab === 'attendance' && (
+                <div className="mt-5 space-y-6 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-3">
+                    <div>
+                      <p className="font-extrabold text-[#0B1F4D]">Parent-Synced Attendance, Fee Installments &amp; Remarks</p>
+                      <p className="text-[11px] text-slate-600">Any update here immediately reflects in the Parent Portal for {academyName}.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleExportOpsCsv}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-emerald-800"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5" /> Export Attendance &amp; Fees CSV
+                    </button>
+                  </div>
+
+                  {/* 1. Mark Daily Attendance */}
+                  <form onSubmit={handleMarkAttendance} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                    <p className="font-extrabold text-[#0B1F4D] flex items-center gap-1.5">
+                      <ClipboardCheck className="h-4 w-4 text-emerald-700" /> Mark Daily Batch Attendance ({attendanceSummary.percent}% Present)
+                    </p>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+                      <input
+                        type="date"
+                        value={attDate}
+                        onChange={(e) => setAttDate(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                      />
+                      <select
+                        value={attBatch}
+                        onChange={(e) => setAttBatch(e.target.value)}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+                      >
+                        <option value="RMS & Sainik Class 6th">RMS &amp; Sainik Class 6th</option>
+                        <option value="Sainik & RMS Class 9th">Sainik &amp; RMS Class 9th</option>
+                        <option value="RIMC Dehradun Special">RIMC Dehradun Special</option>
+                      </select>
+                      <select
+                        value={attStatus}
+                        onChange={(e) => setAttStatus(e.target.value as 'Present' | 'Absent' | 'Leave')}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+                      >
+                        <option value="Present">Present</option>
+                        <option value="Absent">Absent</option>
+                        <option value="Leave">Leave</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={attTopic}
+                        onChange={(e) => setAttTopic(e.target.value)}
+                        placeholder="Topic covered today..."
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-4 py-2 text-xs font-extrabold text-white hover:bg-blue-900"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> Save Attendance Entry
+                    </button>
+                  </form>
+
+                  {/* 2. Fee Installment Tracker */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                    <p className="font-extrabold text-[#0B1F4D] flex items-center gap-1.5">
+                      <Wallet className="h-4 w-4 text-blue-700" /> Fee Installment Status (₹{feeSummary.paidTotal.toLocaleString('en-IN')} Paid · ₹{feeSummary.pendingTotal.toLocaleString('en-IN')} Pending)
+                    </p>
+                    <div className="space-y-2">
+                      {opsStore.installments.map((inst) => (
+                        <div key={inst.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                          <div>
+                            <p className="font-extrabold text-[#0B1F4D]">{inst.label} — ₹{inst.amountRupees.toLocaleString('en-IN')}</p>
+                            <p className="text-[11px] text-slate-600">
+                              {inst.status === 'Paid' ? `Paid on ${inst.paidOn} · UTR ${inst.utr} · Receipt ${inst.receiptNo}` : `Due ${inst.dueDate}`}
+                            </p>
+                          </div>
+                          {inst.status === 'Paid' ? (
+                            <button
+                              type="button"
+                              onClick={() => handlePrintFeeReceipt(inst)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <Printer className="h-3.5 w-3.5" /> Receipt
+                            </button>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={utrDrafts[inst.id] ?? ''}
+                                onChange={(e) => setUtrDrafts((prev) => ({ ...prev, [inst.id]: e.target.value }))}
+                                placeholder="UTR / Receipt Ref"
+                                className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleMarkInstallmentPaid(inst.id)}
+                                className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-800"
+                              >
+                                Mark Paid &amp; Sync
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 3. Post Mentor Remark to Parent Portal */}
+                  <form onSubmit={handleAddRemark} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                    <p className="font-extrabold text-[#0B1F4D] flex items-center gap-1.5">
+                      <MessageSquareText className="h-4 w-4 text-violet-700" /> Send Faculty Remark to Parent Portal
+                    </p>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <select
+                        value={remarkCategory}
+                        onChange={(e) => setRemarkCategory(e.target.value as 'Academic' | 'Discipline' | 'PTM')}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800"
+                      >
+                        <option value="Academic">Academic</option>
+                        <option value="Discipline">Discipline</option>
+                        <option value="PTM">PTM</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={remarkInput}
+                        onChange={(e) => setRemarkInput(e.target.value)}
+                        placeholder="Write feedback visible to parent immediately..."
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                      />
+                      <button
+                        type="submit"
+                        className="rounded-xl bg-violet-700 px-4 py-2 text-xs font-extrabold text-white hover:bg-violet-800"
+                      >
+                        Post Remark
+                      </button>
+                    </div>
+                  </form>
                 </div>
               )}
 

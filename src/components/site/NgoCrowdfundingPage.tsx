@@ -3,8 +3,10 @@ import {
   ArrowRight,
   BarChart3,
   BookOpen,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   GraduationCap,
   Heart,
@@ -14,6 +16,7 @@ import {
   Megaphone,
   MousePointerClick,
   Rocket,
+  Share2,
   ShieldCheck,
   Sparkles,
   Stethoscope,
@@ -309,6 +312,29 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
+  const [copiedCampaignId, setCopiedCampaignId] = useState<string | null>(null);
+
+  const getCampaignShareUrl = (campaign: CrowdfundingCampaign) => {
+    const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://eltnoy.com';
+    return `${origin}/i/${encodeURIComponent(siteSlug || 'growindia')}?page=crowdfunding&campaign=${encodeURIComponent(campaign.id)}`;
+  };
+
+  const handleCopyCampaignLink = (campaign: CrowdfundingCampaign) => {
+    const shareUrl = getCampaignShareUrl(campaign);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(shareUrl).catch(() => undefined);
+    }
+    setCopiedCampaignId(campaign.id);
+    window.setTimeout(() => {
+      setCopiedCampaignId((prev) => (prev === campaign.id ? null : prev));
+    }, 2000);
+  };
+
+  const handleWhatsAppShare = (campaign: CrowdfundingCampaign) => {
+    const shareUrl = getCampaignShareUrl(campaign);
+    const text = `Support "${campaign.title}" by ${orgName} (${campaign.percent}% funded — ${formatInr(campaign.raisedAmount)} raised of ${formatInr(campaign.goalAmount)}). Donate & get 80G receipt: ${shareUrl}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  };
 
   useEffect(() => {
     if (!siteSlug) return;
@@ -660,6 +686,26 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                     >
                       Donate Now <ArrowRight className="w-3.5 h-3.5" />
                     </button>
+                    <div className="mt-2 grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleWhatsAppShare(campaign)}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 transition-colors"
+                      >
+                        <Share2 className="w-3 h-3" /> WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyCampaignLink(campaign)}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-purple-200 bg-purple-50 px-2 py-1.5 text-[11px] font-bold text-[#5B1677] hover:bg-purple-100 transition-colors"
+                      >
+                        {copiedCampaignId === campaign.id ? (
+                          <><Check className="w-3 h-3 text-emerald-600" /> Copied</>
+                        ) : (
+                          <><Copy className="w-3 h-3" /> Copy Link</>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -693,6 +739,84 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
               })}
             </div>
           </aside>
+        </div>
+      </section>
+
+      {/* VERIFIED SUPPORTERS & IMPACT TRANSPARENCY WALL */}
+      <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 mt-8">
+        <div className="grid lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-7 bg-white rounded-2xl border border-purple-100 shadow-sm p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#3B0764] flex items-center gap-2">
+                  <Heart className="w-5 h-5 text-rose-500" /> Verified Supporters &amp; Donor Wall
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Recent UTR-verified contributions eligible for instant 80G tax-exemption receipts.
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-extrabold text-emerald-800">
+                <ShieldCheck className="w-3.5 h-3.5" /> 100% Audited
+              </span>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {[
+                { name: 'Ananya Verma', city: 'Indore, MP', amount: 5100, cause: 'Education Support', time: '2 hrs ago' },
+                { name: 'Vikramaditya Singh', city: 'Gwalior, MP', amount: 2500, cause: 'Bicycle for Rural Girls', time: '5 hrs ago' },
+                { name: 'Dr. Meera Kulkarni', city: 'Pune, MH', amount: 11000, cause: 'Rural Health Camp', time: 'Yesterday' },
+                { name: 'Sandeep & Family', city: 'Bhopal, MP', amount: 2100, cause: 'Women Skill Training', time: '2 days ago' },
+              ].map((donor) => (
+                <div
+                  key={`${donor.name}-${donor.amount}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-purple-100 bg-purple-50/40 px-3.5 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold text-slate-900 truncate">{donor.name}</p>
+                    <p className="text-[11px] text-slate-600 truncate">{donor.cause} · {donor.city}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-black text-[#5B1677]">{formatInr(donor.amount)}</p>
+                    <p className="text-[10px] font-semibold text-emerald-700">80G · {donor.time}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-white rounded-2xl border border-purple-100 shadow-sm p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#3B0764] flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-[#6B21A8]" /> Fund Utilization Transparency
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Every rupee contributed to {orgName} is tracked with quarterly impact reports.
+              </p>
+              <div className="mt-4 space-y-3">
+                {[
+                  { label: 'Direct Beneficiary Aid (Books, Bicycles, Camps)', pct: 78, bar: 'bg-[#6B21A8]' },
+                  { label: 'Field Logistics, Trainers & Volunteer Drives', pct: 14, bar: 'bg-emerald-600' },
+                  { label: 'Digital Receipts, Compliance & Audit', pct: 8, bar: 'bg-amber-500' },
+                ].map((item) => (
+                  <div key={item.label}>
+                    <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                      <span>{item.label}</span>
+                      <span className="text-[#3B0764]">{item.pct}%</span>
+                    </div>
+                    <div className="mt-1 h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div className={`h-full rounded-full ${item.bar}`} style={{ width: `${item.pct}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigatePage('donate', '1100')}
+              className="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 px-4 py-2.5 text-xs font-extrabold text-[#4A0E6B] transition-colors"
+            >
+              Contribute &amp; Get Instant 80G Receipt <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </section>
 

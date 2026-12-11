@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -4067,14 +4067,112 @@ if (process.env.NODE_ENV !== 'test') {
 app.use('/api', createSuperAdminInstituteHubRouter());
 // Marketing Management: Public Visitor / Free Demo Enquiry Register.
 app.use('/api', createMarketingEnquiriesRouter());
+const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
+
+function escapeHtmlMeta(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function injectDynamicSiteMeta(
+  html: string,
+  meta: { title: string; description: string; url: string; imageUrl?: string },
+): string {
+  const safeTitle = escapeHtmlMeta(meta.title);
+  const safeDesc = escapeHtmlMeta(meta.description);
+  const safeUrl = escapeHtmlMeta(meta.url);
+  let out = html
+    .replace(/<title>[^<]*<\/title>/i, `<title>${safeTitle}</title>`)
+    .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
+    .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
+    .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`);
+  const extraTags = [
+    `<meta property="og:url" content="${safeUrl}" />`,
+    `<meta name="twitter:title" content="${safeTitle}" />`,
+    `<meta name="twitter:description" content="${safeDesc}" />`,
+    meta.imageUrl ? `<meta property="og:image" content="${escapeHtmlMeta(meta.imageUrl)}" />` : '',
+    meta.imageUrl ? `<meta name="twitter:image" content="${escapeHtmlMeta(meta.imageUrl)}" />` : '',
+  ].filter(Boolean).join('\n    ');
+  if (extraTags) {
+    out = out.replace(/<\/head>/i, `    ${extraTags}\n  </head>`);
+  }
+  return out;
+}
+
 if (existsSync(builtClient)) {
+  const builtIndexPath = resolve(builtClient, 'index.html');
+  let cachedIndexHtml: string | null = null;
+  const readIndexHtml = (): string | null => {
+    if (cachedIndexHtml !== null) return cachedIndexHtml;
+    try {
+      cachedIndexHtml = readFileSync(builtIndexPath, 'utf8');
+      return cachedIndexHtml;
+    } catch {
+      return null;
+    }
+  };
   app.use(express.static(builtClient));
   app.get('*', (request, response, next) => {
     if (request.path.startsWith('/api/')) {
       next();
       return;
     }
-    response.sendFile(resolve(builtClient, 'index.html'));
+    const siteMatch = PUBLIC_SITE_PATH_RE.exec(request.path);
+    const baseHtml = siteMatch ? readIndexHtml() : null;
+    if (!siteMatch || !baseHtml) {
+      response.sendFile(builtIndexPath);
+      return;
+    }
+    const slug = siteMatch[1].toLowerCase();
+    void (async () => {
+      try {
+        const { rows } = await pool.query(
+          `SELECT w.slug, w.title, w.tagline, w.about, w.site_template, w.organization_type_code,
+                  u.display_name,
+                  (SELECT m.id FROM institute_website_media m
+                    WHERE m.institute_id = w.institute_id AND m.kind = 'logo'
+                      AND m.moderation_status IN ('approved', 'pending')
+                    ORDER BY CASE WHEN m.moderation_status = 'approved' THEN 0 ELSE 1 END, m.created_at DESC
+                    LIMIT 1) AS logo_media_id
+             FROM institute_websites w
+             JOIN users u ON u.id = w.institute_id
+            WHERE lower(w.slug) = $1
+              AND w.status = 'active'
+              AND u.account_status = 'approved'
+            LIMIT 1`,
+          [slug],
+        );
+        const site = rows[0];
+        if (site) {
+          const siteName = String(site.title || site.display_name || 'ELTNOY Partner').trim();
+          const tagline = String(site.tagline || site.about || `Official portal of ${siteName} powered by ELTNOY Technology.`).trim().slice(0, 180);
+          const proto = request.protocol === 'https' || request.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+          const host = request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com';
+          const origin = `${proto}://${host}`;
+          const imageUrl = site.logo_media_id
+            ? `${origin}/api/public/sites/${encodeURIComponent(slug)}/media/${encodeURIComponent(String(site.logo_media_id))}`
+            : `${origin}/assets/eltnoy-logo.png`;
+          const rendered = injectDynamicSiteMeta(baseHtml, {
+            title: `${siteName} — Official Portal`,
+            description: tagline,
+            url: `${origin}/i/${encodeURIComponent(slug)}`,
+            imageUrl,
+          });
+          response.setHeader('Content-Type', 'text/html; charset=utf-8');
+          response.send(rendered);
+          return;
+        }
+      } catch {
+        // Fall back cleanly to static index.html
+      }
+      if (!response.headersSent) {
+        response.sendFile(builtIndexPath);
+      }
+    })();
   });
 }
 

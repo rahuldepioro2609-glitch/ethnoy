@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   BarChart3,
   BellRing,
@@ -9,12 +10,15 @@ import {
   ClipboardList,
   FileText,
   Globe2,
+  HeartHandshake,
   IndianRupee,
   LifeBuoy,
   RefreshCw,
   ShieldCheck,
+  TrendingUp,
   Users,
   Video,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { ErrorState, LoadingState } from '../ui';
@@ -27,6 +31,29 @@ export interface SuperAdminDashboardData {
   pendingApprovals?: DashboardRow[];
   recentActivity?: DashboardRow[];
   databaseStatus?: string;
+}
+
+interface HubInstituteSummary {
+  id: string;
+  organizationTypeCode?: string;
+  siteTemplate?: string;
+  isNgo?: boolean;
+  websiteStatus?: string;
+  accountStatus?: string;
+  donationTotalPaise?: number;
+  pendingDonationsCount?: number;
+  pendingWithdrawalsCount?: number;
+  pendingExamsCount?: number;
+  pendingFormsCount?: number;
+}
+
+interface EltnoyWalletSummary {
+  totalTransactions: number;
+  totalGrossCollectedPaise: number;
+  totalCommissionPaise: number;
+  totalExamConductPaise: number;
+  totalEltnoyBalancePaise: number;
+  totalClientNetPaise: number;
 }
 
 interface Props {
@@ -69,6 +96,79 @@ const MODULES = [
 
 export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, error, onRetry, onNavigate }) => {
   const [range, setRange] = useState<3 | 6>(6);
+  const [hubInstitutes, setHubInstitutes] = useState<HubInstituteSummary[] | null>(null);
+  const [eltnoyWallet, setEltnoyWallet] = useState<EltnoyWalletSummary | null>(null);
+
+  useEffect(() => {
+    if (state !== 'success') return;
+    let active = true;
+    Promise.all([
+      fetch('/api/admin/institutes-hub', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+      fetch('/api/admin/eltnoy-wallet', { credentials: 'include' })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ]).then(([hubData, walletData]) => {
+      if (!active) return;
+      if (hubData && Array.isArray(hubData.institutes)) {
+        setHubInstitutes(hubData.institutes as HubInstituteSummary[]);
+      }
+      if (walletData && walletData.summary) {
+        setEltnoyWallet(walletData.summary as EltnoyWalletSummary);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [state]);
+
+  const analytics = useMemo(() => {
+    if (!hubInstitutes) return null;
+    let ngos = 0;
+    let academies = 0;
+    let schools = 0;
+    let coaching = 0;
+    let others = 0;
+    let liveWebsites = 0;
+    let totalVerifiedDonationsPaise = 0;
+    let pendingDonations = 0;
+    let pendingWithdrawals = 0;
+    let pendingExamsAndForms = 0;
+    let pendingAccounts = 0;
+
+    for (const inst of hubInstitutes) {
+      const code = (inst.organizationTypeCode || '').toUpperCase();
+      const tpl = (inst.siteTemplate || '').toLowerCase();
+      if (inst.isNgo || code === 'ET-002' || tpl === 'ngo') ngos += 1;
+      else if (code === 'ET-005' || tpl === 'academy') academies += 1;
+      else if (code === 'ET-001' || tpl === 'school') schools += 1;
+      else if (code === 'ET-003' || tpl === 'coaching') coaching += 1;
+      else others += 1;
+
+      if (inst.websiteStatus === 'active') liveWebsites += 1;
+      totalVerifiedDonationsPaise += Number(inst.donationTotalPaise ?? 0);
+      pendingDonations += Number(inst.pendingDonationsCount ?? 0);
+      pendingWithdrawals += Number(inst.pendingWithdrawalsCount ?? 0);
+      pendingExamsAndForms += Number(inst.pendingExamsCount ?? 0) + Number(inst.pendingFormsCount ?? 0);
+      if (inst.accountStatus === 'pending') pendingAccounts += 1;
+    }
+
+    return {
+      ngos,
+      academies,
+      schools,
+      coaching,
+      others,
+      liveWebsites,
+      totalVerifiedDonationsPaise,
+      pendingDonations,
+      pendingWithdrawals,
+      pendingExamsAndForms,
+      pendingAccounts,
+    };
+  }, [hubInstitutes]);
+
   const metrics = data?.stats;
   const trend = useMemo(() => (data?.monthlyApplications ?? []).slice(-range), [data?.monthlyApplications, range]);
   const maximum = Math.max(1, ...trend.map((row) => numeric(row, 'applications') ?? 0));
@@ -100,6 +200,114 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
           return <button key={card.label} type="button" onClick={() => onNavigate(card.tab)} className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-purple-200 hover:shadow-md sm:p-5"><div className="flex items-center justify-between gap-3"><p className="text-sm font-bold text-slate-600">{card.label}</p><span className={`grid h-11 w-11 place-items-center rounded-xl ${card.tone}`}><Icon className="h-5 w-5" /></span></div><p className="mt-3 text-2xl font-black tracking-tight text-[#2A1B6B] sm:text-3xl">{card.value}</p></button>;
         })}
       </section>
+
+      {(analytics || eltnoyWallet) && (
+        <section className="grid gap-4 xl:grid-cols-12" aria-label="Category breakdown, platform revenue and pending alerts">
+          {/* Category Breakdown */}
+          {analytics && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#2A1B6B]">
+                  <TrendingUp className="h-4 w-4 text-purple-700" /> Partner Categories &amp; Live Sites
+                </h3>
+                <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                  {analytics.liveWebsites} Live Websites
+                </span>
+              </div>
+              <div className="mt-3.5 grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {[
+                  { label: 'NGOs', count: analytics.ngos, cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+                  { label: 'Academies', count: analytics.academies, cls: 'bg-amber-50 text-amber-900 border-amber-200' },
+                  { label: 'Schools', count: analytics.schools, cls: 'bg-blue-50 text-blue-800 border-blue-200' },
+                  { label: 'Coaching', count: analytics.coaching, cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+                  { label: 'Others', count: analytics.others, cls: 'bg-slate-50 text-slate-700 border-slate-200' },
+                ].map((cat) => (
+                  <button
+                    key={cat.label}
+                    type="button"
+                    onClick={() => onNavigate('institutes')}
+                    className={`rounded-xl border px-2.5 py-2.5 text-center transition hover:brightness-95 ${cat.cls}`}
+                  >
+                    <p className="text-lg font-black leading-none">{cat.count}</p>
+                    <p className="mt-1 text-[10px] font-extrabold uppercase tracking-wide">{cat.label}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ELTNOY Platform Revenue & NGO Donations */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#2A1B6B]">
+                <Wallet className="h-4 w-4 text-emerald-700" /> Platform Revenue &amp; Donations
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigate('institutes')}
+                className="text-xs font-bold text-purple-800 hover:underline"
+              >
+                Hub <ArrowRight className="inline h-3 w-3" />
+              </button>
+            </div>
+            <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-3">
+                <p className="text-[10px] font-extrabold uppercase text-purple-800">ELTNOY Commission</p>
+                <p className="mt-1 text-lg font-black text-[#2A1B6B]">
+                  {rupeeText(eltnoyWallet ? eltnoyWallet.totalEltnoyBalancePaise : null)}
+                </p>
+                <p className="text-[10px] font-semibold text-slate-600">
+                  {eltnoyWallet ? `${eltnoyWallet.totalTransactions} txns` : 'Loading…'}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                <p className="text-[10px] font-extrabold uppercase text-emerald-800 flex items-center gap-1">
+                  <HeartHandshake className="h-3 w-3" /> NGO Donations
+                </p>
+                <p className="mt-1 text-lg font-black text-emerald-900">
+                  {rupeeText(analytics ? analytics.totalVerifiedDonationsPaise : null)}
+                </p>
+                <p className="text-[10px] font-semibold text-emerald-700">Verified in wallets</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Actionable Pending Alerts */}
+          {analytics && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-3">
+              <h3 className="flex items-center gap-2 text-sm font-extrabold text-[#2A1B6B]">
+                <AlertTriangle className="h-4 w-4 text-amber-600" /> Action Queue Alerts
+              </h3>
+              <div className="mt-3 space-y-2">
+                {[
+                  { label: 'Pending Account Approvals', count: analytics.pendingAccounts, tab: 'institutes' },
+                  { label: 'Pending NGO Donations', count: analytics.pendingDonations, tab: 'institutes' },
+                  { label: 'Pending Withdrawals', count: analytics.pendingWithdrawals, tab: 'institutes' },
+                  { label: 'Pending Exams & Forms', count: analytics.pendingExamsAndForms, tab: 'approvals' },
+                ].map((alert) => (
+                  <button
+                    key={alert.label}
+                    type="button"
+                    onClick={() => onNavigate(alert.tab)}
+                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-1.5 text-left text-xs font-bold transition ${
+                      alert.count > 0
+                        ? 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="truncate">{alert.label}</span>
+                    <span className={`ml-2 rounded-full px-2 py-0.5 text-[11px] font-black ${
+                      alert.count > 0 ? 'bg-amber-600 text-white' : 'bg-slate-200 text-slate-700'
+                    }`}>
+                      {alert.count}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="admin-application-trend-title">
