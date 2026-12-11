@@ -1,7 +1,7 @@
 // Public route eltnoy.com/i/<username>: resolves the Institute by username and renders the shared template.
 import React, { useEffect, useState } from 'react';
 import { checkUsername, siteUrl } from '../../utils/instituteWebsite';
-import { urlForSurface, type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
+import { customSiteSlugForHostname, urlForSurface, type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { InstituteSite, type SiteData } from './InstituteSite';
 
 type State = { kind: 'loading' } | { kind: 'found'; data: SiteData } | { kind: 'not_found' } | { kind: 'error'; message: string };
@@ -23,7 +23,8 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
       })
       .then(({ hostnames }) => {
         if (!active) return;
-        if (check.ok && hostnames.marketing && window.location.hostname !== hostnames.marketing && window.location.hostname !== `www.${hostnames.marketing}`) {
+        const onCustomDomain = Boolean(customSiteSlugForHostname(window.location.hostname));
+        if (!onCustomDomain && check.ok && hostnames.marketing && window.location.hostname !== hostnames.marketing && window.location.hostname !== `www.${hostnames.marketing}`) {
           window.location.replace(siteUrl(check.username, hostnames.marketing));
           return;
         }
@@ -42,7 +43,10 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
         if (response.status === 404) { setState({ kind: 'not_found' }); return; }
         if (!response.ok) throw new Error(response.status === 429 ? 'Too many requests. Try again in a minute.' : 'The website could not be loaded.');
         const data = (await response.json()) as SiteData;
-        document.title = `${data.site.title || data.institute?.name || 'Institute'} | ELTNOY`;
+        const onCustomDomain = Boolean(customSiteSlugForHostname(window.location.hostname));
+        document.title = onCustomDomain
+          ? (data.site.title || data.institute?.name || 'Website')
+          : `${data.site.title || data.institute?.name || 'Institute'} | ELTNOY`;
         setState({ kind: 'found', data });
       })
       .catch((error: unknown) => { if (active) setState({ kind: 'error', message: error instanceof Error ? error.message : 'The website could not be loaded.' }); });

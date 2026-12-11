@@ -59,8 +59,8 @@ const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0
 
 /** Dedicated custom domains mapped directly to a single published partner site at `/`. */
 export const CUSTOM_SITE_DOMAIN_SLUGS: Readonly<Record<string, string>> = Object.freeze({
-  'growindiango.org': 'growindia',
-  'www.growindiango.org': 'growindia',
+  'growindiango.org': 'growindiango',
+  'www.growindiango.org': 'growindiango',
 });
 
 export function customSiteSlugForHostname(hostname: string): string | null {

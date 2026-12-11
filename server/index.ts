@@ -4129,7 +4129,7 @@ if (existsSync(builtClient)) {
       .split(':')[0]
       .trim()
       .toLowerCase();
-    const customDomainSlug = (reqHost === 'growindiango.org' || reqHost === 'www.growindiango.org') ? 'growindia' : null;
+    const customDomainSlug = (reqHost === 'growindiango.org' || reqHost === 'www.growindiango.org') ? 'growindiango' : null;
     const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
     const baseHtml = resolvedSlug ? readIndexHtml() : null;
     if (!resolvedSlug || !baseHtml) {
