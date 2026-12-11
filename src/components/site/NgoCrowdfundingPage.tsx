@@ -28,6 +28,7 @@ interface NgoCrowdfundingPageProps {
   orgName: string;
   logoSrc: string;
   onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
+  onDonateToCampaign?: (campaign: { id: string; title: string } | null) => void;
 }
 
 type PillarKey =
@@ -282,6 +283,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   orgName,
   logoSrc,
   onNavigatePage,
+  onDonateToCampaign,
 }) => {
   const [selectedPillar, setSelectedPillar] = useState<PillarKey>('All');
   const [showAllCampaigns, setShowAllCampaigns] = useState(false);
@@ -650,7 +652,10 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => onNavigatePage('donate', campaign.suggestedAmount)}
+                      onClick={() => {
+                        onDonateToCampaign?.(campaign.isLiveDb ? { id: campaign.id, title: campaign.title } : null);
+                        onNavigatePage('donate', campaign.suggestedAmount);
+                      }}
                       className="mt-4 w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#4A0E6B] via-[#6B1D8C] to-[#7B1FA2] hover:from-[#3B0764] hover:to-[#6B1D8C] text-white text-xs font-extrabold shadow-sm transition-all"
                     >
                       Donate Now <ArrowRight className="w-3.5 h-3.5" />

@@ -184,6 +184,8 @@ export interface NgoSubPageProps {
   paymentGateway?: NgoPaymentGatewayConfig;
   razorpayConfig?: NgoRazorpayConfig;
   initialDonateAmount?: string;
+  donateCampaign?: { id: string; title: string } | null;
+  onSelectDonateCampaign?: (campaign: { id: string; title: string } | null) => void;
   initialMemberVerifyId?: string;
   onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
   onOpenLightbox: (index: number) => void;
@@ -334,6 +336,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   paymentGateway,
   razorpayConfig,
   initialDonateAmount = '',
+  donateCampaign = null,
+  onSelectDonateCampaign,
   initialMemberVerifyId = '',
   onNavigatePage,
   onOpenLightbox,
@@ -5232,6 +5236,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         onNavigatePage={onNavigatePage}
+        onDonateToCampaign={onSelectDonateCampaign}
       />
     );
   }
@@ -5801,6 +5806,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
         initialDonateAmount={initialDonateAmount}
+        campaignId={donateCampaign?.id}
+        campaignTitle={donateCampaign?.title}
         onContactClick={() => onNavigatePage('contact')}
       />
     );

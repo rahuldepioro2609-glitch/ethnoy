@@ -207,6 +207,7 @@ export const NgoSiteTemplate: React.FC<{
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
   const [activePage, setActivePage] = useState<NgoPageId>('home');
   const [initialDonateAmount, setInitialDonateAmount] = useState<string>('');
+  const [donateCampaign, setDonateCampaign] = useState<{ id: string; title: string } | null>(null);
   const [initialMemberVerifyId, setInitialMemberVerifyId] = useState<string>('');
 
   useEffect(() => {
@@ -214,7 +215,10 @@ export const NgoSiteTemplate: React.FC<{
     const params = new URLSearchParams(window.location.search);
     const pageParam = (params.get('page') || '').trim().toLowerCase();
     const verifyId = (params.get('id') || params.get('verify-member') || params.get('member') || '').trim();
-    if (pageParam === 'verify-member' || verifyId) {
+    const verifyReceipt = (params.get('verifyReceipt') || '').trim();
+    if (verifyReceipt || pageParam === 'donate') {
+      setActivePage('donate');
+    } else if (pageParam === 'verify-member' || verifyId) {
       setInitialMemberVerifyId(verifyId);
       setActivePage('verify-member');
     } else if (pageParam === 'become-member') {
@@ -541,6 +545,9 @@ export const NgoSiteTemplate: React.FC<{
   const navigatePage = (nextPage: NgoPageId, presetDonate?: string, scrollToId?: string) => {
     if (presetDonate !== undefined) {
       setInitialDonateAmount(presetDonate);
+    }
+    if (nextPage !== 'donate') {
+      setDonateCampaign(null);
     }
     setActivePage(nextPage);
     setMobileNavOpen(false);
@@ -1393,6 +1400,8 @@ export const NgoSiteTemplate: React.FC<{
             paymentGateway={paymentGateway}
             razorpayConfig={razorpayConfig}
             initialDonateAmount={initialDonateAmount}
+            donateCampaign={donateCampaign}
+            onSelectDonateCampaign={setDonateCampaign}
             initialMemberVerifyId={initialMemberVerifyId}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}

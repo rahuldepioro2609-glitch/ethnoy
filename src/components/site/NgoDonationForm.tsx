@@ -174,6 +174,7 @@ export const NgoDonationForm: React.FC<{
   upiPayeeName?: string;
   initialDonateAmount?: string;
   campaignId?: string;
+  campaignTitle?: string;
   onContactClick: () => void;
 }> = ({
   siteSlug,
@@ -183,6 +184,7 @@ export const NgoDonationForm: React.FC<{
   upiPayeeName = 'ELTNOY',
   initialDonateAmount = '1000',
   campaignId,
+  campaignTitle,
   onContactClick,
 }) => {
   const initialAmt = initialDonateAmount && Number(initialDonateAmount) >= 10 ? initialDonateAmount : '1000';
@@ -611,6 +613,16 @@ export const NgoDonationForm: React.FC<{
               </div>
             </div>
           </div>
+
+          {campaignTitle && (
+            <div className="mt-4 flex items-center justify-between gap-2 rounded-2xl border border-purple-200 bg-purple-50/90 px-4 py-2.5 text-xs font-extrabold text-[#3B0764]">
+              <span className="flex items-center gap-2">
+                <Heart className="h-4 w-4 shrink-0 text-[#7B1FA2]" />
+                Supporting Live Campaign: <span className="text-[#5B1677]">{campaignTitle}</span>
+              </span>
+              <span className="rounded-full bg-purple-200/80 px-2.5 py-0.5 text-[10px] font-black uppercase text-[#3B0764]">Auto-Tracked</span>
+            </div>
+          )}
 
           {/* Verify & Download Existing 80G Receipt Bar */}
           {siteSlug && (
