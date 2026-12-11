@@ -214,6 +214,11 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'ngo_live_meet.status_changed': { category: 'operations', resourceType: 'ngo_live_meeting', retention: 'operational', metadata: { room_code: 'string', status: 'string' }, required: ['room_code', 'status'] },
   'ngo_campaign.created': { category: 'operations', resourceType: 'ngo_crowdfunding_campaign', retention: 'governance', metadata: { campaign_code: 'string', pillar: 'string', status: 'string' }, required: ['campaign_code', 'status'] },
   'ngo_campaign.updated': { category: 'operations', resourceType: 'ngo_crowdfunding_campaign', retention: 'governance', metadata: { campaign_code: 'string', status: 'string' }, required: ['campaign_code', 'status'] },
+  // Document Utility Pack (₹300/year annual add-on)
+  'doc_utility.activation_requested': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { utr_number: 'string', fee_paise: 'integer' }, required: ['utr_number', 'fee_paise'] },
+  'doc_utility.approve': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  'doc_utility.reject': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  'doc_utility.revoke': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

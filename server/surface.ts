@@ -789,6 +789,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
 
   // Institution registration status (Institute Dashboard).
   institution('GET', '/api/center/registration-status'),
+  institution('GET', '/api/center/doc-utility/status'),
+  institution('POST', '/api/center/doc-utility/activate-request'),
+  institution('POST', '/api/center/doc-utility/convert'),
 
   // Unified School (ET-001) & Academy (ET-005) ERP + LMS + Live E-Class persistence (server/erpLms.ts).
   institution('GET', '/api/center/erp-lms/records'),
@@ -855,6 +858,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/websites/:institutionId/restore'),
   superAdmin('POST', '/api/admin/websites/:institutionId/custom-domain'),
   superAdmin('POST', '/api/admin/websites/:institutionId/branding-removal'),
+  superAdmin('GET', '/api/admin/doc-utility/requests'),
+  superAdmin('POST', '/api/admin/doc-utility/:institutionId/decision'),
   superAdmin('GET', '/api/admin/website-builder/queue'),
   superAdmin('GET', '/api/admin/website-builder/:instituteId'),
   superAdmin('POST', '/api/admin/website-builder/demo/:orgTypeCode'),

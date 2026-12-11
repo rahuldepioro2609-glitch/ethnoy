@@ -21,6 +21,7 @@ export const instituteDashboardTranslations: Record<string, TranslationSet> = {
   'Create examinations, track their ELTNOY review and manage public listings.': { Hindi: 'परीक्षाएँ बनाएँ, उनकी ELTNOY समीक्षा देखें और सार्वजनिक सूचियाँ प्रबंधित करें।', Kannada: 'ಪರೀಕ್ಷೆಗಳನ್ನು ರಚಿಸಿ, ಅವುಗಳ ELTNOY ಪರಿಶೀಲನೆಯನ್ನು ಗಮನಿಸಿ ಮತ್ತು ಸಾರ್ವಜನಿಕ ಪಟ್ಟಿಗಳನ್ನು ನಿರ್ವಹಿಸಿ.', Bengali: 'পরীক্ষা তৈরি করুন, তাদের ELTNOY পর্যালোচনা দেখুন এবং সর্বজনীন তালিকা পরিচালনা করুন।', Marathi: 'परीक्षा तयार करा, त्यांचे ELTNOY पुनरावलोकन पाहा आणि सार्वजनिक सूच्या व्यवस्थापित करा.' },
   'My Website': { Hindi: 'मेरी वेबसाइट', Kannada: 'ನನ್ನ ವೆಬ್‌ಸೈಟ್', Bengali: 'আমার ওয়েবসাইট', Marathi: 'माझी वेबसाइट' },
   'Website Publish Request': { Hindi: 'वेबसाइट प्रकाशन अनुरोध', Kannada: 'ವೆಬ್‌ಸೈಟ್ ಪ್ರಕಟಣೆ ವಿನಂತಿ', Bengali: 'ওয়েবসাইট প্রকাশের অনুরোধ', Marathi: 'वेबसाइट प्रकाशन विनंती' },
+  'Document Utility (₹300/yr)': { Hindi: 'दस्तावेज़ उपयोगिता (₹300/वर्ष)', Kannada: 'ದಾಖಲೆ ಉಪಯುಕ್ತತೆ (₹300/ವರ್ಷ)', Bengali: 'ডকুমেন্ট ইউটিলিটি (₹300/বছর)', Marathi: 'दस्तऐवज उपयुक्तता (₹300/वर्ष)' },
   'Subscription & Payments': { Hindi: 'सदस्यता और भुगतान', Kannada: 'ಚಂದಾದಾರಿಕೆ ಮತ್ತು ಪಾವತಿಗಳು', Bengali: 'সাবস্ক্রিপশন ও পেমেন্ট', Marathi: 'सदस्यत्व आणि देयके' },
   'NGO Portal': { Hindi: 'एनजीओ पोर्टल', Kannada: 'ಎನ್‌ಜಿಒ ಪೋರ್ಟಲ್', Bengali: 'এনজিও পোর্টাল', Marathi: 'एनजीओ पोर्टल' },
   'School ERP Portal': { Hindi: 'स्कूल ईआरपी पोर्टल', Kannada: 'ಶಾಲಾ ಇಆರ್‌ಪಿ ಪೋರ್ಟಲ್', Bengali: 'স্কুল ইআরপি পোর্টাল', Marathi: 'शाळा ईआरपी पोर्टल' },

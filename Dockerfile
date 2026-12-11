@@ -48,6 +48,7 @@ COPY --from=build /app/src/utils/subscription.ts ./src/utils/subscription.ts
 COPY --from=build /app/src/utils/ngoMembership.ts ./src/utils/ngoMembership.ts
 COPY --from=build /app/src/utils/workspaceExams.ts ./src/utils/workspaceExams.ts
 COPY --from=build /app/src/utils/workspaceQuestions.ts ./src/utils/workspaceQuestions.ts
+COPY --from=build /app/src/utils/docUtility.ts ./src/utils/docUtility.ts
 
 USER 10001:10001
 EXPOSE 4000
