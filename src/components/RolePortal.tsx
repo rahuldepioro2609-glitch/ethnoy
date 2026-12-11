@@ -85,6 +85,8 @@ import { StudentProfilePanel } from './StudentProfilePanel';
 import { NgoAdminPortal } from './ngo/NgoAdminPortal';
 import { OrganizationCategoryPortal } from './workspace/OrganizationCategoryPortal';
 import { CategoryDashboardOverview } from './workspace/CategoryDashboardOverview';
+import { CategoryReportsSection } from './workspace/CategoryReportsSection';
+import { CategorySectionBanner } from './workspace/CategorySectionBanner';
 import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../utils/websiteBuilder';
 import { CANDIDATE_REDIRECT_INTENT_KEY, parseStoredCandidateRedirectIntent, resolveCandidateRedirectDestination } from '../utils/candidateRedirect';
 import { SubscriptionPaymentsSection } from './workspace/subscription/SubscriptionPaymentsSection';
@@ -3310,7 +3312,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
                 </div>}
 
-                {activeInstituteSection === 'institute-wallet' && <div id="institute-wallet" className="scroll-mt-24"><PaymentsFeesPanel /></div>}
+                {activeInstituteSection === 'institute-wallet' && (
+                  <div id="institute-wallet" className="scroll-mt-24 space-y-4">
+                    <CategorySectionBanner orgTypeCode={instituteOrgTypeCode} section="wallet" onNavigateSection={jumpToInstituteSection} />
+                    <PaymentsFeesPanel />
+                  </div>
+                )}
 
                 {activeInstituteSection === 'institute-forms' && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">My submitted forms</h2>
@@ -3320,9 +3327,19 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
 
 
-            {user.role === 'center' && activeInstituteSection === 'institute-staff' && <div id="institute-staff" className="scroll-mt-28"><StaffRolesSection /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-staff' && (
+              <div id="institute-staff" className="scroll-mt-28 space-y-4">
+                <CategorySectionBanner orgTypeCode={instituteOrgTypeCode} section="staff" onNavigateSection={jumpToInstituteSection} />
+                <StaffRolesSection />
+              </div>
+            )}
 
-            {user.role === 'center' && activeInstituteSection === 'institute-profile' && <div id="institute-profile" className="scroll-mt-28"><MyInstituteSection /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-profile' && (
+              <div id="institute-profile" className="scroll-mt-28 space-y-4">
+                <CategorySectionBanner orgTypeCode={instituteOrgTypeCode} section="profile" onNavigateSection={jumpToInstituteSection} />
+                <MyInstituteSection />
+              </div>
+            )}
             {user.role === 'center' && regStatus.loaded && (
               regStatus.reviewStatus === 'changes_requested'
               || regStatus.documents.some((d) => d.status === 'rejected' || d.status === 'reupload_requested')
@@ -3362,7 +3379,16 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && instituteSubscription.loaded && !instituteSubscription.isActive && activeInstituteSection !== 'institute-subscription' && (
               <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
                 <span>
-                  <strong>Subscription status: {instituteSubscription.effectiveStatus.replace(/_/g, ' ')}</strong> — Complete or await Super Admin verification of your ELTNOY institute subscription to unlock examination creation.
+                  <strong>Subscription status: {instituteSubscription.effectiveStatus.replace(/_/g, ' ')}</strong> — Complete or await Super Admin verification of your ELTNOY {instituteOrgMeta.shortLabel.toLowerCase()} subscription{' '}
+                  {instituteOrgTypeCode === 'ET-002'
+                    ? 'to unlock NGO website publishing, donation payouts, and live operations.'
+                    : instituteOrgTypeCode === 'ET-003'
+                      ? 'to unlock Hospital portal publishing, OPD/IPD operations, and billing payouts.'
+                      : instituteOrgTypeCode === 'ET-005'
+                        ? 'to unlock Academy mock/entrance exam creation and portal publishing.'
+                        : instituteOrgTypeCode === 'ET-006'
+                          ? 'to unlock Industry portal publishing, B2B operations, and billing payouts.'
+                          : 'to unlock examination creation and portal publishing.'}
                 </span>
                 <button
                   type="button"
@@ -3374,7 +3400,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </div>
             )}
 
-            {user.role === 'center' && activeInstituteSection === 'institute-website' && <div id="institute-website" className="scroll-mt-28"><MyWebsiteSection onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-website' && (
+              <div id="institute-website" className="scroll-mt-28 space-y-4">
+                <CategorySectionBanner orgTypeCode={instituteOrgTypeCode} section="website" onNavigateSection={jumpToInstituteSection} />
+                <MyWebsiteSection onOpenPublishRequest={() => jumpToInstituteSection('institute-website-publish')} />
+              </div>
+            )}
             {user.role === 'center' && activeInstituteSection === 'institute-website-publish' && <div id="institute-website-publish" className="scroll-mt-28"><WebsitePublishRequestSection onOpenMyWebsite={() => jumpToInstituteSection('institute-website')} /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-ngo-portal' && <div id="institute-ngo-portal" className="scroll-mt-28"><NgoAdminPortal /></div>}
             {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
@@ -3401,7 +3432,29 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               <ExamManagementPanel key={createExamVisit} startWizard onWizardExit={(message) => { jumpToInstituteSection('institute-exam-management'); if (message) setNotice(message); }} />
             )}
 
-            {user.role === 'center' && activeInstituteSection === 'institute-settings' && <div id="institute-settings" className="scroll-mt-28"><SettingsSupportSection onOpenMyInstitute={() => jumpToInstituteSection('institute-profile')} /></div>}
+            {user.role === 'center' && activeInstituteSection === 'institute-settings' && (
+              <div id="institute-settings" className="scroll-mt-28 space-y-4">
+                <CategorySectionBanner orgTypeCode={instituteOrgTypeCode} section="settings" onNavigateSection={jumpToInstituteSection} />
+                <SettingsSupportSection onOpenMyInstitute={() => jumpToInstituteSection('institute-profile')} />
+              </div>
+            )}
+
+            {user.role === 'center' && activeInstituteSection === 'institute-reports' && (
+              <div id="institute-reports" className="scroll-mt-28">
+                <CategoryReportsSection
+                  orgTypeCode={instituteOrgTypeCode}
+                  instituteName={instituteDisplayName}
+                  instituteCode={typeof rawCenterProfile.institute_code === 'string' && rawCenterProfile.institute_code ? rawCenterProfile.institute_code : user.id}
+                  forms={list('forms')}
+                  checkins={list('checkins')}
+                  summary={data.dashboardSummary}
+                  workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
+                  checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
+                  availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
+                  onNavigateSection={jumpToInstituteSection}
+                />
+              </div>
+            )}
 
             {user.role === 'center' && activeInstituteSection === 'institute-interviews' && (
               <InstituteExamOperations view="interviews" onOpenCheckins={() => jumpToInstituteSection('institute-checkins')} />
@@ -3412,7 +3465,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && [
               'institute-exam-management', 'institute-applications', 'institute-admit-cards',
               'institute-question-bank', 'institute-cbt-center', 'institute-results',
-              'institute-reports', 'institute-attendance',
+              'institute-attendance',
             ].includes(activeInstituteSection) && (
               <InstituteAdvancedSection
                 sectionId={activeInstituteSection as InstituteAdvancedSectionId}
