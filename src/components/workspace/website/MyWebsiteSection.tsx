@@ -54,8 +54,11 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
   const [tab, setTab] = useState<Tab>('setup');
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [host, setHost] = useState('eltnoy.com');
-  const [candidatePortal, setCandidatePortal] = useState(() => `${window.location.origin}/login/candidate`);
+  const [candidatePortal, setCandidatePortal] = useState(() => (
+    typeof window !== 'undefined' ? `${window.location.origin}/login/candidate` : '/login/candidate'
+  ));
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     const fallback = `${window.location.origin}/login/candidate`;
     apiRequest<{ hostnames: DisclosedSurfaceHostnames }>('/api/surface-hostnames')
       .then(({ hostnames }) => {

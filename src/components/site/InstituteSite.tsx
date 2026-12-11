@@ -902,7 +902,7 @@ const InstitutionalSiteView: React.FC<{
             <div className="flex items-center gap-2.5">
               <span className="h-5 w-1 rounded-full bg-[#5B21B6]" aria-hidden="true" />
               <h2 className="font-serif text-xl font-bold text-[#0F1736]">
-                {isHospital ? 'Departments & Care' : 'Scholarships & Programs'}
+                {isHospital ? 'Departments & Care' : enabled(data, 'scholarships') ? 'Scholarships & Programs' : 'Examinations & Programs'}
               </h2>
             </div>
 
@@ -944,17 +944,23 @@ const InstitutionalSiteView: React.FC<{
                       <span className="mx-auto grid h-10 w-10 place-items-center rounded-lg bg-white text-[#5B21B6] shadow-2xs">
                         <GraduationCap className="h-5 w-5" />
                       </span>
-                      <h3 className="mt-3 font-serif text-sm font-bold text-[#0F1736]">Scholarships</h3>
+                      <h3 className="mt-3 font-serif text-sm font-bold text-[#0F1736]">
+                        {enabled(data, 'scholarships') ? 'Scholarships' : 'Examinations'}
+                      </h3>
                       <p className="mt-1 text-[11px] leading-4 text-slate-600">
-                        {examsFor('scholarships').length > 0
-                          ? `${examsFor('scholarships').length} active scholarship${examsFor('scholarships').length === 1 ? '' : 's'}`
-                          : 'For deserving students'}
+                        {enabled(data, 'scholarships')
+                          ? (examsFor('scholarships').length > 0
+                            ? `${examsFor('scholarships').length} active scholarship${examsFor('scholarships').length === 1 ? '' : 's'}`
+                            : 'For deserving students')
+                          : (data.examinations.length > 0
+                            ? `${data.examinations.length} active examination${data.examinations.length === 1 ? '' : 's'}`
+                            : 'Admissions & entrance exams')}
                       </p>
                     </div>
                     <a
-                      href={showScholarships ? '#site-scholarships' : applyOnlineHref}
-                      onClick={showScholarships ? go('site-scholarships') : applyOnlineHref.startsWith('#') ? go(applyOnlineHref.slice(1)) : undefined}
-                      {...(!showScholarships && !applyOnlineHref.startsWith('#') ? applyTargetProps : {})}
+                      href={showScholarships ? '#site-scholarships' : showExams ? '#site-examinations' : applyOnlineHref}
+                      onClick={showScholarships ? go('site-scholarships') : showExams ? go('site-examinations') : applyOnlineHref.startsWith('#') ? go(applyOnlineHref.slice(1)) : undefined}
+                      {...(!showScholarships && !showExams && !applyOnlineHref.startsWith('#') ? applyTargetProps : {})}
                       className="mt-4 inline-flex items-center justify-center gap-1 rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#5B21B6] transition hover:bg-purple-50"
                     >
                       Know More <ArrowRight className="h-3 w-3" />

@@ -34,7 +34,7 @@ test('the institute overview has no untranslated UI text', () => {
 
 test('the institute header, menu and section titles in RolePortal are translated', () => {
   const source = readFileSync(new URL('../components/RolePortal.tsx', import.meta.url), 'utf8');
-  const menuStart = source.indexOf('const instituteNavItems = [');
+  const menuStart = source.indexOf('const allInstituteNavItems:');
   const menuEnd = source.indexOf('];', menuStart);
   const descriptionsStart = source.indexOf('const instituteSectionDescriptions:', menuEnd);
   const descriptionsEnd = source.indexOf('};', descriptionsStart);

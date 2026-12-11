@@ -8,10 +8,14 @@ import {
   retypeCustomField, stepIssues, updateField, type WizardDraft,
 } from './examWizard.ts';
 
-const ready = (): WizardDraft => ({
-  ...newDraft('entrance'), examCode: 'nur-2027', title: 'B.Sc Nursing Entrance Examination 2027', academicYear: '2026-27',
-  appOpenDate: '2027-02-01', appCloseDate: '2027-02-20', examDate: '2027-03-15', examTime: '10:00', durationMinutes: '120',
-});
+const ready = (): WizardDraft => {
+  const draft = newDraft('entrance');
+  draft.config.basics.conductingUnit = 'ELTNOY Nursing College';
+  return {
+    ...draft, examCode: 'nur-2027', title: 'B.Sc Nursing Entrance Examination 2027', academicYear: '2026-27',
+    appOpenDate: '2027-02-01', appCloseDate: '2027-02-20', examDate: '2027-03-15', examTime: '10:00', durationMinutes: '120',
+  };
+};
 
 test('five steps in the order of the reference design', () => {
   assert.deepEqual(WIZARD_STEPS.map((step) => step.key), ['details', 'form', 'eligibility', 'setup', 'preview']);
@@ -23,7 +27,9 @@ test('step 1 must be complete before a draft can be saved', () => {
   const issues = stepIssues(draft, 'details');
   assert.ok(issues.some((issue) => issue.includes('title')));
   assert.ok(issues.some((issue) => issue.includes('examination code')));
-  assert.ok(issues.some((issue) => issue.includes('application start and end dates')));
+  assert.ok(issues.some((issue) => issue.includes('conducting institute')));
+  assert.ok(issues.some((issue) => issue.includes('application start date')));
+  assert.ok(issues.some((issue) => issue.includes('application end date')));
   assert.equal(canSaveDraft(ready()), true);
   assert.ok(stepIssues({ ...ready(), appCloseDate: '2027-01-01' }, 'details').some((issue) => issue.includes('on or after the start date')));
   assert.ok(stepIssues({ ...ready(), examDate: '2027-02-10' }, 'details').some((issue) => issue.includes('on or after the application end date')));
@@ -31,7 +37,7 @@ test('step 1 must be complete before a draft can be saved', () => {
   assert.ok(stepIssues({ ...ready(), durationMinutes: '5' }, 'details').some((issue) => issue.includes('10 and 600')));
   const early = ready();
   early.config.dates.resultDate = '2027-03-01';
-  assert.ok(stepIssues(early, 'details').some((issue) => issue.includes('result declaration')), 'step 1 catches a result date before the exam');
+  assert.ok(stepIssues(early, 'details').some((issue) => issue.toLowerCase().includes('result declaration')), 'step 1 catches a result date before the exam');
   assert.deepEqual(stepIssues({ ...ready(), examId: '00000000-0000-4000-8000-000000000001', examCode: '' }, 'details'), [], 'the code is fixed after the first save');
 });
 

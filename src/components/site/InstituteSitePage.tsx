@@ -8,9 +8,12 @@ type State = { kind: 'loading' } | { kind: 'found'; data: SiteData } | { kind: '
 
 export const InstituteSitePage: React.FC<{ username: string; onHome: () => void }> = ({ username, onHome }) => {
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const [candidatePortal, setCandidatePortal] = useState(() => `${window.location.origin}/login/candidate`);
+  const [candidatePortal, setCandidatePortal] = useState(() => (
+    typeof window !== 'undefined' ? `${window.location.origin}/login/candidate` : '/login/candidate'
+  ));
   const check = checkUsername(username);
   useEffect(() => {
+    if (typeof window === 'undefined') return;
     let active = true;
     const fallback = `${window.location.origin}/login/candidate`;
     fetch('/api/surface-hostnames', { credentials: 'omit' })

@@ -13,6 +13,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   CreditCard,
+  Download,
   Factory,
   FileCheck2,
   FileText,
@@ -22,6 +23,7 @@ import {
   Landmark,
   Layers,
   Package,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -794,6 +796,7 @@ function buildInitialStore(config: CategoryPortalConfig): CategoryStore {
 }
 
 function loadStore(storageKey: string, config: CategoryPortalConfig): CategoryStore {
+  if (typeof window === 'undefined') return buildInitialStore(config);
   try {
     const raw = window.localStorage.getItem(storageKey);
     if (!raw) return buildInitialStore(config);
@@ -806,6 +809,12 @@ function loadStore(storageKey: string, config: CategoryPortalConfig): CategorySt
   } catch {
     return buildInitialStore(config);
   }
+}
+
+function csvCell(value: string): string {
+  const text = String(value ?? '');
+  if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+  return text;
 }
 
 export interface OrganizationCategoryPortalProps {
@@ -824,7 +833,9 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
   const [activeTab, setActiveTab] = useState<string>('overview');
   const [store, setStore] = useState<CategoryStore>(() => loadStore(storageKey, config));
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ col1: '', col2: '', col3: '', col4: '', col5: '', status: '' });
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -832,11 +843,19 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     setStore(loadStore(storageKey, config));
     setActiveTab('overview');
     setShowAddForm(false);
+    setEditingId(null);
     setSearchQuery('');
+    setStatusFilter('all');
   }, [storageKey, config]);
+
+  const showFlash = (message: string, ms = 3500) => {
+    setNotice(message);
+    if (typeof window !== 'undefined') window.setTimeout(() => setNotice(null), ms);
+  };
 
   const persistStore = (next: CategoryStore) => {
     setStore(next);
+    if (typeof window === 'undefined') return;
     try {
       window.localStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
@@ -858,28 +877,60 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     if (!currentTabDef) return [];
     const list = store[currentTabDef.id] ?? [];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((item) =>
-      [item.col1, item.col2, item.col3, item.col4, item.col5, item.status].some((v) => v.toLowerCase().includes(q)),
-    );
-  }, [currentTabDef, store, searchQuery]);
+    return list.filter((item) => {
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (!q) return true;
+      return [item.col1, item.col2, item.col3, item.col4, item.col5, item.status].some((v) => v.toLowerCase().includes(q));
+    });
+  }, [currentTabDef, store, searchQuery, statusFilter]);
 
   const openAddFormForTab = (tab: PortalTabDef) => {
+    setEditingId(null);
     setDraft({ col1: '', col2: '', col3: '', col4: '', col5: '', status: tab.statuses[0] ?? 'Active' });
     setShowAddForm(true);
   };
 
-  const handleAddRecord = (event: React.FormEvent) => {
+  const openEditForm = (row: PortalRecord) => {
+    setEditingId(row.id);
+    setDraft({
+      col1: row.col1,
+      col2: row.col2 === '—' ? '' : row.col2,
+      col3: row.col3 === '—' ? '' : row.col3,
+      col4: row.col4 === '—' ? '' : row.col4,
+      col5: row.col5 === '—' ? '' : row.col5,
+      status: row.status,
+    });
+    setShowAddForm(true);
+  };
+
+  const handleSaveRecord = (event: React.FormEvent) => {
     event.preventDefault();
     if (!currentTabDef || !draft.col1.trim()) return;
-    const newItem: PortalRecord = {
-      id: `${currentTabDef.id}-${Date.now()}`,
+    const cleaned = {
       col1: draft.col1.trim(),
       col2: draft.col2.trim() || '—',
       col3: draft.col3.trim() || '—',
       col4: draft.col4.trim() || '—',
       col5: draft.col5.trim() || '—',
       status: draft.status || currentTabDef.statuses[0] || 'Active',
+    };
+    if (editingId) {
+      const next = {
+        ...store,
+        [currentTabDef.id]: (store[currentTabDef.id] ?? []).map((row) =>
+          row.id === editingId ? { ...row, ...cleaned } : row,
+        ),
+      };
+      persistStore(next);
+      setShowAddForm(false);
+      setEditingId(null);
+      setDraft({ col1: '', col2: '', col3: '', col4: '', col5: '', status: currentTabDef.statuses[0] ?? 'Active' });
+      showFlash(`Updated "${cleaned.col1}" in ${currentTabDef.label}.`);
+      return;
+    }
+    const newItem: PortalRecord = {
+      id: `${currentTabDef.id}-${Date.now()}`,
+      ...cleaned,
       createdAt: new Date().toISOString().slice(0, 10),
     };
     const next = {
@@ -889,8 +940,24 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     persistStore(next);
     setShowAddForm(false);
     setDraft({ col1: '', col2: '', col3: '', col4: '', col5: '', status: currentTabDef.statuses[0] ?? 'Active' });
-    setNotice(`Added "${newItem.col1}" to ${currentTabDef.label}.`);
-    window.setTimeout(() => setNotice(null), 3500);
+    showFlash(`Added "${newItem.col1}" to ${currentTabDef.label}.`);
+  };
+
+  const handleExportCsv = () => {
+    if (!currentTabDef || typeof window === 'undefined') return;
+    const headers = [...currentTabDef.fields.map((f) => f.label), 'Status', 'Created Date'];
+    const rows = filteredRecords.map((r) => [r.col1, r.col2, r.col3, r.col4, r.col5, r.status, r.createdAt]);
+    const csv = [headers, ...rows].map((line) => line.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${centerCode.toLowerCase()}-${currentTabDef.id}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showFlash(`Exported ${filteredRecords.length} record(s) from ${currentTabDef.label}.`, 2500);
   };
 
   const handleStatusChange = (tabId: string, recordId: string, nextStatus: string) => {
@@ -931,8 +998,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
             type="button"
             onClick={() => {
               setStore(loadStore(storageKey, config));
-              setNotice('Workspace data refreshed.');
-              window.setTimeout(() => setNotice(null), 2000);
+              showFlash('Workspace data refreshed.', 2000);
             }}
             className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-extrabold text-white transition"
           >
@@ -953,7 +1019,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         <button
           type="button"
-          onClick={() => { setActiveTab('overview'); setShowAddForm(false); }}
+          onClick={() => { setActiveTab('overview'); setShowAddForm(false); setEditingId(null); setStatusFilter('all'); }}
           className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
             activeTab === 'overview'
               ? config.primaryButtonClass + ' shadow-sm'
@@ -975,7 +1041,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
             <button
               key={tab.id}
               type="button"
-              onClick={() => { setActiveTab(tab.id); setShowAddForm(false); setSearchQuery(''); }}
+              onClick={() => { setActiveTab(tab.id); setShowAddForm(false); setEditingId(null); setSearchQuery(''); setStatusFilter('all'); }}
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
                 active
                   ? config.primaryButtonClass + ' shadow-sm'
@@ -1051,12 +1117,32 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={`Search ${currentTabDef.label.toLowerCase()}...`}
-                  className="w-52 rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 outline-none focus:border-brand-500"
+                  className="w-48 rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-800 outline-none focus:border-brand-500"
                 />
               </div>
+              <select
+                aria-label={`Filter ${currentTabDef.label} by status`}
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-brand-500"
+              >
+                <option value="all">All Statuses</option>
+                {currentTabDef.statuses.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
               <button
                 type="button"
-                onClick={() => (showAddForm ? setShowAddForm(false) : openAddFormForTab(currentTabDef))}
+                onClick={handleExportCsv}
+                disabled={filteredRecords.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => (showAddForm ? (setShowAddForm(false), setEditingId(null)) : openAddFormForTab(currentTabDef))}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold shadow-sm transition ${config.primaryButtonClass}`}
               >
                 <Plus className="h-4 w-4" />
@@ -1065,9 +1151,12 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
             </div>
           </div>
 
-          {/* Add Record Form */}
+          {/* Add / Edit Record Form */}
           {showAddForm && (
-            <form onSubmit={handleAddRecord} className="border-b border-slate-200 bg-slate-50 px-5 py-4 space-y-3">
+            <form onSubmit={handleSaveRecord} className="border-b border-slate-200 bg-slate-50 px-5 py-4 space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                {editingId ? `Edit ${currentTabDef.label.split('&')[0].trim()}` : `New ${currentTabDef.label.split('&')[0].trim()}`}
+              </div>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 {currentTabDef.fields.map((field, idx) => (
                   <div key={field.key}>
@@ -1102,7 +1191,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setShowAddForm(false)}
+                  onClick={() => { setShowAddForm(false); setEditingId(null); }}
                   className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
                 >
                   Cancel
@@ -1111,7 +1200,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
                   type="submit"
                   className={`rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm ${config.primaryButtonClass}`}
                 >
-                  Save Entry
+                  {editingId ? 'Update Entry' : 'Save Entry'}
                 </button>
               </div>
             </form>
@@ -1121,7 +1210,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
           <div className="overflow-x-auto">
             {filteredRecords.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-500">
-                No entries found in <strong>{currentTabDef.label}</strong>. Click <strong>Add</strong> above to create your first record.
+                No entries found in <strong>{currentTabDef.label}</strong>. Try clearing filters or click <strong>Add</strong> above to create a record.
               </div>
             ) : (
               <table className="w-full min-w-[780px] text-left text-xs">
@@ -1136,7 +1225,7 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredRecords.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/80">
+                    <tr key={row.id} className={`hover:bg-slate-50/80 ${editingId === row.id ? 'bg-brand-50/40' : ''}`}>
                       <td className="px-4 py-3 font-bold text-slate-900">{row.col1}</td>
                       <td className="px-4 py-3 text-slate-700">{row.col2}</td>
                       <td className="px-4 py-3 text-slate-700">{row.col3}</td>
@@ -1155,14 +1244,24 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
                         </select>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRecord(currentTabDef.id, row.id)}
-                          aria-label={`Delete ${row.col1}`}
-                          className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(row)}
+                            aria-label={`Edit ${row.col1}`}
+                            className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-brand-50 hover:text-brand-700 transition"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRecord(currentTabDef.id, row.id)}
+                            aria-label={`Delete ${row.col1}`}
+                            className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

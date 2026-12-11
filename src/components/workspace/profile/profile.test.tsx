@@ -26,19 +26,19 @@ test('My Institute: four tabs and no profile values before the server answers', 
   assert.doesNotMatch(html, /Verified<|Update Pending</);
 });
 
-test('My Website: five tabs, loading state first', () => {
+test('My Website: six tabs, loading state first', () => {
   const html = renderToStaticMarkup(<MyWebsiteSection />);
-  for (const text of ['Website Setup', 'Manage Content', 'Appearance', 'Preview', 'Settings', 'Loading website']) assert.ok(html.includes(text), text);
+  for (const text of ['Website Setup', 'Visual Website Editor', 'Info &amp; Notices', 'Theme &amp; Photos', 'Live Preview', 'Settings &amp; White-Label', 'Loading website']) assert.ok(html.includes(text), text);
 });
 
 test('public template: only the data given; sections respect visibility; real links only', () => {
   const html = renderToStaticMarkup(<InstituteSite data={site} candidatePortal="/login/candidate" mediaUrl={(id) => `/api/public/sites/rosevalley/media/${id}`} />);
-  for (const text of ['Rose Valley Synthetic School', 'Synthetic tagline', 'Synthetic admission notice', 'Synthetic Admission Test', '₹500', 'Synthetic teacher vacancy', 'href="https://apply.example/rv"', 'Synthetic about text', 'Synthetic Principal', 'office@synthetic.test', 'href="/login/candidate"', 'src="/api/public/sites/rosevalley/media/b1"']) assert.ok(html.includes(text), text);
+  for (const text of ['Rose Valley Synthetic School', 'Synthetic tagline', 'Synthetic admission notice', 'Synthetic Admission Test', '₹500', 'Synthetic teacher vacancy', 'href="https://apply.example/rv"', 'Synthetic about text', 'Synthetic Principal', 'office@synthetic.test', 'href="/login/candidate?', 'src="/api/public/sites/rosevalley/media/b1"']) assert.ok(html.includes(text), text);
   assert.doesNotMatch(html, />Scholarships</, 'a hidden section is not shown');
   assert.match(html, /RV<\/span>|aria-hidden="true">RS</, 'initials stand in for a missing logo');
-  assert.doesNotMatch(html, /Preview — this is how/);
+  assert.doesNotMatch(html, /Live Preview \(/);
   const preview = renderToStaticMarkup(<InstituteSite preview data={{ ...site, notices: [], examinations: [], listings: [] }} candidatePortal="/login/candidate" mediaUrl={(id) => id} />);
-  for (const text of ['Preview — this is how', 'No notices published yet.', 'No examinations are published at the moment.']) assert.ok(preview.includes(text), text);
+  for (const text of ['Live Preview (', 'No notices published yet.', 'No examinations are published at the moment.']) assert.ok(preview.includes(text), text);
   assert.match(renderToStaticMarkup(<InstituteSitePage username="rosevalley" onHome={() => undefined} />), /Loading the institute website/);
 });
 
