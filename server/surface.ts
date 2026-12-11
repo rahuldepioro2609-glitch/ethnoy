@@ -790,6 +790,12 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Institution registration status (Institute Dashboard).
   institution('GET', '/api/center/registration-status'),
 
+  // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence (server/erpLms.ts).
+  institution('GET', '/api/center/erp-lms/records'),
+  institution('POST', '/api/center/erp-lms/records'),
+  institution('PATCH', '/api/center/erp-lms/records/:id'),
+  institution('POST', '/api/center/erp-lms/records/:id/remove'),
+
   // Institution submission capability flow (Institution surface; no portal session).
   capability('POST', '/api/institution-document-submission/reissue'),
   capability('GET', '/api/institution-document-submission/status'),

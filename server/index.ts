@@ -94,6 +94,7 @@ import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './
 import { createNgoPortalRouter, runMembershipExpiryRenewalSweep } from './ngoPortal.js';
 import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js';
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
+import { createErpLmsRouter } from './erpLms.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -4067,6 +4068,8 @@ if (process.env.NODE_ENV !== 'test') {
 app.use('/api', createSuperAdminInstituteHubRouter());
 // Marketing Management: Public Visitor / Free Demo Enquiry Register.
 app.use('/api', createMarketingEnquiriesRouter());
+// Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
+app.use('/api', createErpLmsRouter());
 const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
 
 function escapeHtmlMeta(value: string): string {

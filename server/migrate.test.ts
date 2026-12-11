@@ -71,6 +71,7 @@ test('db:migrate runs core, auth, staff and grants migrations in dependency orde
     'registrationReviewMigration.sql',
     'examWizardPaymentConfigMigration.sql',
     'ngoPortalMigration.sql',
+    'erpLmsMigration.sql',
     'databaseGrantsMigration.sql',
   ]);
   const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
@@ -284,7 +285,8 @@ test('AUTH_MOBILE_VERIFICATION: the email-OTP migration runs once, after AUTH-1,
   assert.equal(files.indexOf('websiteBuilderMigration.sql'), files.indexOf('registrationReviewMigration.sql') - 1);
   assert.equal(files.indexOf('registrationReviewMigration.sql'), files.indexOf('examWizardPaymentConfigMigration.sql') - 1);
   assert.equal(files.indexOf('examWizardPaymentConfigMigration.sql'), files.indexOf('ngoPortalMigration.sql') - 1);
-  assert.equal(files.indexOf('ngoPortalMigration.sql'), files.indexOf('databaseGrantsMigration.sql') - 1);
+  assert.equal(files.indexOf('ngoPortalMigration.sql'), files.indexOf('erpLmsMigration.sql') - 1);
+  assert.equal(files.indexOf('erpLmsMigration.sql'), files.indexOf('databaseGrantsMigration.sql') - 1);
   const sql = withoutComments(await readServerFile('studentEmailOtpMigration.sql'));
   assert.doesNotMatch(sql, /\bBEGIN\s*;|\bCOMMIT\b|\bROLLBACK\b/i, 'the runner owns the transaction');
   assert.doesNotMatch(sql, /\b(?:INSERT\s+INTO|DELETE\s+FROM|TRUNCATE|UPDATE\s+\w+\s+SET|CREATE TABLE|ADD COLUMN|DROP TABLE|DROP COLUMN)\b/i, 'no data, table or column changes');

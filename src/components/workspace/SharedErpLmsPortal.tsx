@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BookOpen,
@@ -6,21 +6,26 @@ import {
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
+  Cloud,
+  CloudOff,
   CreditCard,
   Download,
   FileText,
   GraduationCap,
   Layers,
+  Loader2,
   Pencil,
   PlayCircle,
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   UserCheck,
   Users,
   Video,
 } from 'lucide-react';
+import { apiRequest } from '../../api';
 import { readEClassCatalog } from './LiveEClassDashboardSection';
 
 type SuiteMode = 'erp' | 'lms';
@@ -60,6 +65,12 @@ interface ModuleRecord {
   col5: string;
   status: string;
   createdAt: string;
+}
+
+interface ApiErpLmsRecord extends ModuleRecord {
+  moduleId: string;
+  suite: SuiteMode;
+  orgTypeCode: 'ET-001' | 'ET-005';
 }
 
 type ModuleStore = Record<string, ModuleRecord[]>;
@@ -237,6 +248,14 @@ const SHARED_MODULES: ModuleTabDef[] = [
   },
 ];
 
+function buildEmptyStore(): ModuleStore {
+  const store: ModuleStore = {};
+  for (const mod of SHARED_MODULES) {
+    store[mod.id] = [];
+  }
+  return store;
+}
+
 function buildInitialStore(): ModuleStore {
   const store: ModuleStore = {};
   for (const mod of SHARED_MODULES) {
@@ -245,21 +264,46 @@ function buildInitialStore(): ModuleStore {
   return store;
 }
 
+function groupApiRecords(records: ApiErpLmsRecord[]): ModuleStore {
+  const store = buildEmptyStore();
+  for (const rec of records) {
+    if (!store[rec.moduleId]) store[rec.moduleId] = [];
+    store[rec.moduleId].push({
+      id: rec.id,
+      col1: rec.col1,
+      col2: rec.col2,
+      col3: rec.col3,
+      col4: rec.col4,
+      col5: rec.col5,
+      status: rec.status,
+      createdAt: rec.createdAt,
+    });
+  }
+  return store;
+}
+
 function loadStore(storageKey: string): ModuleStore {
   if (typeof window === 'undefined') return buildInitialStore();
   try {
     const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return buildInitialStore();
+    if (!raw) return buildEmptyStore();
     const parsed = JSON.parse(raw) as ModuleStore;
     const merged: ModuleStore = {};
     for (const mod of SHARED_MODULES) {
-      merged[mod.id] = Array.isArray(parsed?.[mod.id])
-        ? parsed[mod.id]
-        : mod.seed.map((item) => ({ ...item }));
+      merged[mod.id] = Array.isArray(parsed?.[mod.id]) ? parsed[mod.id] : [];
     }
     return merged;
   } catch {
-    return buildInitialStore();
+    return buildEmptyStore();
+  }
+}
+
+function saveLocalCache(storageKey: string, next: ModuleStore) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
   }
 }
 
@@ -287,12 +331,15 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
   const [suite, setSuite] = useState<SuiteMode>('erp');
   const [activeTab, setActiveTab] = useState<string>('erp-students');
   const [store, setStore] = useState<ModuleStore>(() => loadStore(storageKey));
+  const [syncState, setSyncState] = useState<'loading' | 'live' | 'offline'>('loading');
+  const [saving, setSaving] = useState(false);
+  const [seedingTab, setSeedingTab] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ col1: '', col2: '', col3: '', col4: '', col5: '', status: '' });
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const normalizedInstituteId = useMemo(
     () => `inst-own-${centerCode.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
@@ -320,13 +367,38 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
     [eclassCatalog.enrollments, ownEClassInstitute],
   );
 
+  const showFlash = useCallback((text: string, kind: 'success' | 'error' = 'success', ms = 3500) => {
+    setNotice({ kind, text });
+    if (typeof window !== 'undefined') window.setTimeout(() => setNotice(null), ms);
+  }, []);
+
+  const fetchFromBackend = useCallback(async (announce = false) => {
+    setSyncState('loading');
+    try {
+      const data = await apiRequest<{ orgTypeCode: string; records: ApiErpLmsRecord[] }>(
+        '/api/center/erp-lms/records',
+      );
+      const grouped = groupApiRecords(Array.isArray(data.records) ? data.records : []);
+      setStore(grouped);
+      saveLocalCache(storageKey, grouped);
+      setSyncState('live');
+      if (announce) showFlash('Synced ERP & LMS records from PostgreSQL.', 'success', 2200);
+    } catch {
+      const fallback = loadStore(storageKey);
+      const hasAnyLocal = Object.values(fallback).some((rows) => rows.length > 0);
+      setStore(hasAnyLocal ? fallback : buildInitialStore());
+      setSyncState('offline');
+      if (announce) showFlash('Backend unreachable — showing local cache.', 'error', 3000);
+    }
+  }, [storageKey, showFlash]);
+
   useEffect(() => {
-    setStore(loadStore(storageKey));
     setShowAddForm(false);
     setEditingId(null);
     setSearchQuery('');
     setStatusFilter('all');
-  }, [storageKey]);
+    void fetchFromBackend(false);
+  }, [fetchFromBackend]);
 
   const suiteModules = useMemo(
     () => SHARED_MODULES.filter((m) => m.suite === suite),
@@ -345,21 +417,6 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
     setEditingId(null);
     setSearchQuery('');
     setStatusFilter('all');
-  };
-
-  const showFlash = (message: string, ms = 3500) => {
-    setNotice(message);
-    if (typeof window !== 'undefined') window.setTimeout(() => setNotice(null), ms);
-  };
-
-  const persistStore = (next: ModuleStore) => {
-    setStore(next);
-    if (typeof window === 'undefined') return;
-    try {
-      window.localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
-    }
   };
 
   const filteredRecords = useMemo(() => {
@@ -394,9 +451,9 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
     setShowAddForm(true);
   };
 
-  const handleSaveRecord = (e: React.FormEvent) => {
+  const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentTabDef || !draft.col1.trim()) return;
+    if (!currentTabDef || !draft.col1.trim() || saving) return;
     const cleaned = {
       col1: draft.col1.trim(),
       col2: draft.col2.trim() || '—',
@@ -405,47 +462,156 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
       col5: draft.col5.trim() || '—',
       status: draft.status || currentTabDef.statuses[0] || 'Active',
     };
-    if (editingId) {
-      const next = {
-        ...store,
-        [currentTabDef.id]: (store[currentTabDef.id] ?? []).map((r) =>
-          r.id === editingId ? { ...r, ...cleaned } : r,
-        ),
-      };
-      persistStore(next);
+
+    setSaving(true);
+    try {
+      if (editingId) {
+        if (syncState === 'live') {
+          const { record } = await apiRequest<{ record: ApiErpLmsRecord }>(
+            `/api/center/erp-lms/records/${encodeURIComponent(editingId)}`,
+            { method: 'PATCH', body: JSON.stringify(cleaned) },
+          );
+          const next = {
+            ...store,
+            [currentTabDef.id]: (store[currentTabDef.id] ?? []).map((r) =>
+              r.id === editingId ? { ...r, ...record } : r,
+            ),
+          };
+          setStore(next);
+          saveLocalCache(storageKey, next);
+        } else {
+          const next = {
+            ...store,
+            [currentTabDef.id]: (store[currentTabDef.id] ?? []).map((r) =>
+              r.id === editingId ? { ...r, ...cleaned } : r,
+            ),
+          };
+          setStore(next);
+          saveLocalCache(storageKey, next);
+        }
+        setShowAddForm(false);
+        setEditingId(null);
+        showFlash(`Updated "${cleaned.col1}" in ${currentTabDef.label}.`);
+        return;
+      }
+
+      if (syncState === 'live') {
+        const { record } = await apiRequest<{ record: ApiErpLmsRecord }>(
+          '/api/center/erp-lms/records',
+          {
+            method: 'POST',
+            body: JSON.stringify({ moduleId: currentTabDef.id, ...cleaned }),
+          },
+        );
+        const next = {
+          ...store,
+          [currentTabDef.id]: [record, ...(store[currentTabDef.id] ?? [])],
+        };
+        setStore(next);
+        saveLocalCache(storageKey, next);
+      } else {
+        const created: ModuleRecord = {
+          id: `${currentTabDef.id}-${Date.now()}`,
+          ...cleaned,
+          createdAt: new Date().toISOString().slice(0, 10),
+        };
+        const next = {
+          ...store,
+          [currentTabDef.id]: [created, ...(store[currentTabDef.id] ?? [])],
+        };
+        setStore(next);
+        saveLocalCache(storageKey, next);
+      }
       setShowAddForm(false);
-      setEditingId(null);
-      showFlash(`Updated "${cleaned.col1}" in ${currentTabDef.label}.`);
-      return;
+      showFlash(`Saved "${cleaned.col1}" to ${currentTabDef.label}.`);
+    } catch (err) {
+      showFlash(err instanceof Error ? err.message : 'Failed to save ERP/LMS entry.', 'error');
+    } finally {
+      setSaving(false);
     }
-    const created: ModuleRecord = {
-      id: `${currentTabDef.id}-${Date.now()}`,
-      ...cleaned,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    const next = {
-      ...store,
-      [currentTabDef.id]: [created, ...(store[currentTabDef.id] ?? [])],
-    };
-    persistStore(next);
-    setShowAddForm(false);
-    showFlash(`Added "${created.col1}" to ${currentTabDef.label}.`);
   };
 
-  const handleStatusChange = (tabId: string, recordId: string, nextStatus: string) => {
-    const next = {
+  const handleStatusChange = async (tabId: string, recordId: string, nextStatus: string) => {
+    const prevRows = store[tabId] ?? [];
+    const optimistic = {
       ...store,
-      [tabId]: (store[tabId] ?? []).map((r) => (r.id === recordId ? { ...r, status: nextStatus } : r)),
+      [tabId]: prevRows.map((r) => (r.id === recordId ? { ...r, status: nextStatus } : r)),
     };
-    persistStore(next);
+    setStore(optimistic);
+    saveLocalCache(storageKey, optimistic);
+
+    if (syncState !== 'live') return;
+    try {
+      await apiRequest<{ record: ApiErpLmsRecord }>(
+        `/api/center/erp-lms/records/${encodeURIComponent(recordId)}`,
+        { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) },
+      );
+    } catch (err) {
+      setStore({ ...store, [tabId]: prevRows });
+      showFlash(err instanceof Error ? err.message : 'Failed to update status.', 'error');
+    }
   };
 
-  const handleDeleteRecord = (tabId: string, recordId: string) => {
-    const next = {
+  const handleDeleteRecord = async (tabId: string, recordId: string) => {
+    const prevRows = store[tabId] ?? [];
+    const optimistic = {
       ...store,
-      [tabId]: (store[tabId] ?? []).filter((r) => r.id !== recordId),
+      [tabId]: prevRows.filter((r) => r.id !== recordId),
     };
-    persistStore(next);
+    setStore(optimistic);
+    saveLocalCache(storageKey, optimistic);
+
+    if (syncState !== 'live') return;
+    try {
+      await apiRequest<{ removed: boolean; id: string }>(
+        `/api/center/erp-lms/records/${encodeURIComponent(recordId)}/remove`,
+        { method: 'POST' },
+      );
+      showFlash('Record removed from database.', 'success', 2200);
+    } catch (err) {
+      setStore({ ...store, [tabId]: prevRows });
+      showFlash(err instanceof Error ? err.message : 'Failed to remove record.', 'error');
+    }
+  };
+
+  const handleLoadSampleForTab = async (tab: ModuleTabDef) => {
+    if (seedingTab) return;
+    setSeedingTab(true);
+    try {
+      if (syncState === 'live') {
+        const created: ModuleRecord[] = [];
+        for (const seedItem of tab.seed) {
+          const { record } = await apiRequest<{ record: ApiErpLmsRecord }>(
+            '/api/center/erp-lms/records',
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                moduleId: tab.id,
+                col1: seedItem.col1,
+                col2: seedItem.col2,
+                col3: seedItem.col3,
+                col4: seedItem.col4,
+                col5: seedItem.col5,
+                status: seedItem.status,
+              }),
+            },
+          );
+          created.push(record);
+        }
+        const next = { ...store, [tab.id]: [...created, ...(store[tab.id] ?? [])] };
+        setStore(next);
+        saveLocalCache(storageKey, next);
+      } else {
+        const next = { ...store, [tab.id]: tab.seed.map((s) => ({ ...s })) };
+        setStore(next);
+        saveLocalCache(storageKey, next);
+      }
+      showFlash(`Loaded ${tab.seed.length} starter record(s) into ${tab.label}.`, 'success', 2500);
+    } catch (err) {
+      showFlash(err instanceof Error ? err.message : 'Could not load starter records.', 'error');
+    } finally {
+      setSeedingTab(false);
+    }
   };
 
   const handleExportCsv = () => {
@@ -462,7 +628,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showFlash(`Exported ${filteredRecords.length} record(s) from ${currentTabDef.label}.`, 2500);
+    showFlash(`Exported ${filteredRecords.length} record(s) from ${currentTabDef.label}.`, 'success', 2500);
   };
 
   const erpCount = SHARED_MODULES.filter((m) => m.suite === 'erp').reduce(
@@ -494,6 +660,32 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
               <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-white">
                 {orgTypeCode} · {centerCode}
               </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wider ${
+                  syncState === 'live'
+                    ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-300/30'
+                    : syncState === 'loading'
+                      ? 'bg-white/15 text-white/90'
+                      : 'bg-amber-400/20 text-amber-100 border border-amber-300/30'
+                }`}
+              >
+                {syncState === 'live' ? (
+                  <>
+                    <Cloud className="h-3 w-3" />
+                    PostgreSQL Live
+                  </>
+                ) : syncState === 'loading' ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Syncing...
+                  </>
+                ) : (
+                  <>
+                    <CloudOff className="h-3 w-3" />
+                    Local Cache
+                  </>
+                )}
+              </span>
             </div>
             <h2 className="mt-1.5 text-2xl font-black tracking-tight">
               {instituteName} — Shared ERP &amp; LMS Workspace
@@ -518,13 +710,11 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                setStore(loadStore(storageKey));
-                showFlash('ERP & LMS data synced.', 2000);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 px-3.5 py-2 text-xs font-extrabold text-white transition"
+              onClick={() => void fetchFromBackend(true)}
+              disabled={syncState === 'loading'}
+              className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 px-3.5 py-2 text-xs font-extrabold text-white transition disabled:opacity-60"
             >
-              <RefreshCw className="h-4 w-4" />
+              <RefreshCw className={`h-4 w-4 ${syncState === 'loading' ? 'animate-spin' : ''}`} />
               Sync
             </button>
           </div>
@@ -575,9 +765,17 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
       </div>
 
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-          <span>{notice}</span>
+        <div
+          className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+            notice.kind === 'error'
+              ? 'border-rose-200 bg-rose-50 text-rose-800'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+          }`}
+        >
+          <CheckCircle2
+            className={`h-4 w-4 shrink-0 ${notice.kind === 'error' ? 'text-rose-600' : 'text-emerald-600'}`}
+          />
+          <span>{notice.text}</span>
         </div>
       )}
 
@@ -789,7 +987,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
 
           {showAddForm && (
             <form
-              onSubmit={handleSaveRecord}
+              onSubmit={(e) => void handleSaveRecord(e)}
               className="border-b border-slate-200 bg-slate-50 px-5 py-4 space-y-3"
             >
               <div className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
@@ -843,10 +1041,12 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className={`rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm ${
+                  disabled={saving}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-60 ${
                     isSchool ? 'bg-[#0F3D2E] hover:bg-[#0A2B20]' : 'bg-indigo-600 hover:bg-indigo-700'
                   }`}
                 >
+                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {editingId ? 'Update Entry' : 'Save Entry'}
                 </button>
               </div>
@@ -855,9 +1055,26 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
 
           <div className="overflow-x-auto">
             {filteredRecords.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-500">
-                No entries found in <strong>{currentTabDef.label}</strong>. Click{' '}
-                <strong>Add</strong> above to create a record.
+              <div className="p-10 text-center space-y-3">
+                <p className="text-sm text-slate-500">
+                  No entries found in <strong>{currentTabDef.label}</strong>. Click{' '}
+                  <strong>Add</strong> above to create a real record.
+                </p>
+                {(store[currentTabDef.id]?.length ?? 0) === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadSampleForTab(currentTabDef)}
+                    disabled={seedingTab}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 transition disabled:opacity-50"
+                  >
+                    {seedingTab ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                    )}
+                    Load Sample Starter Records
+                  </button>
+                )}
               </div>
             ) : (
               <table className="w-full min-w-[780px] text-left text-xs">
@@ -887,7 +1104,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
                         <select
                           aria-label={`Status for ${row.col1}`}
                           value={row.status}
-                          onChange={(e) => handleStatusChange(currentTabDef.id, row.id, e.target.value)}
+                          onChange={(e) => void handleStatusChange(currentTabDef.id, row.id, e.target.value)}
                           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 outline-none focus:border-teal-600"
                         >
                           {currentTabDef.statuses.map((st) => (
@@ -909,7 +1126,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteRecord(currentTabDef.id, row.id)}
+                            onClick={() => void handleDeleteRecord(currentTabDef.id, row.id)}
                             aria-label={`Delete ${row.col1}`}
                             className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
                           >
