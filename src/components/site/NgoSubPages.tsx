@@ -5956,6 +5956,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         initialDonateAmount={initialDonateAmount}
         campaignId={donateCampaign?.id}
         campaignTitle={donateCampaign?.title}
+        razorpayConfig={razorpayConfig}
         onContactClick={() => onNavigatePage('contact')}
       />
     );

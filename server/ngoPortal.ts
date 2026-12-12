@@ -95,6 +95,17 @@ export function verifyRazorpayWebhookSignature(
   return timingSafeEqual(expectedBuf, actualBuf);
 }
 
+export function isRazorpayAllowedForSlug(slug: string): boolean {
+  const normalized = slug.trim().toLowerCase();
+  if (!normalized) return false;
+  const rawAllowed = (process.env.RAZORPAY_ALLOWED_SLUGS || 'growindia').trim();
+  const allowed = rawAllowed
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean);
+  return allowed.includes(normalized);
+}
+
 export interface NgoDbClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
   release(): void;
@@ -797,6 +808,11 @@ const razorpayOrderSchema = z.object({
   email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address.').max(254)]).optional().default(''),
   amountInr: z.coerce.number().finite().min(10, 'Minimum donation amount is ₹10.').max(500000, 'Maximum single donation is ₹5,00,000.'),
   purpose: z.string().trim().min(2).max(120).optional().default('General Donation'),
+  donorPan: z.string().trim().max(20).optional().default(''),
+  donorAddress: z.string().trim().max(320).optional().default(''),
+  donorType: z.enum(['Individual', 'Organization / CSR', 'Anonymous Donation']).optional().default('Individual'),
+  want80G: z.boolean().optional().default(true),
+  campaignId: z.string().trim().max(80).optional().default(''),
 }).strict();
 
 const razorpayVerifySchema = z.object({
@@ -3664,7 +3680,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ),
     ]);
     const razorpayKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-    const razorpayEnabled = Boolean(razorpayKeyId && (process.env.RAZORPAY_KEY_SECRET || '').trim());
+    const razorpayEnabled = isRazorpayAllowedForSlug(institute.slug)
+      && Boolean(razorpayKeyId && (process.env.RAZORPAY_KEY_SECRET || '').trim());
     response.set('Cache-Control', 'public, max-age=30').json({
       instituteName: institute.instituteName,
       slug: institute.slug,
@@ -3708,6 +3725,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(404).json({ error: 'Organization website not found.' });
       return;
     }
+    if (!isRazorpayAllowedForSlug(institute.slug)) {
+      response.status(403).json({
+        error: 'Razorpay online checkout is only enabled for Grow India. Please use the Verified UPI QR donation option.',
+      });
+      return;
+    }
     const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
     const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
     if (!keyId || !keySecret) {
@@ -3721,7 +3744,20 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid donation details.' });
       return;
     }
-    const { donorName, mobile, email, amountInr, purpose } = parsed.data;
+    const {
+      donorName,
+      mobile,
+      email,
+      amountInr,
+      purpose,
+      donorPan,
+      donorAddress,
+      donorType,
+      want80G,
+      campaignId,
+    } = parsed.data;
+    const normalizedPan = donorPan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
+    const cleanCampaignId = campaignId && UUID_RE.test(campaignId) ? campaignId : null;
     const amountPaise = Math.round(amountInr * 100);
     const donationCode = generateUniqueCode('DON');
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
@@ -3756,11 +3792,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     await database.query(
       `INSERT INTO ngo_donations
        (id, donation_code, institute_id, donor_name, donor_mobile, donor_email, purpose, amount_paise,
-        utr_number, status, payment_gateway, razorpay_order_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification', 'razorpay', $10)`,
+        utr_number, status, payment_gateway, razorpay_order_id,
+        donor_pan, donor_address, donor_type, want_80g, campaign_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending_verification', 'razorpay', $10, $11, $12, $13, $14, $15)`,
       [
         id, donationCode, institute.instituteId, donorName, mobile, email.toLowerCase(),
         purpose, amountPaise, `RZP-${order.id}`, order.id,
+        normalizedPan, donorAddress, donorType, want80G, cleanCampaignId,
       ],
     );
     response.status(201).json({
@@ -3779,6 +3817,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(404).json({ error: 'Organization website not found.' });
       return;
     }
+    if (!isRazorpayAllowedForSlug(institute.slug)) {
+      response.status(403).json({ error: 'Razorpay online checkout is only enabled for Grow India.' });
+      return;
+    }
     const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
     if (!keySecret) {
       response.status(503).json({ error: 'Razorpay verification is not configured on this server.' });
@@ -3794,36 +3836,100 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: 'Payment signature verification failed. No donation was marked as paid.' });
       return;
     }
+    const prevRes = await database.query(
+      `SELECT status, campaign_id FROM ngo_donations
+       WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
+       LIMIT 1`,
+      [institute.instituteId, orderId],
+    );
+    if (!prevRes.rows[0]) {
+      response.status(404).json({ error: 'Matching Razorpay donation order was not found.' });
+      return;
+    }
+    const wasAlreadyVerified = String(prevRes.rows[0].status) === 'verified';
     const { rows } = await database.query(
       `UPDATE ngo_donations
        SET status = 'verified',
+           utr_number = $3,
            razorpay_payment_id = $3,
            razorpay_signature = $4,
-           verified_at = now(),
+           verified_at = COALESCE(verified_at, now()),
            review_notes = 'Verified cryptographically via Razorpay HMAC-SHA256',
            updated_at = now()
        WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
-       RETURNING id, donation_code, donor_name, purpose, amount_paise, status, razorpay_payment_id, verified_at`,
+       RETURNING id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
+                 donor_type, want_80g, campaign_id, purpose, amount_paise, status, razorpay_payment_id,
+                 created_at, verified_at`,
       [institute.instituteId, orderId, paymentId, signature],
     );
     if (!rows[0]) {
       response.status(404).json({ error: 'Matching Razorpay donation order was not found.' });
       return;
     }
+    const row = rows[0];
+    if (!wasAlreadyVerified && row.campaign_id) {
+      await database.query(
+        `UPDATE ngo_crowdfunding_campaigns
+         SET raised_paise = raised_paise + $1,
+             supporters_count = supporters_count + 1,
+             updated_at = now()
+         WHERE id = $2 AND institute_id = $3 AND status = 'active'`,
+        [Number(row.amount_paise), String(row.campaign_id), institute.instituteId],
+      ).catch(() => undefined);
+    }
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
+    const resolvedOrgName = orgMeta?.name || institute.instituteName;
+    const refCode = String(row.donation_code);
+    const amountLabel = formatInrFromPaise(Number(row.amount_paise));
+    if (!wasAlreadyVerified && row.donor_email) {
+      const receiptPayload = {
+        receiptType: 'Donation Receipt' as const,
+        referenceCode: refCode,
+        organizationName: resolvedOrgName,
+        organizationRegNo: orgMeta?.registrationNumber || '',
+        recipientName: String(row.donor_name),
+        recipientEmail: String(row.donor_email),
+        recipientPhone: String(row.donor_mobile || ''),
+        amountLabel,
+        paymentMode: 'Razorpay Online',
+        paymentReference: paymentId,
+        statusLabel: 'VERIFIED & CREDITED',
+        details: [
+          { label: 'Purpose / Cause', value: String(row.purpose || 'General Welfare') },
+          { label: 'Donor Type', value: String(row.donor_type || 'Individual') },
+          ...(row.donor_pan ? [{ label: 'PAN (80G)', value: String(row.donor_pan) }] : []),
+        ],
+        issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+      };
+      const receiptPdf = generateReceiptPdf(receiptPayload);
+      await sendReceiptEmail(receiptPayload, receiptPdf).catch(() => undefined);
+    }
     response.json({
       verified: true,
       donation: {
-        id: String(rows[0].id),
-        referenceNumber: String(rows[0].donation_code),
-        donorName: String(rows[0].donor_name),
-        purpose: String(rows[0].purpose),
-        amountPaise: Number(rows[0].amount_paise),
-        status: String(rows[0].status),
-        razorpayPaymentId: String(rows[0].razorpay_payment_id),
-        verifiedAt: rows[0].verified_at,
-        instituteName: institute.instituteName,
+        id: String(row.id),
+        referenceNumber: refCode,
+        utrNumber: String(row.razorpay_payment_id || paymentId),
+        donorName: String(row.donor_name),
+        donorPan: String(row.donor_pan || ''),
+        donorAddress: String(row.donor_address || ''),
+        donorType: String(row.donor_type || 'Individual'),
+        want80G: Boolean(row.want_80g ?? true),
+        purpose: String(row.purpose),
+        amountPaise: Number(row.amount_paise),
+        status: String(row.status),
+        razorpayPaymentId: String(row.razorpay_payment_id),
+        createdAt: row.created_at,
+        verifiedAt: row.verified_at,
+        instituteName: resolvedOrgName,
+        orgRegistrationNumber: orgMeta?.registrationNumber || '',
+        orgEmail: orgMeta?.email || '',
+        orgPhone: orgMeta?.phone || '',
+        orgAddress: orgMeta?.address || '',
+        orgManagerName: orgMeta?.managerName || '',
+        orgLogoUrl: orgMeta?.logoUrl || '',
       },
-      message: 'Donation payment verified successfully! Thank you for supporting our mission.',
+      message: 'Donation payment verified successfully! Your 80G receipt is ready below.',
     });
   }));
 
