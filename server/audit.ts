@@ -233,6 +233,10 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'ngo_social.channels_updated': { category: 'operations', resourceType: 'ngo_social_pack', retention: 'operational', metadata: { connected_count: 'integer' }, required: ['connected_count'] },
   'ngo_social.post_created': { category: 'publishing', resourceType: 'ngo_social_post', retention: 'operational', metadata: { post_code: 'string', status: 'string', platforms: 'string[]' }, required: ['post_code', 'status'] },
   'ngo_social.post_updated': { category: 'publishing', resourceType: 'ngo_social_post', retention: 'operational', metadata: { post_code: 'string', status: 'string', removed: 'boolean' }, required: ['post_code'] },
+  // NGO E-Test Portal (Phase 5)
+  'ngo_etest.exam_created': { category: 'exam', resourceType: 'ngo_etest', retention: 'governance', metadata: { exam_code: 'string', category: 'string', status: 'string', question_count: 'integer' }, required: ['exam_code', 'status'] },
+  'ngo_etest.exam_updated': { category: 'exam', resourceType: 'ngo_etest', retention: 'governance', metadata: { exam_code: 'string', status: 'string', question_count: 'integer' }, required: ['exam_code', 'status'] },
+  'ngo_etest.exam_deleted': { category: 'exam', resourceType: 'ngo_etest', retention: 'governance', metadata: { exam_code: 'string', removed: 'boolean' }, required: ['exam_code'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

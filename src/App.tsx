@@ -18,6 +18,7 @@ import type { PortalRole } from './components/RolePortal';
 const InstituteSitePage = lazy(() => import('./components/site/InstituteSitePage').then((m) => ({ default: m.InstituteSitePage })));
 const NgoVolunteerPortal = lazy(() => import('./components/ngo/NgoVolunteerPortal').then((m) => ({ default: m.NgoVolunteerPortal })));
 const NgoStaffPortal = lazy(() => import('./components/ngo/NgoStaffPortal').then((m) => ({ default: m.NgoStaffPortal })));
+const NgoPublicETestPortal = lazy(() => import('./components/ngo/NgoPublicETestPortal').then((m) => ({ default: m.NgoPublicETestPortal })));
 const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPage').then((m) => ({ default: m.CertificateCheckPage })));
 const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
@@ -678,6 +679,12 @@ export default function App() {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
     const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
     return <Suspense fallback={RouteLoadingFallback}><NgoStaffPortal onBack={() => navigate(backPath)} /></Suspense>;
+  }
+
+  if (/^\/ngo\/etest\/?$/.test(pathname)) {
+    const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
+    const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
+    return <Suspense fallback={RouteLoadingFallback}><NgoPublicETestPortal onBack={() => navigate(backPath)} /></Suspense>;
   }
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {

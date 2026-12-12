@@ -523,6 +523,10 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Institute public websites (one template, eltnoy.com/i/<username>): live sites only; approved facts and published content.
   entry('GET', '/api/public/sites/:username', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/public/sites/:username/impact-ledger', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/public/sites/:username/etests', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/etests/:examCode/start', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/etests/:examCode/submit', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/public/sites/:username/etests/:examCode/merit', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/public/sites/:username/media/:mediaId', 'public_content', only('marketing', allow('anonymous'))),
   entry('POST', '/api/public/apply-exam', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/apply-exam', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
@@ -1148,6 +1152,12 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('PUT', '/api/ngo/admin/social-manager/channels'),
   institution('POST', '/api/ngo/admin/social-manager/posts'),
   institution('PATCH', '/api/ngo/admin/social-manager/posts/:postId'),
+  // NGO E-Test Portal (Phase 5)
+  institution('GET', '/api/ngo/admin/etests'),
+  institution('POST', '/api/ngo/admin/etests'),
+  institution('PATCH', '/api/ngo/admin/etests/:examId'),
+  institution('DELETE', '/api/ngo/admin/etests/:examId'),
+  institution('GET', '/api/ngo/admin/etests/:examId/merit-csv'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */
@@ -1155,8 +1165,8 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/ngo/etest']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff']),
