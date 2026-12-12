@@ -861,6 +861,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/websites/:institutionId/branding-removal'),
   superAdmin('GET', '/api/admin/doc-utility/requests'),
   superAdmin('POST', '/api/admin/doc-utility/:institutionId/decision'),
+  superAdmin('GET', '/api/admin/ngo-social-manager/requests'),
+  superAdmin('POST', '/api/admin/ngo-social-manager/:institutionId/decision'),
   superAdmin('GET', '/api/admin/website-builder/queue'),
   superAdmin('GET', '/api/admin/website-builder/:instituteId'),
   superAdmin('POST', '/api/admin/website-builder/demo/:orgTypeCode'),
@@ -1140,6 +1142,12 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/ngo/admin/funding-engine/peer-fundraisers'),
   institution('PATCH', '/api/ngo/admin/funding-engine/peer-fundraisers/:fundraiserId'),
   institution('POST', '/api/ngo/admin/funding-engine/csr-pitch-pdf'),
+  // NGO Paid Social Media Manager (Phase 4)
+  institution('GET', '/api/ngo/admin/social-manager'),
+  institution('POST', '/api/ngo/admin/social-manager/activate-request'),
+  institution('PUT', '/api/ngo/admin/social-manager/channels'),
+  institution('POST', '/api/ngo/admin/social-manager/posts'),
+  institution('PATCH', '/api/ngo/admin/social-manager/posts/:postId'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

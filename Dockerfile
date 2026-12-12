@@ -50,6 +50,7 @@ COPY --from=build /app/src/utils/workspaceExams.ts ./src/utils/workspaceExams.ts
 COPY --from=build /app/src/utils/workspaceQuestions.ts ./src/utils/workspaceQuestions.ts
 COPY --from=build /app/src/utils/docUtility.ts ./src/utils/docUtility.ts
 COPY --from=build /app/src/utils/ngoFundingEngine.ts ./src/utils/ngoFundingEngine.ts
+COPY --from=build /app/src/utils/ngoSocialManager.ts ./src/utils/ngoSocialManager.ts
 
 USER 10001:10001
 EXPOSE 4000

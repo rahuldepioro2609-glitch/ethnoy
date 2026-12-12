@@ -2,7 +2,7 @@
 // Desktop/Mobile in-app preview, Publish/Approve with version snapshots, Request Changes with reason,
 // Suspend/Reactivate, custom domain mapping, and ₹20,000 white-label ELTNOY branding removal.
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileText, Globe, LayoutTemplate, Monitor, Pencil, Smartphone } from 'lucide-react';
+import { FileText, Globe, LayoutTemplate, Megaphone, Monitor, Pencil, Smartphone } from 'lucide-react';
 import { apiRequest } from '../../api';
 import {
   SECTION_KEYS, siteUrl, subdomainUrl,
@@ -15,6 +15,7 @@ import {
 import { type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../utils/settingsView';
 import type { ResolvedDocUtilityPack } from '../../utils/docUtility';
+import { SOCIAL_MANAGER_PLANS, type ResolvedSocialSubscription } from '../../utils/ngoSocialManager';
 import { Badge } from '../workspace/finance/parts';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../site/InstituteSite';
 import { VisualBuilderEditor, type BuilderEditorState, type MediaAssetItem } from '../workspace/website/VisualBuilderEditor';
@@ -113,11 +114,22 @@ interface AdminDocUtilityItem {
   pack: ResolvedDocUtilityPack;
 }
 
+interface AdminSocialPackItem {
+  instituteId: string;
+  instituteName: string;
+  email: string;
+  subscription: ResolvedSocialSubscription;
+  postCount: number;
+}
+
 export const WebsiteQueue: React.FC = () => {
-  const [activeView, setActiveView] = useState<'category-templates' | 'queue' | 'doc-utility'>('category-templates');
+  const [activeView, setActiveView] = useState<'category-templates' | 'queue' | 'doc-utility' | 'social-pack'>('category-templates');
   const [docUtilityItems, setDocUtilityItems] = useState<AdminDocUtilityItem[]>([]);
   const [docUtilityLoading, setDocUtilityLoading] = useState(false);
   const [docUtilityNotes, setDocUtilityNotes] = useState<Record<string, string>>({});
+  const [socialPackItems, setSocialPackItems] = useState<AdminSocialPackItem[]>([]);
+  const [socialPackLoading, setSocialPackLoading] = useState(false);
+  const [socialPackNotes, setSocialPackNotes] = useState<Record<string, string>>({});
   const [status, setStatus] = useState('');
   const [orgType, setOrgType] = useState('');
   const [search, setSearch] = useState('');
@@ -188,8 +200,42 @@ export const WebsiteQueue: React.FC = () => {
     }
   };
 
+  const loadSocialPack = useCallback(async () => {
+    setSocialPackLoading(true);
+    try {
+      const res = await apiRequest<{ items: AdminSocialPackItem[] }>('/api/admin/ngo-social-manager/requests');
+      setSocialPackItems(res.items ?? []);
+    } catch (e) {
+      setNotice({ ok: false, text: errorText(e) });
+    } finally {
+      setSocialPackLoading(false);
+    }
+  }, []);
+
+  const decideSocialPack = async (item: AdminSocialPackItem, action: 'approve' | 'reject' | 'revoke') => {
+    setBusyAddon(`socialpack:${item.instituteId}`);
+    setNotice(null);
+    try {
+      const planMeta = SOCIAL_MANAGER_PLANS[item.subscription.planId] ?? SOCIAL_MANAGER_PLANS.annual;
+      await apiRequest(`/api/admin/ngo-social-manager/${encodeURIComponent(item.instituteId)}/decision`, {
+        method: 'POST',
+        body: JSON.stringify({ action, note: socialPackNotes[item.instituteId]?.trim() || undefined }),
+      });
+      setNotice({
+        ok: true,
+        text: `${item.instituteName}: NGO Social Media Manager ${action === 'approve' ? `activated (${planMeta.durationDays} days)` : action === 'reject' ? 'rejected' : 'revoked'}.`,
+      });
+      await loadSocialPack();
+    } catch (e) {
+      setNotice({ ok: false, text: errorText(e) });
+    } finally {
+      setBusyAddon(null);
+    }
+  };
+
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (activeView === 'doc-utility') void loadDocUtility(); }, [activeView, loadDocUtility]);
+  useEffect(() => { if (activeView === 'social-pack') void loadSocialPack(); }, [activeView, loadSocialPack]);
 
   const openAdminPreview = async (row: QueueRow) => {
     setPreviewViewport('desktop');
@@ -308,6 +354,13 @@ export const WebsiteQueue: React.FC = () => {
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${activeView === 'doc-utility' ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`}
           >
             <FileText className="h-3.5 w-3.5" /> Document Utility (₹300/yr)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('social-pack')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${activeView === 'social-pack' ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`}
+          >
+            <Megaphone className="h-3.5 w-3.5" /> NGO Social Pack
           </button>
         </div>
       </div>
@@ -507,6 +560,94 @@ export const WebsiteQueue: React.FC = () => {
                       </td>
                     </tr>
                   ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeView === 'social-pack' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-extrabold text-eltnoy-navy-800">NGO Social Media Manager (Paid Add-On) Activations</h3>
+              <p className="text-xs text-slate-600">Verify UPI payments for Monthly Starter (₹299 / 30d) or Annual Pro Pack (₹1,999 / 365d) to unlock the in-dashboard Social Studio.</p>
+            </div>
+            <button type="button" onClick={() => void loadSocialPack()} disabled={socialPackLoading} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
+              {socialPackLoading ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
+          {socialPackLoading && socialPackItems.length === 0 ? (
+            <p className="rounded-lg border border-slate-200 p-6 text-center text-sm text-slate-600">Loading NGO Social Pack requests…</p>
+          ) : socialPackItems.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No NGOs have requested or activated the Paid Social Media Manager yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[840px] text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                  <tr>
+                    <th className="p-3">NGO / Organisation</th>
+                    <th className="p-3">Plan &amp; Status</th>
+                    <th className="p-3">UPI Payment Proof</th>
+                    <th className="p-3">Validity &amp; Posts</th>
+                    <th className="p-3">Decision</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {socialPackItems.map((item) => {
+                    const planMeta = SOCIAL_MANAGER_PLANS[item.subscription.planId] ?? SOCIAL_MANAGER_PLANS.annual;
+                    return (
+                      <tr key={item.instituteId} className="align-top">
+                        <td className="p-3">
+                          <p className="font-bold text-slate-900">{item.instituteName || item.instituteId}</p>
+                          <p className="text-xs text-slate-500">{item.email || '—'}</p>
+                        </td>
+                        <td className="p-3 space-y-1">
+                          <Badge tone={item.subscription.isActive ? 'green' : item.subscription.status === 'pending_verification' ? 'amber' : item.subscription.status === 'rejected' || item.subscription.status === 'expired' || item.subscription.status === 'revoked' ? 'red' : 'slate'}>
+                            {item.subscription.status.replace(/_/g, ' ')}
+                          </Badge>
+                          <p className="text-xs font-semibold text-slate-800">{planMeta.label} · ₹{planMeta.feeInr}</p>
+                          {item.subscription.decisionNote && <p className="text-[11px] text-slate-500">Note: {item.subscription.decisionNote}</p>}
+                        </td>
+                        <td className="p-3 text-xs">
+                          <p className="font-mono font-bold text-slate-800">UTR: {item.subscription.utrNumber || '—'}</p>
+                          <p className="text-slate-600">Payer: {item.subscription.payerName || '—'}</p>
+                          <p className="text-slate-500">Date: {item.subscription.paymentDate || '—'}</p>
+                        </td>
+                        <td className="p-3 text-xs">
+                          <p className="font-semibold text-slate-800">{item.subscription.expiresAt ? `Valid till ${dateText(item.subscription.expiresAt)}` : 'Not activated'}</p>
+                          <p className="text-slate-500">{item.subscription.isActive ? `${item.subscription.daysRemaining} days left` : 'Inactive'} · {item.postCount} post{item.postCount === 1 ? '' : 's'}</p>
+                        </td>
+                        <td className="p-3 space-y-1.5">
+                          <input
+                            type="text"
+                            placeholder="Optional note (for reject/revoke)"
+                            value={socialPackNotes[item.instituteId] ?? ''}
+                            onChange={(e) => setSocialPackNotes((prev) => ({ ...prev, [item.instituteId]: e.target.value }))}
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {!item.subscription.isActive && (
+                              <button type="button" disabled={busyAddon === `socialpack:${item.instituteId}`} onClick={() => void decideSocialPack(item, 'approve')} className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+                                Approve ({planMeta.durationDays}d)
+                              </button>
+                            )}
+                            {item.subscription.status === 'pending_verification' && (
+                              <button type="button" disabled={busyAddon === `socialpack:${item.instituteId}`} onClick={() => void decideSocialPack(item, 'reject')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                                Reject
+                              </button>
+                            )}
+                            {item.subscription.isActive && (
+                              <button type="button" disabled={busyAddon === `socialpack:${item.instituteId}`} onClick={() => void decideSocialPack(item, 'revoke')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                                Revoke
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

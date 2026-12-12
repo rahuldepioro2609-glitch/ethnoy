@@ -225,6 +225,14 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'ngo_funding.p2p_created': { category: 'operations', resourceType: 'ngo_peer_fundraiser', retention: 'governance', metadata: { fundraiser_code: 'string', goal_paise: 'integer' }, required: ['fundraiser_code', 'goal_paise'] },
   'ngo_funding.p2p_updated': { category: 'operations', resourceType: 'ngo_peer_fundraiser', retention: 'governance', metadata: { fundraiser_code: 'string', status: 'string', raised_paise: 'integer' }, required: ['fundraiser_code'] },
   'ngo_funding.csr_pitch_generated': { category: 'document', resourceType: 'ngo_csr_pitch', retention: 'operational', metadata: { target_company: 'string', ask_paise: 'integer' }, required: ['target_company'] },
+  // NGO Paid Social Media Manager (Phase 4)
+  'ngo_social.activation_requested': { category: 'payment', resourceType: 'ngo_social_pack', retention: 'financial', metadata: { plan_id: 'string', utr_number: 'string', fee_paise: 'integer' }, required: ['plan_id', 'utr_number', 'fee_paise'] },
+  'ngo_social.approve': { category: 'payment', resourceType: 'ngo_social_pack', retention: 'financial', metadata: { action: 'string', plan_id: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  'ngo_social.reject': { category: 'payment', resourceType: 'ngo_social_pack', retention: 'financial', metadata: { action: 'string', plan_id: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  'ngo_social.revoke': { category: 'payment', resourceType: 'ngo_social_pack', retention: 'financial', metadata: { action: 'string', plan_id: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  'ngo_social.channels_updated': { category: 'operations', resourceType: 'ngo_social_pack', retention: 'operational', metadata: { connected_count: 'integer' }, required: ['connected_count'] },
+  'ngo_social.post_created': { category: 'publishing', resourceType: 'ngo_social_post', retention: 'operational', metadata: { post_code: 'string', status: 'string', platforms: 'string[]' }, required: ['post_code', 'status'] },
+  'ngo_social.post_updated': { category: 'publishing', resourceType: 'ngo_social_post', retention: 'operational', metadata: { post_code: 'string', status: 'string', removed: 'boolean' }, required: ['post_code'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;
