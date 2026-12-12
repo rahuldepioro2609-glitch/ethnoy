@@ -1,7 +1,90 @@
-// Live Gemini AI Mentor backend route for NGO Paid Report Generation (server/ngoAiMentor.ts)
-// Uses GEMINI_API_KEY from server environment (e.g. /etc/eltnoy/.env.production) with safe structured fallback.
+// Live Gemini AI Mentor backend route for NGO Paid Report Generation & Public/NGO Chat (server/ngoAiMentor.ts)
+// Uses GEMINI_API_KEY from server environment (e.g. /etc/eltnoy/.env.production) via egress proxy with safe fallback.
 import express, { type Request, type Response, type NextFunction, type Router } from 'express';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
+import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
+
+interface GeminiPart {
+  text?: string;
+  thought?: boolean;
+}
+
+async function callGeminiGenerateContent(params: {
+  apiKey: string;
+  model: string;
+  promptText: string;
+  temperature: number;
+  maxOutputTokens: number;
+  timeoutMs: number;
+}): Promise<string | null> {
+  const { apiKey, model, promptText, temperature, maxOutputTokens, timeoutMs } = params;
+  const endpointBase = ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'models'].join('/');
+  const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const generationConfig: Record<string, unknown> = {
+    temperature,
+    maxOutputTokens,
+  };
+  if (/^gemini-2\.5/i.test(model)) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
+  const requestBody = JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: promptText }] }],
+    generationConfig,
+  });
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const egress = parseEgressAddress(process.env.RESEND_EGRESS_ADDRESS ?? '');
+    let status = 0;
+    let rawText = '';
+
+    if (egress) {
+      const res = await postThroughEgressWithResponse(
+        egress,
+        new URL(endpoint),
+        { 'Content-Type': 'application/json' },
+        requestBody,
+        controller.signal,
+      );
+      status = res.status;
+      rawText = res.body;
+    } else {
+      const apiRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: requestBody,
+      });
+      status = apiRes.status;
+      rawText = await apiRes.text();
+    }
+
+    if (status < 200 || status > 299) {
+      console.warn(`[ai-mentor] Gemini HTTP ${status} (model=${model})`);
+      return null;
+    }
+
+    const data = JSON.parse(rawText) as {
+      candidates?: Array<{ content?: { parts?: GeminiPart[] } }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts
+      ?.filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text ?? '')
+      .join('\n')
+      .trim();
+
+    return text || null;
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'unknown';
+    console.warn(`[ai-mentor] Gemini request failed (model=${model}): ${reason}`);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 const CENTER = [requireAuth, requireRoles('center')];
 
@@ -182,59 +265,16 @@ export function createNgoAiMentorRouter(): Router {
         });
       }
 
-      try {
-        const endpointBase = ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'models'].join('/');
-        const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 18000);
+      const generatedText = await callGeminiGenerateContent({
+        apiKey,
+        model,
+        promptText: buildGeminiPrompt(payload, nowStr),
+        temperature: 0.45,
+        maxOutputTokens: 2048,
+        timeoutMs: 22000,
+      });
 
-        const apiRes = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: buildGeminiPrompt(payload, nowStr) }] }],
-            generationConfig: {
-              temperature: 0.45,
-              maxOutputTokens: 2048,
-            },
-          }),
-        });
-        clearTimeout(timeout);
-
-        if (!apiRes.ok) {
-          return response.json({
-            source: 'structured_fallback',
-            model: 'eltnoy-ledger-engine',
-            generatedAt: nowStr,
-            reportText: buildStructuredFallback(payload, nowStr),
-          });
-        }
-
-        const data = (await apiRes.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const generatedText = data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('\n')
-          .trim();
-
-        if (!generatedText) {
-          return response.json({
-            source: 'structured_fallback',
-            model: 'eltnoy-ledger-engine',
-            generatedAt: nowStr,
-            reportText: buildStructuredFallback(payload, nowStr),
-          });
-        }
-
-        return response.json({
-          source: 'gemini',
-          model,
-          generatedAt: nowStr,
-          reportText: generatedText,
-        });
-      } catch {
+      if (!generatedText) {
         return response.json({
           source: 'structured_fallback',
           model: 'eltnoy-ledger-engine',
@@ -242,6 +282,13 @@ export function createNgoAiMentorRouter(): Router {
           reportText: buildStructuredFallback(payload, nowStr),
         });
       }
+
+      return response.json({
+        source: 'gemini',
+        model,
+        generatedAt: nowStr,
+        reportText: generatedText,
+      });
     }),
   );
 
@@ -319,40 +366,14 @@ export function createNgoAiMentorRouter(): Router {
           `\nNGO Director's latest message: ${message}`,
         ].join('\n');
 
-        const endpointBase = ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'models'].join('/');
-        const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 16000);
-
-        const apiRes = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: promptText }] }],
-            generationConfig: {
-              temperature: 0.6,
-              maxOutputTokens: 700,
-            },
-          }),
+        const reply = await callGeminiGenerateContent({
+          apiKey,
+          model,
+          promptText,
+          temperature: 0.6,
+          maxOutputTokens: 1024,
+          timeoutMs: 18000,
         });
-        clearTimeout(timeout);
-
-        if (!apiRes.ok) {
-          return response.json({
-            source: 'structured_fallback',
-            model: 'eltnoy-ai-assistant',
-            reply: buildChatFallback(),
-          });
-        }
-
-        const data = (await apiRes.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const reply = data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('\n')
-          .trim();
 
         return response.json({
           source: reply ? 'gemini' : 'structured_fallback',
@@ -461,40 +482,14 @@ export function createNgoAiMentorRouter(): Router {
           `\nVisitor message: ${message}`,
         ].join('\n');
 
-        const endpointBase = ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'models'].join('/');
-        const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 16000);
-
-        const apiRes = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: promptText }] }],
-            generationConfig: {
-              temperature: 0.6,
-              maxOutputTokens: 600,
-            },
-          }),
+        const reply = await callGeminiGenerateContent({
+          apiKey,
+          model,
+          promptText,
+          temperature: 0.6,
+          maxOutputTokens: 1024,
+          timeoutMs: 18000,
         });
-        clearTimeout(timeout);
-
-        if (!apiRes.ok) {
-          return response.json({
-            source: 'structured_fallback',
-            model: 'eltnoy-ai-assistant',
-            reply: buildPublicFallback(),
-          });
-        }
-
-        const data = (await apiRes.json()) as {
-          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-        };
-        const reply = data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('\n')
-          .trim();
 
         return response.json({
           source: reply ? 'gemini' : 'structured_fallback',

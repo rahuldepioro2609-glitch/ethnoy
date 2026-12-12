@@ -94,6 +94,7 @@ test('egress proxy configuration: TLS passthrough to api.resend.com only, on the
     ['api.resend.com', 'api.resend.com:443'],
     ['challenges.cloudflare.com', 'challenges.cloudflare.com:443'],
     ['www.google.com', 'www.google.com:443'],
+    ['generativelanguage.googleapis.com', 'generativelanguage.googleapis.com:443'],
     ['default', '127.0.0.1:1'],
   ]);
   assert.match(active, /proxy_pass \$egress_upstream;/);
