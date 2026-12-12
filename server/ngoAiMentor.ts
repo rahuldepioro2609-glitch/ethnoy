@@ -258,7 +258,7 @@ export function createNgoAiMentorRouter(): Router {
 
       const nowStr = new Date().toLocaleString('en-IN');
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-2.5-flash').trim();
+      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-3.5-flash-lite').trim();
 
       if (!apiKey) {
         return response.json({
@@ -343,7 +343,7 @@ export function createNgoAiMentorRouter(): Router {
       };
 
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-2.5-flash').trim();
+      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-3.5-flash-lite').trim();
 
       if (!apiKey) {
         return response.json({
@@ -457,7 +457,7 @@ export function createNgoAiMentorRouter(): Router {
       };
 
       const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-2.5-flash').trim();
+      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-3.5-flash-lite').trim();
 
       if (!apiKey) {
         return response.json({
