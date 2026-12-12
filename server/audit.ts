@@ -219,6 +219,12 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'doc_utility.approve': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
   'doc_utility.reject': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
   'doc_utility.revoke': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  // NGO Funding Engine (Proof-of-Impact Ledger, Peer-to-Peer Fundraisers, CSR Pitch PDF)
+  'ngo_funding.ledger_created': { category: 'finance', resourceType: 'ngo_impact_ledger', retention: 'financial', metadata: { proof_code: 'string', category: 'string', amount_paise: 'integer' }, required: ['proof_code', 'amount_paise'] },
+  'ngo_funding.ledger_updated': { category: 'finance', resourceType: 'ngo_impact_ledger', retention: 'financial', metadata: { proof_code: 'string', is_published: 'boolean', removed: 'boolean' }, required: ['proof_code'] },
+  'ngo_funding.p2p_created': { category: 'operations', resourceType: 'ngo_peer_fundraiser', retention: 'governance', metadata: { fundraiser_code: 'string', goal_paise: 'integer' }, required: ['fundraiser_code', 'goal_paise'] },
+  'ngo_funding.p2p_updated': { category: 'operations', resourceType: 'ngo_peer_fundraiser', retention: 'governance', metadata: { fundraiser_code: 'string', status: 'string', raised_paise: 'integer' }, required: ['fundraiser_code'] },
+  'ngo_funding.csr_pitch_generated': { category: 'document', resourceType: 'ngo_csr_pitch', retention: 'operational', metadata: { target_company: 'string', ask_paise: 'integer' }, required: ['target_company'] },
 } satisfies Record<string, AuditContract>);
 
 export type AuditAction = keyof typeof AUDIT_CONTRACTS;

@@ -96,6 +96,7 @@ import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js'
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
 import { createErpLmsRouter } from './erpLms.js';
 import { createDocUtilityRouter } from './docUtility.js';
+import { createNgoFundingEngineRouter } from './ngoFundingEngine.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -4073,6 +4074,7 @@ app.use('/api', createMarketingEnquiriesRouter());
 // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
 app.use('/api', createErpLmsRouter());
 app.use('/api', createDocUtilityRouter());
+app.use('/api', createNgoFundingEngineRouter());
 const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
 
 function escapeHtmlMeta(value: string): string {

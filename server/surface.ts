@@ -522,6 +522,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('GET', '/api/public/certificates/:code', 'public_content', only('marketing', allow('anonymous'))),
   // Institute public websites (one template, eltnoy.com/i/<username>): live sites only; approved facts and published content.
   entry('GET', '/api/public/sites/:username', 'public_content', only('marketing', allow('anonymous'))),
+  entry('GET', '/api/public/sites/:username/impact-ledger', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/public/sites/:username/media/:mediaId', 'public_content', only('marketing', allow('anonymous'))),
   entry('POST', '/api/public/apply-exam', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/apply-exam', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
@@ -1132,6 +1133,13 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/ngo/admin/campaigns'),
   institution('POST', '/api/ngo/admin/campaigns'),
   institution('PATCH', '/api/ngo/admin/campaigns/:id'),
+  // NGO Funding Engine (Proof-of-Impact QR Ledger, 1-Click CSR Pitch PDF, Peer-to-Peer Micro-Fundraisers)
+  institution('GET', '/api/ngo/admin/funding-engine'),
+  institution('POST', '/api/ngo/admin/funding-engine/ledger'),
+  institution('PATCH', '/api/ngo/admin/funding-engine/ledger/:entryId'),
+  institution('POST', '/api/ngo/admin/funding-engine/peer-fundraisers'),
+  institution('PATCH', '/api/ngo/admin/funding-engine/peer-fundraisers/:fundraiserId'),
+  institution('POST', '/api/ngo/admin/funding-engine/csr-pitch-pdf'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

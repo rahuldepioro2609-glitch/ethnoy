@@ -16,6 +16,7 @@ import {
   Megaphone,
   Play,
   Plus,
+  QrCode,
   Radio,
   RefreshCw,
   Send,
@@ -37,6 +38,7 @@ import {
   type NgoMembershipCategoryId,
 } from '../../utils/ngoMembership';
 import { NgoMemberDocuments } from '../site/NgoMemberDocuments';
+import { NgoFundingEngineTab } from './NgoFundingEngineTab';
 
 interface NgoOverview {
   totalStudents: number;
@@ -255,6 +257,7 @@ type AdminNgoTab =
   | 'overview'
   | 'live-meet'
   | 'campaigns'
+  | 'funding-engine'
   | 'applications'
   | 'students'
   | 'volunteers'
@@ -870,6 +873,7 @@ export const NgoAdminPortal: React.FC = () => {
           { id: 'overview', label: 'Overview', icon: ShieldCheck },
           { id: 'live-meet', label: `Live Meet (${liveMeets.filter((m) => m.status === 'live').length} Live / ${liveMeets.length})`, icon: Video },
           { id: 'campaigns', label: `Crowdfunding (${campaigns.filter((c) => c.status === 'active').length} Active)`, icon: Sparkles },
+          { id: 'funding-engine', label: 'Funding Engine & CSR', icon: QrCode },
           { id: 'applications', label: `Applications (${applications.length})`, icon: ClipboardList },
           { id: 'students', label: `Students (${students.length})`, icon: GraduationCap },
           { id: 'volunteers', label: `Volunteers (${volunteers.length})`, icon: Users },
@@ -2226,6 +2230,8 @@ export const NgoAdminPortal: React.FC = () => {
           </div>
         </div>
       )}
+
+      {activeTab === 'funding-engine' && <NgoFundingEngineTab />}
     </section>
   );
 };
