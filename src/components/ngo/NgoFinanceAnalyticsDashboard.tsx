@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import {
+  Bot,
   TrendingUp,
   TrendingDown,
   IndianRupee,
@@ -15,12 +16,67 @@ import {
   Sparkles,
   X,
   ShieldCheck,
+  Wand2,
+  Copy,
 } from 'lucide-react';
 
 interface NgoFinanceAnalyticsDashboardProps {
   instituteCode: string;
   instituteName: string;
+  initialView?: 'analytics' | 'ai_mentor';
 }
+
+interface AiMentorTemplate {
+  id: string;
+  title: string;
+  subtitle: string;
+  price: number;
+  badge: string;
+  audience: string;
+}
+
+const AI_MENTOR_TEMPLATES: AiMentorTemplate[] = [
+  {
+    id: 'ai_executive_pnl',
+    title: 'AI Mentor Executive P&L & Board Brief',
+    subtitle: 'AI-written surplus analysis, category efficiency insights & trustee action points from live ledger',
+    price: 99,
+    badge: 'Pay-per-AI Report',
+    audience: 'NGO Board of Trustees',
+  },
+  {
+    id: 'ai_csr_proposal',
+    title: 'AI Mentor CSR & Grant Utilization Report',
+    subtitle: 'Corporate CSR-ready narrative, 80G compliance highlights & fund utilization justification',
+    price: 199,
+    badge: 'CSR Special',
+    audience: 'Corporate CSR Committee',
+  },
+  {
+    id: 'ai_donor_impact',
+    title: 'AI Mentor Donor Impact & Annual Story',
+    subtitle: 'Warm donor impact summary with transparency breakdown & fundraising recommendations',
+    price: 149,
+    badge: 'Donor Ready',
+    audience: 'Public Donors & Patrons',
+  },
+  {
+    id: 'ai_custom_report',
+    title: 'AI Mentor Custom Prompt Report',
+    subtitle: 'Enter any custom topic, target audience & language (English/Hindi) for a tailored NGO report',
+    price: 129,
+    badge: 'Custom AI Draft',
+    audience: 'Custom Audience',
+  },
+  {
+    id: 'ai_mentor_pass',
+    title: 'AI Mentor Pro Pass (Unlimited AI Reports)',
+    subtitle: 'Unlimited AI Mentor report generations + priority CSR & audit templates for 12 months',
+    price: 1499,
+    badge: 'Best Value · 1 Year',
+    audience: 'All NGO Stakeholders',
+  },
+];
 
 type EntryType = 'income' | 'expense';
 
@@ -153,10 +209,29 @@ function buildSeedEntries(): FinanceEntry[] {
 export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboardProps> = ({
   instituteCode,
   instituteName,
+  initialView = 'analytics',
 }) => {
   const storageKey = `eltnoy_ngo_finance_entries_${instituteCode || 'default'}`;
   const ordersKey = `eltnoy_ngo_report_orders_${instituteCode || 'default'}`;
   const passKey = `eltnoy_ngo_report_pass_${instituteCode || 'default'}`;
+  const aiPassKey = `eltnoy_ngo_ai_mentor_pass_${instituteCode || 'default'}`;
+
+  const [viewMode, setViewMode] = useState<'analytics' | 'ai_mentor'>(initialView);
+  const [hasAiMentorPass, setHasAiMentorPass] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(aiPassKey) === 'active';
+    } catch {
+      return false;
+    }
+  });
+  const [aiPrompt, setAiPrompt] = useState<string>('');
+  const [aiLanguage, setAiLanguage] = useState<'English' | 'Hindi' | 'Hinglish'>('English');
+  const [aiGeneratedReport, setAiGeneratedReport] = useState<{ title: string; body: string; createdAt: string; utr: string } | null>(null);
+  const [copiedAi, setCopiedAi] = useState(false);
+
+  useEffect(() => {
+    setViewMode(initialView);
+  }, [initialView]);
 
   const [entries, setEntries] = useState<FinanceEntry[]>(() => {
     try {
@@ -470,6 +545,14 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
         // ignore
       }
     }
+    if (selectedPlan.id === 'ai_mentor_pass') {
+      setHasAiMentorPass(true);
+      try {
+        localStorage.setItem(aiPassKey, 'active');
+      } catch {
+        // ignore
+      }
+    }
     const newOrder: ReportOrder = {
       id: `rep-${Date.now()}`,
       reportId: selectedPlan.id,
@@ -480,10 +563,74 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
       status: 'Unlocked & Downloaded',
     };
     setReportOrders((prev) => [newOrder, ...prev]);
-    downloadReportFiles(selectedPlan, utrClean);
+    if (selectedPlan.id.startsWith('ai_')) {
+      generateAiMentorOutput(selectedPlan.title, utrClean);
+    } else {
+      downloadReportFiles(selectedPlan, utrClean);
+    }
     setSelectedPlan(null);
     setUtrInput('');
-    setPaymentMessage(`Payment recorded (UTR: ${utrClean}). Your report (Printable HTML + CSV) has downloaded.`);
+    setPaymentMessage(
+      selectedPlan.id.startsWith('ai_')
+        ? `AI Mentor payment verified (UTR: ${utrClean}). Your AI Mentor report is ready below & downloaded.`
+        : `Payment recorded (UTR: ${utrClean}). Your report (Printable HTML + CSV) has downloaded.`
+    );
+  };
+
+  const generateAiMentorOutput = (reportTitle: string, utr: string) => {
+    const topExpense = [...expenseDonut].sort((a, b) => b.value - a.value)[0];
+    const nowStr = new Date().toLocaleString('en-IN');
+    const customNote = aiPrompt.trim() ? `Custom Focus: ${aiPrompt.trim()}` : 'Standard Executive NGO Financial & Impact Review';
+    const body = [
+      `AI MENTOR OFFICIAL NGO REPORT — ${instituteName || 'NGO Institute'} (${instituteCode})`,
+      `Report Type: ${reportTitle} | Language: ${aiLanguage} | Generated: ${nowStr}`,
+      `ELTNOY Verification UTR: ${utr}`,
+      '',
+      '1. EXECUTIVE SUMMARY',
+      `• Total Donations & Grants Recorded: ${formatInr(totals.income)}`,
+      `• Total Program & Operational Expenditure: ${formatInr(totals.expense)} (${totals.utilizationPct}% utilization)`,
+      `• Net Reserve / Surplus Position: ${formatInr(totals.surplus)} (${totals.surplus >= 0 ? 'Healthy Positive Reserve' : 'Needs Immediate Budget Rebalancing'})`,
+      `• Primary Spend Pillar: ${topExpense ? `${topExpense.name} (${Math.round(topExpense.pct)}% · ${formatInr(topExpense.value)})` : 'N/A'}`,
+      `• ${customNote}`,
+      '',
+      '2. AI MENTOR STRATEGIC RECOMMENDATIONS',
+      '• Maintain an 80G-compliant donor transparency ledger and publish quarterly impact snapshots to boost recurring donations by 20–30%.',
+      '• Allocate surplus reserves into high-impact CSR-eligible pillars (Education Scholarships & Health/Blood Camps) with verified beneficiary counts.',
+      '• Pair upcoming district drives with ELTNOY Marketing Services & Cloud Storage Vault to preserve audit-ready field photos and PDF vouchers.',
+      '',
+      `3. VERIFIED LEDGER SNAPSHOT (${entries.length} Entries)`,
+      ...entries.slice(0, 8).map((e) => `• [${e.date}] ${e.type.toUpperCase()} | ${e.category} | ${e.title} — ${formatInr(e.amount)} (${e.mode})`),
+    ].join('\n');
+
+    setAiGeneratedReport({ title: reportTitle, body, createdAt: nowStr, utr });
+    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"/><title>${reportTitle}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;line-height:1.6;color:#0f172a}pre{white-space:pre-wrap;font-family:inherit;background:#f8fafc;border:1px solid #e2e8f0;padding:20px;border-radius:12px}</style></head><body><h2>AI Mentor — ${reportTitle}</h2><pre>${body}</pre></body></html>`;
+    const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${instituteCode || 'ngo'}_ai_mentor_${Date.now()}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRequestAiMentorReport = (tpl: AiMentorTemplate) => {
+    if (hasAiMentorPass && tpl.id !== 'ai_mentor_pass') {
+      generateAiMentorOutput(tpl.title, 'AI-MENTOR-PRO-PASS');
+      setPaymentMessage(`AI Mentor Pro Pass active — "${tpl.title}" generated & downloaded.`);
+      return;
+    }
+    setSelectedPlan({
+      id: tpl.id,
+      title: tpl.title,
+      subtitle: `${tpl.subtitle} (Audience: ${tpl.audience})`,
+      price: tpl.price,
+      badge: tpl.badge,
+      scope: tpl.id === 'ai_mentor_pass' ? 'unlimited' : 'monthly',
+    });
+    setUtrInput('');
+    setPaymentMessage('');
   };
 
   const eltnoyReportRevenue = reportOrders.reduce((sum, o) => sum + o.amount, 0);
@@ -491,21 +638,40 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-indigo-700 via-blue-700 to-emerald-600 p-6 text-white shadow-lg">
+      <div className="rounded-3xl bg-gradient-to-r from-indigo-700 via-purple-700 to-emerald-600 p-6 text-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider">
-              <Sparkles className="h-3.5 w-3.5" />
-              NGO Auto P&amp;L &amp; Paid Report Engine
+              <Bot className="h-3.5 w-3.5 text-amber-300" />
+              AI Mentor &amp; NGO Auto P&amp;L Report Engine
             </div>
             <h2 className="mt-2 text-2xl font-bold tracking-tight">
-              {instituteName || 'NGO Institute'} — Live Financial Analytics
+              {viewMode === 'ai_mentor' ? 'AI Mentor — Paid NGO Report Studio' : `${instituteName || 'NGO Institute'} — Live Financial Analytics`}
             </h2>
             <p className="mt-1 text-sm text-blue-100">
-              Add daily donations &amp; expenditures once — Profit &amp; Loss, Daily, Yearly &amp; Category Graphs update automatically.
+              {viewMode === 'ai_mentor'
+                ? 'Use AI Mentor to draft Audit, P&L, CSR & Donor Impact reports automatically from your NGO ledger (paid per report or via AI Mentor Pro Pass).'
+                : 'Add daily donations & expenditures once — Profit & Loss, Daily, Yearly & Category Graphs update automatically.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-black/20 p-1 text-xs font-bold">
+              <button
+                type="button"
+                onClick={() => setViewMode('analytics')}
+                className={`rounded-lg px-3 py-1.5 transition ${viewMode === 'analytics' ? 'bg-white text-indigo-800 shadow-sm' : 'text-white/85 hover:text-white'}`}
+              >
+                P&amp;L &amp; Graphs
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('ai_mentor')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${viewMode === 'ai_mentor' ? 'bg-amber-300 text-slate-950 shadow-sm' : 'text-white/85 hover:text-white'}`}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                AI Mentor (Paid)
+              </button>
+            </div>
             {hasAnnualPass ? (
               <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400/20 border border-emerald-200/40 px-3.5 py-2 text-xs font-semibold text-white">
                 <CheckCircle2 className="h-4 w-4 text-emerald-200" />
@@ -523,6 +689,103 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
             )}
           </div>
         </div>
+      </div>
+
+      {/* AI Mentor Paid Report Studio */}
+      <div className={`rounded-2xl border-2 p-5 shadow-sm transition ${viewMode === 'ai_mentor' ? 'border-purple-400 bg-gradient-to-br from-purple-50 via-white to-indigo-50/70' : 'border-purple-200 bg-gradient-to-br from-purple-50/50 via-white to-indigo-50/40'}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-purple-600 to-indigo-600 text-white shadow-sm">
+              <Bot className="h-5 w-5" />
+            </span>
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                AI Mentor — Automated NGO Report Writer
+                <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-purple-800">Paid NGO Add-On</span>
+              </h3>
+              <p className="text-xs text-slate-600">AI Mentor reads your live NGO donations, expenses &amp; surplus to generate board-ready, CSR &amp; donor reports.</p>
+            </div>
+          </div>
+          {hasAiMentorPass && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+              <CheckCircle2 className="h-3.5 w-3.5" /> AI Mentor Pro Pass Active
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-4 mb-4">
+          <div className="md:col-span-3">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Custom Instructions for AI Mentor (Optional)</label>
+            <input
+              type="text"
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              placeholder="e.g. Highlight rural scholarship impact & blood camp efficiency for CSR renewal..."
+              className="w-full rounded-xl border border-purple-200 bg-white px-3.5 py-2 text-xs focus:border-purple-500 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Report Language</label>
+            <select
+              value={aiLanguage}
+              onChange={(e) => setAiLanguage(e.target.value as 'English' | 'Hindi' | 'Hinglish')}
+              className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold focus:border-purple-500 focus:outline-none"
+            >
+              <option value="English">English</option>
+              <option value="Hindi">Hindi (हिन्दी)</option>
+              <option value="Hinglish">Hinglish</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {AI_MENTOR_TEMPLATES.map((tpl) => (
+            <div key={tpl.id} className="flex flex-col justify-between rounded-2xl border border-purple-200/80 bg-white p-4 shadow-sm hover:border-purple-400 transition">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-bold text-purple-800">{tpl.badge}</span>
+                  <span className="text-base font-extrabold text-purple-700">{formatInr(tpl.price)}</span>
+                </div>
+                <h4 className="mt-2 text-sm font-bold text-slate-900">{tpl.title}</h4>
+                <p className="mt-1 text-xs text-slate-500">{tpl.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleRequestAiMentorReport(tpl)}
+                className="mt-4 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 px-3 py-2 text-xs font-bold text-white hover:brightness-110 transition"
+              >
+                {hasAiMentorPass && tpl.id !== 'ai_mentor_pass' ? (
+                  <><Wand2 className="h-3.5 w-3.5" /> Generate with AI Mentor</>
+                ) : (
+                  <><Lock className="h-3.5 w-3.5" /> Pay {formatInr(tpl.price)} &amp; Run AI Mentor</>
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
+
+        {aiGeneratedReport && (
+          <div className="mt-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-purple-700">AI Mentor Output · {aiGeneratedReport.createdAt}</p>
+                <h4 className="text-sm font-bold text-slate-900">{aiGeneratedReport.title}</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(aiGeneratedReport.body).catch(() => {});
+                  setCopiedAi(true);
+                  setTimeout(() => setCopiedAi(false), 2000);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                <Copy className="h-3.5 w-3.5" /> {copiedAi ? 'Copied!' : 'Copy Report Text'}
+              </button>
+            </div>
+            <pre className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-800 font-sans">{aiGeneratedReport.body}</pre>
+          </div>
+        )}
       </div>
 
       {paymentMessage && (

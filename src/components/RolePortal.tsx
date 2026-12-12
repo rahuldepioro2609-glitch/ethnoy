@@ -10,6 +10,7 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  Bot,
   Building2,
   CalendarDays,
   CalendarCheck,
@@ -36,7 +37,9 @@ import {
   LayoutDashboard,
   LockKeyhole,
   LogOut,
+  Mail,
   Menu,
+  Phone,
   PlusCircle,
   RefreshCw,
   Search,
@@ -82,6 +85,7 @@ import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
 import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
 import { MARKETING_CHANNELS, type MarketingChannelId } from './ngo/NgoMarketingServicesSection';
+import { NgoSidebarPromoBox } from './ngo/NgoSidebarPromoBox';
 
 const OnlineExamRunner = lazy(() => import('./OnlineExamRunner').then((m) => ({ default: m.OnlineExamRunner })));
 const ExamApplyModal = lazy(() => import('./ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
@@ -840,7 +844,7 @@ const emptyNoticeDraft: NoticeDraft = {
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
   'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal', 'institute-live-eclass',
-  'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services',
+  'institute-finance-reports', 'institute-ai-mentor', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -1345,6 +1349,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-doc-utility', label: 'Document Utility (₹300/yr)', icon: FileText },
     ...(instituteOrgTypeCode === 'ET-002'
       ? [
+          { id: 'institute-ai-mentor', label: 'AI Mentor (Paid Reports)', icon: Bot },
           { id: 'institute-finance-reports', label: 'P&L & Paid Reports', icon: BarChart3 },
           { id: 'institute-cloud-storage', label: 'Cloud Storage Vault', icon: Cloud },
           { id: 'institute-marketing-services', label: 'ELTNOY Marketing Services', icon: Megaphone },
@@ -1357,7 +1362,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const allowedIdsByCategory: Record<OrgTypeCode, ReadonlySet<string> | null> = {
     'ET-001': null,
     'ET-004': null,
-    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-ai-mentor', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-live-eclass', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
@@ -1433,6 +1438,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-category-portal': instituteOrgTypeCode === 'ET-002' ? 'Manage organization operations.' : categoryPortalMeta[instituteOrgTypeCode].description,
     'institute-live-eclass': 'Configure Monthly & Yearly Live E-Class fees, recharge ELTNOY Recording Credits, and host live classes for students.',
     'institute-doc-utility': 'Convert Word to PDF, PDF to Word, Images to PDF, merge PDFs, and export notices (₹300/year annual add-on).',
+    'institute-ai-mentor': 'Paid AI Mentor studio for NGOs — automatically generate executive P&L, CSR utilization, donor impact, and custom reports from your live NGO data.',
     'institute-finance-reports': 'Live NGO income vs expenditure ledger, auto-updating Daily/Monthly/Yearly P&L charts, and paid official audit report exports.',
     'institute-cloud-storage': 'Dedicated NGO Cloud Storage Vault with separate Images (500 MB+), Videos (2 GB+), and PDFs (2 GB+) buckets, upgradeable tiers, and team sharing.',
     'institute-marketing-services': 'Paid ELTNOY Marketing Services for Instagram, Facebook, WhatsApp, YouTube, and Google AdSense campaigns with ad account linking, creative uploads, and scheduling.',
@@ -2447,6 +2453,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-0 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-eltnoy-navy-950 p-3 text-white shadow-2xl`}
             >
               <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
+              {instituteOrgTypeCode === 'ET-002' && (
+                <div className="mb-2">
+                  <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
+                </div>
+              )}
               <div className="space-y-1">
                 {renderInstituteNavItems('mobile')}
               </div>
@@ -2516,21 +2527,67 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           </aside>
         )}
         {user.role === 'center' && (
-          <aside aria-label={t('Institute sections')} className="sticky top-[112px] hidden h-[calc(100vh-128px)] w-[252px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b from-eltnoy-navy-900 to-eltnoy-navy-950 text-white shadow-lg lg:flex">
-            <div className="border-b border-white/10 px-4 py-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace</p>
-                <span className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-white">{instituteOrgMeta.code}</span>
+          <aside aria-label={t('Institute sections')} className="sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b from-[#1e1252] via-[#1b0f45] to-[#120934] text-white shadow-xl lg:flex">
+            {/* Top Fixed Brand Header */}
+            {instituteOrgTypeCode === 'ET-002' ? (
+              <div className="shrink-0 border-b border-white/15 px-3.5 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-8 w-8 shrink-0 rounded-lg bg-white/10 object-contain p-0.5" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black tracking-wide text-white">ELTNOY<span className="text-[10px] align-top text-cyan-300">®</span></p>
+                      <p className="truncate text-[10px] font-medium text-blue-200/80">Technology Pvt Ltd</p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">{instituteOrgMeta.code}</span>
+                </div>
               </div>
-              <p className="mt-1 text-[11px] text-blue-100/70">{instituteNavItems.length} tailored sections</p>
-            </div>
-            <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2" aria-label={t('Institute navigation')}>
+            ) : (
+              <div className="shrink-0 border-b border-white/10 px-4 py-4">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace</p>
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-white">{instituteOrgMeta.code}</span>
+                </div>
+                <p className="mt-1 text-[11px] text-blue-100/70">{instituteNavItems.length} tailored sections</p>
+              </div>
+            )}
+
+            {/* 1:1 Square New Launch / Monetization Ads Box (Below Top Logo for NGO) */}
+            {instituteOrgTypeCode === 'ET-002' && (
+              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
+            )}
+
+            {/* Middle Vertically Scrollable Navigation */}
+            <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin" aria-label={t('Institute navigation')}>
               {renderInstituteNavItems('desktop')}
             </nav>
-            <div className="border-t border-white/10 px-4 py-3">
-              <p className="truncate text-xs font-bold">{instituteDisplayName}</p>
-              <p className="mt-0.5 text-[10px] text-blue-100/70">{t('Center code')}: {user.id}</p>
-            </div>
+
+            {/* Bottom Fixed ELTNOY Support Card */}
+            {instituteOrgTypeCode === 'ET-002' ? (
+              <div className="shrink-0 border-t border-white/15 p-2.5">
+                <div className="rounded-2xl border border-indigo-400/35 bg-gradient-to-r from-indigo-950/90 to-purple-950/90 px-3 py-2.5 shadow-inner">
+                  <div className="flex items-center gap-2.5">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-cyan-300">
+                      <LifeBuoy className="h-5 w-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-white">ELTNOY Support</p>
+                      <p className="mt-0.5 flex items-center gap-1 text-[10px] text-blue-100/90">
+                        <Phone className="h-2.5 w-2.5 shrink-0 text-cyan-300" /> +91 08062180615
+                      </p>
+                      <p className="flex items-center gap-1 truncate text-[10px] text-blue-100/80">
+                        <Mail className="h-2.5 w-2.5 shrink-0 text-cyan-300" /> support@eltnoy.com
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="shrink-0 border-t border-white/10 px-4 py-3">
+                <p className="truncate text-xs font-bold">{instituteDisplayName}</p>
+                <p className="mt-0.5 text-[10px] text-blue-100/70">{t('Center code')}: {user.id}</p>
+              </div>
+            )}
           </aside>
         )}
         {user.role === 'candidate' && (
@@ -3579,11 +3636,21 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <DocUtilitySection initialTool={activeDocUtilityTool} />
               </div>
             )}
+            {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-ai-mentor' && (
+              <div id="institute-ai-mentor" className="scroll-mt-28">
+                <NgoFinanceAnalyticsDashboard
+                  instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  instituteName={instituteDisplayName}
+                  initialView="ai_mentor"
+                />
+              </div>
+            )}
             {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-finance-reports' && (
               <div id="institute-finance-reports" className="scroll-mt-28">
                 <NgoFinanceAnalyticsDashboard
                   instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
                   instituteName={instituteDisplayName}
+                  initialView="analytics"
                 />
               </div>
             )}

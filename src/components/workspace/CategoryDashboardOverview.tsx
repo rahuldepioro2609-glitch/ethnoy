@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  Bot,
   Briefcase,
   Building2,
   ClipboardCheck,
@@ -133,6 +134,7 @@ const CATEGORY_THEMES: Record<OrgTypeCode, CategoryVisualTheme> = {
     icon: HeartHandshake,
     quickActions: [
       { label: 'NGO Command Center', hint: 'Applications, volunteers, memberships & 80G', sectionId: 'institute-ngo-portal', tone: 'bg-emerald-50 text-emerald-900 border-emerald-200', icon: HeartHandshake },
+      { label: 'AI Mentor (Paid Reports)', hint: 'AI-generated Audit, CSR & Donor Impact reports', sectionId: 'institute-ai-mentor', tone: 'bg-fuchsia-50 text-fuchsia-950 border-fuchsia-200', icon: Bot },
       { label: 'P&L & Paid Reports', hint: 'Auto income/expense graphs & official reports', sectionId: 'institute-finance-reports', tone: 'bg-indigo-50 text-indigo-900 border-indigo-200', icon: BarChart3 },
       { label: 'Cloud Storage Vault', hint: 'Images (500 MB+), Videos (2 GB+), PDFs (2 GB+)', sectionId: 'institute-cloud-storage', tone: 'bg-sky-50 text-sky-900 border-sky-200', icon: Cloud },
       { label: 'ELTNOY Marketing Services', hint: 'Instagram, FB, WhatsApp, YouTube & Google Ads', sectionId: 'institute-marketing-services', tone: 'bg-rose-50 text-rose-900 border-rose-200', icon: Megaphone },
@@ -633,6 +635,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
               </div>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {[
+                  { label: 'AI Mentor Reports', sub: 'Paid AI Report Studio', sectionId: 'institute-ai-mentor', icon: Bot, cls: 'bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200' },
                   { label: 'Members & Volunteers', sub: 'Directory & ID Cards', sectionId: 'institute-ngo-portal', icon: Users, cls: 'bg-blue-50 text-blue-700 border-blue-200' },
                   { label: 'Donations & 80G', sub: 'Wallet & Receipts', sectionId: 'institute-wallet', icon: Wallet, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
                   { label: 'P&L & Paid Reports', sub: 'Daily / Monthly / Yearly', sectionId: 'institute-finance-reports', icon: BarChart3, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
