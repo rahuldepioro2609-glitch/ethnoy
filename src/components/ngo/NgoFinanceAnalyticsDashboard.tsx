@@ -18,7 +18,9 @@ import {
   ShieldCheck,
   Wand2,
   Copy,
+  Loader2,
 } from 'lucide-react';
+import { apiRequest } from '../../api';
 
 interface NgoFinanceAnalyticsDashboardProps {
   instituteCode: string;
@@ -226,7 +228,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
   });
   const [aiPrompt, setAiPrompt] = useState<string>('');
   const [aiLanguage, setAiLanguage] = useState<'English' | 'Hindi' | 'Hinglish'>('English');
-  const [aiGeneratedReport, setAiGeneratedReport] = useState<{ title: string; body: string; createdAt: string; utr: string } | null>(null);
+  const [aiGeneratedReport, setAiGeneratedReport] = useState<{ title: string; body: string; createdAt: string; utr: string; source?: string; model?: string } | null>(null);
+  const [aiGenerating, setAiGenerating] = useState(false);
   const [copiedAi, setCopiedAi] = useState(false);
 
   useEffect(() => {
@@ -564,7 +567,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
     };
     setReportOrders((prev) => [newOrder, ...prev]);
     if (selectedPlan.id.startsWith('ai_')) {
-      generateAiMentorOutput(selectedPlan.title, utrClean);
+      void generateAiMentorOutput(selectedPlan.title, selectedPlan.subtitle, utrClean);
     } else {
       downloadReportFiles(selectedPlan, utrClean);
     }
@@ -572,37 +575,80 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
     setUtrInput('');
     setPaymentMessage(
       selectedPlan.id.startsWith('ai_')
-        ? `AI Mentor payment verified (UTR: ${utrClean}). Your AI Mentor report is ready below & downloaded.`
+        ? `AI Mentor payment verified (UTR: ${utrClean}). Generating your AI Mentor report now…`
         : `Payment recorded (UTR: ${utrClean}). Your report (Printable HTML + CSV) has downloaded.`
     );
   };
 
-  const generateAiMentorOutput = (reportTitle: string, utr: string) => {
-    const topExpense = [...expenseDonut].sort((a, b) => b.value - a.value)[0];
+  const generateAiMentorOutput = async (reportTitle: string, audience: string, utr: string) => {
+    setAiGenerating(true);
     const nowStr = new Date().toLocaleString('en-IN');
-    const customNote = aiPrompt.trim() ? `Custom Focus: ${aiPrompt.trim()}` : 'Standard Executive NGO Financial & Impact Review';
-    const body = [
-      `AI MENTOR OFFICIAL NGO REPORT — ${instituteName || 'NGO Institute'} (${instituteCode})`,
-      `Report Type: ${reportTitle} | Language: ${aiLanguage} | Generated: ${nowStr}`,
-      `ELTNOY Verification UTR: ${utr}`,
-      '',
-      '1. EXECUTIVE SUMMARY',
-      `• Total Donations & Grants Recorded: ${formatInr(totals.income)}`,
-      `• Total Program & Operational Expenditure: ${formatInr(totals.expense)} (${totals.utilizationPct}% utilization)`,
-      `• Net Reserve / Surplus Position: ${formatInr(totals.surplus)} (${totals.surplus >= 0 ? 'Healthy Positive Reserve' : 'Needs Immediate Budget Rebalancing'})`,
-      `• Primary Spend Pillar: ${topExpense ? `${topExpense.name} (${Math.round(topExpense.pct)}% · ${formatInr(topExpense.value)})` : 'N/A'}`,
-      `• ${customNote}`,
-      '',
-      '2. AI MENTOR STRATEGIC RECOMMENDATIONS',
-      '• Maintain an 80G-compliant donor transparency ledger and publish quarterly impact snapshots to boost recurring donations by 20–30%.',
-      '• Allocate surplus reserves into high-impact CSR-eligible pillars (Education Scholarships & Health/Blood Camps) with verified beneficiary counts.',
-      '• Pair upcoming district drives with ELTNOY Marketing Services & Cloud Storage Vault to preserve audit-ready field photos and PDF vouchers.',
-      '',
-      `3. VERIFIED LEDGER SNAPSHOT (${entries.length} Entries)`,
-      ...entries.slice(0, 8).map((e) => `• [${e.date}] ${e.type.toUpperCase()} | ${e.category} | ${e.title} — ${formatInr(e.amount)} (${e.mode})`),
-    ].join('\n');
+    const sortedCats = [...expenseDonut].sort((a, b) => b.value - a.value);
+    let body = '';
+    let source = 'structured_fallback';
+    let model = 'eltnoy-ledger-engine';
 
-    setAiGeneratedReport({ title: reportTitle, body, createdAt: nowStr, utr });
+    try {
+      const res = await apiRequest<{ source?: string; model?: string; generatedAt?: string; reportText?: string }>(
+        '/api/ngo/admin/ai-mentor/generate',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            reportTitle,
+            audience,
+            language: aiLanguage,
+            customPrompt: aiPrompt.trim(),
+            utr,
+            instituteName: instituteName || 'NGO Institute',
+            instituteCode: instituteCode || 'NGO',
+            totals,
+            topCategories: sortedCats.map((c) => ({ name: c.name, value: c.value, pct: c.pct })),
+            entries: entries.slice(0, 20),
+          }),
+        },
+      );
+      if (res?.reportText) {
+        body = res.reportText;
+        source = res.source || 'gemini';
+        model = res.model || 'gemini-2.5-flash';
+      }
+    } catch {
+      // Graceful local fallback below
+    }
+
+    if (!body) {
+      const topExpense = sortedCats[0];
+      const customNote = aiPrompt.trim() ? `Custom Focus: ${aiPrompt.trim()}` : 'Standard Executive NGO Financial & Impact Review';
+      body = [
+        `AI MENTOR OFFICIAL NGO REPORT — ${instituteName || 'NGO Institute'} (${instituteCode})`,
+        `Report Type: ${reportTitle} | Language: ${aiLanguage} | Generated: ${nowStr}`,
+        `ELTNOY Verification UTR: ${utr}`,
+        '',
+        '1. EXECUTIVE SUMMARY',
+        `• Total Donations & Grants Recorded: ${formatInr(totals.income)}`,
+        `• Total Program & Operational Expenditure: ${formatInr(totals.expense)} (${totals.utilizationPct}% utilization)`,
+        `• Net Reserve / Surplus Position: ${formatInr(totals.surplus)} (${totals.surplus >= 0 ? 'Healthy Positive Reserve' : 'Needs Immediate Budget Rebalancing'})`,
+        `• Primary Spend Pillar: ${topExpense ? `${topExpense.name} (${Math.round(topExpense.pct)}% · ${formatInr(topExpense.value)})` : 'N/A'}`,
+        `• ${customNote}`,
+        '',
+        '2. AI MENTOR STRATEGIC RECOMMENDATIONS',
+        '• Maintain an 80G-compliant donor transparency ledger and publish quarterly impact snapshots to boost recurring donations by 20–30%.',
+        '• Allocate surplus reserves into high-impact CSR-eligible pillars (Education Scholarships & Health/Blood Camps) with verified beneficiary counts.',
+        '• Pair upcoming district drives with ELTNOY Marketing Services & Cloud Storage Vault to preserve audit-ready field photos and PDF vouchers.',
+        '',
+        `3. VERIFIED LEDGER SNAPSHOT (${entries.length} Entries)`,
+        ...entries.slice(0, 8).map((e) => `• [${e.date}] ${e.type.toUpperCase()} | ${e.category} | ${e.title} — ${formatInr(e.amount)} (${e.mode})`),
+      ].join('\n');
+    }
+
+    setAiGeneratedReport({ title: reportTitle, body, createdAt: nowStr, utr, source, model });
+    setAiGenerating(false);
+    setPaymentMessage(
+      source === 'gemini'
+        ? `AI Mentor (Live Gemini AI · ${model}) generated & downloaded your report.`
+        : `AI Mentor report generated & downloaded (UTR: ${utr}).`
+    );
+
     const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"/><title>${reportTitle}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;line-height:1.6;color:#0f172a}pre{white-space:pre-wrap;font-family:inherit;background:#f8fafc;border:1px solid #e2e8f0;padding:20px;border-radius:12px}</style></head><body><h2>AI Mentor — ${reportTitle}</h2><pre>${body}</pre></body></html>`;
     const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -617,8 +663,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 
   const handleRequestAiMentorReport = (tpl: AiMentorTemplate) => {
     if (hasAiMentorPass && tpl.id !== 'ai_mentor_pass') {
-      generateAiMentorOutput(tpl.title, 'AI-MENTOR-PRO-PASS');
-      setPaymentMessage(`AI Mentor Pro Pass active — "${tpl.title}" generated & downloaded.`);
+      void generateAiMentorOutput(tpl.title, tpl.audience, 'AI-MENTOR-PRO-PASS');
       return;
     }
     setSelectedPlan({
@@ -764,11 +809,23 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
           ))}
         </div>
 
+        {aiGenerating && (
+          <div className="mt-4 flex items-center gap-3 rounded-2xl border border-purple-200 bg-purple-50/80 px-4 py-3 text-xs font-semibold text-purple-900">
+            <Loader2 className="h-4 w-4 animate-spin text-purple-600" />
+            <span>AI Mentor is drafting your official NGO report in {aiLanguage}…</span>
+          </div>
+        )}
+
         {aiGeneratedReport && (
           <div className="mt-4 rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div>
-                <p className="text-xs font-black uppercase tracking-wider text-purple-700">AI Mentor Output · {aiGeneratedReport.createdAt}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-black uppercase tracking-wider text-purple-700">AI Mentor Output · {aiGeneratedReport.createdAt}</p>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${aiGeneratedReport.source === 'gemini' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`}>
+                    {aiGeneratedReport.source === 'gemini' ? `Live Gemini AI (${aiGeneratedReport.model || 'gemini-2.5-flash'})` : 'ELTNOY Ledger Engine'}
+                  </span>
+                </div>
                 <h4 className="text-sm font-bold text-slate-900">{aiGeneratedReport.title}</h4>
               </div>
               <button
