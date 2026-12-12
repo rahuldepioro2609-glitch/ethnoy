@@ -260,7 +260,7 @@ function buildCategoryPreviewSiteData(bp: CategoryTemplateBlueprint): SiteData {
       templateFamily: bp.templateFamily,
       instituteCode: org.idExample,
       brandingRemoved: false,
-      brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'eltnoyofficial@gmail.com' },
+      brandingCompany: { name: 'ELTNOY Technology', email: 'eltnoyofficial@gmail.com' },
       socialLinks: {},
       importantLinks: [
         { label: bp.primaryCtaLabel || 'Apply Now', url: '#contact' },

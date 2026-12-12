@@ -2537,7 +2537,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-8 w-8 shrink-0 rounded-lg bg-white/10 object-contain p-0.5" />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-black tracking-wide text-white">ELTNOY<span className="text-[10px] align-top text-cyan-300">®</span></p>
-                      <p className="truncate text-[10px] font-medium text-blue-200/80">Technology Pvt Ltd</p>
+                      <p className="truncate text-[10px] font-medium text-blue-200/80">Technology</p>
                     </div>
                   </div>
                   <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">{instituteOrgMeta.code}</span>

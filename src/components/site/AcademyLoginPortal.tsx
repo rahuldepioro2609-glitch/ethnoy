@@ -985,7 +985,7 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
 
               <div className="mt-8 border-t border-white/15 pt-4 text-xs text-sky-200">
                 <p className="font-bold text-white">{academyName}</p>
-                <p className="mt-0.5 opacity-85">{brandingRemoved ? 'Academy Web Operations Desk' : 'Powered by ELTNOY Technology Pvt Ltd'}</p>
+                <p className="mt-0.5 opacity-85">{brandingRemoved ? 'Academy Web Operations Desk' : 'Powered by ELTNOY Technology'}</p>
               </div>
             </div>
 

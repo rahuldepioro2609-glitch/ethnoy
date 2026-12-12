@@ -6200,7 +6200,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           icon={<ShieldCheck className="h-7 w-7" />}
           title="Privacy"
           highlight="Policy"
-          subtitle={`How ${name} and ELTNOY Technology Pvt Ltd protect applicant, student, member, and volunteer data.`}
+          subtitle={`How ${name} and ELTNOY Technology protect applicant, student, member, and volunteer data.`}
         />
         <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-sm leading-7 text-slate-700 shadow-xs">
           <h2 className="text-lg font-black text-[#240B52]">1. Data Collection &amp; Purpose</h2>

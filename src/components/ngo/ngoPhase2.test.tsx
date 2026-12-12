@@ -17,7 +17,7 @@ const sampleSiteData: SiteData = {
     siteTemplate: 'ngo',
     organizationTypeCode: 'ET-002',
     brandingRemoved: false,
-    brandingCompany: { name: 'ELTNOY Technology Pvt Ltd', email: 'support@example.org' },
+    brandingCompany: { name: 'ELTNOY Technology', email: 'support@example.org' },
     socialLinks: {},
     importantLinks: [],
     showSections: {},
@@ -68,7 +68,7 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, in-page Member/Volun
     }),
   );
   assert.match(html, /GROWINDIA/);
-  assert.match(html, /ELTNOY Technology Pvt Ltd/);
+  assert.match(html, /ELTNOY Technology/);
   assert.doesNotMatch(html, /bg-\[#1D4ED8\]/);
   assert.match(html, /Donate Now/);
   assert.match(html, /Login/);

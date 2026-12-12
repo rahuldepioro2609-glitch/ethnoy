@@ -92,7 +92,7 @@ function toAdminPreviewData(detail: AdminSiteDetail, row: QueueRow): SiteData {
       builderContent: detail.builderContent ?? null,
       customDomain: w.customDomainStatus === 'active' ? (w.customDomain ?? null) : null,
       brandingRemoved: Boolean(w.brandingRemoved),
-      brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },
+      brandingCompany: { name: 'ELTNOY Technology', email: 'support@eltnoy.com' },
       socialLinks: w.socialLinks ?? {}, importantLinks: w.importantLinks ?? [],
       showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, w.showSections?.[k] !== false])),
     },

@@ -1555,7 +1555,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                       ELTNOY · Official Examination &amp; Registration Platform
                     </p>
                     <p className="text-[10px] font-medium text-slate-500">
-                      Secured One Time Registration (OTR) powered by ELTNOY Technology Pvt Ltd
+                      Secured One Time Registration (OTR) powered by ELTNOY Technology
                     </p>
                   </div>
                 </div>

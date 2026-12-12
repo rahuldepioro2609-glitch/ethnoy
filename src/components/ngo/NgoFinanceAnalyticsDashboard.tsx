@@ -1304,7 +1304,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-600">Merchant Name:</span>
-                <span className="font-semibold text-slate-800">ELTNOY Technology Pvt Ltd</span>
+                <span className="font-semibold text-slate-800">ELTNOY Technology</span>
               </div>
             </div>
 

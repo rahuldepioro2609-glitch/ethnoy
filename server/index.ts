@@ -3465,7 +3465,7 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
     client.release();
   }
 
-  // Generate watermarked registration confirmation PDF (header: ELTNOY Pvt Ltd + email + logo only, no mobile)
+  // Generate watermarked registration confirmation PDF (header: ELTNOY Technology + email + logo only, no mobile)
   // and email it as an attachment to the candidate.
   const createdAtIso = committedRow.created_at instanceof Date
     ? committedRow.created_at.toISOString()
@@ -3488,7 +3488,7 @@ app.post('/api/applications', requireAuth, requireRoles('candidate'), publicWrit
     couponCode: redeemedCoupon?.code ?? null,
     paymentChannel: redeemedCoupon?.paymentChannel ?? null,
     submittedAt: createdAtIso,
-    companyName: 'ELTNOY Pvt Ltd',
+    companyName: 'ELTNOY Technology',
     companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
   };
   const pdfBuffer = generateRegistrationConfirmationPdf(pdfPayload);
@@ -3551,7 +3551,7 @@ app.get('/api/applications/:id/receipt-pdf', requireAuth, requireRoles('candidat
     couponCode: row.coupon_code ? String(row.coupon_code) : null,
     paymentChannel: row.coupon_payment_channel ? String(row.coupon_payment_channel) : null,
     submittedAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ''),
-    companyName: 'ELTNOY Pvt Ltd',
+    companyName: 'ELTNOY Technology',
     companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
   });
   const safeAppNo = String(row.application_number).replace(/[^A-Za-z0-9._-]/g, '_');

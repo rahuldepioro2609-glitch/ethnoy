@@ -339,7 +339,7 @@ export const NgoSiteTemplate: React.FC<{
   } as React.CSSProperties;
 
   const brandingRemoved = Boolean(data.site.brandingRemoved);
-  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology Pvt Ltd';
+  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology';
   const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
   // Keep all NGO registrations and portal links inside the same tab instead of popping out new tabs
   const applyTargetProps: Record<string, string> = {};
@@ -847,7 +847,7 @@ export const NgoSiteTemplate: React.FC<{
           Live Preview (GROW INDIA NGO Portal · ET-002) —{' '}
           {brandingRemoved
             ? 'White-Label active (ELTNOY branding removed).'
-            : 'Default ELTNOY Technology Pvt Ltd branding active.'}
+            : 'Default ELTNOY Technology branding active.'}
         </div>
       )}
       {activeLiveMeet && activePage !== 'live-meet' && (

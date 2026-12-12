@@ -134,7 +134,7 @@ export const SchoolSiteTemplate: React.FC<{
   const cms = data.site.builderContent ?? null;
   const portalControls = resolvePortalControls(cms);
   const brandingRemoved = Boolean(data.site.brandingRemoved);
-  const companyName = data.site.brandingCompany?.name || 'ELTNOY Pvt Ltd';
+  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology';
   const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
 
   const name = cms?.instituteName?.trim() || data.institute?.name || data.site.title || 'Public School';
@@ -452,7 +452,7 @@ export const SchoolSiteTemplate: React.FC<{
           Live Preview (Dedicated School Front Web Page Design) —{' '}
           {brandingRemoved
             ? 'White-Label active (ELTNOY watermark removed).'
-            : 'Default ELTNOY Pvt Ltd branding active.'}
+            : 'Default ELTNOY Technology branding active.'}
         </div>
       )}
 

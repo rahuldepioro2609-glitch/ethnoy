@@ -458,11 +458,11 @@ export function createInstituteWebsiteRouter(
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
-      if (current.branding_removed) throw new HttpError(409, 'ELTNOY Pvt Ltd branding is already removed on your website.', 'ALREADY_WHITE_LABEL');
+      if (current.branding_removed) throw new HttpError(409, 'ELTNOY Technology branding is already removed on your website.', 'ALREADY_WHITE_LABEL');
       const { rows } = await client.query(WEBSITE_SQL.requestBrandingRemoval, [user.id, data.utrNumber, data.payerName, data.paymentDate]);
       await event(client, user.id, 'branding_removal_requested', 'institute', user.id, current.slug ? String(current.slug) : null, `Rs. 20,000 White-Label UTR: ${data.utrNumber}`);
       await audit(client, { action: 'institute_website.branding_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { branding_removed: false, new_status: 'pending_verification', fee_paise: BRANDING_REMOVAL_FEE_PAISE } });
-      await notify.superAdmins(client, 'website.branding_removal_requested', 'White-Label Branding Removal Request (Rs. 20,000)', `UTR ${data.utrNumber} submitted by ${data.payerName} to remove ELTNOY Pvt Ltd header & footer branding.`, user.id, 'websites');
+      await notify.superAdmins(client, 'website.branding_removal_requested', 'White-Label Branding Removal Request (Rs. 20,000)', `UTR ${data.utrNumber} submitted by ${data.payerName} to remove ELTNOY Technology header & footer branding.`, user.id, 'websites');
       return rows[0];
     });
     response.json({ website: websiteView(site) });
@@ -837,7 +837,7 @@ export function createInstituteWebsiteRouter(
         builderContent: m?.published_json ?? m?.draft_json ?? null,
         customDomain: site.custom_domain_status === 'active' && site.custom_domain ? String(site.custom_domain) : null,
         brandingRemoved: Boolean(site.branding_removed),
-        brandingCompany: { name: 'ELTNOY Pvt Ltd', email: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com' },
+        brandingCompany: { name: 'ELTNOY Technology', email: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com' },
         socialLinks: site.social_links ?? {}, importantLinks: site.important_links ?? [], showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, show[k] !== false])),
         updatedAt: iso(site.updated_at),
       },

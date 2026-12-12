@@ -811,7 +811,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           <div className="relative flex h-full flex-col">
             <BrandLogo light />
             <div className="mt-8 inline-flex w-fit items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-purple-50">
-              <Landmark className="h-3.5 w-3.5" /> Eltnoy Technology Pvt. Ltd.
+              <Landmark className="h-3.5 w-3.5" /> ELTNOY Technology
             </div>
             <h1 className="mt-5 text-3xl font-black leading-tight tracking-tight sm:text-[2.15rem]">Partner with ELTNOY</h1>
             <p className="mt-3 text-sm leading-6 text-purple-100">
@@ -1537,7 +1537,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
 
       <footer className="bg-eltnoy-navy-950 text-purple-100">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs">
-          <span className="font-bold">ELTNOY · Eltnoy Technology Pvt. Ltd.</span>
+          <span className="font-bold">ELTNOY · ELTNOY Technology</span>
           <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5" /> Role-Based Access &amp; Verification</span>
           <a href="mailto:support@eltnoy.com" className="hover:text-white">support@eltnoy.com</a>
           <a href="https://www.eltnoy.com" className="hover:text-white">www.eltnoy.com</a>

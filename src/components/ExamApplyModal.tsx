@@ -825,8 +825,8 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, otrProfile
                 </h2>
                 <p className="text-sm text-slate-600 max-w-lg mx-auto">
                   {submittedApp.emailDelivery === 'sent'
-                    ? `Your watermarked ELTNOY Pvt Ltd PDF confirmation has been emailed to ${email}.`
-                    : `Your provisional registration for ${exam.name} is recorded. Download your watermarked ELTNOY Pvt Ltd PDF confirmation below.`}
+                    ? `Your watermarked ELTNOY Technology PDF confirmation has been emailed to ${email}.`
+                    : `Your provisional registration for ${exam.name} is recorded. Download your watermarked ELTNOY Technology PDF confirmation below.`}
                 </p>
 
                 <div className="p-5 bg-slate-50 rounded-2xl border border-slate-200 text-left text-sm space-y-2.5">

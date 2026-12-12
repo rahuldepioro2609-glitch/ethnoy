@@ -198,7 +198,7 @@ export const AcademySiteTemplate: React.FC<{
   const portalControls = resolvePortalControls(cms);
   const isDemo = data.site.username === 'demo-academy';
   const brandingRemoved = Boolean(data.site.brandingRemoved);
-  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology Pvt Ltd';
+  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology';
 
   // Academy identity: automatically uses registered Academy's details, falling back to The Cadet Campus for demo
   const rawName = cms?.instituteName?.trim() || data.institute?.name || data.site.title || '';

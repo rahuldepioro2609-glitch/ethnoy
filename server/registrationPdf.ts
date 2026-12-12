@@ -3,8 +3,8 @@
  *
  * Client rules enforced here:
  * - Pure TypeScript PDF 1.4 output (zero native/external dependencies).
- * - Full-page diagonal ELTNOY Pvt Ltd logo watermark across the entire page.
- * - Header contains ONLY: ELTNOY logo emblem, company name ("ELTNOY Pvt Ltd"), and official email.
+ * - Full-page diagonal ELTNOY Technology logo watermark across the entire page.
+ * - Header contains ONLY: ELTNOY logo emblem, company name ("ELTNOY Technology"), and official email.
  * - NO mobile number anywhere in the header or footer.
  */
 import { readFileSync } from 'node:fs';
@@ -32,7 +32,7 @@ export interface RegistrationPdfPayload {
   companyEmail?: string;
 }
 
-const DEFAULT_COMPANY_NAME = 'ELTNOY Pvt Ltd';
+const DEFAULT_COMPANY_NAME = 'ELTNOY Technology';
 const DEFAULT_COMPANY_EMAIL = 'support@eltnoy.com';
 
 function pdfEscape(input: string): string {
@@ -67,8 +67,8 @@ function wrapText(text: string, maxChars: number): string[] {
 
 /**
  * Generates a real A4 PDF (595 x 842 pt) with:
- * - Full-page tiled diagonal ELTNOY Pvt Ltd watermark
- * - Vector ELTNOY brand logo + "ELTNOY Pvt Ltd" + official email ONLY in header (NO mobile number)
+ * - Full-page tiled diagonal ELTNOY Technology watermark
+ * - Vector ELTNOY brand logo + "ELTNOY Technology" + official email ONLY in header (NO mobile number)
  * - Structured registration confirmation & fee/coupon summary
  */
 export function generateRegistrationConfirmationPdf(payload: RegistrationPdfPayload): Buffer {
@@ -104,7 +104,7 @@ export function generateRegistrationConfirmationPdf(payload: RegistrationPdfPayl
       cmds.push('0 10 m 12 22 l 24 10 l 12 -2 l h S');
       cmds.push('6 10 m 12 16 l 18 10 l 12 4 l h S');
       // Watermark brand text
-      cmds.push('BT /F2 17 Tf 0.90 0.87 0.96 rg 30 4 Td (ELTNOY PVT LTD) Tj ET');
+      cmds.push('BT /F2 17 Tf 0.90 0.87 0.96 rg 30 4 Td (ELTNOY TECHNOLOGY) Tj ET');
       cmds.push('Q');
     }
   }
@@ -113,7 +113,7 @@ export function generateRegistrationConfirmationPdf(payload: RegistrationPdfPayl
   cmds.push('q');
   cmds.push(`${cos35} ${sin35} ${-sin35} ${cos35} 125 275 cm`);
   cmds.push('0.92 0.89 0.97 RG 2.2 w 0 18 m 22 40 l 44 18 l 22 -4 l h S');
-  cmds.push('BT /F2 42 Tf 0.92 0.89 0.97 rg 56 4 Td (ELTNOY PVT LTD) Tj ET');
+  cmds.push('BT /F2 42 Tf 0.92 0.89 0.97 rg 56 4 Td (ELTNOY TECHNOLOGY) Tj ET');
   cmds.push('Q');
 
   // 4. Header banner: ELTNOY vector logo + Company Name + Official Email ONLY (NO mobile number!)
@@ -194,7 +194,7 @@ export function generateRegistrationConfirmationPdf(payload: RegistrationPdfPayl
   const noteTop = Math.max(cursorY - 22, 130);
   cmds.push(`q 0.95 0.94 0.99 rg 0.82 0.78 0.94 RG 0.8 w 36 ${noteTop - 62} 523 62 re B Q`);
   cmds.push(`BT /F2 9.5 Tf 0.24 0.14 0.48 rg 48 ${noteTop - 20} Td (Important Instructions & Authenticity) Tj ET`);
-  cmds.push(`BT /F1 8.5 Tf 0.28 0.30 0.40 rg 48 ${noteTop - 36} Td (1. This document is system-generated and watermarked with the official ELTNOY Pvt Ltd emblem.) Tj ET`);
+  cmds.push(`BT /F1 8.5 Tf 0.28 0.30 0.40 rg 48 ${noteTop - 36} Td (1. This document is system-generated and watermarked with the official ELTNOY Technology emblem.) Tj ET`);
   cmds.push(`BT /F1 8.5 Tf 0.28 0.30 0.40 rg 48 ${noteTop - 50} Td (2. Keep Application No. ${pdfEscape(payload.applicationNumber)} for admit card, examination & result verification.) Tj ET`);
 
   // 8. Footer (Company Name & Email only — NO mobile number)
@@ -1020,7 +1020,7 @@ export interface GenericReceiptPdfPayload {
 
 /**
  * Generates a pure-TypeScript A4 PDF 1.4 receipt (zero external dependencies)
- * with diagonal ELTNOY Pvt Ltd watermark and structured payment/registration details.
+ * with diagonal ELTNOY Technology watermark and structured payment/registration details.
  */
 export function generateReceiptPdf(payload: GenericReceiptPdfPayload): Buffer {
   const companyName = DEFAULT_COMPANY_NAME;

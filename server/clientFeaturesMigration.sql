@@ -2,7 +2,7 @@
 -- 1. Single-use Form-Fee Coupons (cash / offline Paytm -> fee NIL, separate from Institute Subscriptions)
 -- 2. Application fee & watermarked PDF email metadata on applications
 -- 3. Organization-type website templates (school, ngo, hospital, institute), custom domain mapping,
---    and ₹20,000 ELTNOY Pvt Ltd white-label branding removal on institute_websites.
+--    and ₹20,000 ELTNOY Technology white-label branding removal on institute_websites.
 -- Additive and idempotent: safe to re-run inside runMigrations().
 
 CREATE TABLE IF NOT EXISTS form_fee_coupons (

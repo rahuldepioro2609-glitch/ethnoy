@@ -1594,7 +1594,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       couponCode: null,
       paymentChannel: null,
       submittedAt: createdAtIso,
-      companyName: 'ELTNOY Pvt Ltd',
+      companyName: 'ELTNOY Technology',
       companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
     };
     const pdfBuffer = generateRegistrationConfirmationPdf(pdfPayload);

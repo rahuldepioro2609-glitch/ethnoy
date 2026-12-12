@@ -174,7 +174,7 @@ const InstitutionalSiteView: React.FC<{
 
   const cms = data.site.builderContent ?? null;
   const brandingRemoved = Boolean(data.site.brandingRemoved);
-  const companyName = data.site.brandingCompany?.name || 'ELTNOY Pvt Ltd';
+  const companyName = data.site.brandingCompany?.name || 'ELTNOY Technology';
   const companyEmail = data.site.brandingCompany?.email || 'support@eltnoy.com';
 
   const siteSlug = data.site.username && data.site.username !== 'preview' ? data.site.username : undefined;
@@ -412,8 +412,8 @@ const InstitutionalSiteView: React.FC<{
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
           Live Preview ({industryLabel} Template{orgMeta ? ` · ${orgMeta.name}` : ''}) —{' '}
           {brandingRemoved
-            ? 'White-Label active (ELTNOY Pvt Ltd watermark removed).'
-            : 'Default ELTNOY Pvt Ltd branding active (removable via ₹20,000 White-Label upgrade).'}
+            ? 'White-Label active (ELTNOY Technology watermark removed).'
+            : 'Default ELTNOY Technology branding active (removable via ₹20,000 White-Label upgrade).'}
         </div>
       )}
 
@@ -1574,7 +1574,7 @@ const InstitutionalSiteView: React.FC<{
         </div>
       )}
 
-      {/* Dark Navy Institutional Footer — "Powered by ELTNOY Pvt Ltd" visible by default, removed ONLY via DB ₹20,000 white-label */}
+      {/* Dark Navy Institutional Footer — "Powered by ELTNOY Technology" visible by default, removed ONLY via DB ₹20,000 white-label */}
       <footer className="bg-[#0B122E] px-4 py-7 text-xs text-slate-300">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 lg:flex-row">
           <div className="flex flex-wrap items-center justify-center gap-3 lg:justify-start">

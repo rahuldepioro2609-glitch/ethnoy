@@ -616,7 +616,7 @@ function previewData(data: Payload, builder: BuilderState | null): SiteData {
       builderContent: builder?.draft ?? null,
       customDomain: site.customDomainStatus === 'active' ? site.customDomain : null,
       brandingRemoved: Boolean(site.brandingRemoved),
-      brandingCompany: { name: 'ELTNOY Pvt Ltd', email: 'support@eltnoy.com' },
+      brandingCompany: { name: 'ELTNOY Technology', email: 'support@eltnoy.com' },
       socialLinks: site.socialLinks, importantLinks: site.importantLinks, showSections: Object.fromEntries(SECTION_KEYS.map((k) => [k, site.showSections[k] !== false])),
     },
     institute: data.facts, media: { logo: media('logo')[0]?.id ?? null, banner: media('banner')[0]?.id ?? null, gallery: media('gallery').map((m) => m.id), videos: media('video').map((m) => m.id) },
@@ -667,14 +667,14 @@ const SettingsTab: React.FC<TabProps> = ({ data, done, fail }) => {
   };
   return (
     <div className="space-y-4">
-      <Panel title="ELTNOY Pvt Ltd Header & Footer Branding (₹20,000 White-Label)" description={`ELTNOY Pvt Ltd logo & email appear in header and footer by default. Pay ${formatRupees(site.brandingRemovalFeePaise || BRANDING_REMOVAL_FEE_PAISE)} to remove ELTNOY branding.`}>
+      <Panel title="ELTNOY Technology Header & Footer Branding (₹20,000 White-Label)" description={`ELTNOY Technology logo & email appear in header and footer by default. Pay ${formatRupees(site.brandingRemovalFeePaise || BRANDING_REMOVAL_FEE_PAISE)} to remove ELTNOY branding.`}>
         {site.brandingRemoved ? (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-900"><ShieldCheck className="h-5 w-5 text-emerald-600" />White-Label Active — ELTNOY Pvt Ltd header &amp; footer branding removed.</div>
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-900"><ShieldCheck className="h-5 w-5 text-emerald-600" />White-Label Active — ELTNOY Technology header &amp; footer branding removed.</div>
         ) : site.brandingRemovalStatus === 'pending_verification' ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><strong>₹20,000 White-Label Pending Verification</strong> · UTR {site.brandingRemovalUtr} ({site.brandingRemovalPayerName})</div>
         ) : (
           <form onSubmit={submitBrandingRemoval} className="space-y-3 rounded-xl border border-brand-100 bg-brand-50/40 p-3.5 text-xs">
-            <div className="flex items-center gap-1.5 font-extrabold text-brand-900"><Sparkles className="h-4 w-4 text-brand-700" />Remove ELTNOY Pvt Ltd Branding — {formatRupees(site.brandingRemovalFeePaise || BRANDING_REMOVAL_FEE_PAISE)}</div>
+            <div className="flex items-center gap-1.5 font-extrabold text-brand-900"><Sparkles className="h-4 w-4 text-brand-700" />Remove ELTNOY Technology Branding — {formatRupees(site.brandingRemovalFeePaise || BRANDING_REMOVAL_FEE_PAISE)}</div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <label className="block font-bold text-slate-700">UTR / Transaction ID *<input className={input} required minLength={6} value={utrNumber} onChange={(e) => setUtrNumber(e.target.value)} placeholder="₹20,000 payment UTR" /></label>
               <label className="block font-bold text-slate-700">Payer Name *<input className={input} required minLength={2} value={payerName} onChange={(e) => setPayerName(e.target.value)} placeholder="Payer name" /></label>

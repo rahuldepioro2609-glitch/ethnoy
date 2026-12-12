@@ -434,7 +434,7 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
 <style>
   * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1e1038; padding: 32px; position: relative; }
-  .wm { position: fixed; inset: 0; pointer-events: none; z-index: 9999; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Cg transform='translate(130 90) rotate(-32)' fill='%236527CC' fill-opacity='0.09'%3E%3Ccircle cx='-58' cy='-2' r='11' fill='none' stroke='%236527CC' stroke-opacity='0.14' stroke-width='2'/%3E%3Ctext x='-62' y='2' font-family='Arial,sans-serif' font-size='11' font-weight='bold'%3EE%3C/text%3E%3Ctext x='-40' y='3' font-family='Arial,sans-serif' font-size='15' font-weight='bold'%3EELTNOY Pvt Ltd%3C/text%3E%3C/g%3E%3C/svg%3E"); background-repeat: repeat; }
+  .wm { position: fixed; inset: 0; pointer-events: none; z-index: 9999; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='180' viewBox='0 0 260 180'%3E%3Cg transform='translate(130 90) rotate(-32)' fill='%236527CC' fill-opacity='0.09'%3E%3Ccircle cx='-58' cy='-2' r='11' fill='none' stroke='%236527CC' stroke-opacity='0.14' stroke-width='2'/%3E%3Ctext x='-62' y='2' font-family='Arial,sans-serif' font-size='11' font-weight='bold'%3EE%3C/text%3E%3Ctext x='-40' y='3' font-family='Arial,sans-serif' font-size='15' font-weight='bold'%3EELTNOY Technology%3C/text%3E%3C/g%3E%3C/svg%3E"); background-repeat: repeat; }
   .box { max-width: 720px; margin: 0 auto; border: 1px solid #e5ddf7; border-radius: 14px; padding: 28px; position: relative; background: rgba(255,255,255,0.92); }
   .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #ede9fe; padding-bottom: 16px; margin-bottom: 20px; }
   .brand { display: flex; align-items: center; gap: 12px; }
@@ -453,7 +453,7 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
   <div class="head">
     <div class="brand">
       <div class="logo">E</div>
-      <div><h1>ELTNOY Pvt Ltd</h1><div class="muted">support@eltnoy.com · Subscription Payment Receipt / Tax Invoice</div></div>
+      <div><h1>ELTNOY Technology</h1><div class="muted">support@eltnoy.com · Subscription Payment Receipt / Tax Invoice</div></div>
     </div>
     <div class="right"><div class="badge">${invoiceData.status.replace(/_/g, ' ').toUpperCase()}</div><div class="muted" style="margin-top:6px;">Invoice: ${invoiceData.invoiceNumber}<br/>Ref: ${invoiceData.paymentReference}</div></div>
   </div>
@@ -470,7 +470,7 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
       <tr><td>Amount Paid (Submitted)</td><td class="right">${formatInrFromPaise(invoiceData.lineItem.submittedAmountPaise)}</td></tr>
     </tbody>
   </table>
-  <p class="muted">ELTNOY Pvt Ltd · support@eltnoy.com · Computer-generated watermarked receipt.</p>
+  <p class="muted">ELTNOY Technology · support@eltnoy.com · Computer-generated watermarked receipt.</p>
 </div>
 <script>window.onload = function(){ window.print(); };</script>
 </body></html>`);

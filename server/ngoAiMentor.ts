@@ -180,7 +180,7 @@ function buildGeminiPrompt(payload: AiMentorGeneratePayload, nowStr: string): st
         : 'Write the report in crisp, formal, executive Indian English.';
 
   return [
-    'You are AI Mentor, ELTNOY Technology Pvt Ltd’s official NGO Financial, CSR & Governance Report Writer for Indian NGOs.',
+    'You are AI Mentor, ELTNOY Technology’s official NGO Financial, CSR & Governance Report Writer for Indian NGOs.',
     languageInstruction,
     'Use ONLY the verified figures provided below. Do not invent fake numbers, donors, or dates.',
     'Format the report cleanly in plain text with numbered sections, concise bullet points, and clear headings (no raw markdown tables or code fences).',
@@ -362,7 +362,7 @@ export function createNgoAiMentorRouter(): Router {
               : 'Reply in natural, friendly Hinglish (Hindi in English script mixed with practical Indian NGO terms).';
 
         const promptText = [
-          `You are ELTNOY AI Chatbox (AI Mentor), the official built-in AI assistant for Indian NGOs on ELTNOY Technology Pvt Ltd's platform.`,
+          `You are ELTNOY AI Chatbox (AI Mentor), the official built-in AI assistant for Indian NGOs on ELTNOY Technology's platform.`,
           langDirective,
           'Keep answers concise (4–8 lines or crisp bullets), practical, and tailored to Indian NGO operations (CSR, 80G, 12A, FCRA, Blood/Health Camps, Fundraising, Staff Management, P&L Reports, Cloud Storage Vault, ELTNOY Marketing Services, ELTNOY Services Store).',
           `Active NGO: ${instituteName} (${instituteCode})`,
@@ -439,7 +439,7 @@ export function createNgoAiMentorRouter(): Router {
       const buildPublicFallback = (): string => {
         const lower = message.toLowerCase();
         if (lower.includes('demo') || lower.includes('price') || lower.includes('pricing') || lower.includes('plan') || lower.includes('cost') || lower.includes('fee')) {
-          return `ELTNOY Technology Pvt Ltd complete digital setup (NGO ERP, School/College ERP, Exam Portal, Website & Live Meet) affordable plans par provide karta hai.\n• Free Demo book karne ke liye neeche "Book Free Demo" button click karein\n• Direct call: +91 08062180615\n• Email: support@eltnoy.com`;
+          return `ELTNOY Technology complete digital setup (NGO ERP, School/College ERP, Exam Portal, Website & Live Meet) affordable plans par provide karta hai.\n• Free Demo book karne ke liye neeche "Book Free Demo" button click karein\n• Direct call: +91 08062180615\n• Email: support@eltnoy.com`;
         }
         if (lower.includes('ngo') || lower.includes('ai mentor') || lower.includes('csr') || lower.includes('blood')) {
           return `ELTNOY NGO ERP Suite mein milta hai:\n• NGO Website + Member, Volunteer & Staff Management\n• Auto P&L / Expenditure Graphs & AI Mentor Paid Reports\n• Cloud Storage Vault (Images, Videos & PDFs alag buckets)\n• ELTNOY Marketing Services (Instagram, FB, WhatsApp, YouTube, Google Ads)\n• Blood Camp ERP & ELTNOY Services Store.\nDemo ke liye "Book Free Demo" par click karein!`;
@@ -476,7 +476,7 @@ export function createNgoAiMentorRouter(): Router {
               : 'Reply in natural, friendly Hinglish (Hindi written in English script mixed with clear English product terms).';
 
         const promptText = [
-          'You are ELTNOY AI, the official 24x7 website assistant on eltnoy.com for ELTNOY Technology Pvt Ltd (India).',
+          'You are ELTNOY AI, the official 24x7 website assistant on eltnoy.com for ELTNOY Technology (India).',
           langDirective,
           'Keep replies concise (4–7 lines or crisp bullets), helpful, and accurate.',
           'ELTNOY offers: All-in-One ERP for NGOs, Schools, Colleges, Coaching & Training Institutes; Online Exam & CBT Portal (Registration, Admit Cards, Mock Tests, Results, Certificate Verification); Live Meet & Virtual e-Class; Document Utility Tools (JPG↔PDF, Word↔PDF, ₹199/6m or ₹300/1yr); NGO Special Suite (Staff Management, Auto P&L & AI Mentor Paid Reports, Cloud Storage Vault for Images/Videos/PDFs, ELTNOY Marketing Services, Blood Camp ERP & Services Store).',
