@@ -108,6 +108,7 @@ const NgoFinanceAnalyticsDashboard = lazy(() => import('./ngo/NgoFinanceAnalytic
 const NgoCloudStorageSection = lazy(() => import('./ngo/NgoCloudStorageSection').then((m) => ({ default: m.NgoCloudStorageSection })));
 const NgoMarketingServicesSection = lazy(() => import('./ngo/NgoMarketingServicesSection').then((m) => ({ default: m.NgoMarketingServicesSection })));
 const NgoEltnoyServicesMarketplace = lazy(() => import('./ngo/NgoEltnoyServicesMarketplace').then((m) => ({ default: m.NgoEltnoyServicesMarketplace })));
+const EltnoyAiChatbox = lazy(() => import('./ngo/EltnoyAiChatbox').then((m) => ({ default: m.EltnoyAiChatbox })));
 const OrganizationCategoryPortal = lazy(() => import('./workspace/OrganizationCategoryPortal').then((m) => ({ default: m.OrganizationCategoryPortal })));
 const LiveEClassDashboardSection = lazy(() => import('./workspace/LiveEClassDashboardSection').then((m) => ({ default: m.LiveEClassDashboardSection })));
 const DocUtilitySection = lazy(() => import('./workspace/DocUtilitySection').then((m) => ({ default: m.DocUtilitySection })));
@@ -3788,6 +3789,13 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               setActiveCandidateSection('applications');
               void refresh();
             }}
+          />
+        )}
+        {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && (
+          <EltnoyAiChatbox
+            instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+            instituteName={instituteDisplayName}
+            onNavigateSection={jumpToInstituteSection}
           />
         )}
       </Suspense>
