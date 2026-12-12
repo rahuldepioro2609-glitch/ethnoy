@@ -768,7 +768,7 @@ export const SchoolSiteTemplate: React.FC<{
               Attend Daily Live Classes &amp; Recorded Revisions Online
             </h2>
             <p className="text-xs sm:text-sm text-rose-100/90 max-w-2xl leading-relaxed">
-              Students can enroll in {name}&rsquo;s Live E-Class with flexible <strong>Monthly</strong> or <strong>One-Time Yearly</strong> school fees. Powered by ELTNOY&rsquo;s shared School ERP &amp; LMS platform.
+              Students can enroll in {name}&rsquo;s Live E-Class with flexible <strong>Monthly</strong> or <strong>One-Time Yearly</strong> school fees. Powered by ELTNOY Technology&rsquo;s shared School ERP &amp; LMS platform.
             </p>
           </div>
           <div className="lg:col-span-4 flex flex-wrap lg:justify-end gap-3">

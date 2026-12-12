@@ -1834,7 +1834,7 @@ export const NgoVolunteerPortal: React.FC<{
             </span>
             <div>
               <p className="text-sm font-black tracking-wide">Volunteer Portal</p>
-              <p className="text-[11px] text-purple-200">Dedicated NGO Volunteer Workspace · Powered by ELTNOY</p>
+              <p className="text-[11px] text-purple-200">Dedicated NGO Volunteer Workspace · Powered by ELTNOY Technology</p>
             </div>
           </div>
           <div className="flex items-center gap-2">

@@ -899,7 +899,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, otrProfile
               {exam.name} · Official Online Application Form
             </span>
             <span className="font-semibold tracking-wide text-brand-800/80">
-              Powered by ELTNOY Examination Portal
+              Powered by ELTNOY Technology Examination Portal
             </span>
           </footer>
         </div>

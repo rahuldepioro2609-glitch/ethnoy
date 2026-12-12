@@ -56,3 +56,40 @@ CREATE INDEX IF NOT EXISTS idx_ngo_revenue_orders_institute_created
 
 CREATE INDEX IF NOT EXISTS idx_ngo_revenue_orders_module
   ON ngo_revenue_orders (module, created_at DESC);
+
+-- Idempotent branding cleanup: replace any legacy "ELTNOY Pvt Ltd" / "ELTNOY Technology Pvt Ltd"
+-- strings persisted in existing NGO, School, Academy, or Institute websites with "ELTNOY Technology".
+DO $$
+BEGIN
+  IF to_regclass('public.website_content') IS NOT NULL THEN
+    UPDATE website_content
+       SET draft_json = regexp_replace(
+             draft_json::text,
+             'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)',
+             'ELTNOY Technology',
+             'gi'
+           )::jsonb,
+           updated_at = NOW()
+     WHERE draft_json::text ~* 'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)';
+
+    UPDATE website_content
+       SET published_json = regexp_replace(
+             published_json::text,
+             'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)',
+             'ELTNOY Technology',
+             'gi'
+           )::jsonb,
+           updated_at = NOW()
+     WHERE published_json IS NOT NULL
+       AND published_json::text ~* 'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)';
+  END IF;
+
+  IF to_regclass('public.institute_websites') IS NOT NULL THEN
+    UPDATE institute_websites
+       SET tagline = regexp_replace(tagline, 'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)', 'ELTNOY Technology', 'gi'),
+           about = regexp_replace(about, 'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)', 'ELTNOY Technology', 'gi'),
+           updated_at = NOW()
+     WHERE tagline ~* 'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)'
+        OR about ~* 'ELTNOY(\s+Technology)?\s+(Pvt\.?\s*Ltd\.?|Private\s+Limited)';
+  END IF;
+END $$;
