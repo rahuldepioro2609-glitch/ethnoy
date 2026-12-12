@@ -22,7 +22,6 @@ import {
   QrCode,
   RefreshCw,
   Search,
-  Send,
   Share2,
   ShieldCheck,
   Smartphone,
@@ -35,7 +34,6 @@ import {
   Wallet,
   Wrench,
 } from 'lucide-react';
-import { apiRequest } from '../../api';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
@@ -197,7 +195,6 @@ export const NgoDonationForm: React.FC<{
     fullName: '',
     mobile: '',
     email: '',
-    emailOtp: '',
     dob: '',
     panNumber: '',
     aadhaarNumber: '',
@@ -223,9 +220,6 @@ export const NgoDonationForm: React.FC<{
   });
 
   const [form, setForm] = useState(makeInitialState);
-  const [otpBusy, setOtpBusy] = useState(false);
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpVerified, setOtpVerified] = useState(false);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedVerifyLink, setCopiedVerifyLink] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -436,64 +430,8 @@ export const NgoDonationForm: React.FC<{
     printWin.document.close();
   };
 
-  const handleSendOtp = async () => {
-    const email = form.email.trim();
-    if (!email || !email.includes('@')) {
-      setError('Please enter a valid email address before requesting OTP.');
-      return;
-    }
-    setOtpBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiRequest<{ message?: string }>('/api/ngo/volunteer/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({
-          email,
-          fullName: form.fullName.trim() || 'Donor',
-          instituteUsername: siteSlug || 'growindia',
-        }),
-      });
-      setOtpSent(true);
-      setOtpVerified(false);
-      setNotice(res.message || `6-digit OTP sent to ${email}.`);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not send OTP right now.');
-    } finally {
-      setOtpBusy(false);
-    }
-  };
-
-  const handleVerifyOtp = async () => {
-    const email = form.email.trim();
-    const otpCode = form.emailOtp.trim();
-    if (!email || !/^\d{6}$/.test(otpCode)) {
-      setError('Please enter your email and the 6-digit OTP.');
-      return;
-    }
-    setOtpBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await apiRequest<{ verified: boolean; message?: string }>('/api/ngo/volunteer/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({ email, otpCode }),
-      });
-      if (res.verified) {
-        setOtpVerified(true);
-        setNotice(res.message || 'Email OTP verified successfully.');
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'OTP verification failed.');
-    } finally {
-      setOtpBusy(false);
-    }
-  };
-
   const handleReset = () => {
     setForm(makeInitialState());
-    setOtpSent(false);
-    setOtpVerified(false);
     setError(null);
     setNotice(null);
     setReceipt(null);
@@ -579,10 +517,7 @@ export const NgoDonationForm: React.FC<{
       setError('Please select at least one Donation Purpose / Cause.');
       return;
     }
-    if (!otpVerified) {
-      setError('Please verify your Email OTP before submitting your donation.');
-      return;
-    }
+
     const cleanedUtr = form.utrNumber.trim();
     if (!isValidUtr(cleanedUtr)) {
       setError('Please pay via the ELTNOY UPI QR below and enter your valid 6–40 character UPI UTR / Transaction ID.');
@@ -950,44 +885,14 @@ export const NgoDonationForm: React.FC<{
                       required
                       type="email"
                       value={form.email}
-                      onChange={(e) => { setForm((f) => ({ ...f, email: e.target.value })); setOtpVerified(false); }}
+                      onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
                       placeholder="Enter your email address"
                       className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-[#1D4ED8] focus:outline-hidden"
                     />
                   </div>
                 </label>
 
-                {/* Email OTP + Send OTP + Verify */}
-                <div className="text-xs font-extrabold text-[#0B2545] sm:col-span-5">
-                  <label htmlFor="donate-otp">Email OTP <span className="text-rose-600">*</span></label>
-                  <div className="mt-1 flex gap-1.5">
-                    <input
-                      id="donate-otp"
-                      value={form.emailOtp}
-                      onChange={(e) => setForm((f) => ({ ...f, emailOtp: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                      placeholder="Enter OTP"
-                      className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal focus:border-purple-600 focus:outline-hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={otpBusy}
-                      onClick={() => void handleSendOtp()}
-                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-gradient-to-r from-[#EA580C] to-[#F59E0B] px-3 py-2 text-xs font-black text-white shadow-2xs hover:brightness-105 disabled:opacity-60"
-                    >
-                      <Send className="h-3.5 w-3.5" /> {otpSent ? 'Resend' : 'Send OTP'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={otpBusy || otpVerified}
-                      onClick={() => void handleVerifyOtp()}
-                      className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl px-3 py-2 text-xs font-black text-white shadow-2xs disabled:opacity-75 ${otpVerified ? 'bg-[#087A35]' : 'bg-gradient-to-r from-[#581C87] to-[#7E22CE] hover:brightness-110'}`}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> {otpVerified ? 'Verified' : 'Verify'}
-                    </button>
-                  </div>
-                </div>
-
-                <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-3">
+                <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
                   Date of Birth <span className="font-normal text-slate-400">(optional)</span>
                   <div className="relative mt-1">
                     <Calendar className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
@@ -1023,7 +928,7 @@ export const NgoDonationForm: React.FC<{
                   />
                 </label>
 
-                <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-8">
+                <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-12">
                   Address <span className="text-rose-600">*</span>
                   <div className="relative mt-1">
                     <MapPin className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />

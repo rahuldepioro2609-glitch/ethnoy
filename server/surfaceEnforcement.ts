@@ -619,7 +619,7 @@ export function createSurfaceGate(options: SurfaceGateOptions = {}): SurfaceGate
       allowMarketingExactOrigin = routeDecision.outcome === 'allow'
         && routeDecision.category === 'api_route'
         && routeDecision.auth === 'anonymous'
-        && routeDecision.entry?.routeClass === 'public_content';
+        && (routeDecision.entry?.routeClass === 'public_content' || routeDecision.entry?.routeClass === 'auth');
     }
     const expectedOrigins = surface === 'marketing' && origin !== runtime.config.expectedOrigins.marketing
       ? { ...runtime.config.expectedOrigins, marketing: origin }
