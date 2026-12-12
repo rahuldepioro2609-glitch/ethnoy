@@ -1123,6 +1123,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/ngo/admin/notifications'),
   institution('POST', '/api/ngo/admin/ai-mentor/generate'),
   institution('POST', '/api/ngo/admin/ai-mentor/chat'),
+  entry('POST', '/api/public/eltnoy-ai/chat', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   // NGO Live Meet (Institute-created & host-activated; public join gated by active LIVE meeting)
   institution('GET', '/api/ngo/admin/live-meets'),
   institution('POST', '/api/ngo/admin/live-meets'),

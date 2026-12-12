@@ -3,9 +3,11 @@ import { Bot, Send, X, Sparkles, Trash2, Loader2, MessageSquareText, Minimize2 }
 import { apiRequest } from '../../api';
 
 interface EltnoyAiChatboxProps {
-  instituteCode: string;
-  instituteName: string;
+  mode?: 'ngo-dashboard' | 'public-website';
+  instituteCode?: string;
+  instituteName?: string;
   onNavigateSection?: (sectionId: string) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 interface ChatMessage {
@@ -16,7 +18,7 @@ interface ChatMessage {
   source?: string;
 }
 
-const QUICK_PROMPTS = [
+const NGO_QUICK_PROMPTS = [
   'CSR proposal draft banao',
   '80G & 12A compliance checklist',
   'Blood camp budget & plan',
@@ -24,12 +26,27 @@ const QUICK_PROMPTS = [
   'Cloud Storage & Marketing plans',
 ];
 
+const PUBLIC_QUICK_PROMPTS = [
+  'ELTNOY ERP features & pricing',
+  'NGO Dashboard & AI Mentor',
+  'Free Demo kaise book karein?',
+  'Live Meet & e-Class details',
+  'Utility Tools (PDF / JPG)',
+];
+
 export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
-  instituteCode,
-  instituteName,
+  mode = 'ngo-dashboard',
+  instituteCode = 'default',
+  instituteName = 'ELTNOY Technology',
   onNavigateSection,
+  onNavigatePath,
 }) => {
-  const storageKey = `eltnoy_ai_chatbox_${instituteCode || 'default'}`;
+  const isPublic = mode === 'public-website';
+  const storageKey = isPublic
+    ? 'eltnoy_ai_chatbox_public_site'
+    : `eltnoy_ai_chatbox_${instituteCode || 'default'}`;
+  const quickPrompts = isPublic ? PUBLIC_QUICK_PROMPTS : NGO_QUICK_PROMPTS;
+
   const [isOpen, setIsOpen] = useState(false);
   const [language, setLanguage] = useState<'Hinglish' | 'Hindi' | 'English'>('Hinglish');
   const [input, setInput] = useState('');
@@ -48,7 +65,9 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
       {
         id: 'welcome-1',
         role: 'assistant',
-        text: `Namaste! Main hoon ELTNOY AI Mentor (${instituteName || 'NGO Workspace'} ke liye). Aap mujhse CSR proposal, 80G/12A compliance, Blood Camp planning, donor messages, P&L reports, ya ELTNOY services ke baare mein kuch bhi pooch sakte hain.`,
+        text: isPublic
+          ? 'Namaste! Main hoon ELTNOY AI Assistant (eltnoy.com). Aap mujhse NGO/School/College ERP, Online Exam Portal, Live Meet, AI Mentor, Utility Tools, ya Free Demo & Pricing ke baare mein kuch bhi pooch sakte hain.'
+          : `Namaste! Main hoon ELTNOY AI Mentor (${instituteName || 'NGO Workspace'} ke liye). Aap mujhse CSR proposal, 80G/12A compliance, Blood Camp planning, donor messages, P&L reports, ya ELTNOY services ke baare mein kuch bhi pooch sakte hain.`,
         timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
         source: 'welcome',
       },
@@ -89,15 +108,16 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
     setSending(true);
 
     try {
+      const endpoint = isPublic ? '/api/public/eltnoy-ai/chat' : '/api/ngo/admin/ai-mentor/chat';
       const res = await apiRequest<{ reply?: string; source?: string; model?: string }>(
-        '/api/ngo/admin/ai-mentor/chat',
+        endpoint,
         {
           method: 'POST',
           body: JSON.stringify({
             message: trimmed,
             language,
-            instituteName: instituteName || 'NGO Institute',
-            instituteCode: instituteCode || 'NGO',
+            instituteName: instituteName || (isPublic ? 'ELTNOY Technology' : 'NGO Institute'),
+            instituteCode: instituteCode || (isPublic ? 'PUBLIC' : 'NGO'),
             history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
           }),
         },
@@ -105,7 +125,7 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
 
       const replyText =
         res?.reply?.trim() ||
-        'Main aapki madad ke liye ready hoon. Kripya apna NGO sawaal thoda detail mein likhein.';
+        'Main aapki madad ke liye ready hoon. Kripya apna sawaal thoda detail mein likhein.';
       setMessages((prev) => [
         ...prev,
         {
@@ -122,7 +142,9 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          text: 'Network issue aa gaya hai. Kripya dobara try karein ya official report ke liye AI Mentor (Paid Reports) tab kholein.',
+          text: isPublic
+            ? 'Network issue aa gaya hai. Kripya dobara try karein ya ELTNOY Support (+91 08062180615) par sampark karein.'
+            : 'Network issue aa gaya hai. Kripya dobara try karein ya official report ke liye AI Mentor (Paid Reports) tab kholein.',
           timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
           source: 'fallback',
         },
@@ -136,7 +158,9 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
     const resetMsg: ChatMessage = {
       id: `welcome-${Date.now()}`,
       role: 'assistant',
-      text: `Chat clear ho gaya hai. Batayein, ${instituteName || 'aapke NGO'} ke liye main aaj kya madad karun?`,
+      text: isPublic
+        ? 'Chat clear ho gaya hai. Batayein, ELTNOY ERP, Exam Portal, Live Meet ya Free Demo ke baare mein main aapki kya madad karun?'
+        : `Chat clear ho gaya hai. Batayein, ${instituteName || 'aapke NGO'} ke liye main aaj kya madad karun?`,
       timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
       source: 'welcome',
     };
@@ -157,7 +181,7 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-black tracking-tight">ELTNOY AI Chatbox</p>
-                <p className="truncate text-[10px] text-indigo-100">AI Mentor · NGO Assistant</p>
+                <p className="truncate text-[10px] text-indigo-100">{isPublic ? 'ELTNOY Assistant · 24×7 Help' : 'AI Mentor · NGO Assistant'}</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -221,7 +245,7 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
 
           {/* Quick Prompt Chips */}
           <div className="flex gap-1.5 overflow-x-auto border-t border-slate-100 bg-white px-3 py-2">
-            {QUICK_PROMPTS.map((q) => (
+            {quickPrompts.map((q) => (
               <button
                 key={q}
                 type="button"
@@ -235,7 +259,7 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
           </div>
 
           {/* Quick Shortcut Bar */}
-          {onNavigateSection && (
+          {onNavigateSection && !isPublic && (
             <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[10px]">
               <span className="font-semibold text-slate-500">Quick Open:</span>
               <div className="flex gap-1.5">
@@ -261,6 +285,36 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
                   className="cursor-pointer font-bold text-amber-700 hover:underline"
                 >
                   Services Store
+                </button>
+              </div>
+            </div>
+          )}
+          {isPublic && onNavigatePath && (
+            <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-slate-50 px-3 py-1.5 text-[10px]">
+              <span className="font-semibold text-slate-500">Quick Links:</span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => { onNavigatePath('/visitor-enquiry'); setIsOpen(false); }}
+                  className="cursor-pointer font-bold text-indigo-700 hover:underline"
+                >
+                  Book Free Demo
+                </button>
+                <span className="text-slate-300">·</span>
+                <button
+                  type="button"
+                  onClick={() => { onNavigatePath('/utility'); setIsOpen(false); }}
+                  className="cursor-pointer font-bold text-sky-700 hover:underline"
+                >
+                  Utility Tools
+                </button>
+                <span className="text-slate-300">·</span>
+                <button
+                  type="button"
+                  onClick={() => { onNavigatePath('/live-meet'); setIsOpen(false); }}
+                  className="cursor-pointer font-bold text-emerald-700 hover:underline"
+                >
+                  Live Meet
                 </button>
               </div>
             </div>

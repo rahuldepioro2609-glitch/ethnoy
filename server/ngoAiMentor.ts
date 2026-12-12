@@ -369,5 +369,147 @@ export function createNgoAiMentorRouter(): Router {
     }),
   );
 
+  // Public ELTNOY AI Chatbox endpoint for main website (eltnoy.com) visitors — anonymous, IP rate-limited
+  const publicRateLimit = new Map<string, { count: number; resetAt: number }>();
+  const PUBLIC_LIMIT_MAX = 30;
+  const PUBLIC_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+
+  router.post(
+    '/public/eltnoy-ai/chat',
+    asyncRoute(async (request, response) => {
+      const ip = String(request.ip || request.socket?.remoteAddress || 'unknown');
+      const now = Date.now();
+      const bucket = publicRateLimit.get(ip);
+      if (bucket && bucket.resetAt > now) {
+        if (bucket.count >= PUBLIC_LIMIT_MAX) {
+          return response.status(429).json({
+            error: 'Too many chat requests. Please wait a few minutes or call ELTNOY Support at +91 08062180615.',
+          });
+        }
+        bucket.count += 1;
+      } else {
+        if (publicRateLimit.size > 2000) publicRateLimit.clear();
+        publicRateLimit.set(ip, { count: 1, resetAt: now + PUBLIC_LIMIT_WINDOW_MS });
+      }
+
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const message = String(body.message ?? '').trim().slice(0, 1000);
+      if (!message) {
+        return response.status(400).json({ error: 'Message is required.' });
+      }
+
+      const langRaw = String(body.language ?? 'Hinglish').trim();
+      const language: 'Hinglish' | 'Hindi' | 'English' =
+        langRaw === 'Hindi' || langRaw === 'English' ? langRaw : 'Hinglish';
+
+      const historyRaw = Array.isArray(body.history) ? body.history.slice(-8) : [];
+      const historyLines = historyRaw
+        .map((item) => {
+          const row = (item ?? {}) as Record<string, unknown>;
+          const role = row.role === 'user' ? 'Visitor' : 'ELTNOY AI';
+          return `${role}: ${String(row.text ?? '').slice(0, 400)}`;
+        })
+        .join('\n');
+
+      const buildPublicFallback = (): string => {
+        const lower = message.toLowerCase();
+        if (lower.includes('demo') || lower.includes('price') || lower.includes('pricing') || lower.includes('plan') || lower.includes('cost') || lower.includes('fee')) {
+          return `ELTNOY Technology Pvt Ltd complete digital setup (NGO ERP, School/College ERP, Exam Portal, Website & Live Meet) affordable plans par provide karta hai.\n• Free Demo book karne ke liye neeche "Book Free Demo" button click karein\n• Direct call: +91 08062180615\n• Email: support@eltnoy.com`;
+        }
+        if (lower.includes('ngo') || lower.includes('ai mentor') || lower.includes('csr') || lower.includes('blood')) {
+          return `ELTNOY NGO ERP Suite mein milta hai:\n• NGO Website + Member, Volunteer & Staff Management\n• Auto P&L / Expenditure Graphs & AI Mentor Paid Reports\n• Cloud Storage Vault (Images, Videos & PDFs alag buckets)\n• ELTNOY Marketing Services (Instagram, FB, WhatsApp, YouTube, Google Ads)\n• Blood Camp ERP & ELTNOY Services Store.\nDemo ke liye "Book Free Demo" par click karein!`;
+        }
+        if (lower.includes('live') || lower.includes('meet') || lower.includes('class') || lower.includes('eclass')) {
+          return `ELTNOY Live Meet & Virtual e-Class se aap online classes, NGO meetings, workshops aur webinars direct browser mein conduct kar sakte hain (no extra app needed). Neeche "Live Meet" shortcut se try karein.`;
+        }
+        if (lower.includes('utility') || lower.includes('pdf') || lower.includes('jpg') || lower.includes('word') || lower.includes('convert')) {
+          return `ELTNOY Utility Tools mein JPG to PDF, PDF to JPG, Word to PDF, PDF Merge/Compress jaise document converters milte hain (₹199/6 months ya ₹300/1 year activation). Neeche "Utility Tools" par click karke dekhein.`;
+        }
+        if (lower.includes('exam') || lower.includes('admit') || lower.includes('result') || lower.includes('certificate')) {
+          return `Online Exams, Admit Cards, Mock Tests, Results aur Certificate Verification ke liye aap homepage ke Student Portal / Exam section ya Top Navbar ka use kar sakte hain. Kisi bhi help ke liye +91 08062180615 par call karein.`;
+        }
+        return `Namaste! ELTNOY Technology (eltnoy.com) mein aapka swagat hai. Hum NGOs, Schools, Colleges aur Coaching Institutes ke liye All-in-One ERP, Online Exam Portal, Live Meet, AI Mentor, Cloud Storage aur Marketing Services provide karte hain.\n\nAap ERP pricing, NGO Dashboard, Free Demo, Live Meet ya Utility Tools ke baare mein pooch sakte hain — ya direct call karein: +91 08062180615.`;
+      };
+
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+      const model = (process.env.GEMINI_AI_MENTOR_MODEL || 'gemini-2.5-flash').trim();
+
+      if (!apiKey) {
+        return response.json({
+          source: 'structured_fallback',
+          model: 'eltnoy-ai-assistant',
+          reply: buildPublicFallback(),
+        });
+      }
+
+      try {
+        const langDirective =
+          language === 'Hindi'
+            ? 'Reply strictly in clear, warm Hindi (Devanagari script).'
+            : language === 'English'
+              ? 'Reply in crisp, warm Indian English.'
+              : 'Reply in natural, friendly Hinglish (Hindi written in English script mixed with clear English product terms).';
+
+        const promptText = [
+          'You are ELTNOY AI, the official 24x7 website assistant on eltnoy.com for ELTNOY Technology Pvt Ltd (India).',
+          langDirective,
+          'Keep replies concise (4–7 lines or crisp bullets), helpful, and accurate.',
+          'ELTNOY offers: All-in-One ERP for NGOs, Schools, Colleges, Coaching & Training Institutes; Online Exam & CBT Portal (Registration, Admit Cards, Mock Tests, Results, Certificate Verification); Live Meet & Virtual e-Class; Document Utility Tools (JPG↔PDF, Word↔PDF, ₹199/6m or ₹300/1yr); NGO Special Suite (Staff Management, Auto P&L & AI Mentor Paid Reports, Cloud Storage Vault for Images/Videos/PDFs, ELTNOY Marketing Services, Blood Camp ERP & Services Store).',
+          'For demos, onboarding, or custom quotes, guide visitors to click "Book Free Demo" (/visitor-enquiry) or contact ELTNOY Support at +91 08062180615 / support@eltnoy.com.',
+          'Never invent fake discounts or unverified legal claims.',
+          historyLines ? `\nRecent conversation:\n${historyLines}` : '',
+          `\nVisitor message: ${message}`,
+        ].join('\n');
+
+        const endpointBase = ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'models'].join('/');
+        const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 16000);
+
+        const apiRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: promptText }] }],
+            generationConfig: {
+              temperature: 0.6,
+              maxOutputTokens: 600,
+            },
+          }),
+        });
+        clearTimeout(timeout);
+
+        if (!apiRes.ok) {
+          return response.json({
+            source: 'structured_fallback',
+            model: 'eltnoy-ai-assistant',
+            reply: buildPublicFallback(),
+          });
+        }
+
+        const data = (await apiRes.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const reply = data.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text ?? '')
+          .join('\n')
+          .trim();
+
+        return response.json({
+          source: reply ? 'gemini' : 'structured_fallback',
+          model: reply ? model : 'eltnoy-ai-assistant',
+          reply: reply || buildPublicFallback(),
+        });
+      } catch {
+        return response.json({
+          source: 'structured_fallback',
+          model: 'eltnoy-ai-assistant',
+          reply: buildPublicFallback(),
+        });
+      }
+    }),
+  );
+
   return router;
 }

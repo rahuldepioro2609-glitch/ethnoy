@@ -39,6 +39,7 @@ const CandidateResultModal = lazy(() => import('./components/CandidateResultModa
 const AnswerKeyObjectionModal = lazy(() => import('./components/AnswerKeyObjectionModal').then((m) => ({ default: m.AnswerKeyObjectionModal })));
 const FeedbackSlideOut = lazy(() => import('./components/FeedbackSlideOut').then((m) => ({ default: m.FeedbackSlideOut })));
 const PublicDirectApplyModal = lazy(() => import('./components/site/PublicDirectApplyModal').then((m) => ({ default: m.PublicDirectApplyModal })));
+const EltnoyAiChatbox = lazy(() => import('./components/ngo/EltnoyAiChatbox').then((m) => ({ default: m.EltnoyAiChatbox })));
 
 const RouteLoadingFallback = (
   <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-10 text-center text-sm font-semibold text-slate-600">
@@ -1096,6 +1097,14 @@ export default function App() {
             onClose={() => setDirectApplyTarget(null)}
           />
         )}
+
+        {/* Floating ELTNOY AI Chatbox for main public website (eltnoy.com) */}
+        <EltnoyAiChatbox
+          mode="public-website"
+          instituteCode="public"
+          instituteName="ELTNOY Technology"
+          onNavigatePath={navigate}
+        />
       </Suspense>
     </div>
   );
