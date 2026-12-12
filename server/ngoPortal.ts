@@ -98,7 +98,7 @@ export function verifyRazorpayWebhookSignature(
 export function isRazorpayAllowedForSlug(slug: string): boolean {
   const normalized = slug.trim().toLowerCase();
   if (!normalized) return false;
-  const rawAllowed = (process.env.RAZORPAY_ALLOWED_SLUGS || 'growindia').trim();
+  const rawAllowed = (process.env.RAZORPAY_ALLOWED_SLUGS || 'growindiango,growindia').trim();
   const allowed = rawAllowed
     .split(',')
     .map((entry) => entry.trim().toLowerCase())
