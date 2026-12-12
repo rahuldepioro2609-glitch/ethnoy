@@ -329,6 +329,25 @@ export const NgoCloudStorageSection: React.FC<NgoCloudStorageSectionProps> = ({
       const addMb = checkoutItem.addonGb * 1024;
       setExtraQuotasMb((prev) => ({ ...prev, [b]: prev[b] + addMb }));
     }
+    void fetch('/api/ngo/admin/revenue-orders', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        module: 'cloud_storage',
+        itemTitle: checkoutItem.title,
+        billingCycle: checkoutItem.cycleLabel,
+        amountInr: Math.round(checkoutItem.price),
+        utrNumber: utrNumber.trim(),
+        instituteCode,
+        instituteName,
+        metadata: {
+          tierId: checkoutItem.tierId ?? null,
+          addonBucket: checkoutItem.addonBucket ?? null,
+          addonGb: checkoutItem.addonGb ?? null,
+        },
+      }),
+    }).catch(() => {});
     setNotice(
       `Cloud Storage upgraded (${checkoutItem.title} · ${checkoutItem.cycleLabel})! UTR ${utrNumber.trim()} logged for ELTNOY verification.`
     );

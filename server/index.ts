@@ -100,6 +100,7 @@ import { createNgoFundingEngineRouter } from './ngoFundingEngine.js';
 import { createNgoSocialManagerRouter } from './ngoSocialManager.js';
 import { createNgoETestRouter } from './ngoETest.js';
 import { createNgoAiMentorRouter } from './ngoAiMentor.js';
+import { createNgoRevenueAdsRouter } from './ngoRevenueAds.js';
 import { BuilderError, allocateInstituteIdentifier, reserveInitialInstituteWebsite } from './websiteBuilderHelpers.js';
 import { ORG_TYPE_CODES, TEMPLATE_FAMILIES } from '../src/utils/websiteBuilder.js';
 import { calculateFormFeeWithPlatformFee, formatInrFromPaise, isValidUtr, normalizeUtr } from '../src/utils/subscription.js';
@@ -140,8 +141,12 @@ const defaultJsonParser = express.json({ limit: '32kb' });
 const otrRegistrationJsonParser = express.json({ limit: '5mb' });
 const OTR_REGISTER_PATH_RE = /^\/api\/public\/sites\/[a-z0-9-]+\/otr-register\/?$/i;
 const DOC_UTILITY_CONVERT_PATH_RE = /^\/api\/center\/doc-utility\/convert\/?$/i;
+const REVENUE_ADS_ADMIN_PATH_RE = /^\/api\/admin\/revenue-ads\/ads(?:\/[^/]+)?\/?$/i;
 app.use((request, response, next) => {
-  if (request.method === 'POST' && (OTR_REGISTER_PATH_RE.test(request.path) || DOC_UTILITY_CONVERT_PATH_RE.test(request.path))) {
+  if (
+    (request.method === 'POST' && (OTR_REGISTER_PATH_RE.test(request.path) || DOC_UTILITY_CONVERT_PATH_RE.test(request.path)))
+    || ((request.method === 'POST' || request.method === 'PATCH') && REVENUE_ADS_ADMIN_PATH_RE.test(request.path))
+  ) {
     otrRegistrationJsonParser(request, response, next);
     return;
   }
@@ -4081,6 +4086,7 @@ app.use('/api', createNgoFundingEngineRouter());
 app.use('/api', createNgoSocialManagerRouter());
 app.use('/api', createNgoETestRouter());
 app.use('/api', createNgoAiMentorRouter());
+app.use('/api', createNgoRevenueAdsRouter());
 const PUBLIC_SITE_PATH_RE = /^\/i\/([a-z0-9-]+)(?:\/.*)?$/i;
 
 function escapeHtmlMeta(value: string): string {

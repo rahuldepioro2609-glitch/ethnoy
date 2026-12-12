@@ -566,6 +566,25 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
       status: 'Unlocked & Downloaded',
     };
     setReportOrders((prev) => [newOrder, ...prev]);
+    void fetch('/api/ngo/admin/revenue-orders', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        module: selectedPlan.id.startsWith('ai_') ? 'ai_mentor' : 'paid_reports',
+        itemTitle: selectedPlan.title,
+        billingCycle: selectedPlan.scope,
+        amountInr: Math.round(selectedPlan.price),
+        utrNumber: utrClean,
+        instituteCode,
+        instituteName,
+        metadata: {
+          reportId: selectedPlan.id,
+          payerName: payerName.trim() || instituteName,
+          language: aiLanguage,
+        },
+      }),
+    }).catch(() => {});
     if (selectedPlan.id.startsWith('ai_')) {
       void generateAiMentorOutput(selectedPlan.title, selectedPlan.subtitle, utrClean);
     } else {

@@ -387,6 +387,27 @@ export const NgoEltnoyServicesMarketplace: React.FC<NgoEltnoyServicesMarketplace
       createdAt: new Date().toLocaleString('en-IN'),
     };
     setOrders((prev) => [newOrder, ...prev]);
+    void fetch('/api/ngo/admin/revenue-orders', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        module: 'services_store',
+        itemTitle: `${selectedService.title} (Qty ${qty})`,
+        billingCycle: selectedService.tag,
+        amountInr: Math.round(estTotal),
+        utrNumber: newOrder.utr,
+        instituteCode,
+        instituteName,
+        metadata: {
+          serviceId: selectedService.id,
+          category: selectedService.category,
+          quantity: qty,
+          deliveryCity: newOrder.deliveryCity,
+          brief: newOrder.brief,
+        },
+      }),
+    }).catch(() => {});
     setSelectedService(null);
     setNotice(
       `Order placed for "${newOrder.serviceTitle}" (UTR: ${newOrder.utr}). ELTNOY will assign an empanelled vendor & confirm dispatch.`

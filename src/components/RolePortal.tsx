@@ -121,6 +121,7 @@ const SubscriptionPaymentsQueue = lazy(() => import('./admin/SubscriptionPayment
 const RegistrationReviewPanel = lazy(() => import('./admin/RegistrationReviewPanel').then((m) => ({ default: m.RegistrationReviewPanel })));
 const SuperAdminInstituteHubPanel = lazy(() => import('./admin/SuperAdminInstituteHubPanel').then((m) => ({ default: m.SuperAdminInstituteHubPanel })));
 const SuperAdminEltnoyWalletPanel = lazy(() => import('./admin/SuperAdminEltnoyWalletPanel').then((m) => ({ default: m.SuperAdminEltnoyWalletPanel })));
+const SuperAdminRevenueAdsPanel = lazy(() => import('./admin/SuperAdminRevenueAdsPanel').then((m) => ({ default: m.SuperAdminRevenueAdsPanel })));
 const MarketingEnquiryRegisterPanel = lazy(() => import('./admin/MarketingEnquiryRegisterPanel').then((m) => ({ default: m.MarketingEnquiryRegisterPanel })));
 const SettingsSupportSection = lazy(() => import('./workspace/settings/SettingsSupportSection').then((m) => ({ default: m.SettingsSupportSection })));
 const InstituteSupportQueue = lazy(() => import('./admin/InstituteSupportQueue').then((m) => ({ default: m.InstituteSupportQueue })));
@@ -714,7 +715,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'eltnoy-wallet' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'eltnoy-wallet' | 'revenue-ads' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -1601,6 +1602,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       { id: 'institute-hub', label: 'Institutes 360° Hub', icon: Building2 },
       { id: 'marketing-enquiries', label: 'Enquiry Register', icon: ClipboardList },
       { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
+      { id: 'revenue-ads', label: 'Revenue & 1:1 Ads', icon: Megaphone },
       { id: 'institutes', label: 'Institute approvals', icon: Building2 },
       { id: 'institute-wallet', label: 'Institute wallet', icon: Wallet },
       { id: 'subscription-payments', label: 'Subscription & Payments', icon: CreditCard },
@@ -2703,6 +2705,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && user.isSuperAdmin && tab === 'institute-hub' && <SuperAdminInstituteHubPanel user={user} onDataChanged={() => void refresh()} />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'marketing-enquiries' && <MarketingEnquiryRegisterPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'eltnoy-wallet' && <SuperAdminEltnoyWalletPanel />}
+        {user.role === 'official' && user.isSuperAdmin && tab === 'revenue-ads' && <SuperAdminRevenueAdsPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'profile-requests' && <ProfileRequestQueue />}
             {user.role === 'official' && tab === 'notices' && (
               <section className="space-y-5">
@@ -3293,6 +3296,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                       {[
                         { label: 'Institutes 360° Hub', tab: 'institute-hub', icon: Building2 },
                         { label: 'ELTNOY Wallet', tab: 'eltnoy-wallet', icon: Wallet },
+                        { label: 'Revenue & 1:1 Ads', tab: 'revenue-ads', icon: Megaphone },
                         { label: 'Review Institute Approvals', tab: 'institutes', icon: ShieldCheck },
                         { label: 'Subscription Payments', tab: 'subscription-payments', icon: CreditCard },
                         { label: 'Website Management', tab: 'website-management', icon: Globe },

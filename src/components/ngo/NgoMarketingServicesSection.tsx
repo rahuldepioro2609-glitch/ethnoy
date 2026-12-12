@@ -247,6 +247,30 @@ export const NgoMarketingServicesSection: React.FC<NgoMarketingServicesSectionPr
       createdAt: new Date().toLocaleString('en-IN'),
     };
     setOrders((prev) => [newOrder, ...prev]);
+    void fetch('/api/ngo/admin/revenue-orders', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        module: 'marketing_services',
+        itemTitle: `${currentCfg.shortLabel}: ${newOrder.campaignTitle}`,
+        billingCycle: `${startDate} to ${endDate}`,
+        amountInr: Math.round(totalPayable),
+        utrNumber: newOrder.utr,
+        instituteCode,
+        instituteName,
+        metadata: {
+          channel: activeChannel,
+          adBudget: numericBudget,
+          serviceFee,
+          targetLocation: newOrder.targetLocation,
+          timeSlot,
+          accountUrl: newOrder.accountUrl,
+          mediaType,
+          mediaName: newOrder.mediaName,
+        },
+      }),
+    }).catch(() => {});
     setShowCheckout(false);
     setUtrInput('');
     setCampaignTitle('');

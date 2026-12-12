@@ -301,6 +301,8 @@ BEGIN
     ('institute_eclass_sessions',          'SELECT, INSERT',         ARRAY['status', 'ended_at', 'updated_at']),
     ('institute_eclass_credit_ledger',     'SELECT, INSERT',         NULL),
     ('institute_eclass_enrollments',       'SELECT, INSERT',         NULL),
+    ('ngo_sidebar_promo_ads',              'SELECT, INSERT',         ARRAY['badge', 'tag', 'title', 'subtitle', 'cta_label', 'target_section_id', 'external_url', 'image_url', 'gradient', 'accent_cls', 'sponsor_name', 'monthly_rate_inr', 'display_order', 'is_active', 'clicks_count', 'starts_at', 'ends_at', 'updated_by', 'updated_at']),
+    ('ngo_revenue_orders',                 'SELECT, INSERT',         ARRAY['status', 'admin_notes', 'reviewed_by', 'reviewed_at', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
