@@ -23,6 +23,7 @@ const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPag
 const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
+const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
 const RoleDashboard = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleDashboard })));
 const RoleLoginPage = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleLoginPage })));
 const InstituteSignOutPage = lazy(() => import('./components/InstituteSignOutPage').then((m) => ({ default: m.InstituteSignOutPage })));
@@ -718,6 +719,21 @@ export default function App() {
     );
   }
 
+  if (/^\/utility\/?$/.test(pathname)) {
+    const initialTool = new URLSearchParams(window.location.search).get('tool') ?? undefined;
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <PublicDocUtilityPage
+          initialTool={initialTool}
+          isInstituteSignedIn={loggedInUser?.accountRole === 'center'}
+          onHome={() => navigate('/', { replace: true })}
+          onActivateLogin={() => navigate(loggedInUser?.accountRole === 'center' ? '/dashboard/center' : '/login/center')}
+          onOpenDashboard={() => navigate('/dashboard/center')}
+        />
+      </Suspense>
+    );
+  }
+
   if (pathname === '/sign-out/institute' || pathname === '/sign-out/student') {
     const isStudentSignOut = pathname === '/sign-out/student';
     const signOutState = isStudentSignOut
@@ -895,6 +911,7 @@ export default function App() {
         onOpenPricing={() => navigate('/visitor-enquiry')}
         onOpenLiveMeet={() => navigate('/live-meet')}
         onOpenLiveEClass={() => navigate('/live-eclass')}
+        onOpenUtility={(tool) => navigate(tool ? `/utility?tool=${encodeURIComponent(tool)}` : '/utility')}
         instituteReturn={activeRemoteSession}
         examinations={publishedExams}
         activeNavTab={activeNavTab}

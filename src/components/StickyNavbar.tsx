@@ -19,10 +19,13 @@ import {
   GraduationCap,
   Home,
   Briefcase,
+  Wrench,
+  Sparkles,
 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { BrandLogo } from './BrandLogo';
 import { useLanguage } from '../utils/languageContext';
+import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
 
 interface StickyNavbarProps {
   onOpenSearch: () => void;
@@ -39,6 +42,7 @@ interface StickyNavbarProps {
   onOpenAnswerKeyPortal: () => void;
   onOpenInstituteDashboard: () => void;
   onOpenPricing?: () => void;
+  onOpenUtility?: (tool?: DocUtilityConversionKind) => void;
   onOpenLiveMeet?: () => void;
   onOpenLiveEClass?: () => void;
   /**
@@ -64,6 +68,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onSelectExamFilter,
   onOpenInstituteDashboard,
   onOpenPricing,
+  onOpenUtility,
   onOpenLiveMeet,
   onOpenLiveEClass,
   instituteReturn,
@@ -121,6 +126,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
       onClick: () => {
         setActiveNavTab('ERP Modules');
         scrollToSection('eltnoy-modules');
+      },
+    },
+    {
+      label: 'Utility',
+      activeTab: 'Utility',
+      onClick: () => {
+        setActiveNavTab('Utility');
+        if (onOpenUtility) onOpenUtility();
+        else onOpenInstituteDashboard();
       },
     },
     {
@@ -415,7 +429,94 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               Exam &amp; Assessment
             </button>
 
-            {/* 6. Pricing / Partner */}
+            {/* 6. Utility Rollover Dropdown (JPG↔PDF, Word↔PDF, Merge, Image Compressor) */}
+            <div
+              className="relative"
+              onMouseEnter={() => setActiveDropdown('utility')}
+              onMouseLeave={() => setActiveDropdown((prev) => (prev === 'utility' ? null : prev))}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveNavTab('Utility');
+                  if (onOpenUtility) onOpenUtility();
+                  else toggleDropdown('utility');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition ${
+                  activeDropdown === 'utility' || activeNavTab === 'Utility'
+                    ? 'bg-white/15 text-white font-bold'
+                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                }`}
+                aria-expanded={activeDropdown === 'utility'}
+                aria-haspopup="menu"
+              >
+                <Wrench className="h-3.5 w-3.5 text-amber-300" />
+                <span>Utility</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+              </button>
+              {activeDropdown === 'utility' && (
+                <div className="absolute left-1/2 top-full z-50 w-[440px] -translate-x-1/2 pt-2">
+                  <div
+                    role="menu"
+                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl"
+                  >
+                    <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-indigo-50 via-blue-50 to-sky-50 px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#13429A] text-white">
+                          <Wrench className="h-3.5 w-3.5" />
+                        </span>
+                        <div>
+                          <div className="text-xs font-extrabold text-[#0B224B]">Document &amp; Image Utility</div>
+                          <div className="text-[10px] font-medium text-slate-500">All-in-one PDF, Word &amp; Image Converters</div>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                        ₹199 / 6m · ₹300 / 1yr
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-2">
+                      {DOC_UTILITY_TOOL_META.map((tool) => (
+                        <button
+                          key={tool.kind}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActiveNavTab('Utility');
+                            setActiveDropdown(null);
+                            if (onOpenUtility) onOpenUtility(tool.kind);
+                            else onOpenInstituteDashboard();
+                          }}
+                          className="flex flex-col rounded-xl px-3 py-2 text-left transition hover:bg-blue-50"
+                        >
+                          <span className="text-xs font-bold text-[#0B224B]">{tool.label}</span>
+                          <span className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{tool.description}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2.5">
+                      <div className="text-[11px] font-semibold text-slate-600">
+                        One-time activation · Unlimited runs
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveNavTab('Utility');
+                          setActiveDropdown(null);
+                          if (onOpenUtility) onOpenUtility();
+                          else onOpenInstituteDashboard();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#13429A] to-[#2563EB] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition hover:brightness-110"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>Activate Now</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 7. Pricing / Partner */}
             <button
               type="button"
               onClick={() => {

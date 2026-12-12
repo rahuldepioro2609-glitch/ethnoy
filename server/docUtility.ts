@@ -12,13 +12,14 @@ import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest
 import { auditActor, recordAuditEvent, runAuditedTransaction } from './audit.js';
 import { pool } from './db.js';
 import {
-  DOC_UTILITY_ANNUAL_FEE_PAISE,
   DOC_UTILITY_MAX_BATCH_FILES,
   DOC_UTILITY_MAX_FILE_BYTES,
+  DOC_UTILITY_PLANS,
   computeDocUtilityExpiryIso,
   resolveDocUtilityPack,
   type DocUtilityConversionKind,
   type DocUtilityPackRecord,
+  type DocUtilityPlanId,
 } from '../src/utils/docUtility.js';
 
 type Row = Record<string, unknown>;
@@ -33,6 +34,7 @@ const CENTER = [requireAuth, requireRoles('center')] as const;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 
 const activateRequestSchema = z.object({
+  planId: z.enum(['6_months', '1_year']).default('1_year'),
   utrNumber: z.string().trim().min(6, 'Enter a valid UPI / Bank UTR (min 6 characters).').max(60),
   payerName: z.string().trim().min(2, 'Enter payer name.').max(120),
   paymentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD payment date.'),
@@ -50,10 +52,12 @@ const convertFileSchema = z.object({
 }).strict();
 
 const convertRequestSchema = z.object({
-  kind: z.enum(['docx_to_pdf', 'pdf_to_docx', 'images_to_pdf', 'merge_pdf', 'text_to_pdf', 'text_to_docx']),
+  kind: z.enum(['images_to_pdf', 'pdf_to_jpg', 'docx_to_pdf', 'pdf_to_docx', 'merge_pdf', 'image_convert', 'text_to_pdf', 'text_to_docx']),
   title: z.string().trim().max(140).optional(),
   text: z.string().max(400_000).optional(),
   files: z.array(convertFileSchema).max(DOC_UTILITY_MAX_BATCH_FILES).optional(),
+  clientOutputName: z.string().trim().max(160).optional(),
+  clientOutputBytes: z.coerce.number().int().min(1).max(20_000_000).optional(),
 }).strict();
 
 // ============================================================================
@@ -771,6 +775,34 @@ export function buildPdfFromImages(images: Array<{ name: string; data: Buffer }>
   ]);
 }
 
+export function extractEmbeddedJpegsFromPdf(pdfBuffer: Buffer): Buffer[] {
+  const header = pdfBuffer.subarray(0, 8).toString('latin1');
+  if (!header.startsWith('%PDF-')) {
+    throw new Error('Invalid PDF file: missing %PDF- header.');
+  }
+  const jpegs: Buffer[] = [];
+  const raw = pdfBuffer.toString('latin1');
+  const streamRegex = /<<([\s\S]*?)>>\s*stream\r?\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = streamRegex.exec(raw)) !== null) {
+    const dict = match[1];
+    if (!/\/Filter\s*(?:\[\s*)?\/DCTDecode/.test(dict)) continue;
+    const start = match.index + match[0].length;
+    const endIdx = raw.indexOf('endstream', start);
+    if (endIdx <= start) continue;
+    let sliceEnd = endIdx;
+    while (sliceEnd > start && (pdfBuffer[sliceEnd - 1] === 0x0a || pdfBuffer[sliceEnd - 1] === 0x0d)) {
+      sliceEnd--;
+    }
+    const candidate = pdfBuffer.subarray(start, sliceEnd);
+    if (candidate.length > 10 && candidate[0] === 0xff && candidate[1] === 0xd8) {
+      jpegs.push(Buffer.from(candidate));
+    }
+    if (jpegs.length >= 20) break;
+  }
+  return jpegs;
+}
+
 export function mergePdfsTextSafe(pdfs: Array<{ name: string; data: Buffer }>, title = 'Merged Document'): Buffer {
   if (pdfs.length < 2) {
     throw new Error('Upload at least 2 PDF files to merge.');
@@ -875,12 +907,16 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
     }
     const { draftJson, pack } = await loadInstituteDocUtilityPack(database, user.id);
     if (pack.isActive) {
-      response.status(409).json({ error: 'Your ₹300/year Document Utility Pack is already active.' });
+      response.status(409).json({ error: 'Your Document Utility Pack is already active.' });
       return;
     }
+    const planId: DocUtilityPlanId = parsed.data.planId;
+    const plan = DOC_UTILITY_PLANS[planId];
     const nextPack: DocUtilityPackRecord = {
       status: 'pending_verification',
-      feePaise: DOC_UTILITY_ANNUAL_FEE_PAISE,
+      planId,
+      validityDays: plan.validityDays,
+      feePaise: plan.feePaise,
       utrNumber: parsed.data.utrNumber,
       payerName: parsed.data.payerName,
       paymentDate: parsed.data.paymentDate,
@@ -898,7 +934,7 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
         actor: auditActor(request),
         organizationId: user.id,
         resourceId: user.id,
-        metadata: { utr_number: parsed.data.utrNumber, fee_paise: DOC_UTILITY_ANNUAL_FEE_PAISE },
+        metadata: { plan_id: planId, utr_number: parsed.data.utrNumber, fee_paise: plan.feePaise, validity_days: plan.validityDays },
       });
     });
     response.status(201).json({ pack: resolveDocUtilityPack(nextPack) });
@@ -921,7 +957,7 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
       return;
     }
 
-    const { kind, title, text, files = [] } = parsed.data;
+    const { kind, title, text, files = [], clientOutputName, clientOutputBytes } = parsed.data;
     const decodedFiles = files.map((f) => {
       const cleanBase64 = f.base64.includes(',') ? f.base64.split(',').pop()! : f.base64;
       const buf = Buffer.from(cleanBase64, 'base64');
@@ -931,11 +967,14 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
       return { name: f.name, mimeType: f.mimeType ?? '', data: buf };
     });
 
-    let outputBuffer: Buffer;
-    let outputName: string;
-    let outputMime: string;
-    let inputName: string;
-    let summary: string;
+    let outputBuffer: Buffer = Buffer.alloc(0);
+    let outputName = '';
+    let outputMime = 'application/octet-stream';
+    let inputName = '';
+    let summary = '';
+    let renderMode: 'direct' | 'embedded_jpeg' | 'canvas_text' | 'client_canvas' = 'direct';
+    let pages: Array<{ fileName: string; mimeType: string; sizeBytes: number; base64: string }> | undefined;
+    let pageTextBlocks: string[][] | undefined;
 
     try {
       if (kind === 'docx_to_pdf') {
@@ -954,6 +993,42 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
         outputName = `${sanitizeBaseName(inputName, 'document')}.docx`;
         outputMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
         summary = `Extracted ${blocks.length} text block(s) from PDF into Word (.docx).`;
+      } else if (kind === 'pdf_to_jpg') {
+        if (decodedFiles.length !== 1) throw new Error('Upload exactly one PDF (.pdf) file.');
+        inputName = decodedFiles[0].name;
+        const base = sanitizeBaseName(title || inputName, 'pdf-page');
+        const embedded = extractEmbeddedJpegsFromPdf(decodedFiles[0].data);
+        if (embedded.length > 0) {
+          renderMode = 'embedded_jpeg';
+          pages = embedded.map((buf, idx) => ({
+            fileName: embedded.length === 1 ? `${base}.jpg` : `${base}-page-${idx + 1}.jpg`,
+            mimeType: 'image/jpeg',
+            sizeBytes: buf.length,
+            base64: buf.toString('base64'),
+          }));
+          outputBuffer = embedded[0];
+          outputName = pages[0].fileName;
+          outputMime = 'image/jpeg';
+          summary = `Extracted ${embedded.length} high-resolution JPG image(s) from PDF.`;
+        } else {
+          renderMode = 'canvas_text';
+          const blocks = extractBlocksFromPdf(decodedFiles[0].data);
+          const lines = blocks.length > 0 ? blocks.map((b) => b.text) : ['No selectable text found in this PDF.'];
+          const chunkSize = 28;
+          pageTextBlocks = [];
+          for (let i = 0; i < lines.length; i += chunkSize) {
+            pageTextBlocks.push(lines.slice(i, i + chunkSize));
+          }
+          outputName = `${base}-page-1.jpg`;
+          outputMime = 'image/jpeg';
+          summary = `Prepared ${pageTextBlocks.length} PDF page(s) for high-resolution JPG export.`;
+        }
+      } else if (kind === 'image_convert') {
+        renderMode = 'client_canvas';
+        inputName = title?.trim() || 'image';
+        outputName = clientOutputName || `${sanitizeBaseName(inputName, 'converted-image')}.jpg`;
+        outputMime = outputName.endsWith('.png') ? 'image/png' : 'image/jpeg';
+        summary = `Converted & optimized ${outputName}.`;
       } else if (kind === 'images_to_pdf') {
         if (decodedFiles.length < 1) throw new Error('Upload at least one JPG or PNG image.');
         inputName = decodedFiles.length === 1 ? decodedFiles[0].name : `${decodedFiles.length} images`;
@@ -993,16 +1068,19 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
       return;
     }
 
+    const recordedBytes = outputBuffer.length || clientOutputBytes || 0;
     const historyEntry = {
       id: randomUUID(),
       kind: kind as DocUtilityConversionKind,
       inputName,
       outputName,
-      outputBytes: outputBuffer.length,
+      outputBytes: recordedBytes,
       at: new Date().toISOString(),
     };
     const nextPack: DocUtilityPackRecord = {
       status: pack.status,
+      planId: pack.planId,
+      validityDays: pack.validityDays,
       feePaise: pack.feePaise,
       utrNumber: pack.utrNumber,
       payerName: pack.payerName,
@@ -1019,8 +1097,11 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
     response.status(200).json({
       fileName: outputName,
       mimeType: outputMime,
-      sizeBytes: outputBuffer.length,
-      base64: outputBuffer.toString('base64'),
+      sizeBytes: recordedBytes,
+      base64: outputBuffer.length > 0 ? outputBuffer.toString('base64') : '',
+      renderMode,
+      pages,
+      pageTextBlocks,
       summary,
       pack: resolveDocUtilityPack(nextPack),
     });
@@ -1062,15 +1143,18 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
     const { draftJson, pack } = await loadInstituteDocUtilityPack(database, institutionId);
     const now = new Date();
     const { action, note } = parsed.data;
+    const planSpec = DOC_UTILITY_PLANS[pack.planId];
     const nextPack: DocUtilityPackRecord = {
       status: action === 'approve' ? 'active' : action === 'reject' ? 'rejected' : 'inactive',
-      feePaise: DOC_UTILITY_ANNUAL_FEE_PAISE,
+      planId: pack.planId,
+      validityDays: planSpec.validityDays,
+      feePaise: planSpec.feePaise,
       utrNumber: pack.utrNumber,
       payerName: pack.payerName,
       paymentDate: pack.paymentDate,
       submittedAt: pack.submittedAt,
       activatedAt: action === 'approve' ? now.toISOString() : pack.activatedAt,
-      expiresAt: action === 'approve' ? computeDocUtilityExpiryIso(now) : (action === 'revoke' ? null : pack.expiresAt),
+      expiresAt: action === 'approve' ? computeDocUtilityExpiryIso(now, planSpec.validityDays) : (action === 'revoke' ? null : pack.expiresAt),
       decisionNote: note ?? '',
       totalConversions: pack.totalConversions,
       recentHistory: pack.recentHistory,

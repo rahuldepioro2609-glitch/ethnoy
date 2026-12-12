@@ -1,8 +1,43 @@
 export const DOC_UTILITY_ANNUAL_FEE_INR = 300;
 export const DOC_UTILITY_ANNUAL_FEE_PAISE = 30_000;
 export const DOC_UTILITY_VALIDITY_DAYS = 365;
+export const DOC_UTILITY_HALF_YEAR_FEE_INR = 199;
+export const DOC_UTILITY_HALF_YEAR_FEE_PAISE = 19_900;
+export const DOC_UTILITY_HALF_YEAR_DAYS = 180;
 export const DOC_UTILITY_MAX_FILE_BYTES = 12 * 1024 * 1024;
 export const DOC_UTILITY_MAX_BATCH_FILES = 15;
+
+export type DocUtilityPlanId = '6_months' | '1_year';
+
+export interface DocUtilityPlanSpec {
+  id: DocUtilityPlanId;
+  label: string;
+  shortLabel: string;
+  feeInr: number;
+  feePaise: number;
+  validityDays: number;
+  badge?: string;
+}
+
+export const DOC_UTILITY_PLANS: Record<DocUtilityPlanId, DocUtilityPlanSpec> = {
+  '6_months': {
+    id: '6_months',
+    label: '6 Months One-Time Pack',
+    shortLabel: '6 Months',
+    feeInr: DOC_UTILITY_HALF_YEAR_FEE_INR,
+    feePaise: DOC_UTILITY_HALF_YEAR_FEE_PAISE,
+    validityDays: DOC_UTILITY_HALF_YEAR_DAYS,
+  },
+  '1_year': {
+    id: '1_year',
+    label: '1 Year One-Time Pack',
+    shortLabel: '1 Year',
+    feeInr: DOC_UTILITY_ANNUAL_FEE_INR,
+    feePaise: DOC_UTILITY_ANNUAL_FEE_PAISE,
+    validityDays: DOC_UTILITY_VALIDITY_DAYS,
+    badge: 'Best Value',
+  },
+};
 
 export type DocUtilityPackStatus =
   | 'inactive'
@@ -12,10 +47,12 @@ export type DocUtilityPackStatus =
   | 'rejected';
 
 export type DocUtilityConversionKind =
+  | 'images_to_pdf'
+  | 'pdf_to_jpg'
   | 'docx_to_pdf'
   | 'pdf_to_docx'
-  | 'images_to_pdf'
   | 'merge_pdf'
+  | 'image_convert'
   | 'text_to_pdf'
   | 'text_to_docx';
 
@@ -30,6 +67,8 @@ export interface DocUtilityHistoryItem {
 
 export interface DocUtilityPackRecord {
   status: DocUtilityPackStatus;
+  planId?: DocUtilityPlanId;
+  validityDays?: number;
   feePaise: number;
   utrNumber: string | null;
   payerName: string | null;
@@ -43,6 +82,8 @@ export interface DocUtilityPackRecord {
 }
 
 export interface ResolvedDocUtilityPack extends DocUtilityPackRecord {
+  planId: DocUtilityPlanId;
+  validityDays: number;
   feeInr: number;
   isActive: boolean;
   daysRemaining: number;
@@ -55,8 +96,26 @@ export const DOC_UTILITY_TOOL_META: Array<{
   description: string;
   accept: string;
   multiple: boolean;
-  outputExt: '.pdf' | '.docx';
+  outputExt: '.pdf' | '.docx' | '.jpg' | '.png';
 }> = [
+  {
+    kind: 'images_to_pdf',
+    label: 'JPG / PNG to PDF',
+    shortLabel: 'JPG → PDF',
+    description: 'Combine up to 15 JPG or PNG photos, IDs, or scanned pages into one neat A4 PDF.',
+    accept: 'image/jpeg,image/png,.jpg,.jpeg,.png',
+    multiple: true,
+    outputExt: '.pdf',
+  },
+  {
+    kind: 'pdf_to_jpg',
+    label: 'PDF to JPG',
+    shortLabel: 'PDF → JPG',
+    description: 'Convert PDF pages or embedded scans into crisp, downloadable JPG images.',
+    accept: '.pdf,application/pdf',
+    multiple: false,
+    outputExt: '.jpg',
+  },
   {
     kind: 'docx_to_pdf',
     label: 'Word to PDF',
@@ -76,15 +135,6 @@ export const DOC_UTILITY_TOOL_META: Array<{
     outputExt: '.docx',
   },
   {
-    kind: 'images_to_pdf',
-    label: 'Images to PDF',
-    shortLabel: 'JPG/PNG → PDF',
-    description: 'Combine up to 15 JPG or PNG photos, IDs, or scanned pages into one neat A4 PDF.',
-    accept: 'image/jpeg,image/png,.jpg,.jpeg,.png',
-    multiple: true,
-    outputExt: '.pdf',
-  },
-  {
     kind: 'merge_pdf',
     label: 'Merge PDFs',
     shortLabel: 'Merge PDF',
@@ -92,6 +142,15 @@ export const DOC_UTILITY_TOOL_META: Array<{
     accept: '.pdf,application/pdf',
     multiple: true,
     outputExt: '.pdf',
+  },
+  {
+    kind: 'image_convert',
+    label: 'Image Converter & Compressor',
+    shortLabel: 'JPG ↔ PNG',
+    description: 'Convert between JPG, PNG, and WebP and compress photo size for forms & portals.',
+    accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp',
+    multiple: false,
+    outputExt: '.jpg',
   },
   {
     kind: 'text_to_pdf',
@@ -122,13 +181,19 @@ const VALID_STATUSES = new Set<DocUtilityPackStatus>([
 ]);
 
 const VALID_KINDS = new Set<DocUtilityConversionKind>([
+  'images_to_pdf',
+  'pdf_to_jpg',
   'docx_to_pdf',
   'pdf_to_docx',
-  'images_to_pdf',
   'merge_pdf',
+  'image_convert',
   'text_to_pdf',
   'text_to_docx',
 ]);
+
+export function isValidDocUtilityKind(value: unknown): value is DocUtilityConversionKind {
+  return typeof value === 'string' && VALID_KINDS.has(value as DocUtilityConversionKind);
+}
 
 function strOrNull(value: unknown, maxLen = 160): string | null {
   if (typeof value !== 'string') return null;
@@ -148,9 +213,16 @@ export function resolveDocUtilityPack(
     ? (obj.status as DocUtilityPackStatus)
     : 'inactive';
 
+  const planId: DocUtilityPlanId = obj.planId === '6_months' ? '6_months' : '1_year';
+  const planSpec = DOC_UTILITY_PLANS[planId];
+
   const feePaise = typeof obj.feePaise === 'number' && Number.isFinite(obj.feePaise) && obj.feePaise >= 0
     ? Math.round(obj.feePaise)
-    : DOC_UTILITY_ANNUAL_FEE_PAISE;
+    : planSpec.feePaise;
+
+  const validityDays = typeof obj.validityDays === 'number' && Number.isFinite(obj.validityDays) && obj.validityDays > 0
+    ? Math.round(obj.validityDays)
+    : planSpec.validityDays;
 
   const activatedAt = strOrNull(obj.activatedAt, 64);
   const expiresAt = strOrNull(obj.expiresAt, 64);
@@ -193,6 +265,8 @@ export function resolveDocUtilityPack(
 
   return {
     status,
+    planId,
+    validityDays,
     feePaise,
     feeInr: Math.round(feePaise / 100),
     utrNumber: strOrNull(obj.utrNumber, 64),
@@ -209,6 +283,9 @@ export function resolveDocUtilityPack(
   };
 }
 
-export function computeDocUtilityExpiryIso(from: Date = new Date()): string {
-  return new Date(from.getTime() + DOC_UTILITY_VALIDITY_DAYS * 86_400_000).toISOString();
+export function computeDocUtilityExpiryIso(
+  from: Date = new Date(),
+  validityDays: number = DOC_UTILITY_VALIDITY_DAYS,
+): string {
+  return new Date(from.getTime() + validityDays * 86_400_000).toISOString();
 }

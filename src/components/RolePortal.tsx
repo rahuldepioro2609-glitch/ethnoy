@@ -77,6 +77,7 @@ import type { InstituteAdvancedSectionId } from './InstituteAdvancedSection';
 import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
+import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
 
 const OnlineExamRunner = lazy(() => import('./OnlineExamRunner').then((m) => ({ default: m.OnlineExamRunner })));
 const ExamApplyModal = lazy(() => import('./ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
@@ -852,6 +853,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const [candidateTicketId, setCandidateTicketId] = useState<string | null>(null);
   const [isSubmittingCandidateTicket, setIsSubmittingCandidateTicket] = useState(false);
   const [activeInstituteSection, setActiveInstituteSection] = useState('institute-overview');
+  const [activeDocUtilityTool, setActiveDocUtilityTool] = useState<DocUtilityConversionKind>('images_to_pdf');
+  const [utilityHoverOpen, setUtilityHoverOpen] = useState(false);
   const [isInstituteMenuOpen, setIsInstituteMenuOpen] = useState(false);
   const instituteMenuRef = useRef<HTMLElement>(null);
   const instituteMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -1432,6 +1435,52 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const renderInstituteNavItems = (variant: 'desktop' | 'mobile') => instituteNavItems.map((item) => {
     const Icon = item.icon;
     const active = activeInstituteSection === item.id;
+    if (item.id === 'institute-doc-utility') {
+      const showSubTabs = active || utilityHoverOpen;
+      return (
+        <div
+          key={item.id}
+          onMouseEnter={() => setUtilityHoverOpen(true)}
+          onMouseLeave={() => setUtilityHoverOpen(false)}
+          className="space-y-1"
+        >
+          <button
+            type="button"
+            aria-current={active ? 'page' : undefined}
+            onClick={() => jumpToInstituteSection(item.id)}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-brand-600 font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+          >
+            <Icon className="h-4 w-4 shrink-0 text-amber-300" />
+            <span className="min-w-0 flex-1">{t(item.label)}</span>
+            <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${showSubTabs ? 'rotate-180' : ''}`} />
+          </button>
+          {showSubTabs && (
+            <div className="ml-4 space-y-0.5 border-l border-white/20 pl-2.5">
+              {DOC_UTILITY_TOOL_META.map((tool) => {
+                const subActive = active && activeDocUtilityTool === tool.kind;
+                return (
+                  <button
+                    key={tool.kind}
+                    type="button"
+                    onClick={() => {
+                      setActiveDocUtilityTool(tool.kind);
+                      jumpToInstituteSection('institute-doc-utility');
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                      subActive
+                        ? 'bg-amber-400 font-extrabold text-[#0B224B]'
+                        : 'font-semibold text-blue-100 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{tool.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
     return (
       <button
         key={item.id}
@@ -3458,7 +3507,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-doc-utility' && (
               <div id="institute-doc-utility" className="scroll-mt-28">
-                <DocUtilitySection />
+                <DocUtilitySection initialTool={activeDocUtilityTool} />
               </div>
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-subscription' && (
