@@ -806,7 +806,7 @@ const razorpayOrderSchema = z.object({
   donorName: z.string().trim().min(2, 'Donor full name is required.').max(160),
   mobile: z.string().trim().regex(/^$|^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.').optional().default(''),
   email: z.union([z.literal(''), z.string().trim().email('Enter a valid email address.').max(254)]).optional().default(''),
-  amountInr: z.coerce.number().finite().min(10, 'Minimum donation amount is ₹10.').max(500000, 'Maximum single donation is ₹5,00,000.'),
+  amountInr: z.coerce.number().finite().min(1, 'Minimum payment amount is ₹1 (100 paise).').max(500000, 'Maximum single payment is ₹5,00,000.'),
   purpose: z.string().trim().min(2).max(120).optional().default('General Donation'),
   donorPan: z.string().trim().max(20).optional().default(''),
   donorAddress: z.string().trim().max(320).optional().default(''),
@@ -3759,6 +3759,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const normalizedPan = donorPan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
     const cleanCampaignId = campaignId && UUID_RE.test(campaignId) ? campaignId : null;
     const amountPaise = Math.round(amountInr * 100);
+    if (!Number.isSafeInteger(amountPaise) || amountPaise < 100) {
+      response.status(400).json({ error: 'Minimum payment amount is ₹1 (100 paise).' });
+      return;
+    }
     const donationCode = generateUniqueCode('DON');
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
     const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
@@ -3780,12 +3784,16 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       }),
     });
     if (!rzpRes.ok) {
-      response.status(502).json({ error: 'Could not create Razorpay payment order. Please try again or use UPI QR.' });
+      if (rzpRes.status === 401) {
+        response.status(401).json({ error: 'Razorpay authentication failed. Please verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.' });
+        return;
+      }
+      response.status(500).json({ error: 'Could not create Razorpay payment order. Please try again or use UPI QR.' });
       return;
     }
     const order = (await rzpRes.json()) as { id?: string; amount?: number; currency?: string };
     if (!order.id) {
-      response.status(502).json({ error: 'Invalid response from Razorpay order API.' });
+      response.status(500).json({ error: 'Invalid response from Razorpay order API.' });
       return;
     }
     const id = randomUUID();
@@ -3804,6 +3812,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     response.status(201).json({
       keyId,
       orderId: order.id,
+      order_id: order.id,
+      amount: amountPaise,
       amountPaise,
       currency: order.currency || 'INR',
       donationCode,

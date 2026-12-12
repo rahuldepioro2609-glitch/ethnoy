@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, isValidUtr } from '../../utils/subscription';
 import { NgoVolunteerDocuments } from './NgoVolunteerDocuments';
 
@@ -179,6 +180,7 @@ export const NgoVolunteerPortal: React.FC<{
   upiId?: string;
   upiPayeeName?: string;
   customFeeInr?: number;
+  razorpayConfig?: NgoRazorpayConfig;
 }> = ({
   onBack,
   embedded = false,
@@ -189,6 +191,7 @@ export const NgoVolunteerPortal: React.FC<{
   upiId: propUpiId,
   upiPayeeName: propUpiPayeeName,
   customFeeInr,
+  razorpayConfig,
 }) => {
   const effectiveFeeInr = typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0
     ? Math.round(customFeeInr)
@@ -255,6 +258,8 @@ export const NgoVolunteerPortal: React.FC<{
   const [upiPayeeName, setUpiPayeeName] = useState(propUpiPayeeName || 'ELTNOY');
   const [submittedVolunteer, setSubmittedVolunteer] = useState<PendingVolunteerPayment | null>(null);
   const [utrInput, setUtrInput] = useState('');
+  const [razorpayBusy, setRazorpayBusy] = useState(false);
+  const [razorpayPaymentRef, setRazorpayPaymentRef] = useState<{ referenceNumber: string; utrNumber: string; status: string } | null>(null);
   const [paymentReceipt, setPaymentReceipt] = useState<SubmittedPaymentReceipt | null>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
 
@@ -599,19 +604,25 @@ export const NgoVolunteerPortal: React.FC<{
         body: JSON.stringify(payload),
       });
 
-      const payRes = await apiRequest<{
-        donation: { referenceNumber: string; utrNumber: string; status: string };
-      }>(`/api/ngo/${encodeURIComponent(targetSite)}/donate`, {
-        method: 'POST',
-        body: JSON.stringify({
-          donorName: `${res.volunteer.fullName} (${res.volunteer.volunteerCode})`,
-          mobile: reg.mobile.trim(),
-          email: res.volunteer.email,
-          amountInr: effectiveFeeInr,
-          purpose: `Volunteer Registration Fee (${res.volunteer.volunteerCode})`,
-          utrNumber: cleanedUtr,
-        }),
-      });
+      let finalPaymentReceipt: { referenceNumber: string; utrNumber: string; status: string };
+      if (razorpayPaymentRef && razorpayPaymentRef.utrNumber === cleanedUtr) {
+        finalPaymentReceipt = razorpayPaymentRef;
+      } else {
+        const payRes = await apiRequest<{
+          donation: { referenceNumber: string; utrNumber: string; status: string };
+        }>(`/api/ngo/${encodeURIComponent(targetSite)}/donate`, {
+          method: 'POST',
+          body: JSON.stringify({
+            donorName: `${res.volunteer.fullName} (${res.volunteer.volunteerCode})`,
+            mobile: reg.mobile.trim(),
+            email: res.volunteer.email,
+            amountInr: effectiveFeeInr,
+            purpose: `Volunteer Registration Fee (${res.volunteer.volunteerCode})`,
+            utrNumber: cleanedUtr,
+          }),
+        });
+        finalPaymentReceipt = payRes.donation;
+      }
 
       setSubmittedVolunteer({
         volunteerCode: res.volunteer.volunteerCode,
@@ -622,10 +633,10 @@ export const NgoVolunteerPortal: React.FC<{
         emailDelivery: res.emailDelivery,
       });
       setPaymentReceipt({
-        referenceNumber: payRes.donation.referenceNumber,
-        utrNumber: payRes.donation.utrNumber,
+        referenceNumber: finalPaymentReceipt.referenceNumber,
+        utrNumber: finalPaymentReceipt.utrNumber,
         amountInr: effectiveFeeInr,
-        status: payRes.donation.status,
+        status: finalPaymentReceipt.status,
       });
       setNotice(
         `Volunteer registration (${res.volunteer.volunteerCode}) & ₹${effectiveFeeInr} payment UTR submitted! Confirmation details emailed to ${res.volunteer.email}.`,
@@ -1272,13 +1283,62 @@ export const NgoVolunteerPortal: React.FC<{
                         </ol>
                       </div>
 
+                      {razorpayConfig?.enabled && effectiveFeeInr > 0 && (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border-2 border-[#087A35] bg-emerald-50/70 p-3.5">
+                          <div className="text-xs">
+                            <p className="font-black text-[#0B2545]">
+                              {razorpayPaymentRef ? `✓ Paid via Razorpay (${razorpayPaymentRef.utrNumber})` : `Pay ₹${effectiveFeeInr.toLocaleString('en-IN')} Instantly via Razorpay`}
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
+                              UPI / Card / Net Banking — auto-verifies and fills Payment ID below.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={razorpayBusy}
+                            onClick={async () => {
+                              if (reg.fullName.trim().length < 2) {
+                                setError('Please enter your Full Name before paying via Razorpay.');
+                                return;
+                              }
+                              setError(null);
+                              setRazorpayBusy(true);
+                              try {
+                                const result = await openNgoRazorpayCheckout({
+                                  siteSlug: initialSite || 'growindia',
+                                  orgName: orgName || 'Grow India Education and Social Welfare Foundation',
+                                  amountInr: effectiveFeeInr,
+                                  purpose: `Volunteer Registration Fee (${reg.fullName.trim().slice(0, 50)})`,
+                                  donorName: reg.fullName.trim(),
+                                  email: reg.email.trim(),
+                                  mobile: reg.mobile.trim(),
+                                });
+                                setUtrInput(result.paymentId);
+                                setRazorpayPaymentRef({
+                                  referenceNumber: result.referenceNumber,
+                                  utrNumber: result.paymentId,
+                                  status: 'verified',
+                                });
+                              } catch (caught) {
+                                setError(caught instanceof Error ? caught.message : 'Razorpay checkout failed.');
+                              } finally {
+                                setRazorpayBusy(false);
+                              }
+                            }}
+                            className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+                          >
+                            {razorpayBusy ? 'Opening Razorpay…' : razorpayPaymentRef ? 'Paid ✓' : `Pay ₹${effectiveFeeInr} with Razorpay`}
+                          </button>
+                        </div>
+                      )}
+
                       <label className="block text-xs font-extrabold text-[#0B2545]">
-                        UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
+                        UPI UTR / Razorpay Payment ID <span className="text-rose-600">*</span>
                         <input
                           required
                           value={utrInput}
-                          onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
-                          placeholder="Enter 12-digit UPI UTR (e.g. 432198765432)"
+                          onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40))}
+                          placeholder="Enter 12-digit UPI UTR or pay via Razorpay above"
                           className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
                         />
                       </label>

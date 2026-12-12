@@ -60,6 +60,7 @@ import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { NgoScholarshipPortal } from './NgoScholarshipPortal';
 import { dateText } from '../../utils/settingsView';
 import { evaluateFormLimitStatus, resolvePortalControls, type FormLimitEvaluation } from '../../utils/websiteBuilder';
+import { loadRazorpayCheckoutScript, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { NgoPartnershipForm } from './NgoPartnershipForm';
@@ -125,32 +126,7 @@ export interface NgoPaymentGatewayConfig {
   upiPayeeName: string;
 }
 
-export interface NgoRazorpayConfig {
-  enabled: boolean;
-  keyId: string | null;
-}
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
-  }
-}
-
-let razorpayScriptPromise: Promise<boolean> | null = null;
-function loadRazorpayCheckoutScript(): Promise<boolean> {
-  if (typeof window === 'undefined') return Promise.resolve(false);
-  if (window.Razorpay) return Promise.resolve(true);
-  if (razorpayScriptPromise) return razorpayScriptPromise;
-  razorpayScriptPromise = new Promise<boolean>((resolve) => {
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-  return razorpayScriptPromise;
-}
+export type { NgoRazorpayConfig };
 
 export interface NgoVerifiedStats {
   approvedScholarships: number;
@@ -4961,6 +4937,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         mode={page === 'verify-member' ? 'verify' : page === 'member-portal' ? 'portal' : 'register'}
         initialSearchCode={initialMemberVerifyId}
         customFeeInr={portalControls.fees.membershipFeeInr ?? undefined}
+        razorpayConfig={razorpayConfig}
         org={{
           orgName: name,
           logoSrc: data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg',
@@ -5310,6 +5287,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
         customFeeInr={portalControls.fees.partnershipFeeInr ?? undefined}
+        razorpayConfig={razorpayConfig}
         onBack={() => onNavigatePage('become-partner')}
       />
     );
@@ -5329,6 +5307,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
         customFeeInr={portalControls.fees.volunteerFeeInr ?? undefined}
+        razorpayConfig={razorpayConfig}
         onBack={() => onNavigatePage('volunteer')}
       />
     );
@@ -5346,6 +5325,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         upiId={activeUpiId}
         upiPayeeName={activeUpiPayee}
         customFeeInr={portalControls.fees.collaborationFeeInr ?? undefined}
+        razorpayConfig={razorpayConfig}
         onBack={() => onNavigatePage('become-partner')}
       />
     );

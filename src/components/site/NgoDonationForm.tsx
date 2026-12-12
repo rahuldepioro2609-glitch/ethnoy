@@ -37,6 +37,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 
 const INDIAN_STATES = [
@@ -166,25 +167,6 @@ function formatReceiptDate(iso?: string | null): string {
   return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-function loadDonationRazorpayScript(): Promise<boolean> {
-  if (typeof window === 'undefined') return Promise.resolve(false);
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)), { once: true });
-      existing.addEventListener('error', () => resolve(false), { once: true });
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
-
 export const NgoDonationForm: React.FC<{
   siteSlug?: string;
   orgName: string;
@@ -194,7 +176,7 @@ export const NgoDonationForm: React.FC<{
   initialDonateAmount?: string;
   campaignId?: string;
   campaignTitle?: string;
-  razorpayConfig?: { enabled: boolean; keyId: string | null };
+  razorpayConfig?: NgoRazorpayConfig;
   onContactClick: () => void;
 }> = ({
   siteSlug,
@@ -555,91 +537,27 @@ export const NgoDonationForm: React.FC<{
 
     setRazorpayBusy(true);
     try {
-      const loaded = await loadDonationRazorpayScript();
-      if (!loaded || !window.Razorpay) {
-        throw new Error('Could not load Razorpay Checkout SDK. Please check your connection or use UPI QR below.');
-      }
-      const orderRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/razorpay/order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          donorName,
-          mobile: form.mobile.trim(),
-          email: form.email.trim(),
-          amountInr: parsedAmount,
-          purpose: purposeText,
-          donorPan: form.panNumber.trim().toUpperCase(),
-          donorAddress: fullAddress,
-          donorType: form.donorType,
-          want80G: form.want80G,
-          campaignId: campaignId || '',
-        }),
+      const result = await openNgoRazorpayCheckout({
+        siteSlug,
+        orgName,
+        amountInr: parsedAmount,
+        purpose: purposeText,
+        donorName,
+        mobile: form.mobile.trim(),
+        email: form.email.trim(),
+        donorPan: form.panNumber.trim().toUpperCase(),
+        donorAddress: fullAddress,
+        donorType: form.donorType,
+        want80G: form.want80G,
+        campaignId: campaignId || '',
       });
-      const orderBody = (await orderRes.json().catch(() => ({}))) as {
-        keyId?: string;
-        orderId?: string;
-        amountPaise?: number;
-        currency?: string;
-        donationCode?: string;
-        instituteName?: string;
-        error?: string;
-      };
-      if (!orderRes.ok || !orderBody.orderId || !orderBody.keyId) {
-        throw new Error(orderBody.error || 'Could not initialize Razorpay donation order.');
-      }
-      const rzp = new window.Razorpay({
-        key: orderBody.keyId,
-        amount: orderBody.amountPaise,
-        currency: orderBody.currency || 'INR',
-        name: orderBody.instituteName || orgName,
-        description: `${purposeText} (${orderBody.donationCode || 'Donation'})`,
-        order_id: orderBody.orderId,
-        prefill: {
-          name: donorName,
-          email: form.email.trim(),
-          contact: form.mobile.trim(),
-        },
-        theme: { color: '#087A35' },
-        handler: async (rzpResponse: {
-          razorpay_order_id?: string;
-          razorpay_payment_id?: string;
-          razorpay_signature?: string;
-        }) => {
-          try {
-            const verifyRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/razorpay/verify`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                orderId: rzpResponse.razorpay_order_id || orderBody.orderId,
-                paymentId: rzpResponse.razorpay_payment_id || '',
-                signature: rzpResponse.razorpay_signature || '',
-              }),
-            });
-            const verifyBody = (await verifyRes.json().catch(() => ({}))) as {
-              donation?: DonationReceiptData;
-              error?: string;
-              message?: string;
-            };
-            if (!verifyRes.ok || !verifyBody.donation) {
-              throw new Error(verifyBody.error || 'Razorpay payment verification failed.');
-            }
-            setReceipt(verifyBody.donation);
-            setNotice(verifyBody.message || 'Donation verified successfully!');
-            void loadRecentDonors(siteSlug);
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          } catch (caught) {
-            setError(caught instanceof Error ? caught.message : 'Payment verification failed.');
-          } finally {
-            setRazorpayBusy(false);
-          }
-        },
-        modal: {
-          ondismiss: () => setRazorpayBusy(false),
-        },
-      });
-      rzp.open();
+      setReceipt(result.donation as unknown as DonationReceiptData);
+      setNotice(result.message || 'Donation verified successfully!');
+      void loadRecentDonors(siteSlug);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not open Razorpay checkout.');
+      setError(caught instanceof Error ? caught.message : 'Could not complete Razorpay checkout.');
+    } finally {
       setRazorpayBusy(false);
     }
   };

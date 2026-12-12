@@ -27,6 +27,7 @@ import {
   type NgoMemberRecord,
   type NgoMembershipCategoryId,
 } from '../../utils/ngoMembership';
+import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { NgoMemberDocuments, type NgoOrgPrintMeta } from './NgoMemberDocuments';
 
 interface NgoMembershipPageProps {
@@ -34,6 +35,7 @@ interface NgoMembershipPageProps {
   initialSearchCode?: string;
   org: NgoOrgPrintMeta;
   customFeeInr?: number;
+  razorpayConfig?: NgoRazorpayConfig;
 }
 
 type DashboardTab = 'documents' | 'profile' | 'photo' | 'password' | 'renew';
@@ -43,6 +45,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   initialSearchCode = '',
   org,
   customFeeInr,
+  razorpayConfig,
 }) => {
   const [activeTab, setActiveTab] = useState<'register' | 'verify' | 'portal'>(mode);
 
@@ -63,6 +66,9 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [pinCode, setPinCode] = useState('');
   const [paymentMode, setPaymentMode] = useState('UPI / QR');
   const [utrNumber, setUtrNumber] = useState('');
+  const [razorpayBusy, setRazorpayBusy] = useState(false);
+  const [razorpayRegVerifiedId, setRazorpayRegVerifiedId] = useState<string | null>(null);
+  const [razorpayRenewVerifiedId, setRazorpayRenewVerifiedId] = useState<string | null>(null);
   const [photoDataUrl, setPhotoDataUrl] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [declarationAccepted, setDeclarationAccepted] = useState(true);
@@ -937,6 +943,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                             onChange={(e) => setPaymentMode(e.target.value)}
                             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
                           >
+                            {razorpayConfig?.enabled && <option value="Razorpay Online">Razorpay Online (UPI / Card / Net Banking)</option>}
                             <option value="UPI / QR">UPI / QR Payment</option>
                             <option value="Bank Transfer">Bank Transfer (IMPS/NEFT)</option>
                             <option value="Cash / Office">Cash at NGO Office</option>
@@ -945,16 +952,66 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
 
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Payment UTR / Transaction Reference
+                            Payment UTR / Razorpay Payment ID
                           </label>
                           <input
                             type="text"
                             value={utrNumber}
                             onChange={(e) => setUtrNumber(e.target.value)}
-                            placeholder="12-digit UTR / UPI Ref No."
+                            placeholder="12-digit UTR or auto-filled Razorpay ID"
                             className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
                           />
                         </div>
+
+                        {razorpayConfig?.enabled && (
+                          <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border-2 border-[#087A35] bg-emerald-50/70 px-4 py-3">
+                            <div className="text-xs">
+                              <p className="font-extrabold text-[#0B2545]">
+                                {razorpayRegVerifiedId
+                                  ? `✓ Verified via Razorpay (${razorpayRegVerifiedId})`
+                                  : `Pay ₹${activeCategoryConfig.feeInr.toLocaleString('en-IN')} Instantly via Razorpay`}
+                              </p>
+                              <p className="text-slate-600 mt-0.5">
+                                {razorpayRegVerifiedId
+                                  ? 'Payment ID has been auto-filled above. Click Submit to generate your Membership Certificate & ID Card.'
+                                  : 'UPI, Debit/Credit Card, Net Banking or Wallet — auto-verifies and fills your Payment ID.'}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={razorpayBusy}
+                              onClick={async () => {
+                                if (applicantName.trim().length < 2) {
+                                  setRegError('Please enter your Full Name before paying via Razorpay.');
+                                  return;
+                                }
+                                setRegError(null);
+                                setRazorpayBusy(true);
+                                try {
+                                  const result = await openNgoRazorpayCheckout({
+                                    siteSlug: org.siteSlug || 'growindia',
+                                    orgName: org.orgName,
+                                    amountInr: activeCategoryConfig.feeInr,
+                                    purpose: `NGO Membership (${activeCategoryConfig.label})`,
+                                    donorName: applicantName.trim(),
+                                    email: email.trim(),
+                                    mobile: mobile.trim(),
+                                  });
+                                  setPaymentMode('Razorpay Online');
+                                  setUtrNumber(result.paymentId);
+                                  setRazorpayRegVerifiedId(result.paymentId);
+                                } catch (caught) {
+                                  setRegError(caught instanceof Error ? caught.message : 'Razorpay checkout failed.');
+                                } finally {
+                                  setRazorpayBusy(false);
+                                }
+                              }}
+                              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+                            >
+                              {razorpayBusy ? 'Opening Razorpay…' : razorpayRegVerifiedId ? 'Paid ✓' : `Pay ₹${activeCategoryConfig.feeInr} with Razorpay`}
+                            </button>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="sm:col-span-2 flex items-center rounded-xl bg-slate-50 border border-slate-200 px-4 py-2.5 text-xs font-semibold text-slate-700">
@@ -1561,16 +1618,61 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       );
                     })()}
                     {getMembershipCategory(renewCategory).feeInr > 0 && (
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">UPI / Payment Reference (UTR No.)</label>
-                        <input
-                          type="text"
-                          required
-                          value={renewUtr}
-                          onChange={(e) => setRenewUtr(e.target.value)}
-                          placeholder="Enter 12-digit UTR / Transaction ID"
-                          className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                        />
+                      <div className="space-y-3">
+                        {razorpayConfig?.enabled && (
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border-2 border-[#087A35] bg-emerald-50/70 px-4 py-3">
+                            <div className="text-xs">
+                              <p className="font-extrabold text-[#0B2545]">
+                                {razorpayRenewVerifiedId
+                                  ? `✓ Renewal Paid via Razorpay (${razorpayRenewVerifiedId})`
+                                  : `Pay Renewal Fee ₹${getMembershipCategory(renewCategory).feeInr.toLocaleString('en-IN')} via Razorpay`}
+                              </p>
+                              <p className="text-slate-600 mt-0.5">
+                                Instant UPI / Card / Net Banking checkout — auto-fills Payment ID below.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={razorpayBusy}
+                              onClick={async () => {
+                                const chosen = getMembershipCategory(renewCategory);
+                                setRenewMsg(null);
+                                setRazorpayBusy(true);
+                                try {
+                                  const result = await openNgoRazorpayCheckout({
+                                    siteSlug: org.siteSlug || 'growindia',
+                                    orgName: org.orgName,
+                                    amountInr: chosen.feeInr,
+                                    purpose: `Membership Renewal (${chosen.label})`,
+                                    donorName: portalMember?.applicantName || 'Member',
+                                    email: portalMember?.email || '',
+                                    mobile: portalMember?.mobile || '',
+                                  });
+                                  setRenewUtr(result.paymentId);
+                                  setRazorpayRenewVerifiedId(result.paymentId);
+                                } catch (caught) {
+                                  setRenewMsg({ type: 'err', text: caught instanceof Error ? caught.message : 'Razorpay checkout failed.' });
+                                } finally {
+                                  setRazorpayBusy(false);
+                                }
+                              }}
+                              className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+                            >
+                              {razorpayBusy ? 'Opening Razorpay…' : razorpayRenewVerifiedId ? 'Paid ✓' : `Pay ₹${getMembershipCategory(renewCategory).feeInr} with Razorpay`}
+                            </button>
+                          </div>
+                        )}
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">UPI / Razorpay Payment Reference</label>
+                          <input
+                            type="text"
+                            required
+                            value={renewUtr}
+                            onChange={(e) => setRenewUtr(e.target.value)}
+                            placeholder="Enter 12-digit UTR or auto-filled Razorpay Payment ID"
+                            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+                          />
+                        </div>
                       </div>
                     )}
                     <button
