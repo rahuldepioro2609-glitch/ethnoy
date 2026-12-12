@@ -19,7 +19,11 @@ async function callGeminiGenerateContent(params: {
 }): Promise<string | null> {
   const { apiKey, model, promptText, temperature, maxOutputTokens, timeoutMs } = params;
   const endpointBase = ['https:', '', 'generativelanguage.googleapis.com', 'v1beta', 'models'].join('/');
-  const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint = `${endpointBase}/${encodeURIComponent(model)}:generateContent`;
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-goog-api-key': apiKey,
+  };
 
   const generationConfig: Record<string, unknown> = {
     temperature,
@@ -45,7 +49,7 @@ async function callGeminiGenerateContent(params: {
       const res = await postThroughEgressWithResponse(
         egress,
         new URL(endpoint),
-        { 'Content-Type': 'application/json' },
+        headers,
         requestBody,
         controller.signal,
       );
@@ -54,7 +58,7 @@ async function callGeminiGenerateContent(params: {
     } else {
       const apiRes = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         signal: controller.signal,
         body: requestBody,
       });
@@ -63,7 +67,7 @@ async function callGeminiGenerateContent(params: {
     }
 
     if (status < 200 || status > 299) {
-      console.warn(`[ai-mentor] Gemini HTTP ${status} (model=${model})`);
+      console.warn(`[ai-mentor] Gemini HTTP ${status} (model=${model}): ${rawText.slice(0, 260)}`);
       return null;
     }
 
