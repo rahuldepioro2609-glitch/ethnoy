@@ -1,0 +1,1030 @@
+import React, { useMemo, useState, useEffect } from 'react';
+import {
+  TrendingUp,
+  TrendingDown,
+  IndianRupee,
+  Plus,
+  Trash2,
+  Download,
+  FileSpreadsheet,
+  Lock,
+  CheckCircle2,
+  BarChart3,
+  PieChart,
+  Calendar,
+  Sparkles,
+  X,
+  ShieldCheck,
+} from 'lucide-react';
+
+interface NgoFinanceAnalyticsDashboardProps {
+  instituteCode: string;
+  instituteName: string;
+}
+
+type EntryType = 'income' | 'expense';
+
+interface FinanceEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: EntryType;
+  category: string;
+  title: string;
+  amount: number;
+  mode: 'UPI' | 'Bank Transfer' | 'Cash' | 'CSR Grant';
+}
+
+interface ReportOrder {
+  id: string;
+  reportId: string;
+  reportTitle: string;
+  amount: number;
+  utr: string;
+  createdAt: string;
+  status: 'Unlocked & Downloaded';
+}
+
+interface ReportPlan {
+  id: string;
+  title: string;
+  subtitle: string;
+  price: number;
+  badge: string;
+  scope: 'daily' | 'monthly' | 'yearly' | 'camp' | 'unlimited';
+}
+
+const EXPENSE_CATEGORIES = [
+  { name: 'Education & Scholarships', color: '#4f46e5' },
+  { name: 'Health & Blood Camps', color: '#e11d48' },
+  { name: 'Food & Relief Distribution', color: '#f59e0b' },
+  { name: 'Staff & Operations', color: '#0d9488' },
+  { name: 'Events & Awareness', color: '#8b5cf6' },
+];
+
+const INCOME_CATEGORIES = [
+  'Public Donations',
+  'CSR Corporate Grant',
+  'Membership Fees',
+  'Government / Institutional Grant',
+  'Event Sponsorship',
+];
+
+const REPORT_PLANS: ReportPlan[] = [
+  {
+    id: 'daily_report',
+    title: 'Daily Inflow & Expense Report',
+    subtitle: 'Day-by-day voucher ledger + cash/UPI split (Printable PDF/HTML + CSV)',
+    price: 49,
+    badge: 'Pay-per-Report',
+    scope: 'daily',
+  },
+  {
+    id: 'monthly_pnl',
+    title: 'Monthly P&L & Surplus Statement',
+    subtitle: 'Auto-calculated Income vs Expenditure, category breakdown & variance',
+    price: 149,
+    badge: 'Most Popular',
+    scope: 'monthly',
+  },
+  {
+    id: 'yearly_audit',
+    title: 'Yearly Audit & CSR Utilization Pack',
+    subtitle: '12-month financial summary ready for CA review, 80G & CSR reporting',
+    price: 299,
+    badge: 'Audit Ready',
+    scope: 'yearly',
+  },
+  {
+    id: 'camp_analytics',
+    title: 'Advanced Camp Analytics Report',
+    subtitle: 'Health/Blood camp spend efficiency, beneficiary cost & ROI summary',
+    price: 299,
+    badge: 'Camp Special',
+    scope: 'camp',
+  },
+  {
+    id: 'annual_pass',
+    title: 'Annual Unlimited Report Pass',
+    subtitle: 'Unlimited Daily, Monthly, Yearly & Camp exports for 12 months',
+    price: 999,
+    badge: 'Best Value · 1 Year',
+    scope: 'unlimited',
+  },
+];
+
+function formatInr(amount: number): string {
+  return `₹${Math.round(amount).toLocaleString('en-IN')}`;
+}
+
+function buildSeedEntries(): FinanceEntry[] {
+  const today = new Date();
+  const fmt = (daysAgo: number) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - daysAgo);
+    return d.toISOString().slice(0, 10);
+  };
+  const fmtMonth = (monthsAgo: number, day = 12) => {
+    const d = new Date(today.getFullYear(), today.getMonth() - monthsAgo, day);
+    return d.toISOString().slice(0, 10);
+  };
+
+  return [
+    { id: 'seed-1', date: fmt(0), type: 'income', category: 'Public Donations', title: 'Online Donor Contribution Batch', amount: 28500, mode: 'UPI' },
+    { id: 'seed-2', date: fmt(1), type: 'expense', category: 'Food & Relief Distribution', title: 'Dry Ration Kit Distribution (120 families)', amount: 16400, mode: 'Bank Transfer' },
+    { id: 'seed-3', date: fmt(2), type: 'income', category: 'CSR Corporate Grant', title: 'Mid-Quarter CSR Education Tranche', amount: 145000, mode: 'CSR Grant' },
+    { id: 'seed-4', date: fmt(3), type: 'expense', category: 'Health & Blood Camps', title: 'Mobile Blood & Eye Camp Logistics', amount: 24800, mode: 'Bank Transfer' },
+    { id: 'seed-5', date: fmt(4), type: 'expense', category: 'Education & Scholarships', title: 'Rural Student Scholarship Stipends', amount: 42000, mode: 'Bank Transfer' },
+    { id: 'seed-6', date: fmt(5), type: 'income', category: 'Membership Fees', title: 'New Volunteer & Patron Memberships', amount: 19200, mode: 'UPI' },
+    { id: 'seed-7', date: fmt(6), type: 'expense', category: 'Staff & Operations', title: 'Field Coordinator Honorarium & Office', amount: 31500, mode: 'Bank Transfer' },
+    { id: 'seed-8', date: fmtMonth(1, 14), type: 'income', category: 'CSR Corporate Grant', title: 'CSR Skill & Women Empowerment Grant', amount: 185000, mode: 'CSR Grant' },
+    { id: 'seed-9', date: fmtMonth(1, 20), type: 'expense', category: 'Education & Scholarships', title: 'School Kits & Uniforms Drive', amount: 68000, mode: 'Bank Transfer' },
+    { id: 'seed-10', date: fmtMonth(1, 25), type: 'expense', category: 'Events & Awareness', title: 'District Awareness Seminar', amount: 22000, mode: 'UPI' },
+    { id: 'seed-11', date: fmtMonth(2, 10), type: 'income', category: 'Public Donations', title: 'Annual Charity Drive Collections', amount: 132000, mode: 'UPI' },
+    { id: 'seed-12', date: fmtMonth(2, 18), type: 'expense', category: 'Health & Blood Camps', title: 'District Blood Donation Camp', amount: 46500, mode: 'Bank Transfer' },
+    { id: 'seed-13', date: fmtMonth(3, 8), type: 'income', category: 'Government / Institutional Grant', title: 'Rural Welfare Project Tranche', amount: 160000, mode: 'Bank Transfer' },
+    { id: 'seed-14', date: fmtMonth(3, 22), type: 'expense', category: 'Food & Relief Distribution', title: 'Community Nutrition Program', amount: 54000, mode: 'Bank Transfer' },
+    { id: 'seed-15', date: fmtMonth(4, 15), type: 'income', category: 'Event Sponsorship', title: 'Youth Marathon Sponsorship', amount: 94000, mode: 'Bank Transfer' },
+    { id: 'seed-16', date: fmtMonth(4, 21), type: 'expense', category: 'Staff & Operations', title: 'Admin, Audit & Operations', amount: 38000, mode: 'Bank Transfer' },
+    { id: 'seed-17', date: fmtMonth(5, 11), type: 'income', category: 'Public Donations', title: 'Monthly Recurring Donors', amount: 118000, mode: 'UPI' },
+    { id: 'seed-18', date: fmtMonth(5, 24), type: 'expense', category: 'Education & Scholarships', title: 'Digital Classroom Tablets', amount: 59000, mode: 'Bank Transfer' },
+  ];
+}
+
+export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboardProps> = ({
+  instituteCode,
+  instituteName,
+}) => {
+  const storageKey = `eltnoy_ngo_finance_entries_${instituteCode || 'default'}`;
+  const ordersKey = `eltnoy_ngo_report_orders_${instituteCode || 'default'}`;
+  const passKey = `eltnoy_ngo_report_pass_${instituteCode || 'default'}`;
+
+  const [entries, setEntries] = useState<FinanceEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return buildSeedEntries();
+  });
+
+  const [reportOrders, setReportOrders] = useState<ReportOrder[]>(() => {
+    try {
+      const raw = localStorage.getItem(ordersKey);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [hasAnnualPass, setHasAnnualPass] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(passKey) === 'active';
+    } catch {
+      return false;
+    }
+  });
+
+  const [activeChartTab, setActiveChartTab] = useState<'monthly' | 'daily' | 'yearly'>('monthly');
+  const [entryType, setEntryType] = useState<EntryType>('income');
+  const [entryDate, setEntryDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [entryCategory, setEntryCategory] = useState<string>(INCOME_CATEGORIES[0]);
+  const [entryTitle, setEntryTitle] = useState<string>('');
+  const [entryAmount, setEntryAmount] = useState<string>('');
+  const [entryMode, setEntryMode] = useState<FinanceEntry['mode']>('UPI');
+  const [formNotice, setFormNotice] = useState<string>('');
+
+  const [selectedPlan, setSelectedPlan] = useState<ReportPlan | null>(null);
+  const [utrInput, setUtrInput] = useState<string>('');
+  const [payerName, setPayerName] = useState<string>(instituteName || '');
+  const [paymentMessage, setPaymentMessage] = useState<string>('');
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(entries));
+    } catch {
+      // ignore
+    }
+  }, [entries, storageKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ordersKey, JSON.stringify(reportOrders));
+    } catch {
+      // ignore
+    }
+  }, [reportOrders, ordersKey]);
+
+  const handleTypeChange = (nextType: EntryType) => {
+    setEntryType(nextType);
+    setEntryCategory(nextType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0].name);
+  };
+
+  const handleAddEntry = (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericAmount = Number(entryAmount);
+    if (!entryTitle.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setFormNotice('Please enter a valid description and positive amount in ₹.');
+      return;
+    }
+    const newEntry: FinanceEntry = {
+      id: `fin-${Date.now()}`,
+      date: entryDate || new Date().toISOString().slice(0, 10),
+      type: entryType,
+      category: entryCategory,
+      title: entryTitle.trim(),
+      amount: numericAmount,
+      mode: entryMode,
+    };
+    setEntries((prev) => [newEntry, ...prev]);
+    setEntryTitle('');
+    setEntryAmount('');
+    setFormNotice('Entry saved! All P&L, Daily & Yearly graphs updated automatically.');
+    setTimeout(() => setFormNotice(''), 3500);
+  };
+
+  const handleDeleteEntry = (id: string) => {
+    setEntries((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const totals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const item of entries) {
+      if (item.type === 'income') income += item.amount;
+      else expense += item.amount;
+    }
+    const surplus = income - expense;
+    const utilizationPct = income > 0 ? Math.min(100, Math.round((expense / income) * 100)) : 0;
+    return { income, expense, surplus, utilizationPct };
+  }, [entries]);
+
+  // Last 6 months P&L data
+  const monthlySeries = useMemo(() => {
+    const now = new Date();
+    const buckets: { key: string; label: string; income: number; expense: number }[] = [];
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+      buckets.push({ key, label, income: 0, expense: 0 });
+    }
+    const map = new Map(buckets.map((b) => [b.key, b]));
+    for (const item of entries) {
+      const key = item.date.slice(0, 7);
+      const bucket = map.get(key);
+      if (bucket) {
+        if (item.type === 'income') bucket.income += item.amount;
+        else bucket.expense += item.amount;
+      }
+    }
+    return buckets;
+  }, [entries]);
+
+  // Last 7 days daily data
+  const dailySeries = useMemo(() => {
+    const now = new Date();
+    const buckets: { key: string; label: string; income: number; expense: number }[] = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const d = new Date(now);
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      buckets.push({ key, label, income: 0, expense: 0 });
+    }
+    const map = new Map(buckets.map((b) => [b.key, b]));
+    for (const item of entries) {
+      const bucket = map.get(item.date);
+      if (bucket) {
+        if (item.type === 'income') bucket.income += item.amount;
+        else bucket.expense += item.amount;
+      }
+    }
+    return buckets;
+  }, [entries]);
+
+  // 12-month yearly trend
+  const yearlySeries = useMemo(() => {
+    const now = new Date();
+    const buckets: { key: string; label: string; income: number; expense: number }[] = [];
+    for (let i = 11; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const label = d.toLocaleDateString('en-IN', { month: 'short' });
+      buckets.push({ key, label, income: 0, expense: 0 });
+    }
+    const map = new Map(buckets.map((b) => [b.key, b]));
+    for (const item of entries) {
+      const key = item.date.slice(0, 7);
+      const bucket = map.get(key);
+      if (bucket) {
+        if (item.type === 'income') bucket.income += item.amount;
+        else bucket.expense += item.amount;
+      }
+    }
+    return buckets;
+  }, [entries]);
+
+  // Expense Donut Breakdown
+  const expenseDonut = useMemo(() => {
+    const totalsByCat = new Map<string, number>();
+    for (const item of entries) {
+      if (item.type === 'expense') {
+        totalsByCat.set(item.category, (totalsByCat.get(item.category) || 0) + item.amount);
+      }
+    }
+    const totalExp = Array.from(totalsByCat.values()).reduce((acc, v) => acc + v, 0);
+    let offset = 0;
+    return EXPENSE_CATEGORIES.map((cat) => {
+      const value = totalsByCat.get(cat.name) || 0;
+      const pct = totalExp > 0 ? (value / totalExp) * 100 : 0;
+      const slice = { ...cat, value, pct, offset };
+      offset += pct;
+      return slice;
+    });
+  }, [entries]);
+
+  const activeSeries =
+    activeChartTab === 'daily'
+      ? dailySeries
+      : activeChartTab === 'yearly'
+        ? yearlySeries
+        : monthlySeries;
+
+  const maxChartVal = Math.max(
+    10000,
+    ...activeSeries.map((pt) => Math.max(pt.income, pt.expense))
+  );
+
+  const downloadReportFiles = (plan: ReportPlan, utr: string) => {
+    const nowStr = new Date().toLocaleString('en-IN');
+    const csvRows = [
+      ['Date', 'Type', 'Category', 'Description', 'Mode', 'Amount (INR)'],
+      ...entries.map((e) => [
+        e.date,
+        e.type.toUpperCase(),
+        e.category,
+        `"${e.title.replace(/"/g, '""')}"`,
+        e.mode,
+        String(e.amount),
+      ]),
+    ]
+      .map((r) => r.join(','))
+      .join('\n');
+
+    const htmlReport = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${plan.title} — ${instituteName}</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; max-width: 900px; margin: 32px auto; padding: 0 20px; }
+    .header { border-bottom: 3px solid #4f46e5; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
+    .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 24px; }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; background: #f8fafc; }
+    .kpi h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; color: #64748b; }
+    .kpi p { margin: 0; font-size: 22px; font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; }
+    th { background: #f1f5f9; }
+    .footer { margin-top: 28px; font-size: 11px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 style="margin:0;font-size:22px;">${instituteName}</h1>
+      <p style="margin:4px 0 0;color:#475569;">${plan.title} · Code: ${instituteCode}</p>
+    </div>
+    <div style="text-align:right;font-size:12px;color:#475569;">
+      <div>Generated: ${nowStr}</div>
+      <div>ELTNOY Payout UTR: <strong>${utr}</strong></div>
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><h4>Total Income / Grants</h4><p style="color:#059669;">${formatInr(totals.income)}</p></div>
+    <div class="kpi"><h4>Total Expenditure</h4><p style="color:#e11d48;">${formatInr(totals.expense)}</p></div>
+    <div class="kpi"><h4>Net Surplus / Balance</h4><p style="color:#4f46e5;">${formatInr(totals.surplus)}</p></div>
+  </div>
+  <h3>Ledger Entries (${entries.length})</h3>
+  <table>
+    <thead><tr><th>Date</th><th>Type</th><th>Category</th><th>Description</th><th>Mode</th><th>Amount</th></tr></thead>
+    <tbody>
+      ${entries
+        .map(
+          (e) =>
+            `<tr><td>${e.date}</td><td>${e.type.toUpperCase()}</td><td>${e.category}</td><td>${e.title}</td><td>${e.mode}</td><td>${formatInr(e.amount)}</td></tr>`
+        )
+        .join('')}
+    </tbody>
+  </table>
+  <div class="footer">Generated via ELTNOY NGO Finance & Auto-Analytics Engine · Official Printable Report</div>
+</body>
+</html>`;
+
+    const triggerDownload = (content: string, filename: string, mime: string) => {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    };
+
+    const slug = `${instituteCode || 'ngo'}_${plan.id}_${new Date().toISOString().slice(0, 10)}`;
+    triggerDownload(htmlReport, `${slug}.html`, 'text/html;charset=utf-8');
+    triggerDownload(csvRows, `${slug}.csv`, 'text/csv;charset=utf-8');
+  };
+
+  const handleRequestReport = (plan: ReportPlan) => {
+    if (hasAnnualPass && plan.scope !== 'unlimited') {
+      downloadReportFiles(plan, 'ANNUAL-PASS-ACTIVE');
+      setPaymentMessage(`Annual Pass active — "${plan.title}" downloaded (HTML + CSV).`);
+      setTimeout(() => setPaymentMessage(''), 4000);
+      return;
+    }
+    setSelectedPlan(plan);
+    setUtrInput('');
+    setPaymentMessage('');
+  };
+
+  const handleConfirmReportPayment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPlan) return;
+    if (utrInput.trim().length < 6) {
+      setPaymentMessage('Please enter a valid 6+ digit UPI UTR / Transaction Reference ID.');
+      return;
+    }
+    const utrClean = utrInput.trim();
+    if (selectedPlan.scope === 'unlimited') {
+      setHasAnnualPass(true);
+      try {
+        localStorage.setItem(passKey, 'active');
+      } catch {
+        // ignore
+      }
+    }
+    const newOrder: ReportOrder = {
+      id: `rep-${Date.now()}`,
+      reportId: selectedPlan.id,
+      reportTitle: selectedPlan.title,
+      amount: selectedPlan.price,
+      utr: utrClean,
+      createdAt: new Date().toLocaleString('en-IN'),
+      status: 'Unlocked & Downloaded',
+    };
+    setReportOrders((prev) => [newOrder, ...prev]);
+    downloadReportFiles(selectedPlan, utrClean);
+    setSelectedPlan(null);
+    setUtrInput('');
+    setPaymentMessage(`Payment recorded (UTR: ${utrClean}). Your report (Printable HTML + CSV) has downloaded.`);
+  };
+
+  const eltnoyReportRevenue = reportOrders.reduce((sum, o) => sum + o.amount, 0);
+
+  return (
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <div className="rounded-3xl bg-gradient-to-r from-indigo-700 via-blue-700 to-emerald-600 p-6 text-white shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider">
+              <Sparkles className="h-3.5 w-3.5" />
+              NGO Auto P&amp;L &amp; Paid Report Engine
+            </div>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight">
+              {instituteName || 'NGO Institute'} — Live Financial Analytics
+            </h2>
+            <p className="mt-1 text-sm text-blue-100">
+              Add daily donations &amp; expenditures once — Profit &amp; Loss, Daily, Yearly &amp; Category Graphs update automatically.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasAnnualPass ? (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400/20 border border-emerald-200/40 px-3.5 py-2 text-xs font-semibold text-white">
+                <CheckCircle2 className="h-4 w-4 text-emerald-200" />
+                Annual Report Pass Active
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleRequestReport(REPORT_PLANS[4])}
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-indigo-700 shadow-sm hover:bg-indigo-50 transition"
+              >
+                <Download className="h-4 w-4" />
+                Unlock Annual Pass (₹999/yr)
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {paymentMessage && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{paymentMessage}</span>
+          </div>
+          <button type="button" onClick={() => setPaymentMessage('')} className="text-emerald-600 hover:text-emerald-800">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Vibrant KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 p-5 text-white shadow-md">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-emerald-100">Total Donations &amp; Grants</span>
+            <TrendingUp className="h-5 w-5 text-emerald-100" />
+          </div>
+          <p className="mt-2 text-2xl font-extrabold">{formatInr(totals.income)}</p>
+          <p className="mt-1 text-xs text-emerald-100">Auto-summed from live NGO ledger</p>
+        </div>
+
+        <div className="rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 p-5 text-white shadow-md">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-rose-100">Total Expenditure</span>
+            <TrendingDown className="h-5 w-5 text-rose-100" />
+          </div>
+          <p className="mt-2 text-2xl font-extrabold">{formatInr(totals.expense)}</p>
+          <p className="mt-1 text-xs text-rose-100">{totals.utilizationPct}% fund utilization ratio</p>
+        </div>
+
+        <div className="rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 p-5 text-white shadow-md">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-indigo-100">Net Surplus / P&amp;L</span>
+            <IndianRupee className="h-5 w-5 text-indigo-100" />
+          </div>
+          <p className="mt-2 text-2xl font-extrabold">{formatInr(totals.surplus)}</p>
+          <p className="mt-1 text-xs text-indigo-100">{totals.surplus >= 0 ? 'Healthy positive reserve' : 'Deficit — review spend'}</p>
+        </div>
+
+        <div className="rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 p-5 text-white shadow-md">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-amber-100">Reports Exported</span>
+            <FileSpreadsheet className="h-5 w-5 text-amber-100" />
+          </div>
+          <p className="mt-2 text-2xl font-extrabold">{reportOrders.length}</p>
+          <p className="mt-1 text-xs text-amber-100">ELTNOY Payouts: {formatInr(eltnoyReportRevenue)}</p>
+        </div>
+      </div>
+
+      {/* Auto Graphs Row: Bar Chart + Donut Chart */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        {/* Live Interactive SVG Bar Chart */}
+        <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="h-5 w-5 text-indigo-600" />
+              <div>
+                <h3 className="text-base font-bold text-slate-900">
+                  {activeChartTab === 'daily'
+                    ? 'Daily Inflow vs Expense (Last 7 Days)'
+                    : activeChartTab === 'yearly'
+                      ? 'Yearly Financial Trend (12 Months)'
+                      : 'Monthly Profit & Loss Graph (Last 6 Months)'}
+                </h3>
+                <p className="text-xs text-slate-500">Updates automatically on every income or expense entry</p>
+              </div>
+            </div>
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+              {(['daily', 'monthly', 'yearly'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveChartTab(tab)}
+                  className={`rounded-lg px-3 py-1.5 capitalize transition ${
+                    activeChartTab === tab
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4 text-xs mb-3">
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> Income / Donations
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-slate-600">
+              <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" /> Expenditure
+            </span>
+          </div>
+
+          <div className="w-full overflow-x-auto">
+            <svg viewBox="0 0 640 240" className="w-full min-w-[460px] h-60">
+              {/* Grid lines */}
+              {[0, 0.25, 0.5, 0.75, 1].map((ratio, idx) => {
+                const y = 200 - ratio * 170;
+                const val = Math.round(maxChartVal * ratio);
+                return (
+                  <g key={idx}>
+                    <line x1="56" y1={y} x2="624" y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
+                    <text x="50" y={y + 4} textAnchor="end" fontSize="10" fill="#64748b">
+                      {val >= 1000 ? `${Math.round(val / 1000)}k` : val}
+                    </text>
+                  </g>
+                );
+              })}
+
+              {/* Bars */}
+              {activeSeries.map((pt, idx) => {
+                const slotWidth = 560 / activeSeries.length;
+                const baseX = 60 + idx * slotWidth;
+                const barWidth = Math.max(8, Math.min(20, slotWidth * 0.3));
+                const incH = (pt.income / maxChartVal) * 170;
+                const expH = (pt.expense / maxChartVal) * 170;
+                return (
+                  <g key={pt.key}>
+                    <rect
+                      x={baseX + slotWidth * 0.18}
+                      y={200 - incH}
+                      width={barWidth}
+                      height={Math.max(2, incH)}
+                      rx="3"
+                      fill="#10b981"
+                    >
+                      <title>{`${pt.label} Income: ${formatInr(pt.income)}`}</title>
+                    </rect>
+                    <rect
+                      x={baseX + slotWidth * 0.18 + barWidth + 4}
+                      y={200 - expH}
+                      width={barWidth}
+                      height={Math.max(2, expH)}
+                      rx="3"
+                      fill="#f43f5e"
+                    >
+                      <title>{`${pt.label} Expense: ${formatInr(pt.expense)}`}</title>
+                    </rect>
+                    <text
+                      x={baseX + slotWidth * 0.5}
+                      y="220"
+                      textAnchor="middle"
+                      fontSize="10"
+                      fill="#475569"
+                    >
+                      {pt.label}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </div>
+
+        {/* Category Expenditure Donut Chart */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <PieChart className="h-5 w-5 text-indigo-600" />
+              <h3 className="text-base font-bold text-slate-900">Expenditure Split</h3>
+            </div>
+            <div className="flex items-center justify-center my-2">
+              <svg viewBox="0 0 120 120" className="h-40 w-40 -rotate-90">
+                <circle cx="60" cy="60" r="44" fill="none" stroke="#f1f5f9" strokeWidth="18" />
+                {expenseDonut.map((slice) => {
+                  const circumference = 2 * Math.PI * 44;
+                  const dash = (slice.pct / 100) * circumference;
+                  const gap = circumference - dash;
+                  const dashOffset = -(slice.offset / 100) * circumference;
+                  return (
+                    <circle
+                      key={slice.name}
+                      cx="60"
+                      cy="60"
+                      r="44"
+                      fill="none"
+                      stroke={slice.color}
+                      strokeWidth="18"
+                      strokeDasharray={`${dash} ${gap}`}
+                      strokeDashoffset={dashOffset}
+                    />
+                  );
+                })}
+                <g className="rotate-90 origin-center">
+                  <text x="60" y="57" textAnchor="middle" fontSize="10" fill="#64748b">
+                    Total Spend
+                  </text>
+                  <text x="60" y="71" textAnchor="middle" fontSize="11" fontWeight="700" fill="#0f172a">
+                    {formatInr(totals.expense)}
+                  </text>
+                </g>
+              </svg>
+            </div>
+          </div>
+
+          <div className="space-y-2 mt-2">
+            {expenseDonut.map((slice) => (
+              <div key={slice.name} className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-2 text-slate-700 truncate">
+                  <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: slice.color }} />
+                  <span className="truncate">{slice.name}</span>
+                </span>
+                <span className="font-semibold text-slate-900 ml-2">
+                  {Math.round(slice.pct)}% ({formatInr(slice.value)})
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Paid Official Reports (ELTNOY Payout Model) */}
+      <div className="rounded-2xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/60 p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Download className="h-5 w-5 text-indigo-600" />
+              Official Paid Report Generator (ELTNOY Payout)
+            </h3>
+            <p className="text-xs text-slate-600">
+              Generate printable Audit, Daily, Monthly P&amp;L, Yearly &amp; Camp Analytics reports (HTML + CSV). Indicative fees are payable to ELTNOY per report or via Annual Pass.
+            </p>
+          </div>
+          <span className="rounded-full bg-indigo-100 px-3 py-1 text-xs font-semibold text-indigo-700">
+            Instant Download after UTR
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {REPORT_PLANS.map((plan) => (
+            <div
+              key={plan.id}
+              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm hover:border-indigo-300 transition"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                    {plan.badge}
+                  </span>
+                  <span className="text-base font-extrabold text-indigo-700">
+                    {formatInr(plan.price)}
+                  </span>
+                </div>
+                <h4 className="mt-2 text-sm font-bold text-slate-900">{plan.title}</h4>
+                <p className="mt-1 text-xs text-slate-500">{plan.subtitle}</p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleRequestReport(plan)}
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
+              >
+                {hasAnnualPass && plan.scope !== 'unlimited' ? (
+                  <>
+                    <Download className="h-3.5 w-3.5" />
+                    Download Free (Annual Pass)
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-3.5 w-3.5" />
+                    Pay {formatInr(plan.price)} &amp; Generate
+                  </>
+                )}
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Add Income / Expense Form + Recent Ledger */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+        <form
+          onSubmit={handleAddEntry}
+          className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3"
+        >
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <Plus className="h-5 w-5 text-indigo-600" />
+            Record Donation / Expenditure
+          </h3>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => handleTypeChange('income')}
+              className={`rounded-xl py-2 text-xs font-bold border transition ${
+                entryType === 'income'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-700'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              + Income / Donation
+            </button>
+            <button
+              type="button"
+              onClick={() => handleTypeChange('expense')}
+              className={`rounded-xl py-2 text-xs font-bold border transition ${
+                entryType === 'expense'
+                  ? 'border-rose-600 bg-rose-50 text-rose-700'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              − Expenditure
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Date</label>
+              <input
+                type="date"
+                value={entryDate}
+                onChange={(e) => setEntryDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (₹)</label>
+              <input
+                type="number"
+                min="1"
+                placeholder="e.g. 15000"
+                value={entryAmount}
+                onChange={(e) => setEntryAmount(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Category</label>
+            <select
+              value={entryCategory}
+              onChange={(e) => setEntryCategory(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+            >
+              {(entryType === 'income'
+                ? INCOME_CATEGORIES
+                : EXPENSE_CATEGORIES.map((c) => c.name)
+              ).map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label>
+            <select
+              value={entryMode}
+              onChange={(e) => setEntryMode(e.target.value as FinanceEntry['mode'])}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="UPI">UPI</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="CSR Grant">CSR Grant</option>
+              <option value="Cash">Cash</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Description / Voucher Note</label>
+            <input
+              type="text"
+              placeholder="e.g. Blood Camp Refreshments / CSR Tranche 2"
+              value={entryTitle}
+              onChange={(e) => setEntryTitle(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+              required
+            />
+          </div>
+
+          {formNotice && <p className="text-xs font-medium text-emerald-700">{formNotice}</p>}
+
+          <button
+            type="submit"
+            className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition"
+          >
+            Save Entry &amp; Update Auto-Graphs
+          </button>
+        </form>
+
+        {/* Recent Ledger Table */}
+        <div className="lg:col-span-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Calendar className="h-4 w-4 text-indigo-600" />
+              Recent NGO Ledger ({entries.length} Entries)
+            </h3>
+          </div>
+          <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+            {entries.slice(0, 15).map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-3 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-900 truncate">{item.title}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {item.date} · {item.category} · {item.mode}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <span
+                    className={`font-bold ${
+                      item.type === 'income' ? 'text-emerald-600' : 'text-rose-600'
+                    }`}
+                  >
+                    {item.type === 'income' ? '+' : '−'}
+                    {formatInr(item.amount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteEntry(item.id)}
+                    className="text-slate-400 hover:text-rose-600"
+                    title="Delete entry"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* UPI Payment Modal for Paid Reports */}
+      {selectedPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                ELTNOY Report Payout
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedPlan(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <h3 className="mt-3 text-lg font-bold text-slate-900">{selectedPlan.title}</h3>
+            <p className="mt-1 text-xs text-slate-600">{selectedPlan.subtitle}</p>
+
+            <div className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Payable to ELTNOY:</span>
+                <span className="text-base font-extrabold text-indigo-700">{formatInr(selectedPlan.price)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Official UPI ID:</span>
+                <span className="font-mono font-bold text-slate-900">eltnoy@upi</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Merchant Name:</span>
+                <span className="font-semibold text-slate-800">ELTNOY Technology Pvt Ltd</span>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmReportPayment} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">NGO / Payer Name</label>
+                <input
+                  type="text"
+                  value={payerName}
+                  onChange={(e) => setPayerName(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  UPI Transaction / UTR Reference Number
+                </label>
+                <input
+                  type="text"
+                  placeholder="Enter 12-digit UTR number"
+                  value={utrInput}
+                  onChange={(e) => setUtrInput(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono focus:border-indigo-500 focus:outline-none"
+                  required
+                />
+              </div>
+              {paymentMessage && <p className="text-xs text-rose-600">{paymentMessage}</p>}
+              <button
+                type="submit"
+                className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 transition"
+              >
+                Verify UTR &amp; Download Report Now
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default NgoFinanceAnalyticsDashboard;

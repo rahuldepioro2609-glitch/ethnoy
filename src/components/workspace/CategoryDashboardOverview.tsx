@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   Briefcase,
   Building2,
   ClipboardCheck,
+  Cloud,
   CreditCard,
   Factory,
   FileText,
@@ -16,10 +18,12 @@ import {
   HeartPulse,
   Landmark,
   LayoutDashboard,
+  Megaphone,
   PlusCircle,
   Radio,
   ShieldCheck,
   Sparkles,
+  Store,
   UserRound,
   Users,
   Video,
@@ -123,20 +127,23 @@ const CATEGORY_THEMES: Record<OrgTypeCode, CategoryVisualTheme> = {
   'ET-002': {
     gradient: 'from-[#065F2A] via-[#087A35] to-[#0B2545]',
     badgeCls: 'bg-emerald-400/20 text-emerald-100 border-emerald-300/30',
-    subtitle: 'Manage 80G donations, live crowdfunding campaigns, volunteers, memberships, scholarships, and Live Meet sessions.',
+    subtitle: 'Complete NGO ERP Dashboard — 80G donations, live P&L & expenditure graphs, Cloud Storage Vault, ELTNOY Marketing & Vendor Services, and Staff Management.',
     portalSectionId: 'institute-ngo-portal',
     portalButtonLabel: 'Open NGO Portal',
     icon: HeartHandshake,
     quickActions: [
       { label: 'NGO Command Center', hint: 'Applications, volunteers, memberships & 80G', sectionId: 'institute-ngo-portal', tone: 'bg-emerald-50 text-emerald-900 border-emerald-200', icon: HeartHandshake },
-      { label: 'My NGO Website', hint: 'Customize Grow India style public site', sectionId: 'institute-website', tone: 'bg-sky-50 text-sky-900 border-sky-200', icon: Globe },
-      { label: 'Donations & Wallet', hint: 'Track verified UPI donations & payouts', sectionId: 'institute-wallet', tone: 'bg-amber-50 text-amber-900 border-amber-200', icon: Wallet },
-      { label: 'Team & Staff Roles', hint: 'Manage field coordinators & NGO staff', sectionId: 'institute-staff', tone: 'bg-purple-50 text-purple-900 border-purple-200', icon: Users },
+      { label: 'P&L & Paid Reports', hint: 'Auto income/expense graphs & official reports', sectionId: 'institute-finance-reports', tone: 'bg-indigo-50 text-indigo-900 border-indigo-200', icon: BarChart3 },
+      { label: 'Cloud Storage Vault', hint: 'Images (500 MB+), Videos (2 GB+), PDFs (2 GB+)', sectionId: 'institute-cloud-storage', tone: 'bg-sky-50 text-sky-900 border-sky-200', icon: Cloud },
+      { label: 'ELTNOY Marketing Services', hint: 'Instagram, FB, WhatsApp, YouTube & Google Ads', sectionId: 'institute-marketing-services', tone: 'bg-rose-50 text-rose-900 border-rose-200', icon: Megaphone },
+      { label: 'ELTNOY Services Store', hint: 'Printing, CSR/ROC, Blood Camp ERP & add-ons', sectionId: 'institute-eltnoy-services', tone: 'bg-amber-50 text-amber-900 border-amber-200', icon: Store },
+      { label: 'Staff Management', hint: 'Manage NGO coordinators, roles & permissions', sectionId: 'institute-staff', tone: 'bg-purple-50 text-purple-900 border-purple-200', icon: Users },
+      { label: 'Document Utility', hint: 'JPG/PDF/Word converters (separate paid add-on)', sectionId: 'institute-doc-utility', tone: 'bg-slate-50 text-slate-900 border-slate-200', icon: FileText },
     ],
     highlights: [
-      { title: '80G Donations & Transparency Wall', description: 'Every donation generates a QR-verifiable 80G receipt and credits your NGO wallet.', sectionId: 'institute-ngo-portal' },
-      { title: 'Live Crowdfunding Campaigns', description: 'Launch cause-based fundraisers with real-time progress bars on your public site.', sectionId: 'institute-ngo-portal' },
-      { title: 'Host-Gated NGO Live Meet', description: 'Start official live meetings for members, volunteers, and staff from NGO Portal.', sectionId: 'institute-ngo-portal' },
+      { title: 'Auto P&L & Paid Audit Reports', description: 'Live daily, monthly, and yearly income vs expenditure charts with one-click paid official reports.', sectionId: 'institute-finance-reports' },
+      { title: 'Cloud Storage & Team Sharing', description: 'Dedicated media buckets for Images, Videos & PDFs with Monthly/Quarterly/Half-Yearly/Yearly upgrades.', sectionId: 'institute-cloud-storage' },
+      { title: 'ELTNOY Marketing & Services Store', description: 'Run paid social ad campaigns and order ID cards, printing, CSR/12A/80G filings & Blood Camp ERP.', sectionId: 'institute-eltnoy-services' },
     ],
   },
   'ET-003': {
@@ -610,6 +617,49 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
                   No custom crowdfunding campaigns published yet. Open <strong>NGO Portal → Crowdfunding</strong> to launch your first live fundraiser.
                 </p>
               )}
+            </section>
+          )}
+
+          {/* Visual NGO ERP & Revenue Modules Grid (No LMS — Staff Management instead) */}
+          {orgTypeCode === 'ET-002' && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
+                    <LayoutDashboard className="h-5 w-5 text-emerald-700" /> NGO ERP Modules
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500">Direct access to operations, finance analytics, cloud vault, marketing, vendor services, and staff management.</p>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {[
+                  { label: 'Members & Volunteers', sub: 'Directory & ID Cards', sectionId: 'institute-ngo-portal', icon: Users, cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+                  { label: 'Donations & 80G', sub: 'Wallet & Receipts', sectionId: 'institute-wallet', icon: Wallet, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+                  { label: 'P&L & Paid Reports', sub: 'Daily / Monthly / Yearly', sectionId: 'institute-finance-reports', icon: BarChart3, cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+                  { label: 'Cloud Storage Vault', sub: 'Images · Videos · PDFs', sectionId: 'institute-cloud-storage', icon: Cloud, cls: 'bg-sky-50 text-sky-700 border-sky-200' },
+                  { label: 'ELTNOY Marketing', sub: 'IG · FB · WA · YT · Ads', sectionId: 'institute-marketing-services', icon: Megaphone, cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+                  { label: 'ELTNOY Services Store', sub: 'Printing · CSR · Camps', sectionId: 'institute-eltnoy-services', icon: Store, cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+                  { label: 'Staff Management', sub: 'Roles & Coordinators', sectionId: 'institute-staff', icon: ShieldCheck, cls: 'bg-purple-50 text-purple-700 border-purple-200' },
+                  { label: 'Document Utility', sub: 'JPG · PDF · Word Tools', sectionId: 'institute-doc-utility', icon: FileText, cls: 'bg-slate-100 text-slate-700 border-slate-200' },
+                  { label: 'My NGO Website', sub: 'Public Portal & Live', sectionId: 'institute-website', icon: Globe, cls: 'bg-teal-50 text-teal-700 border-teal-200' },
+                ].map((mod) => {
+                  const ModIcon = mod.icon;
+                  return (
+                    <button
+                      key={mod.label}
+                      type="button"
+                      onClick={() => (mod.sectionId === 'institute-wallet' ? onOpenWallet() : onNavigateSection(mod.sectionId))}
+                      className="group flex cursor-pointer flex-col items-center rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-center transition hover:-translate-y-0.5 hover:border-emerald-300 hover:bg-white hover:shadow-sm"
+                    >
+                      <span className={`grid h-10 w-10 place-items-center rounded-xl border ${mod.cls}`}>
+                        <ModIcon className="h-5 w-5" />
+                      </span>
+                      <span className="mt-2 text-xs font-extrabold text-slate-900">{mod.label}</span>
+                      <span className="mt-0.5 text-[10px] font-medium text-slate-500">{mod.sub}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           )}
 

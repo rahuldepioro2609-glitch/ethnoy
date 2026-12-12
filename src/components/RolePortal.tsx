@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   Building2,
   CalendarDays,
@@ -15,6 +16,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
+  Cloud,
   Globe,
   Megaphone,
   ClipboardList,
@@ -41,6 +43,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Store,
   Upload,
   UserRound,
   Video,
@@ -78,6 +81,7 @@ import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
 import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
+import { MARKETING_CHANNELS, type MarketingChannelId } from './ngo/NgoMarketingServicesSection';
 
 const OnlineExamRunner = lazy(() => import('./OnlineExamRunner').then((m) => ({ default: m.OnlineExamRunner })));
 const ExamApplyModal = lazy(() => import('./ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
@@ -96,6 +100,10 @@ const MyWebsiteSection = lazy(() => import('./workspace/website/MyWebsiteSection
 const WebsitePublishRequestSection = lazy(() => import('./workspace/website/WebsitePublishRequestSection').then((m) => ({ default: m.WebsitePublishRequestSection })));
 const StudentProfilePanel = lazy(() => import('./StudentProfilePanel').then((m) => ({ default: m.StudentProfilePanel })));
 const NgoAdminPortal = lazy(() => import('./ngo/NgoAdminPortal').then((m) => ({ default: m.NgoAdminPortal })));
+const NgoFinanceAnalyticsDashboard = lazy(() => import('./ngo/NgoFinanceAnalyticsDashboard').then((m) => ({ default: m.NgoFinanceAnalyticsDashboard })));
+const NgoCloudStorageSection = lazy(() => import('./ngo/NgoCloudStorageSection').then((m) => ({ default: m.NgoCloudStorageSection })));
+const NgoMarketingServicesSection = lazy(() => import('./ngo/NgoMarketingServicesSection').then((m) => ({ default: m.NgoMarketingServicesSection })));
+const NgoEltnoyServicesMarketplace = lazy(() => import('./ngo/NgoEltnoyServicesMarketplace').then((m) => ({ default: m.NgoEltnoyServicesMarketplace })));
 const OrganizationCategoryPortal = lazy(() => import('./workspace/OrganizationCategoryPortal').then((m) => ({ default: m.OrganizationCategoryPortal })));
 const LiveEClassDashboardSection = lazy(() => import('./workspace/LiveEClassDashboardSection').then((m) => ({ default: m.LiveEClassDashboardSection })));
 const DocUtilitySection = lazy(() => import('./workspace/DocUtilitySection').then((m) => ({ default: m.DocUtilitySection })));
@@ -832,6 +840,7 @@ const emptyNoticeDraft: NoticeDraft = {
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
   'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal', 'institute-live-eclass',
+  'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -855,6 +864,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const [activeInstituteSection, setActiveInstituteSection] = useState('institute-overview');
   const [activeDocUtilityTool, setActiveDocUtilityTool] = useState<DocUtilityConversionKind>('images_to_pdf');
   const [utilityHoverOpen, setUtilityHoverOpen] = useState(false);
+  const [activeMarketingChannel, setActiveMarketingChannel] = useState<MarketingChannelId>('instagram');
+  const [marketingHoverOpen, setMarketingHoverOpen] = useState(false);
   const [isInstituteMenuOpen, setIsInstituteMenuOpen] = useState(false);
   const instituteMenuRef = useRef<HTMLElement>(null);
   const instituteMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -1332,13 +1343,21 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-website', label: 'My Website', icon: Globe },
     { id: 'institute-website-publish', label: 'Website Publish Request', icon: Send },
     { id: 'institute-doc-utility', label: 'Document Utility (₹300/yr)', icon: FileText },
+    ...(instituteOrgTypeCode === 'ET-002'
+      ? [
+          { id: 'institute-finance-reports', label: 'P&L & Paid Reports', icon: BarChart3 },
+          { id: 'institute-cloud-storage', label: 'Cloud Storage Vault', icon: Cloud },
+          { id: 'institute-marketing-services', label: 'ELTNOY Marketing Services', icon: Megaphone },
+          { id: 'institute-eltnoy-services', label: 'ELTNOY Services Store', icon: Store },
+        ]
+      : []),
     { id: 'institute-subscription', label: 'Subscription & Payments', icon: CreditCard },
     { id: 'institute-settings', label: 'Settings & Support', icon: LockKeyhole },
   ];
   const allowedIdsByCategory: Record<OrgTypeCode, ReadonlySet<string> | null> = {
     'ET-001': null,
     'ET-004': null,
-    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-live-eclass', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
@@ -1347,7 +1366,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   };
   const categoryLabelOverrides: Partial<Record<OrgTypeCode, Partial<Record<string, string>>>> = {
     'ET-001': { 'institute-profile': 'My School Profile', 'institute-website': 'My School Website', 'institute-wallet': 'Fees & Wallet' },
-    'ET-002': { 'institute-profile': 'My NGO Profile', 'institute-website': 'My NGO Website', 'institute-wallet': 'Donations & Wallet', 'institute-staff': 'Team & Staff Roles' },
+    'ET-002': { 'institute-profile': 'My NGO Profile', 'institute-website': 'My NGO Website', 'institute-wallet': 'Donations & Wallet', 'institute-staff': 'Staff Management' },
     'ET-003': { 'institute-profile': 'My Hospital Profile', 'institute-website': 'My Hospital Website', 'institute-wallet': 'Billing & Wallet', 'institute-staff': 'Doctors & Staff' },
     'ET-004': { 'institute-profile': 'My College Profile', 'institute-website': 'My College Website', 'institute-wallet': 'Fees & Wallet' },
     'ET-005': { 'institute-profile': 'My Academy Profile', 'institute-create-exam': 'Create Mock / Entrance Exam', 'institute-website': 'My Academy Website', 'institute-wallet': 'Fees & Wallet', 'institute-staff': 'Faculty & Staff' },
@@ -1414,6 +1433,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-category-portal': instituteOrgTypeCode === 'ET-002' ? 'Manage organization operations.' : categoryPortalMeta[instituteOrgTypeCode].description,
     'institute-live-eclass': 'Configure Monthly & Yearly Live E-Class fees, recharge ELTNOY Recording Credits, and host live classes for students.',
     'institute-doc-utility': 'Convert Word to PDF, PDF to Word, Images to PDF, merge PDFs, and export notices (₹300/year annual add-on).',
+    'institute-finance-reports': 'Live NGO income vs expenditure ledger, auto-updating Daily/Monthly/Yearly P&L charts, and paid official audit report exports.',
+    'institute-cloud-storage': 'Dedicated NGO Cloud Storage Vault with separate Images (500 MB+), Videos (2 GB+), and PDFs (2 GB+) buckets, upgradeable tiers, and team sharing.',
+    'institute-marketing-services': 'Paid ELTNOY Marketing Services for Instagram, Facebook, WhatsApp, YouTube, and Google AdSense campaigns with ad account linking, creative uploads, and scheduling.',
+    'institute-eltnoy-services': 'Order ID cards, printing, CSR/ROC/12A/80G/FCRA filings, online surveys/training/tests, recruitment, mobile apps, Blood Camp ERP, and NGO growth add-ons.',
     'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
@@ -1473,6 +1496,52 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     }`}
                   >
                     <span className="truncate">{tool.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+    if (item.id === 'institute-marketing-services') {
+      const showChannels = active || marketingHoverOpen;
+      return (
+        <div
+          key={item.id}
+          onMouseEnter={() => setMarketingHoverOpen(true)}
+          onMouseLeave={() => setMarketingHoverOpen(false)}
+          className="space-y-1"
+        >
+          <button
+            type="button"
+            aria-current={active ? 'page' : undefined}
+            onClick={() => jumpToInstituteSection(item.id)}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-brand-600 font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+          >
+            <Icon className="h-4 w-4 shrink-0 text-emerald-300" />
+            <span className="min-w-0 flex-1">{t(item.label)}</span>
+            <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${showChannels ? 'rotate-180' : ''}`} />
+          </button>
+          {showChannels && (
+            <div className="ml-4 space-y-0.5 border-l border-white/20 pl-2.5">
+              {MARKETING_CHANNELS.map((ch) => {
+                const subActive = active && activeMarketingChannel === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveMarketingChannel(ch.id);
+                      jumpToInstituteSection('institute-marketing-services');
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                      subActive
+                        ? 'bg-emerald-400 font-extrabold text-[#0B224B]'
+                        : 'font-semibold text-blue-100 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{ch.shortLabel}</span>
                   </button>
                 );
               })}
@@ -3508,6 +3577,39 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-doc-utility' && (
               <div id="institute-doc-utility" className="scroll-mt-28">
                 <DocUtilitySection initialTool={activeDocUtilityTool} />
+              </div>
+            )}
+            {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-finance-reports' && (
+              <div id="institute-finance-reports" className="scroll-mt-28">
+                <NgoFinanceAnalyticsDashboard
+                  instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  instituteName={instituteDisplayName}
+                />
+              </div>
+            )}
+            {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-cloud-storage' && (
+              <div id="institute-cloud-storage" className="scroll-mt-28">
+                <NgoCloudStorageSection
+                  instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  instituteName={instituteDisplayName}
+                />
+              </div>
+            )}
+            {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-marketing-services' && (
+              <div id="institute-marketing-services" className="scroll-mt-28">
+                <NgoMarketingServicesSection
+                  instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  instituteName={instituteDisplayName}
+                  initialChannel={activeMarketingChannel}
+                />
+              </div>
+            )}
+            {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-eltnoy-services' && (
+              <div id="institute-eltnoy-services" className="scroll-mt-28">
+                <NgoEltnoyServicesMarketplace
+                  instituteCode={typeof instituteProfile.institute_code === 'string' && instituteProfile.institute_code ? instituteProfile.institute_code : user.id}
+                  instituteName={instituteDisplayName}
+                />
               </div>
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-subscription' && (
