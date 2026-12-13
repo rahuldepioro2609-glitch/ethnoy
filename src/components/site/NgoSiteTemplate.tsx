@@ -2269,19 +2269,40 @@ export const NgoSiteTemplate: React.FC<{
                   { id: 'instagram', label: 'Instagram', hoverBg: 'hover:bg-[#E1306C]' },
                   { id: 'linkedin', label: 'LinkedIn', hoverBg: 'hover:bg-[#0A66C2]' },
                   { id: 'x', label: 'X', hoverBg: 'hover:bg-black' },
-                ] as const).map((social) => (
-                  <button
-                    key={social.id}
-                    type="button"
-                    onClick={() => navigatePage('contact')}
-                    aria-label={social.label}
-                    title={social.label}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition ${social.hoverBg}`}
-                  >
-                    <SocialPlatformIcon id={social.id} className="h-3.5 w-3.5 shrink-0" />
-                    <span>{social.label}</span>
-                  </button>
-                ))}
+                ] as const).map((social) => {
+                  const rawUrl = (data.site.socialLinks?.[social.id] || '').trim();
+                  const externalHref = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
+                  const cls = `inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition ${social.hoverBg}`;
+                  if (externalHref) {
+                    return (
+                      <a
+                        key={social.id}
+                        href={externalHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={social.label}
+                        title={social.label}
+                        className={cls}
+                      >
+                        <SocialPlatformIcon id={social.id} className="h-3.5 w-3.5 shrink-0" />
+                        <span>{social.label}</span>
+                      </a>
+                    );
+                  }
+                  return (
+                    <button
+                      key={social.id}
+                      type="button"
+                      onClick={() => navigatePage('contact')}
+                      aria-label={social.label}
+                      title={social.label}
+                      className={cls}
+                    >
+                      <SocialPlatformIcon id={social.id} className="h-3.5 w-3.5 shrink-0" />
+                      <span>{social.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
