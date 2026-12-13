@@ -335,7 +335,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
           password: otrForm.password,
         }),
       });
-      const body = (await res.json()) as { otpId?: string; message?: string; error?: string };
+      const body = (await res.json().catch(() => ({}))) as { otpId?: string; message?: string; error?: string };
       if (!res.ok || !body.otpId) {
         throw new Error(body.error || 'Could not start OTR registration.');
       }
@@ -371,7 +371,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ otpId, otpCode: code }),
       });
-      const body = (await res.json()) as {
+      const body = (await res.json().catch(() => ({}))) as {
         registration?: CandidateSession;
         message?: string;
         error?: string;
@@ -411,7 +411,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
           password: loginForm.password,
         }),
       });
-      const body = (await res.json()) as {
+      const body = (await res.json().catch(() => ({}))) as {
         candidate?: CandidateSession;
         applications?: SubmittedScholarshipApp[];
         error?: string;
@@ -525,7 +525,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
           nationality: appForm.nationality,
           aadhaarNumber: appForm.aadhaarNumber.trim(),
           email: candidate.email,
-          mobile: candidate.mobile || '9999999999',
+          mobile: candidate.mobile || '',
           fatherName: appForm.fatherName.trim(),
           motherName: appForm.motherName.trim(),
           parentOccupation: appForm.parentOccupation,
@@ -550,7 +550,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
           declarationAccepted: true,
         }),
       });
-      const body = (await res.json()) as {
+      const body = (await res.json().catch(() => ({}))) as {
         application?: {
           id: string;
           applicationCode: string;

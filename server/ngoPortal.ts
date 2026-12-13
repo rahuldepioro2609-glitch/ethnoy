@@ -2948,6 +2948,22 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const loginId = data.username.toLowerCase();
     const email = data.email.toLowerCase();
+    const verifiedDbOtp = await database.query(
+      `SELECT id FROM ngo_scholarship_email_otps
+       WHERE lower(email) = $1
+         AND payload_json->>'purpose' = 'volunteer_registration'
+         AND verified_at IS NOT NULL
+         AND verified_at > now() - interval '30 minutes'
+       ORDER BY verified_at DESC
+       LIMIT 1`,
+      [email],
+    );
+    const memOtp = volunteerEmailOtps.get(email);
+    const isMemVerified = Boolean(memOtp && memOtp.verified && memOtp.expiresAt + 20 * 60 * 1000 > Date.now());
+    if (!verifiedDbOtp.rows[0] && !isMemVerified) {
+      response.status(400).json({ error: 'Please verify your Email OTP before completing volunteer registration.' });
+      return;
+    }
     const passwordHash = await bcrypt.hash(data.password, 12);
     const userId = randomUUID();
     const volunteerCode = generateUniqueCode('VOL');
@@ -5575,11 +5591,41 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid renewal request.' });
       return;
     }
-    const updatedRow = await applyMemberRenewal(session.row, parsed.data);
+    const instituteId = String(session.row.institute_id);
     const orgMeta = await resolveInstituteOrgMeta(
-      String(session.row.institute_id),
+      instituteId,
       session.row.org_display_name ? String(session.row.org_display_name) : 'Organization',
     );
+    const nextCatId = parsed.data.category || String(session.row.category || 'general');
+    const nextCat = getMembershipCategory(nextCatId);
+    const razorpayConfigured = Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
+    if (razorpayConfigured && isRazorpayAllowedForSlug(orgMeta.siteSlug || '') && nextCat.feePaise > 0) {
+      const paymentRef = (parsed.data.utrNumber || '').trim();
+      if (!paymentRef) {
+        response.status(400).json({ error: `Please complete the ₹${nextCat.feeInr.toLocaleString('en-IN')} Razorpay renewal payment before submitting.` });
+        return;
+      }
+      const verifiedPay = await database.query(
+        `SELECT id, amount_paise FROM ngo_donations
+         WHERE institute_id = $1 AND razorpay_payment_id = $2 AND status = 'verified'
+         LIMIT 1`,
+        [instituteId, paymentRef],
+      );
+      const payRow = verifiedPay.rows[0] as { id: string; amount_paise: string | number } | undefined;
+      if (!payRow || Number(payRow.amount_paise) < nextCat.feePaise) {
+        response.status(400).json({ error: `Verified Razorpay payment of at least ₹${nextCat.feeInr.toLocaleString('en-IN')} is required for ${nextCat.label} renewal.` });
+        return;
+      }
+      const reused = await database.query(
+        `SELECT id FROM ngo_memberships WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
+        [instituteId, paymentRef],
+      );
+      if (reused.rows[0]) {
+        response.status(409).json({ error: 'This Razorpay payment has already been used for a membership or renewal.' });
+        return;
+      }
+    }
+    const updatedRow = await applyMemberRenewal(session.row, parsed.data);
     response.json({
       member: formatMembershipRow(updatedRow, orgMeta),
       message: 'Membership renewed! Your certificate and ID card validity has been extended.',
