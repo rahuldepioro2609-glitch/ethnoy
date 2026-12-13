@@ -348,15 +348,30 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       nextStatus = 'draft';
     }
 
+    // Prevent organisations from self-increasing approved formQuota without Super Admin permission
+    const lockedFormData: LaunchPortalFormData = {
+      ...(data as LaunchPortalFormData),
+      billing: existing?.status === 'approved' && !submit
+        ? {
+            serviceMode: data.billing?.serviceMode ?? existing.data?.billing?.serviceMode ?? 'online_form_only',
+            formQuantity: Math.max(1, Number(existing.data?.billing?.formQuantity) || 1000),
+            offlineQuestionsCount: data.billing?.offlineQuestionsCount ?? existing.data?.billing?.offlineQuestionsCount ?? 200,
+            offlinePagesPerPaper: data.billing?.offlinePagesPerPaper ?? existing.data?.billing?.offlinePagesPerPaper ?? 12,
+            orderPaymentUtr: data.billing?.orderPaymentUtr ?? existing.data?.billing?.orderPaymentUtr ?? '',
+          }
+        : data.billing,
+    };
+
     const record: LaunchPortalRecord = {
       id: itemId,
       referenceCode: refCode,
       kind: data.kind,
       status: nextStatus,
-      data: data as LaunchPortalFormData,
+      data: lockedFormData,
       adminRemarks: submit ? '' : (existing?.adminRemarks ?? ''),
       reviewedBy: existing?.reviewedBy ?? null,
       reviewedAt: existing?.reviewedAt ?? null,
+      quotaRequest: existing?.quotaRequest ?? null,
       pdfPayment: existing?.pdfPayment ?? {
         unlocked: aiPdfFeeInr === 0,
         amountInr: aiPdfFeeInr,
@@ -678,6 +693,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
          JOIN users u ON u.id = w.institute_id
          LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
         WHERE LOWER(w.slug) = LOWER($1)
+          AND w.status = 'active'
         LIMIT 1`,
       [username],
     );
@@ -749,6 +765,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
          JOIN users u ON u.id = w.institute_id
          LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
         WHERE LOWER(w.slug) = LOWER($1)
+          AND w.status = 'active'
         LIMIT 1`,
       [username],
     );
@@ -846,6 +863,10 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       response.status(404).json({ error: 'Launch record not found.' });
       return;
     }
+    if (items[idx].status !== 'approved') {
+      response.status(403).json({ error: 'Quota extension requests are only allowed for approved launches.' });
+      return;
+    }
     const nowIso = new Date().toISOString();
     const updated: LaunchPortalRecord = {
       ...items[idx],
@@ -858,7 +879,21 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       updatedAt: nowIso,
     };
     const nextList = items.map((x, i) => (i === idx ? updated : x));
-    await saveInstituteLaunches(database, user.id, draftJson, nextList);
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.item_saved',
+        actor: auditActor(request),
+        organizationId: user.id,
+        resourceId: itemId,
+        metadata: {
+          reference_code: updated.referenceCode,
+          kind: updated.kind,
+          status: 'quota_requested',
+          title: `+${parsed.data.requestedExtraForms} forms requested`,
+        },
+      });
+    });
     response.status(200).json({ item: updated, items: nextList });
   }));
 
@@ -906,7 +941,21 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       updatedAt: nowIso,
     };
     const nextList = items.map((x, i) => (i === idx ? updated : x));
-    await saveInstituteLaunches(database, instituteId, draftJson, nextList);
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, instituteId, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.decision_recorded',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: itemId,
+        metadata: {
+          reference_code: updated.referenceCode,
+          kind: updated.kind,
+          status: 'quota_extended',
+          remarks: `Extended quota by +${parsed.data.addForms} (new limit: ${nextQty})`,
+        },
+      });
+    });
     response.status(200).json({ item: updated, newFormQuotaLimit: nextQty });
   }));
 

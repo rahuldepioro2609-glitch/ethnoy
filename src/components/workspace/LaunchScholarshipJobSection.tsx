@@ -299,6 +299,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
       posts: record.data.posts ? record.data.posts.map((p) => ({ ...p })) : [],
       applicantFields: record.data.applicantFields ? record.data.applicantFields.map((f) => ({ ...f })) : [],
       testColumns: record.data.testColumns ? record.data.testColumns.map((c) => ({ ...c })) : [],
+      billing: { ...DEFAULT_LAUNCH_BILLING, ...(record.data.billing ?? {}) },
     });
     setUtrInput(record.pdfPayment?.utrNumber || '');
     setFeedback(null);
@@ -1458,15 +1459,21 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
             {/* Dynamic Quantity & Offline Paper Inputs */}
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-bold text-slate-700">
-                Quantity of Forms / Candidates *
+                Quantity of Forms / Candidates * {isApproved && <span className="text-[10px] font-extrabold text-amber-700">(Locked)</span>}
                 <input
                   type="number"
                   min={1}
+                  disabled={isApproved}
                   value={billing.formQuantity}
                   onChange={(e) => updateBilling({ formQuantity: Math.max(0, Number(e.target.value) || 0) })}
-                  placeholder="e.g. 500"
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                  placeholder="e.g. 1000"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                 />
+                {isApproved && (
+                  <span className="mt-1 block text-[10px] font-semibold text-amber-700">
+                    Approved quota locked — use Request Admin Permission on the right to extend.
+                  </span>
+                )}
               </label>
 
               {billing.serviceMode === 'offline_exam' && (
@@ -1653,30 +1660,36 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                             Permission Pending: +{activeRecord.quotaRequest.requestedExtraForms} extra forms requested from Super Admin.
                           </p>
                         ) : (
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            <input
-                              type="number"
-                              min={10}
-                              value={extraQuotaInput}
-                              onChange={(e) => setExtraQuotaInput(Math.max(10, Number(e.target.value) || 10))}
-                              className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
-                              title="Extra Forms"
-                            />
-                            <input
-                              type="text"
-                              value={quotaUtrInput}
-                              onChange={(e) => setQuotaUtrInput(e.target.value)}
-                              placeholder="UTR (optional)"
-                              className="min-w-[100px] flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
-                            />
-                            <button
-                              type="button"
-                              disabled={requestingQuota}
-                              onClick={() => void handleRequestQuotaExtension()}
-                              className="cursor-pointer rounded-md bg-[#0b2545] px-2.5 py-1 text-[10px] font-black text-white hover:bg-[#163a6b] disabled:opacity-60"
-                            >
-                              {requestingQuota ? 'Sending…' : 'Request Admin Permission'}
-                            </button>
+                          <div className="mt-2 space-y-1.5">
+                            <p className="text-[10px] font-bold text-slate-600">
+                              Extra Quota Cost: +{extraQuotaInput} forms × ₹{LOCKED_PER_FORM_FEE_INR} + 18% GST ={' '}
+                              <strong className="text-slate-900">₹{Math.round(extraQuotaInput * LOCKED_PER_FORM_FEE_INR * 1.18).toLocaleString('en-IN')}</strong>
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <input
+                                type="number"
+                                min={10}
+                                value={extraQuotaInput}
+                                onChange={(e) => setExtraQuotaInput(Math.max(10, Number(e.target.value) || 10))}
+                                className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
+                                title="Extra Forms"
+                              />
+                              <input
+                                type="text"
+                                value={quotaUtrInput}
+                                onChange={(e) => setQuotaUtrInput(e.target.value)}
+                                placeholder="UTR (optional)"
+                                className="min-w-[100px] flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                disabled={requestingQuota}
+                                onClick={() => void handleRequestQuotaExtension()}
+                                className="cursor-pointer rounded-md bg-[#0b2545] px-2.5 py-1 text-[10px] font-black text-white hover:bg-[#163a6b] disabled:opacity-60"
+                              >
+                                {requestingQuota ? 'Sending…' : 'Request Admin Permission'}
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>

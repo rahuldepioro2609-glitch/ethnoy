@@ -194,6 +194,21 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
         throw new Error(data?.error || 'Could not submit application.');
       }
       setReceipt(data.application as SubmittedReceipt);
+      if (typeof data.applicationsCount === 'number' && typeof data.formQuotaLimit === 'number') {
+        const nextCount = data.applicationsCount;
+        const nextLimit = data.formQuotaLimit;
+        const nextReached = nextCount >= nextLimit;
+        setItems((prev) =>
+          prev.map((it) =>
+            it.id === activeItem.id
+              ? { ...it, applicationsCount: nextCount, formQuotaLimit: nextLimit, quotaReached: nextReached }
+              : it,
+          ),
+        );
+        setActiveItem((prev) =>
+          prev ? { ...prev, applicationsCount: nextCount, formQuotaLimit: nextLimit, quotaReached: nextReached } : prev,
+        );
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Submission failed.');
     } finally {
