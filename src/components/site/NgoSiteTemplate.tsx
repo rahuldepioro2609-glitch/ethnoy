@@ -301,6 +301,7 @@ export const NgoSiteTemplate: React.FC<{
   const [feedTeam, setFeedTeam] = useState<HomepageTeamMember[]>([]);
   const [feedStories, setFeedStories] = useState<HomepageStory[]>([]);
   const [feedUpdates, setFeedUpdates] = useState<HomepageUpdate[]>([]);
+  const [liveETests, setLiveETests] = useState<Array<{ id: string; examCode: string; title: string; category: string; durationMinutes?: number; questionCount?: number }>>([]);
   const [activeLiveMeet, setActiveLiveMeet] = useState<{ id: string; title: string; roomCode: string; attendeeCount?: number } | null>(null);
 
   useEffect(() => {
@@ -406,6 +407,14 @@ export const NgoSiteTemplate: React.FC<{
         if (payload.razorpay) {
           setRazorpayConfig(payload.razorpay);
         }
+      })
+      .catch(() => undefined);
+
+    fetch(`/api/public/sites/${encodeURIComponent(siteSlug)}/etests`, { credentials: 'omit' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { exams?: Array<{ id: string; examCode: string; title: string; category: string; durationMinutes?: number; questionCount?: number }> } | null) => {
+        if (!active || !payload || !Array.isArray(payload.exams)) return;
+        setLiveETests(payload.exams);
       })
       .catch(() => undefined);
 
@@ -737,7 +746,15 @@ export const NgoSiteTemplate: React.FC<{
       deadline: r.deadline || undefined,
     },
   }));
-  const table1Rows: NgoTableRow[] = [...liveExamRows, ...liveListingRows, ...customTable1Rows];
+  const liveETestRows: NgoTableRow[] = liveETests.map((et) => ({
+    id: `etest-${et.id}`,
+    name: et.title,
+    category: `${et.examCode} · ${et.category || 'Online E-Test'}${et.questionCount ? ` (${et.questionCount} Qs)` : ''}`,
+    deadline: et.durationMinutes ? `${et.durationMinutes} min · Live` : 'Live Now',
+    url: `/ngo/etest?site=${encodeURIComponent(siteSlug || '')}&exam=${encodeURIComponent(et.examCode)}`,
+    actionLabel: 'Start E-Test',
+  }));
+  const table1Rows: NgoTableRow[] = [...liveExamRows, ...liveETestRows, ...liveListingRows, ...customTable1Rows];
 
   const portalControls = resolvePortalControls(cms);
   const appCounts = data.programApplicationCounts ?? { scholarship: 0, job: 0, freeEducation: 0 };
@@ -1414,6 +1431,7 @@ export const NgoSiteTemplate: React.FC<{
             donateCampaign={donateCampaign}
             onSelectDonateCampaign={setDonateCampaign}
             initialMemberVerifyId={initialMemberVerifyId}
+            liveUpdates={feedUpdates}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}
             onOpenDirectApply={setDirectApplyTarget}

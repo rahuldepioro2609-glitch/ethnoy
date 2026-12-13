@@ -167,6 +167,7 @@ export interface NgoSubPageProps {
   donateCampaign?: { id: string; title: string } | null;
   onSelectDonateCampaign?: (campaign: { id: string; title: string } | null) => void;
   initialMemberVerifyId?: string;
+  liveUpdates?: Array<{ id: string; title: string; category: string; summary?: string; badgeText?: string; linkUrl?: string; publishedDate: string }>;
   onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
   onOpenLightbox: (index: number) => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
@@ -319,6 +320,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   donateCampaign = null,
   onSelectDonateCampaign,
   initialMemberVerifyId = '',
+  liveUpdates = [],
   onNavigatePage,
   onOpenLightbox,
   onOpenDirectApply,
@@ -332,6 +334,10 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   const [contactForm, setContactForm] = useState({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
   const [contactBusy, setContactBusy] = useState(false);
   const [contactResult, setContactResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const openContactWithSubject = (subject: string) => {
+    setContactForm((prev) => ({ ...prev, subject }));
+    onNavigatePage('contact');
+  };
 
   // Donate form state (connected 2-step flow -> POST /api/ngo/:username/donate using existing ELTNOY UPI QR gateway)
   const [donateStep, setDonateStep] = useState<1 | 2>(1);
@@ -3229,16 +3235,28 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 </div>
               </div>
 
-              {/* Apply Now button — intentionally inactive / unlinked until final portal integration */}
+              {/* Apply Now button — wired to live Free Education / Skill Development application form */}
               <div className="flex flex-col items-center">
                 <button
                   type="button"
-                  aria-disabled="true"
-                  title="Application link will be activated soon"
-                  className="inline-flex cursor-not-allowed items-center gap-3 rounded-full border-2 border-[#FACC15] bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-8 py-3 text-base font-black tracking-tight text-white shadow-md opacity-95 sm:px-10 sm:text-lg"
+                  onClick={() => {
+                    if (portalControls.forms.freeEducation && onOpenDirectApply) {
+                      onOpenDirectApply({
+                        kind: 'program',
+                        programType: 'free_education',
+                        title: 'Skill Development Programme Application',
+                      });
+                    } else if (portalControls.forms.freeEducation) {
+                      window.location.assign(applyFreeEducationHref);
+                    } else {
+                      openContactWithSubject('Skill Development Programme Application');
+                    }
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-3 rounded-full border-2 border-[#FACC15] bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#EA580C] px-8 py-3 text-base font-black tracking-tight text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105 sm:px-10 sm:text-lg"
                 >
                   <GraduationCap className="h-5 w-5 text-[#FEF08A]" />
                   <span>Apply Now</span>
+                  <ArrowRight className="h-4 w-4 text-[#FEF08A]" />
                 </button>
               </div>
             </div>
@@ -3327,6 +3345,8 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         label: string;
         icon: React.ComponentType<{ className?: string }>;
         btnCls: string;
+        targetPage: NgoPageId;
+        contactSubject?: string;
       }>;
       bottomLeftTitle: string;
       bottomLeftItems: Array<{
@@ -3424,16 +3444,21 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             label: 'Register for Medical Camp',
             icon: Stethoscope,
             btnCls: 'from-[#0369A1] via-[#0284C7] to-[#1D4ED8] border-sky-300',
+            targetPage: 'contact',
+            contactSubject: 'Medical Camp Registration',
           },
           {
             label: 'Register as an Organ Donor',
             icon: HeartHandshake,
             btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-amber-300',
+            targetPage: 'contact',
+            contactSubject: 'Organ Donor Registration',
           },
           {
             label: 'Support Sanitary Pad Distribution',
             icon: Sparkles,
             btnCls: 'from-[#9D174D] via-[#DB2777] to-[#7E22CE] border-pink-300',
+            targetPage: 'donate',
           },
         ],
         bottomLeftTitle: 'Health Services Include',
@@ -3527,16 +3552,21 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             label: 'Apply for Food Support',
             icon: Utensils,
             btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-amber-300',
+            targetPage: 'contact',
+            contactSubject: 'Food Support Application',
           },
           {
             label: 'Register as a Food Beneficiary',
             icon: Users,
             btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300',
+            targetPage: 'contact',
+            contactSubject: 'Food Beneficiary Registration',
           },
           {
             label: 'Support / Donate for Food Program',
             icon: HeartHandshake,
             btnCls: 'from-[#581C87] via-[#7E22CE] to-[#9333EA] border-purple-300',
+            targetPage: 'donate',
           },
         ],
         bottomLeftTitle: 'How You Can Participate',
@@ -3631,6 +3661,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             label: 'Join / Register for Community Outreach',
             icon: Users,
             btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#EA580C] border-[#FACC15] px-8 py-3',
+            targetPage: 'apply-volunteer',
           },
         ],
         bottomLeftTitle: 'Get Involved',
@@ -3839,9 +3870,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                       <button
                         key={cta.label}
                         type="button"
-                        aria-disabled="true"
-                        title="Button will be activated soon"
-                        className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-2.5 text-xs font-black leading-tight text-white shadow-md opacity-95 sm:text-sm ${cta.btnCls}`}
+                        onClick={() => {
+                          if (cta.targetPage === 'contact' && cta.contactSubject) {
+                            openContactWithSubject(cta.contactSubject);
+                          } else {
+                            onNavigatePage(cta.targetPage);
+                          }
+                        }}
+                        className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-5 py-2.5 text-xs font-black leading-tight text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105 sm:text-sm ${cta.btnCls}`}
                       >
                         <CIcon className="h-4 w-4 shrink-0 text-white/95" />
                         <span>{cta.label}</span>
@@ -3990,11 +4026,13 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       label: string;
       icon: React.ComponentType<{ className?: string }>;
       btnCls: string;
+      targetPage: NgoPageId;
+      contactSubject?: string;
     }> = [
-      { label: 'Donate for Relief Work', icon: HeartHandshake, btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#991B1B] border-red-300' },
-      { label: 'Volunteer with Us', icon: Users, btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
-      { label: 'Request Emergency Help', icon: FileText, btnCls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
-      { label: 'Contribute Relief Material', icon: Ambulance, btnCls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
+      { label: 'Donate for Relief Work', icon: HeartHandshake, btnCls: 'from-[#B91C1C] via-[#DC2626] to-[#991B1B] border-red-300', targetPage: 'donate' },
+      { label: 'Volunteer with Us', icon: Users, btnCls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300', targetPage: 'apply-volunteer' },
+      { label: 'Request Emergency Help', icon: FileText, btnCls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300', targetPage: 'contact', contactSubject: 'Emergency Relief Help Request' },
+      { label: 'Contribute Relief Material', icon: Ambulance, btnCls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300', targetPage: 'contact', contactSubject: 'Contribute Relief Material' },
     ];
 
     const specialCampaigns: Array<{
@@ -4225,12 +4263,11 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 </ul>
               </div>
 
-              {/* Inactive Scout CTA button */}
+              {/* Active Scout CTA button */}
               <button
                 type="button"
-                aria-disabled="true"
-                title="Button will be activated soon"
-                className="mt-5 inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 border-purple-300 bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#6B21A8] px-4 py-2.5 text-xs font-black text-white shadow-md opacity-95"
+                onClick={() => onNavigatePage('apply-volunteer')}
+                className="mt-5 inline-flex w-full cursor-pointer items-center justify-center gap-2 rounded-full border-2 border-purple-300 bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#6B21A8] px-4 py-2.5 text-xs font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105"
               >
                 <Users className="h-4 w-4 text-[#FDE047]" />
                 <span>Join the Scout Program</span>
@@ -4239,7 +4276,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </aside>
           </div>
 
-          {/* Row 2: Take Action Now (4 Colorful Inactive Buttons) */}
+          {/* Row 2: Take Action Now (4 Active Buttons) */}
           <div className="mt-5 flex flex-col items-stretch gap-3 rounded-3xl border border-slate-200/80 bg-slate-50/70 p-4 lg:flex-row lg:items-center">
             <div className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-5 py-2.5 text-xs font-black text-white shadow-sm sm:text-sm">
               <Megaphone className="h-4 w-4 text-amber-300" />
@@ -4252,9 +4289,14 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   <button
                     key={btn.label}
                     type="button"
-                    aria-disabled="true"
-                    title="Button will be activated soon"
-                    className={`inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-4 py-2.5 text-xs font-black text-white shadow-md opacity-95 ${btn.btnCls}`}
+                    onClick={() => {
+                      if (btn.targetPage === 'contact' && btn.contactSubject) {
+                        openContactWithSubject(btn.contactSubject);
+                      } else {
+                        onNavigatePage(btn.targetPage);
+                      }
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-2 bg-gradient-to-r px-4 py-2.5 text-xs font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-105 ${btn.btnCls}`}
                   >
                     <BIcon className="h-4 w-4 shrink-0" />
                     <span>{btn.label}</span>
@@ -5691,13 +5733,17 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       return Number.isNaN(closesMs) || closesMs >= nowMs;
     });
     const activeRecruitmentListings = data.listings.filter((l) => l.type === 'teacher_recruitment');
-    const hasActiveJobForm = activeRecruitmentExams.length > 0 || activeRecruitmentListings.length > 0;
+    const customJobRows = (data.site.builderContent?.formTables?.table1Rows ?? []).filter((r) =>
+      /job|recruit|vacanc|career|staff|teacher/i.test(`${r.name} ${r.category || ''}`),
+    );
+    const totalActiveVacancies = activeRecruitmentExams.length + activeRecruitmentListings.length + customJobRows.length;
+    const hasActiveJobForm = totalActiveVacancies > 0;
     const primaryExam = activeRecruitmentExams[0];
     const primaryListing = activeRecruitmentListings[0];
+    const primaryCustomJob = customJobRows[0];
     const logoSrc = data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg';
 
     const handlePrimaryJobApply = () => {
-      if (!hasActiveJobForm) return;
       if (primaryExam) {
         if (onOpenDirectApply) {
           onOpenDirectApply({
@@ -5724,7 +5770,31 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           return;
         }
         window.location.assign(primaryListing.applyUrl || applyJobHref);
+        return;
       }
+      if (primaryCustomJob) {
+        if (!primaryCustomJob.url && onOpenDirectApply) {
+          onOpenDirectApply({
+            kind: 'program',
+            programType: 'job',
+            title: primaryCustomJob.name,
+            deadline: primaryCustomJob.deadline || undefined,
+          });
+          return;
+        }
+        window.location.assign(primaryCustomJob.url || applyJobHref);
+        return;
+      }
+      if (onOpenDirectApply) {
+        onOpenDirectApply({
+          kind: 'program',
+          programType: 'job',
+          title: 'Job & Recruitment Application',
+          deadline: jobLimit.deadline ?? undefined,
+        });
+        return;
+      }
+      window.location.assign(applyJobHref);
     };
 
     const recruitmentBenefits = [
@@ -5764,27 +5834,15 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             </p>
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-              {hasActiveJobForm ? (
-                <button
-                  type="button"
-                  onClick={handlePrimaryJobApply}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
-                >
-                  <Briefcase className="h-4 w-4" />
-                  <span>Apply Now ({activeRecruitmentExams.length + activeRecruitmentListings.length} Active)</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled
-                  aria-disabled="true"
-                  className="inline-flex cursor-not-allowed items-center gap-2 rounded-full border border-slate-300 bg-slate-100 px-7 py-3 text-sm font-black text-slate-500"
-                >
-                  <Briefcase className="h-4 w-4" />
-                  <span>Apply Now — Currently Closed</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handlePrimaryJobApply}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105"
+              >
+                <Briefcase className="h-4 w-4" />
+                <span>{hasActiveJobForm ? `Apply Now (${totalActiveVacancies} Active)` : 'Apply Now — Job Form'}</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
               <button
                 type="button"
                 onClick={() => onNavigatePage('notices')}
@@ -5818,16 +5876,12 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <p className="text-xs font-medium text-slate-500">
                 {hasActiveJobForm
                   ? 'Active recruitment forms are live. Click Apply Now on any open position below.'
-                  : 'No active job form is currently open. Apply Now automatically reconnects as soon as a new vacancy is published.'}
+                  : 'General Job & Recruitment Application Form is open. Submit your details below to be considered for current & upcoming roles.'}
               </p>
             </div>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold ${
-                hasActiveJobForm ? 'bg-emerald-100 text-[#087A35]' : 'bg-slate-100 text-slate-500'
-              }`}
-            >
-              <span className={`h-2 w-2 rounded-full ${hasActiveJobForm ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-              {hasActiveJobForm ? `${activeRecruitmentExams.length + activeRecruitmentListings.length} Live Vacancy` : 'Form Auto-Disconnected'}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-[#087A35]">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              {hasActiveJobForm ? `${totalActiveVacancies} Live Vacancy` : 'General Form Open'}
             </span>
           </div>
 
@@ -5873,14 +5927,41 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                   )}
                 </article>
               ))}
+              {customJobRows.map((r) => (
+                <article key={r.id} className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50/50 to-white p-5 shadow-xs">
+                  <p className="text-xs font-extrabold text-[#EA580C]">{r.category || 'Recruitment Form'}</p>
+                  <h3 className="mt-1 text-base font-black text-[#0B2545]">{r.name}</h3>
+                  <p className="mt-1 text-xs text-slate-500">Last Date: {r.deadline || 'Open'}</p>
+                  {!r.url && onOpenDirectApply ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDirectApply({ kind: 'program', programType: 'job', title: r.name, deadline: r.deadline || undefined })}
+                      className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105"
+                    >
+                      Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  ) : (
+                    <a href={r.url || applyJobHref} {...applyTargetProps} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:brightness-105">
+                      Apply Now <ArrowRight className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </article>
+              ))}
             </div>
           ) : (
-            <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center">
-              <Briefcase className="mx-auto h-8 w-8 text-slate-400" />
-              <p className="mt-2 text-sm font-black text-slate-700">No Active Recruitment Openings Right Now</p>
-              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
-                The Apply Now button is automatically disconnected while no job form is active. Check our Notice Board regularly for upcoming vacancies.
+            <div className="mt-4 rounded-2xl border border-dashed border-emerald-300 bg-emerald-50/40 p-6 text-center">
+              <Briefcase className="mx-auto h-8 w-8 text-[#087A35]" />
+              <p className="mt-2 text-sm font-black text-[#0B2545]">General Job &amp; Recruitment Application Open</p>
+              <p className="mx-auto mt-1 max-w-md text-xs text-slate-600">
+                Submit your application now for field coordinator, teaching, skill trainer, or administrative roles.
               </p>
+              <button
+                type="button"
+                onClick={handlePrimaryJobApply}
+                className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-[#065F2A] to-[#16A34A] px-6 py-2.5 text-xs font-extrabold text-white shadow-sm hover:brightness-105"
+              >
+                Submit Job Application <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </section>
@@ -6008,6 +6089,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   // NOTICES
   // =========================================================================
   if (page === 'notices') {
+    const hasAnyNotices = liveUpdates.length > 0 || data.notices.length > 0;
     return (
       <div className="space-y-5">
         <PageHeroBanner
@@ -6017,8 +6099,61 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           subtitle="Published announcements, scholarship schedules, recruitment circulars, and event updates."
         />
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-          {data.notices.length > 0 ? (
+          {hasAnyNotices ? (
             <ul className="divide-y divide-slate-100">
+              {liveUpdates.map((u) => {
+                const cat = (u.category || 'announcement').toLowerCase();
+                return (
+                  <li key={`live-${u.id}`} className="flex flex-wrap items-start justify-between gap-3 py-3.5 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#087A35]">
+                          {u.badgeText || u.category || 'Update'}
+                        </span>
+                        <h2 className="text-sm font-extrabold text-[#1E1B4B]">{u.title}</h2>
+                      </div>
+                      {u.summary && <p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-slate-600">{u.summary}</p>}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {u.linkUrl ? (
+                          <a
+                            href={u.linkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-3.5 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-[#06622A]"
+                          >
+                            Open Link <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ) : cat === 'scholarship' ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigatePage('apply-scholarship')}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#087A35] px-3.5 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-[#06622A]"
+                          >
+                            Apply Now <ArrowRight className="h-3 w-3" />
+                          </button>
+                        ) : cat === 'recruitment' ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigatePage('apply-job')}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#087A35] px-3.5 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-[#06622A]"
+                          >
+                            Apply Now <ArrowRight className="h-3 w-3" />
+                          </button>
+                        ) : cat === 'event' ? (
+                          <button
+                            type="button"
+                            onClick={() => openContactWithSubject(`Event Registration: ${u.title}`)}
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#1D4ED8] px-3.5 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-[#1E40AF]"
+                          >
+                            Register / Enquire <ArrowRight className="h-3 w-3" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xs font-semibold text-slate-500">{dateText(u.publishedDate)}</span>
+                  </li>
+                );
+              })}
               {data.notices.map((n) => (
                 <li key={n.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3.5 first:pt-0 last:pb-0">
                   <div>
