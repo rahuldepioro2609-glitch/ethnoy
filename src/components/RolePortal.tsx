@@ -1274,7 +1274,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     try {
       const response = await fetch('/api/admin/data-export', { credentials: 'same-origin' });
       if (!response.ok) {
-        const body = await response.json() as { error?: string };
+        const body = await response.json().catch(() => ({})) as { error?: string };
         throw new Error(body.error || `Export failed (${response.status}).`);
       }
       const url = URL.createObjectURL(await response.blob());

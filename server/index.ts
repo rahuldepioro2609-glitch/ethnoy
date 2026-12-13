@@ -4128,6 +4128,9 @@ function injectDynamicSiteMeta(
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
     .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
     .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`);
+  if (meta.imageUrl) {
+    out = out.replace(/<link\s+rel="icon"[^>]*>/i, `<link rel="icon" href="${escapeHtmlMeta(meta.imageUrl)}" />`);
+  }
   const extraTags = [
     `<meta property="og:url" content="${safeUrl}" />`,
     `<meta name="twitter:title" content="${safeTitle}" />`,
@@ -4153,7 +4156,7 @@ if (existsSync(builtClient)) {
       return null;
     }
   };
-  app.use(express.static(builtClient));
+  app.use(express.static(builtClient, { index: false }));
   app.get('*', (request, response, next) => {
     if (request.path.startsWith('/api/')) {
       next();
@@ -4195,11 +4198,11 @@ if (existsSync(builtClient)) {
           const siteName = String(site.title || site.display_name || 'ELTNOY Partner').trim();
           const tagline = String(site.tagline || site.about || `Official portal of ${siteName} powered by ELTNOY Technology.`).trim().slice(0, 180);
           const proto = request.protocol === 'https' || request.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-          const host = request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com';
+          const host = request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com';
           const origin = `${proto}://${host}`;
           const imageUrl = site.logo_media_id
             ? `${origin}/api/public/sites/${encodeURIComponent(slug)}/media/${encodeURIComponent(String(site.logo_media_id))}`
-            : `${origin}/assets/eltnoy-logo.png`;
+            : (customDomainSlug ? `${origin}/assets/grow-india-logo.svg` : `${origin}/assets/eltnoy-logo.png`);
           const rendered = injectDynamicSiteMeta(baseHtml, {
             title: `${siteName} — Official Portal`,
             description: tagline,
