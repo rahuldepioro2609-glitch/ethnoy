@@ -32,6 +32,8 @@ import {
   OFFLINE_PAGE_RATE_INR,
   ONLINE_FORM_AND_EXAM_FEE_INR,
   ONLINE_FORM_AND_INTERVIEW_FEE_INR,
+  PDF_NOTIFICATION_ADDON_INR,
+  GUIDANCE_ASSISTANT_ADDON_INR,
   JOB_CATEGORY_OPTIONS,
   JOB_DEPARTMENT_OPTIONS,
   SCHOLARSHIP_EXAM_PRESETS,
@@ -1522,6 +1524,53 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               )}
             </div>
 
+            {/* Optional Add-On Checkboxes (+₹50 PDF Notification, +₹500 Eltnoy Exam Guidance Assistant) */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 transition hover:border-indigo-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(billing.includePdfNotification)}
+                  onChange={(e) => updateBilling({ includePdfNotification: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 rounded border-indigo-300 text-indigo-600"
+                />
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-[#0b2545]">
+                      Get Exam PDF Notification
+                    </span>
+                    <span className="rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-black text-white">
+                      + ₹{PDF_NOTIFICATION_ADDON_INR} Extra
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Official Exam PDF Notification with your live website form link (+ ₹{PDF_NOTIFICATION_ADDON_INR} + 18% GST extra).
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-violet-200 bg-violet-50/50 p-3.5 transition hover:border-violet-300">
+                <input
+                  type="checkbox"
+                  checked={Boolean(billing.includeGuidanceAssistant)}
+                  onChange={(e) => updateBilling({ includeGuidanceAssistant: e.target.checked })}
+                  className="mt-0.5 h-4 w-4 rounded border-violet-300 text-violet-600"
+                />
+                <div className="flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-[#0b2545]">
+                      Get Eltnoy Exam Guidance Assistant
+                    </span>
+                    <span className="rounded-full bg-violet-600 px-2.5 py-0.5 text-[11px] font-black text-white">
+                      + ₹{GUIDANCE_ASSISTANT_ADDON_INR} Extra
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-600">
+                    Dedicated Eltnoy Exam Guidance Assistant support for setup &amp; launch (+ ₹{GUIDANCE_ASSISTANT_ADDON_INR} + 18% GST extra).
+                  </p>
+                </div>
+              </label>
+            </div>
+
             {/* Live Cost Breakdown Summary */}
             <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
@@ -1530,7 +1579,9 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               </div>
               <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
                 <div className="rounded-lg bg-white p-2.5 border border-slate-200">
-                  <p className="text-[10px] font-bold uppercase text-slate-500">Base Cost ({serviceEstimate.formQuantity} × ₹{serviceEstimate.perCandidateInr})</p>
+                  <p className="text-[10px] font-bold uppercase text-slate-500">
+                    Base Cost ({serviceEstimate.formQuantity} × ₹{serviceEstimate.perCandidateInr}{serviceEstimate.pdfNotificationAddonInr > 0 ? ` + ₹${serviceEstimate.pdfNotificationAddonInr} PDF` : ''}{serviceEstimate.guidanceAssistantAddonInr > 0 ? ` + ₹${serviceEstimate.guidanceAssistantAddonInr} Guidance` : ''})
+                  </p>
                   <p className="mt-0.5 text-sm font-black text-slate-900">₹{serviceEstimate.subtotalInr.toLocaleString('en-IN')}</p>
                 </div>
                 <div className="rounded-lg bg-white p-2.5 border border-slate-200">

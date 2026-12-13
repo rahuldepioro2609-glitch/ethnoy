@@ -98,6 +98,8 @@ const formDataSchema = z.object({
     formQuantity: z.coerce.number().int().min(1).max(1_000_000).default(1000),
     offlineQuestionsCount: z.coerce.number().int().min(0).max(5000).optional(),
     offlinePagesPerPaper: z.coerce.number().int().min(0).max(500).optional(),
+    includePdfNotification: z.boolean().optional().default(false),
+    includeGuidanceAssistant: z.boolean().optional().default(false),
     orderPaymentUtr: z.string().trim().max(80).optional().default(''),
   }).optional(),
 });
@@ -357,6 +359,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
             formQuantity: Math.max(1, Number(existing.data?.billing?.formQuantity) || 1000),
             offlineQuestionsCount: data.billing?.offlineQuestionsCount ?? existing.data?.billing?.offlineQuestionsCount ?? 0,
             offlinePagesPerPaper: data.billing?.offlinePagesPerPaper ?? existing.data?.billing?.offlinePagesPerPaper ?? 0,
+            includePdfNotification: data.billing?.includePdfNotification ?? existing.data?.billing?.includePdfNotification ?? false,
+            includeGuidanceAssistant: data.billing?.includeGuidanceAssistant ?? existing.data?.billing?.includeGuidanceAssistant ?? false,
             orderPaymentUtr: data.billing?.orderPaymentUtr ?? existing.data?.billing?.orderPaymentUtr ?? '',
           }
         : data.billing,
@@ -931,6 +935,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           formQuantity: nextQty,
           offlineQuestionsCount: cur.data.billing?.offlineQuestionsCount ?? 0,
           offlinePagesPerPaper: cur.data.billing?.offlinePagesPerPaper ?? 0,
+          includePdfNotification: cur.data.billing?.includePdfNotification ?? false,
+          includeGuidanceAssistant: cur.data.billing?.includeGuidanceAssistant ?? false,
           orderPaymentUtr: cur.data.billing?.orderPaymentUtr ?? '',
         },
       },

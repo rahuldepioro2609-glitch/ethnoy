@@ -94,6 +94,8 @@ export const ONLINE_FORM_ONLY_FEE_INR = 10;
 export const OFFLINE_PAGE_RATE_INR = 3;
 export const ONLINE_FORM_AND_EXAM_FEE_INR = 85;
 export const ONLINE_FORM_AND_INTERVIEW_FEE_INR = 10;
+export const PDF_NOTIFICATION_ADDON_INR = 50;
+export const GUIDANCE_ASSISTANT_ADDON_INR = 500;
 export const LOCKED_PER_FORM_FEE_INR = ONLINE_FORM_ONLY_FEE_INR;
 
 export type ServiceBillingMode =
@@ -106,6 +108,8 @@ export interface LaunchServiceBilling {
   formQuantity: number;
   offlineQuestionsCount?: number;
   offlinePagesPerPaper?: number;
+  includePdfNotification?: boolean;
+  includeGuidanceAssistant?: boolean;
   orderPaymentUtr?: string;
 }
 
@@ -121,6 +125,8 @@ export interface LaunchServiceEstimate {
   rateSummary: string;
   perCandidateInr: number;
   formQuantity: number;
+  pdfNotificationAddonInr: number;
+  guidanceAssistantAddonInr: number;
   subtotalInr: number;
   gstRatePercent: number;
   gstInr: number;
@@ -132,6 +138,8 @@ export const DEFAULT_LAUNCH_BILLING: LaunchServiceBilling = {
   formQuantity: 1000,
   offlineQuestionsCount: 0,
   offlinePagesPerPaper: 0,
+  includePdfNotification: false,
+  includeGuidanceAssistant: false,
   orderPaymentUtr: '',
 };
 
@@ -143,6 +151,8 @@ export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBi
   const qty = Math.max(0, Math.round(Number(billing?.formQuantity ?? DEFAULT_LAUNCH_BILLING.formQuantity) || 0));
   const offlinePages = Math.max(0, Math.round(Number(billing?.offlinePagesPerPaper ?? 0) || 0));
   const offlineQuestions = Math.max(0, Math.round(Number(billing?.offlineQuestionsCount ?? 0) || 0));
+  const pdfNotificationAddonInr = billing?.includePdfNotification ? PDF_NOTIFICATION_ADDON_INR : 0;
+  const guidanceAssistantAddonInr = billing?.includeGuidanceAssistant ? GUIDANCE_ASSISTANT_ADDON_INR : 0;
 
   let modeLabel = 'Online Form + Admit Card + Result + Offline Exam';
   let perCandidateInr = ONLINE_FORM_ONLY_FEE_INR + offlinePages * OFFLINE_PAGE_RATE_INR;
@@ -162,7 +172,14 @@ export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBi
     rateSummary = `₹${perCandidateInr} / form (+ 18% GST extra)`;
   }
 
-  const subtotalInr = Math.round(qty * perCandidateInr);
+  if (pdfNotificationAddonInr > 0) {
+    rateSummary += ` · + ₹${pdfNotificationAddonInr} Exam PDF Notification`;
+  }
+  if (guidanceAssistantAddonInr > 0) {
+    rateSummary += ` · + ₹${guidanceAssistantAddonInr} Eltnoy Exam Guidance Assistant`;
+  }
+
+  const subtotalInr = Math.round(qty * perCandidateInr) + pdfNotificationAddonInr + guidanceAssistantAddonInr;
   const gstRatePercent = 18;
   const gstInr = Math.round(subtotalInr * (gstRatePercent / 100));
   const grandTotalInr = subtotalInr + gstInr;
@@ -172,6 +189,8 @@ export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBi
     rateSummary,
     perCandidateInr,
     formQuantity: qty,
+    pdfNotificationAddonInr,
+    guidanceAssistantAddonInr,
     subtotalInr,
     gstRatePercent,
     gstInr,
