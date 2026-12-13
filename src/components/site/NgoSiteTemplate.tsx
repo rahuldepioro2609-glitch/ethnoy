@@ -283,6 +283,8 @@ export const NgoSiteTemplate: React.FC<{
   const [mobileExpandedNav, setMobileExpandedNav] = useState<string | null>(null);
   const [loginMenuOpen, setLoginMenuOpen] = useState(false);
   const loginMenuRef = useRef<HTMLDivElement | null>(null);
+  const [applyMenuOpen, setApplyMenuOpen] = useState(false);
+  const applyMenuRef = useRef<HTMLDivElement | null>(null);
   const navBarRef = useRef<HTMLElement | null>(null);
   const teamRailRef = useRef<HTMLDivElement | null>(null);
 
@@ -305,11 +307,14 @@ export const NgoSiteTemplate: React.FC<{
   const [activeLiveMeet, setActiveLiveMeet] = useState<{ id: string; title: string; roomCode: string; attendeeCount?: number } | null>(null);
 
   useEffect(() => {
-    if (!loginMenuOpen && !openNavDropdown) return;
+    if (!loginMenuOpen && !applyMenuOpen && !openNavDropdown) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (loginMenuOpen && loginMenuRef.current && !loginMenuRef.current.contains(target)) {
         setLoginMenuOpen(false);
+      }
+      if (applyMenuOpen && applyMenuRef.current && !applyMenuRef.current.contains(target)) {
+        setApplyMenuOpen(false);
       }
       if (openNavDropdown && navBarRef.current && !navBarRef.current.contains(target)) {
         setOpenNavDropdown(null);
@@ -318,6 +323,7 @@ export const NgoSiteTemplate: React.FC<{
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLoginMenuOpen(false);
+        setApplyMenuOpen(false);
         setOpenNavDropdown(null);
       }
     };
@@ -327,7 +333,7 @@ export const NgoSiteTemplate: React.FC<{
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [loginMenuOpen, openNavDropdown]);
+  }, [loginMenuOpen, applyMenuOpen, openNavDropdown]);
 
   const cms = data.site.builderContent ?? null;
   const resolvedTheme = resolveWebsiteTheme(cms?.theme);
@@ -1164,13 +1170,129 @@ export const NgoSiteTemplate: React.FC<{
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => navigatePage('apply-hub')}
-                className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:brightness-105 sm:inline-flex"
+              <div
+                className="relative z-[60] hidden sm:block"
+                ref={applyMenuRef}
+                onMouseEnter={() => {
+                  setLoginMenuOpen(false);
+                  setOpenNavDropdown(null);
+                  setApplyMenuOpen(true);
+                }}
+                onMouseLeave={() => setApplyMenuOpen(false)}
               >
-                <BarChart3 className="h-3.5 w-3.5 text-amber-300" /> Apply Hub
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMenuOpen(false);
+                    setOpenNavDropdown(null);
+                    setApplyMenuOpen((v) => !v);
+                  }}
+                  aria-expanded={applyMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
+                >
+                  <BarChart3 className="h-3.5 w-3.5 text-amber-300" /> {language === 'hi' ? 'अप्लाई हब' : 'Apply Hub'} <ChevronDown className={`h-3.5 w-3.5 transition ${applyMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {applyMenuOpen && (
+                  <div className="absolute right-0 top-full z-[70] pt-2">
+                    <div
+                      role="menu"
+                      className="w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-emerald-100 bg-white py-1.5 text-[#102B55] shadow-2xl"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setApplyMenuOpen(false);
+                          navigatePage('apply-hub');
+                        }}
+                        className="flex w-full items-start gap-2.5 bg-emerald-50/70 px-4 py-2.5 text-left transition hover:bg-emerald-100/70"
+                      >
+                        <BarChart3 className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                        <span>
+                          <span className="block text-xs font-extrabold text-[#087A35]">All Forms &amp; Live Charts Hub</span>
+                          <span className="block text-[11px] text-slate-600">All NGO forms &amp; live stats in one place</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setApplyMenuOpen(false);
+                          navigatePage('scholarship');
+                        }}
+                        className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
+                      >
+                        <GraduationCap className="mt-0.5 h-4 w-4 shrink-0 text-[#087A35]" />
+                        <span>
+                          <span className="block text-xs font-extrabold">Scholarship &amp; Live Exams</span>
+                          <span className="block text-[11px] text-slate-500">SHORYA2026 &amp; scholarship applications</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setApplyMenuOpen(false);
+                          navigatePage('free-education');
+                        }}
+                        className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
+                      >
+                        <Award className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                        <span>
+                          <span className="block text-xs font-extrabold">Free Education &amp; Skill Form</span>
+                          <span className="block text-[11px] text-slate-500">Free coaching &amp; skill development</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setApplyMenuOpen(false);
+                          navigatePage('apply-job');
+                        }}
+                        className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
+                      >
+                        <Briefcase className="mt-0.5 h-4 w-4 shrink-0 text-[#EA580C]" />
+                        <span>
+                          <span className="block text-xs font-extrabold">Job &amp; Recruitment Form</span>
+                          <span className="block text-[11px] text-slate-500">Active vacancies &amp; career portal</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setApplyMenuOpen(false);
+                          navigatePage('apply-volunteer');
+                        }}
+                        className="flex w-full items-start gap-2.5 border-t border-slate-100 px-4 py-2.5 text-left transition hover:bg-[#F5F9F6]"
+                      >
+                        <Users className="mt-0.5 h-4 w-4 shrink-0 text-[#7C3AED]" />
+                        <span>
+                          <span className="block text-xs font-extrabold">Volunteer &amp; Member Registration</span>
+                          <span className="block text-[11px] text-slate-500">Join as volunteer or official member</span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setApplyMenuOpen(false);
+                          navigatePage('utility-tools');
+                        }}
+                        className="flex w-full items-start gap-2.5 border-t border-slate-100 bg-amber-50/50 px-4 py-2.5 text-left transition hover:bg-amber-100/60"
+                      >
+                        <Wrench className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                        <span>
+                          <span className="block text-xs font-extrabold text-[#B45309]">Free Form Utility Tools</span>
+                          <span className="block text-[11px] text-slate-600">Photo/Signature resizer, PDF, Age &amp; CGPA</span>
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"
