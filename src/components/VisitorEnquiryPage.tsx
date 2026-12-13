@@ -140,7 +140,7 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
             { headers: { Accept: 'application/json' } },
           );
           if (!res.ok) throw new Error('Reverse geocode failed');
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           const addr = data.address ?? {};
           const detectedCity = addr.city || addr.town || addr.village || addr.county || addr.state_district || '';
           const detectedState = addr.state || '';

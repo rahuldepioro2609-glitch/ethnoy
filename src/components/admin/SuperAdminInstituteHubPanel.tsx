@@ -1091,18 +1091,29 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {detail.website?.slug && detail.website.status === 'active' && (
-                      <a
-                        href={`/i/${detail.website.slug}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
-                      >
-                        <Globe className="h-3.5 w-3.5" />
-                        /i/{detail.website.slug}
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
+                    {detail.website?.slug && detail.website.status === 'active' && (() => {
+                      const hasLiveCustomDomain = Boolean(
+                        detail.website.customDomain && detail.website.customDomainStatus === 'active',
+                      );
+                      const siteHref = hasLiveCustomDomain
+                        ? `https://${detail.website.customDomain}`
+                        : `/i/${detail.website.slug}`;
+                      const siteLabel = hasLiveCustomDomain
+                        ? detail.website.customDomain
+                        : `/i/${detail.website.slug}`;
+                      return (
+                        <a
+                          href={siteHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-bold text-white hover:bg-white/25"
+                        >
+                          <Globe className="h-3.5 w-3.5" />
+                          {siteLabel}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => void loadDetail(detail.institute.id)}

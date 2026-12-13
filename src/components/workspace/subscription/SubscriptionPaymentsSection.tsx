@@ -428,9 +428,16 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
     if (!invoiceData) return;
     const win = window.open('', '_blank', 'width=820,height=900');
     if (!win) return;
+    const escapeHtml = (value: string) =>
+      String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     const gstPct = Number((invoiceData.lineItem.gstRateBps / 100).toFixed(2));
     win.document.write(`<!doctype html>
-<html><head><title>${invoiceData.invoiceNumber}</title>
+<html><head><title>${escapeHtml(invoiceData.invoiceNumber)}</title>
 <style>
   * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1e1038; padding: 32px; position: relative; }
@@ -455,16 +462,16 @@ export const SubscriptionPaymentsSection: React.FC<Props> = ({
       <div class="logo">E</div>
       <div><h1>ELTNOY Technology</h1><div class="muted">support@eltnoy.com · Subscription Payment Receipt / Tax Invoice</div></div>
     </div>
-    <div class="right"><div class="badge">${invoiceData.status.replace(/_/g, ' ').toUpperCase()}</div><div class="muted" style="margin-top:6px;">Invoice: ${invoiceData.invoiceNumber}<br/>Ref: ${invoiceData.paymentReference}</div></div>
+    <div class="right"><div class="badge">${escapeHtml(invoiceData.status.replace(/_/g, ' ').toUpperCase())}</div><div class="muted" style="margin-top:6px;">Invoice: ${escapeHtml(invoiceData.invoiceNumber)}<br/>Ref: ${escapeHtml(invoiceData.paymentReference)}</div></div>
   </div>
   <div style="display:flex;justify-content:space-between;gap:24px;font-size:13px;">
-    <div><strong>Billed To:</strong><br/>${invoiceData.buyer.name}<br/>Code: ${invoiceData.buyer.centerCode}<br/>${invoiceData.buyer.email}<br/>${invoiceData.buyer.address}</div>
-    <div class="right"><strong>Payment Details:</strong><br/>Method: UPI (${invoiceData.seller.upiId})<br/>UTR: ${invoiceData.paymentDetails.utrNumber}<br/>Date: ${invoiceData.paymentDetails.paymentDate}<br/>Payer: ${invoiceData.paymentDetails.payerName}</div>
+    <div><strong>Billed To:</strong><br/>${escapeHtml(invoiceData.buyer.name)}<br/>Code: ${escapeHtml(invoiceData.buyer.centerCode)}<br/>${escapeHtml(invoiceData.buyer.email)}<br/>${escapeHtml(invoiceData.buyer.address)}</div>
+    <div class="right"><strong>Payment Details:</strong><br/>Method: UPI (${escapeHtml(invoiceData.seller.upiId)})<br/>UTR: ${escapeHtml(invoiceData.paymentDetails.utrNumber)}<br/>Date: ${escapeHtml(invoiceData.paymentDetails.paymentDate)}<br/>Payer: ${escapeHtml(invoiceData.paymentDetails.payerName)}</div>
   </div>
   <table>
     <thead><tr><th>Description</th><th class="right">Amount</th></tr></thead>
     <tbody>
-      <tr><td>${invoiceData.lineItem.description}</td><td class="right">${formatInrFromPaise(invoiceData.lineItem.baseFeePaise)}</td></tr>
+      <tr><td>${escapeHtml(invoiceData.lineItem.description)}</td><td class="right">${formatInrFromPaise(invoiceData.lineItem.baseFeePaise)}</td></tr>
       <tr><td>GST (${gstPct}%)</td><td class="right">${formatInrFromPaise(invoiceData.lineItem.gstAmountPaise)}</td></tr>
       <tr class="total"><td>Total Payable</td><td class="right">${formatInrFromPaise(invoiceData.lineItem.expectedTotalPaise)}</td></tr>
       <tr><td>Amount Paid (Submitted)</td><td class="right">${formatInrFromPaise(invoiceData.lineItem.submittedAmountPaise)}</td></tr>

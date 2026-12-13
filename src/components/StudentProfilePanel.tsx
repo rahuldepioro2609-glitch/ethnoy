@@ -148,11 +148,11 @@ export function StudentProfilePanel() {
         const body = await profileRes.json().catch(() => ({}));
         throw new Error(body.error || 'Could not load your student profile.');
       }
-      const profileJson = await profileRes.json();
-      applyProfile(profileJson.profile);
+      const profileJson = await profileRes.json().catch(() => ({}));
+      if (profileJson?.profile) applyProfile(profileJson.profile);
 
       if (docsRes.ok) {
-        const docsJson = await docsRes.json();
+        const docsJson = await docsRes.json().catch(() => ({}));
         setDocuments(Array.isArray(docsJson.documents) ? docsJson.documents : []);
       }
     } catch (err) {

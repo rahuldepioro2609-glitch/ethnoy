@@ -178,7 +178,7 @@ export const SchoolSiteTemplate: React.FC<{
     try {
       const res = await fetch('/api/public/live-eclass/catalog');
       if (res.ok) {
-        const json = await res.json();
+        const json = await res.json().catch(() => ({}));
         const list: LiveEclassCatalogEntry[] = Array.isArray(json?.institutes) ? json.institutes : [];
         const matched =
           list.find((inst) => inst.instituteName?.toLowerCase() === name.toLowerCase()) ||

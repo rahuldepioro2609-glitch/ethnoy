@@ -19,7 +19,9 @@ export const CertificateCheckPage: React.FC<{ initialCode?: string; onHome: () =
       const response = await fetch(`/api/public/certificates/${encodeURIComponent(normalised)}`, { credentials: 'omit' });
       if (response.status === 404) { setState({ kind: 'not_found' }); return; }
       if (!response.ok) throw new Error(response.status === 429 ? 'Too many checks. Try again in a minute.' : 'The check could not be completed.');
-      setState({ kind: 'found', result: ((await response.json()) as { certificate: CheckResult }).certificate });
+      const body = (await response.json().catch(() => ({}))) as { certificate?: CheckResult };
+      if (!body.certificate) throw new Error('The check could not be completed.');
+      setState({ kind: 'found', result: body.certificate });
     } catch (error) {
       setState({ kind: 'error', message: error instanceof Error ? error.message : 'The check could not be completed.' });
     }
