@@ -135,12 +135,13 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
     };
   }, [profileMenuOpen]);
 
-  const erpTitle = `${orgShortLabel.toUpperCase()} ERP`;
+  const cleanShortLabel = /ngo/i.test(orgShortLabel) ? 'NGO' : orgShortLabel;
+  const erpTitle = `${cleanShortLabel.toUpperCase()} ERP`;
   const erpSubtitle =
-    orgShortLabel.toUpperCase() === 'NGO'
+    cleanShortLabel.toUpperCase() === 'NGO'
       ? 'All-in-One Digital Platform for NGOs'
-      : `All-in-One Digital Platform for ${orgShortLabel}s`;
-  const dashboardSubtitle = `(${orgShortLabel} Dashboard)`;
+      : `All-in-One Digital Platform for ${cleanShortLabel}s`;
+  const dashboardSubtitle = `(${cleanShortLabel} Dashboard)`;
   const initials = (userName || instituteName || 'U')
     .split(/\s+/)
     .filter(Boolean)
@@ -349,10 +350,10 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
               </p>
             </div>
 
-            {/* Crisp Non-Stretched Center Artwork: 5 Blue Celebrating Silhouettes + 24-Spoke Ashoka Chakra + Leafy Sprig */}
+            {/* Crisp Non-Stretched Center Artwork: Blue Celebrating Silhouettes + 24-Spoke Ashoka Chakra + Leafy Sprig */}
             <svg
               viewBox="0 0 360 92"
-              className="pointer-events-none hidden h-[88px] w-[320px] shrink-0 self-end lg:block xl:w-[360px]"
+              className="pointer-events-none mr-3 hidden h-[84px] w-[260px] shrink-0 self-end xl:block xl:w-[300px] 2xl:w-[350px]"
               aria-hidden="true"
             >
               {/* 5 Celebrating People / Children Silhouettes (matching reference) */}

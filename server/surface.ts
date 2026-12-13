@@ -795,6 +795,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   // Institution registration status (Institute Dashboard).
   institution('GET', '/api/center/registration-status'),
   institution('GET', '/api/center/global-marquee'),
+  institution('GET', '/api/center/dashboard-banner'),
+  institution('PUT', '/api/center/dashboard-banner'),
   institution('GET', '/api/center/doc-utility/status'),
   institution('POST', '/api/center/doc-utility/activate-request'),
   institution('POST', '/api/center/doc-utility/convert'),

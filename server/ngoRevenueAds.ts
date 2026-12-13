@@ -568,5 +568,78 @@ export function createNgoRevenueAdsRouter(): Router {
     }),
   );
 
+  // ── Per-Organisation Custom Dashboard Hero Banner (Client Uploadable) ──
+  let dashboardBannerReady = false;
+  async function ensureDashboardBannerTable() {
+    if (dashboardBannerReady) return;
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS institute_dashboard_banners (
+        institute_user_id TEXT PRIMARY KEY,
+        banner_url TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    dashboardBannerReady = true;
+  }
+
+  router.get(
+    '/center/dashboard-banner',
+    ...CENTER,
+    asyncRoute(async (request, response) => {
+      const authUser = (request as AuthenticatedRequest).user!;
+      try {
+        await ensureDashboardBannerTable();
+        const { rows } = await pool.query(
+          `SELECT banner_url, updated_at FROM institute_dashboard_banners WHERE institute_user_id = $1 LIMIT 1`,
+          [authUser.id],
+        );
+        return response.json({
+          bannerUrl: rows[0]?.banner_url ? String(rows[0].banner_url) : null,
+          updatedAt: rows[0]?.updated_at ? String(rows[0].updated_at) : null,
+        });
+      } catch {
+        return response.json({ bannerUrl: null, updatedAt: null });
+      }
+    }),
+  );
+
+  router.put(
+    '/center/dashboard-banner',
+    ...CENTER,
+    asyncRoute(async (request, response) => {
+      const authUser = (request as AuthenticatedRequest).user!;
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const rawUrl = typeof body.bannerUrl === 'string' ? body.bannerUrl.trim() : '';
+
+      if (rawUrl) {
+        const isDataImage = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(rawUrl);
+        const isHttpUrl = /^https?:\/\//i.test(rawUrl);
+        if (!isDataImage && !isHttpUrl) {
+          return response.status(400).json({ error: 'Please upload a valid PNG, JPG, or WebP banner image.' });
+        }
+        if (rawUrl.length > 3_200_000) {
+          return response.status(400).json({ error: 'Banner image is too large. Please keep it under 2 MB (recommended 1200 × 220 px).' });
+        }
+      }
+
+      await ensureDashboardBannerTable();
+      const nextValue = rawUrl || null;
+      const { rows } = await pool.query(
+        `INSERT INTO institute_dashboard_banners (institute_user_id, banner_url, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (institute_user_id) DO UPDATE SET
+           banner_url = EXCLUDED.banner_url,
+           updated_at = NOW()
+         RETURNING banner_url, updated_at`,
+        [authUser.id, nextValue],
+      );
+
+      return response.json({
+        bannerUrl: rows[0]?.banner_url ? String(rows[0].banner_url) : null,
+        updatedAt: rows[0]?.updated_at ? String(rows[0].updated_at) : null,
+      });
+    }),
+  );
+
   return router;
 }
