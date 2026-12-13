@@ -84,8 +84,76 @@ export interface LaunchPortalFormData {
   instructions: string;
   // Dynamic applicant form fields
   applicantFields: ApplicantFormField[];
-  // Post-approval test / selection columns
+  // Exam / selection test columns
   testColumns: TestColumnItem[];
+  // Service & billing plan (Online Form / Online Exam / Offline Exam)
+  billing?: LaunchServiceBilling;
+}
+
+export type ServiceBillingMode = 'online_form_only' | 'online_form_and_exam' | 'offline_exam';
+
+export interface LaunchServiceBilling {
+  serviceMode: ServiceBillingMode;
+  formQuantity: number;
+  offlineQuestionsCount: number;
+  offlinePagesPerPaper: number;
+}
+
+export interface LaunchServiceEstimate {
+  modeLabel: string;
+  rateSummary: string;
+  perCandidateInr: number;
+  formQuantity: number;
+  subtotalInr: number;
+  gstRatePercent: number;
+  gstInr: number;
+  grandTotalInr: number;
+}
+
+export const DEFAULT_LAUNCH_BILLING: LaunchServiceBilling = {
+  serviceMode: 'online_form_only',
+  formQuantity: 100,
+  offlineQuestionsCount: 200,
+  offlinePagesPerPaper: 12,
+};
+
+export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBilling> | null): LaunchServiceEstimate {
+  const mode: ServiceBillingMode = billing?.serviceMode === 'online_form_and_exam' || billing?.serviceMode === 'offline_exam'
+    ? billing.serviceMode
+    : 'online_form_only';
+  const qty = Math.max(0, Math.round(Number(billing?.formQuantity ?? DEFAULT_LAUNCH_BILLING.formQuantity) || 0));
+  const offlinePages = Math.max(0, Math.round(Number(billing?.offlinePagesPerPaper ?? DEFAULT_LAUNCH_BILLING.offlinePagesPerPaper) || 0));
+  const offlineQuestions = Math.max(0, Math.round(Number(billing?.offlineQuestionsCount ?? DEFAULT_LAUNCH_BILLING.offlineQuestionsCount) || 0));
+
+  let modeLabel = 'Online Form + Admit Card + Result';
+  let rateSummary = '₹20 / form (+ 18% GST extra)';
+  let perCandidateInr = 20;
+
+  if (mode === 'online_form_and_exam') {
+    modeLabel = 'Online Form + Online Exam (CBT) + Admit Card + Result';
+    rateSummary = '₹80 / form (+ 18% GST extra)';
+    perCandidateInr = 80;
+  } else if (mode === 'offline_exam') {
+    modeLabel = `Offline Exam (${offlineQuestions} Qs · ${offlinePages} Pages/Paper)`;
+    perCandidateInr = offlinePages * 3;
+    rateSummary = `₹3 / page × ${offlinePages} pages = ₹${perCandidateInr} / candidate (+ 18% GST extra)`;
+  }
+
+  const subtotalInr = Math.round(qty * perCandidateInr);
+  const gstRatePercent = 18;
+  const gstInr = Math.round(subtotalInr * (gstRatePercent / 100));
+  const grandTotalInr = subtotalInr + gstInr;
+
+  return {
+    modeLabel,
+    rateSummary,
+    perCandidateInr,
+    formQuantity: qty,
+    subtotalInr,
+    gstRatePercent,
+    gstInr,
+    grandTotalInr,
+  };
 }
 
 export interface LaunchPdfPaymentInfo {
@@ -337,6 +405,7 @@ export function createEmptyLaunchForm(kind: LaunchKind): LaunchPortalFormData {
     applicantFields:
       kind === 'scholarship' ? createDefaultScholarshipFields() : createDefaultJobFields(),
     testColumns: createDefaultTestColumns(kind),
+    billing: { ...DEFAULT_LAUNCH_BILLING },
   };
 }
 

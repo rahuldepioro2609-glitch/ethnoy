@@ -17,6 +17,7 @@ import {
 import { apiRequest } from '../../api';
 import {
   DEFAULT_AI_PDF_FEE_INR,
+  calculateLaunchServiceEstimate,
   resolveDepartmentLabel,
   resolveLaunchTitle,
   type LaunchPortalRecord,
@@ -349,6 +350,14 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                           PDF Paid {row.item.pdfPayment.utrNumber ? `(${row.item.pdfPayment.utrNumber})` : ''}
                         </span>
                       )}
+                      {(() => {
+                        const est = calculateLaunchServiceEstimate(d.billing);
+                        return (
+                          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                            {est.modeLabel} · Qty {est.formQuantity} · Est. ₹{est.grandTotalInr.toLocaleString('en-IN')} (incl. 18% GST)
+                          </span>
+                        );
+                      })()}
                     </div>
 
                     <h3 className="mt-1.5 text-sm font-black text-[#0b2545]">

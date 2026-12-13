@@ -23,11 +23,13 @@ import {
 import { apiRequest } from '../../api';
 import {
   DEFAULT_AI_PDF_FEE_INR,
+  DEFAULT_LAUNCH_BILLING,
   EXTRA_APPLICANT_FIELD_PRESETS,
   JOB_CATEGORY_OPTIONS,
   JOB_DEPARTMENT_OPTIONS,
   SCHOLARSHIP_EXAM_PRESETS,
   buildLiveFormUrl,
+  calculateLaunchServiceEstimate,
   createEmptyLaunchForm,
   createSampleJobForm,
   createSampleScholarshipForm,
@@ -40,7 +42,9 @@ import {
   type LaunchPortalFormData,
   type LaunchPortalRecord,
   type LaunchPortalSettings,
+  type LaunchServiceBilling,
   type LaunchStatus,
+  type ServiceBillingMode,
   type TestColumnItem,
 } from '../../utils/launchPortal';
 
@@ -188,6 +192,17 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
     () => form.testColumns.reduce((sum, c) => sum + (Number(c.durationMinutes) || 0), 0),
     [form.testColumns],
   );
+  const billing: LaunchServiceBilling = form.billing ?? DEFAULT_LAUNCH_BILLING;
+  const serviceEstimate = useMemo(() => calculateLaunchServiceEstimate(billing), [billing]);
+  const updateBilling = (patch: Partial<LaunchServiceBilling>) => {
+    setForm((prev) => ({
+      ...prev,
+      billing: {
+        ...(prev.billing ?? DEFAULT_LAUNCH_BILLING),
+        ...patch,
+      },
+    }));
+  };
 
   const switchKind = (kind: LaunchKind) => {
     if (form.kind === kind && !editingId) return;
@@ -353,6 +368,14 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
         setFeedback({ tone: 'error', text: 'Please specify the Custom Department name.' });
         return;
       }
+    }
+    if (!billing.formQuantity || billing.formQuantity < 1) {
+      setFeedback({ tone: 'error', text: 'Please enter a valid Form Quantity (minimum 1) in Step 5 before submitting.' });
+      return;
+    }
+    if (billing.serviceMode === 'offline_exam' && (!billing.offlinePagesPerPaper || billing.offlinePagesPerPaper < 1)) {
+      setFeedback({ tone: 'error', text: 'Please enter Number of Pages per Exam Paper (minimum 1) for Offline Exam cost calculation.' });
+      return;
     }
 
     setSaving(true);
@@ -1164,29 +1187,6 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                 </label>
               </div>
             </div>
-
-            {/* Save / Submit Actions */}
-            <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSave(false)}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? 'Saving…' : 'Save Draft'}
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSave(true)}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
-                style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 100%)' }}
-              >
-                <Send className="h-4 w-4" />
-                {saving ? 'Submitting…' : 'Submit for Super Admin Approval'}
-              </button>
-            </div>
           </div>
 
           {/* Step 4: Exam / Selection Test Columns (Configure in 1 Go Before Submitting) */}
@@ -1314,6 +1314,168 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   )}
                 </div>
               </div>
+          </div>
+
+          {/* Step 5: Exam Mode, Form Quantity & Cost Calculator (GST Extra) — Before Submit */}
+          <div className="rounded-2xl border border-indigo-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
+                  <IndianRupee className="h-4 w-4 text-indigo-600" />
+                  5. Exam Mode, Form Quantity &amp; Service Cost (GST 18% Extra)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Submit karne se pehle Online / Offline mode aur form quantity select karein — instant cost calculation ke saath.
+                </p>
+              </div>
+              <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-black text-indigo-800">
+                Est. Total: ₹{serviceEstimate.grandTotalInr.toLocaleString('en-IN')} (incl. 18% GST)
+              </span>
+            </div>
+
+            {/* 3 Selectable Service Mode Cards */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              {([
+                {
+                  id: 'online_form_only' as ServiceBillingMode,
+                  title: 'Online Form + Admit Card + Result',
+                  rate: '₹20 / form',
+                  sub: 'Only online registration form, admit card & result (+ 18% GST extra)',
+                },
+                {
+                  id: 'online_form_and_exam' as ServiceBillingMode,
+                  title: 'Online Form + Online Exam',
+                  rate: '₹80 / form',
+                  sub: 'Online form + Online CBT Exam + admit card & result (+ 18% GST extra)',
+                },
+                {
+                  id: 'offline_exam' as ServiceBillingMode,
+                  title: 'Offline Exam (Per Page)',
+                  rate: '₹3 / page',
+                  sub: 'Printed exam paper cost by number of pages (+ 18% GST extra)',
+                },
+              ]).map((opt) => {
+                const active = billing.serviceMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateBilling({ serviceMode: opt.id })}
+                    className={`cursor-pointer rounded-xl border p-3.5 text-left transition ${
+                      active
+                        ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20'
+                        : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-xs font-black ${active ? 'text-blue-900' : 'text-slate-900'}`}>
+                        {opt.title}
+                      </span>
+                    </div>
+                    <p className={`mt-1.5 text-sm font-black ${active ? 'text-blue-700' : 'text-slate-800'}`}>
+                      {opt.rate}
+                    </p>
+                    <p className="mt-1 text-[11px] leading-snug text-slate-600">{opt.sub}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Dynamic Quantity & Offline Paper Inputs */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-3">
+              <label className="block text-xs font-bold text-slate-700">
+                Quantity of Forms / Candidates *
+                <input
+                  type="number"
+                  min={1}
+                  value={billing.formQuantity}
+                  onChange={(e) => updateBilling({ formQuantity: Math.max(0, Number(e.target.value) || 0) })}
+                  placeholder="e.g. 500"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                />
+              </label>
+
+              {billing.serviceMode === 'offline_exam' && (
+                <>
+                  <label className="block text-xs font-bold text-slate-700">
+                    No. of Questions in Exam *
+                    <input
+                      type="number"
+                      min={1}
+                      value={billing.offlineQuestionsCount}
+                      onChange={(e) => updateBilling({ offlineQuestionsCount: Math.max(0, Number(e.target.value) || 0) })}
+                      placeholder="e.g. 200"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                    />
+                    {billing.offlineQuestionsCount >= 200 && (
+                      <span className="mt-1 block text-[10px] font-bold text-amber-700">
+                        200+ questions detected — enter exact exam paper pages next.
+                      </span>
+                    )}
+                  </label>
+
+                  <label className="block text-xs font-bold text-slate-700">
+                    No. of Pages per Exam Paper (₹3/page) *
+                    <input
+                      type="number"
+                      min={1}
+                      value={billing.offlinePagesPerPaper}
+                      onChange={(e) => updateBilling({ offlinePagesPerPaper: Math.max(0, Number(e.target.value) || 0) })}
+                      placeholder="e.g. 16"
+                      className="mt-1 w-full rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                    />
+                    <span className="mt-1 block text-[10px] font-semibold text-slate-500">
+                      Per paper: {billing.offlinePagesPerPaper} pages × ₹3 = ₹{billing.offlinePagesPerPaper * 3}
+                    </span>
+                  </label>
+                </>
+              )}
+            </div>
+
+            {/* Live Cost Breakdown Summary */}
+            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                <span className="font-extrabold text-slate-800">{serviceEstimate.modeLabel}</span>
+                <span className="font-bold text-slate-600">{serviceEstimate.rateSummary}</span>
+              </div>
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-3">
+                <div className="rounded-lg bg-white p-2.5 border border-slate-200">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">Base Cost ({serviceEstimate.formQuantity} × ₹{serviceEstimate.perCandidateInr})</p>
+                  <p className="mt-0.5 text-sm font-black text-slate-900">₹{serviceEstimate.subtotalInr.toLocaleString('en-IN')}</p>
+                </div>
+                <div className="rounded-lg bg-white p-2.5 border border-slate-200">
+                  <p className="text-[10px] font-bold uppercase text-slate-500">GST ({serviceEstimate.gstRatePercent}% Extra)</p>
+                  <p className="mt-0.5 text-sm font-black text-amber-700">+ ₹{serviceEstimate.gstInr.toLocaleString('en-IN')}</p>
+                </div>
+                <div className="rounded-lg bg-emerald-50 p-2.5 border border-emerald-200">
+                  <p className="text-[10px] font-bold uppercase text-emerald-700">Grand Total (incl. GST)</p>
+                  <p className="mt-0.5 text-sm font-black text-emerald-900">₹{serviceEstimate.grandTotalInr.toLocaleString('en-IN')}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Final Save / Submit Actions */}
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(false)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? 'Saving…' : 'Save Draft'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(true)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
+                style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 100%)' }}
+              >
+                <Send className="h-4 w-4" />
+                {saving ? 'Submitting…' : 'Submit for Super Admin Approval'}
+              </button>
+            </div>
           </div>
         </div>
 

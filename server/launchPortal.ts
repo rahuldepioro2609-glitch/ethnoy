@@ -93,6 +93,12 @@ const formDataSchema = z.object({
   instructions: z.string().trim().max(4000).default(''),
   applicantFields: z.array(applicantFieldSchema).max(50).default([]),
   testColumns: z.array(testColumnSchema).max(25).default([]),
+  billing: z.object({
+    serviceMode: z.enum(['online_form_only', 'online_form_and_exam', 'offline_exam']).default('online_form_only'),
+    formQuantity: z.coerce.number().int().min(1).max(1_000_000).default(100),
+    offlineQuestionsCount: z.coerce.number().int().min(0).max(5000).default(200),
+    offlinePagesPerPaper: z.coerce.number().int().min(0).max(500).default(12),
+  }).optional(),
 });
 
 const saveItemSchema = z.object({
