@@ -29,6 +29,7 @@ import {
   DEFAULT_LAUNCH_BILLING,
   EXTRA_APPLICANT_FIELD_PRESETS,
   ONLINE_FORM_ONLY_FEE_INR,
+  OFFLINE_PAGE_RATE_INR,
   ONLINE_FORM_AND_EXAM_FEE_INR,
   ONLINE_FORM_AND_INTERVIEW_FEE_INR,
   JOB_CATEGORY_OPTIONS,
@@ -1421,9 +1422,9 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               {([
                 {
                   id: 'online_form_only' as ServiceBillingMode,
-                  title: 'Online Form + Admit Card + Result',
-                  rate: `₹${ONLINE_FORM_ONLY_FEE_INR} / form`,
-                  sub: `Fixed ₹${ONLINE_FORM_ONLY_FEE_INR}/form × quantity (+ 18% GST extra). Auto-locks at limit.`,
+                  title: 'Online Form + Admit Card + Result + Offline Exam',
+                  rate: `₹${ONLINE_FORM_ONLY_FEE_INR} / form + ₹${OFFLINE_PAGE_RATE_INR} / page`,
+                  sub: `₹${ONLINE_FORM_ONLY_FEE_INR}/form + No. of Pages × ₹${OFFLINE_PAGE_RATE_INR} (+ 18% GST extra). Auto-locks at limit.`,
                 },
                 {
                   id: 'online_form_and_exam' as ServiceBillingMode,
@@ -1464,7 +1465,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               })}
             </div>
 
-            {/* Form Quantity Input */}
+            {/* Form Quantity & Offline Exam Pages Inputs */}
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-bold text-slate-700">
                 Quantity of Forms / Candidates * {isApproved && <span className="text-[10px] font-extrabold text-amber-700">(Locked)</span>}
@@ -1483,6 +1484,42 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   </span>
                 )}
               </label>
+
+              {billing.serviceMode === 'online_form_only' && (
+                <>
+                  <label className="block text-xs font-bold text-slate-700">
+                    No. of Questions (Offline Exam)
+                    <input
+                      type="number"
+                      min={0}
+                      value={billing.offlineQuestionsCount ?? 0}
+                      onChange={(e) => updateBilling({ offlineQuestionsCount: Math.max(0, Number(e.target.value) || 0) })}
+                      placeholder="e.g. 200"
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                    />
+                    {(billing.offlineQuestionsCount ?? 0) >= 200 && (
+                      <span className="mt-1 block text-[10px] font-bold text-amber-700">
+                        200+ questions — enter exact exam paper pages next.
+                      </span>
+                    )}
+                  </label>
+
+                  <label className="block text-xs font-bold text-slate-700">
+                    No. of Pages per Paper (₹{OFFLINE_PAGE_RATE_INR}/page)
+                    <input
+                      type="number"
+                      min={0}
+                      value={billing.offlinePagesPerPaper ?? 0}
+                      onChange={(e) => updateBilling({ offlinePagesPerPaper: Math.max(0, Number(e.target.value) || 0) })}
+                      placeholder="e.g. 12"
+                      className="mt-1 w-full rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                    />
+                    <span className="mt-1 block text-[10px] font-semibold text-slate-500">
+                      Per form: ₹{ONLINE_FORM_ONLY_FEE_INR} + ({billing.offlinePagesPerPaper ?? 0} × ₹{OFFLINE_PAGE_RATE_INR}) = ₹{ONLINE_FORM_ONLY_FEE_INR + (billing.offlinePagesPerPaper ?? 0) * OFFLINE_PAGE_RATE_INR}
+                    </span>
+                  </label>
+                </>
+              )}
             </div>
 
             {/* Live Cost Breakdown Summary */}

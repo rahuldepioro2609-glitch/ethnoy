@@ -355,8 +355,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
         ? {
             serviceMode: data.billing?.serviceMode ?? existing.data?.billing?.serviceMode ?? 'online_form_only',
             formQuantity: Math.max(1, Number(existing.data?.billing?.formQuantity) || 1000),
-            offlineQuestionsCount: data.billing?.offlineQuestionsCount ?? existing.data?.billing?.offlineQuestionsCount ?? 200,
-            offlinePagesPerPaper: data.billing?.offlinePagesPerPaper ?? existing.data?.billing?.offlinePagesPerPaper ?? 12,
+            offlineQuestionsCount: data.billing?.offlineQuestionsCount ?? existing.data?.billing?.offlineQuestionsCount ?? 0,
+            offlinePagesPerPaper: data.billing?.offlinePagesPerPaper ?? existing.data?.billing?.offlinePagesPerPaper ?? 0,
             orderPaymentUtr: data.billing?.orderPaymentUtr ?? existing.data?.billing?.orderPaymentUtr ?? '',
           }
         : data.billing,
@@ -929,8 +929,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
         billing: {
           serviceMode: cur.data.billing?.serviceMode ?? 'online_form_only',
           formQuantity: nextQty,
-          offlineQuestionsCount: cur.data.billing?.offlineQuestionsCount ?? 200,
-          offlinePagesPerPaper: cur.data.billing?.offlinePagesPerPaper ?? 12,
+          offlineQuestionsCount: cur.data.billing?.offlineQuestionsCount ?? 0,
+          offlinePagesPerPaper: cur.data.billing?.offlinePagesPerPaper ?? 0,
           orderPaymentUtr: cur.data.billing?.orderPaymentUtr ?? '',
         },
       },

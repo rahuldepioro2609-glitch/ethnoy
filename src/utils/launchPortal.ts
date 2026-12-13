@@ -91,6 +91,7 @@ export interface LaunchPortalFormData {
 }
 
 export const ONLINE_FORM_ONLY_FEE_INR = 10;
+export const OFFLINE_PAGE_RATE_INR = 3;
 export const ONLINE_FORM_AND_EXAM_FEE_INR = 85;
 export const ONLINE_FORM_AND_INTERVIEW_FEE_INR = 10;
 export const LOCKED_PER_FORM_FEE_INR = ONLINE_FORM_ONLY_FEE_INR;
@@ -129,6 +130,8 @@ export interface LaunchServiceEstimate {
 export const DEFAULT_LAUNCH_BILLING: LaunchServiceBilling = {
   serviceMode: 'online_form_only',
   formQuantity: 1000,
+  offlineQuestionsCount: 0,
+  offlinePagesPerPaper: 0,
   orderPaymentUtr: '',
 };
 
@@ -138,19 +141,26 @@ export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBi
       ? billing.serviceMode
       : 'online_form_only';
   const qty = Math.max(0, Math.round(Number(billing?.formQuantity ?? DEFAULT_LAUNCH_BILLING.formQuantity) || 0));
+  const offlinePages = Math.max(0, Math.round(Number(billing?.offlinePagesPerPaper ?? 0) || 0));
+  const offlineQuestions = Math.max(0, Math.round(Number(billing?.offlineQuestionsCount ?? 0) || 0));
 
-  let modeLabel = 'Online Form + Admit Card + Result';
-  let perCandidateInr = ONLINE_FORM_ONLY_FEE_INR;
+  let modeLabel = 'Online Form + Admit Card + Result + Offline Exam';
+  let perCandidateInr = ONLINE_FORM_ONLY_FEE_INR + offlinePages * OFFLINE_PAGE_RATE_INR;
+  let rateSummary = offlinePages > 0
+    ? `₹${ONLINE_FORM_ONLY_FEE_INR} / form + (${offlinePages} pages × ₹${OFFLINE_PAGE_RATE_INR}) = ₹${perCandidateInr} / form (+ 18% GST extra)`
+    : `₹${ONLINE_FORM_ONLY_FEE_INR} / form + ₹${OFFLINE_PAGE_RATE_INR} / page (+ 18% GST extra)`;
 
-  if (mode === 'online_form_and_exam') {
+  if (mode === 'online_form_only' && (offlineQuestions > 0 || offlinePages > 0)) {
+    modeLabel = `Online Form + Admit Card + Result + Offline Exam (${offlineQuestions > 0 ? `${offlineQuestions} Qs · ` : ''}${offlinePages} Pages)`;
+  } else if (mode === 'online_form_and_exam') {
     modeLabel = 'Online Form + Online Exam + Admit Card + Result';
     perCandidateInr = ONLINE_FORM_AND_EXAM_FEE_INR;
+    rateSummary = `₹${perCandidateInr} / form (+ 18% GST extra)`;
   } else if (mode === 'online_form_and_interview') {
     modeLabel = 'Online Form + Online Interview';
     perCandidateInr = ONLINE_FORM_AND_INTERVIEW_FEE_INR;
+    rateSummary = `₹${perCandidateInr} / form (+ 18% GST extra)`;
   }
-
-  const rateSummary = `₹${perCandidateInr} / form (+ 18% GST extra)`;
 
   const subtotalInr = Math.round(qty * perCandidateInr);
   const gstRatePercent = 18;
