@@ -243,7 +243,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
     try {
       const refCode = `GI-COLLAB-${Date.now().toString().slice(-6)}`;
       const summary = [
-        `Institutional Collaboration Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | UTR: ${cleanedUtr})`,
+        `Institutional Collaboration Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | ${razorpayPaymentRef ? 'Payment ID' : 'UTR'}: ${cleanedUtr})`,
         `Institution: ${form.institutionName.trim()} (${form.institutionType} | ${form.category} | Est: ${form.establishmentYear})`,
         `UDISE/AISHE/Reg: ${form.udiseRegNo.trim()} | Affiliation: ${form.affiliation} | Size: ${form.size}`,
         `Contact: ${form.contactName.trim()} (${form.designation.trim()}) | Mobile: ${form.mobile.trim()} | Alt: ${form.alternateNumber.trim() || 'N/A'} | WhatsApp: ${form.whatsappNumber.trim() || 'N/A'}`,
@@ -389,7 +389,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
             <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Institutional Collaboration Submitted!</h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
               Application Ref: <strong className="font-mono text-[#6B21A8]">{applicationRef}</strong> · Payment Ref:{' '}
-              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · UTR:{' '}
+              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · {paymentReceipt.status === 'verified' ? 'Payment ID' : 'UTR'}:{' '}
               <strong className="font-mono text-[#0B2545]">{paymentReceipt.utrNumber}</strong>
             </p>
             <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
@@ -853,7 +853,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                   </div>
                   <button
                     type="button"
-                    disabled={razorpayBusy}
+                    disabled={razorpayBusy || Boolean(razorpayPaymentRef)}
                     onClick={async () => {
                       if (form.institutionName.trim().length < 2 || form.contactName.trim().length < 2) {
                         setError('Please enter Institution Name and Contact Person Name before paying via Razorpay.');

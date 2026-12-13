@@ -1275,7 +1275,7 @@ export const NgoVolunteerPortal: React.FC<{
                       </div>
                       <button
                         type="button"
-                        disabled={razorpayBusy}
+                        disabled={razorpayBusy || Boolean(razorpayPaymentRef)}
                         onClick={async () => {
                           if (reg.fullName.trim().length < 2) {
                             setError('Please enter your Full Name before paying via Razorpay.');

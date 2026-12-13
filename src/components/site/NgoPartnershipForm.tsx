@@ -198,7 +198,7 @@ export const NgoPartnershipForm: React.FC<{
     try {
       const refCode = `GI-PART-${Date.now().toString().slice(-6)}`;
       const summary = [
-        `Partnership Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | UTR: ${cleanedUtr})`,
+        `Partnership Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | ${razorpayPaymentRef ? 'Payment ID' : 'UTR'}: ${cleanedUtr})`,
         `Organization: ${form.orgName.trim()} (${form.orgType})`,
         `Reg No: ${form.regNumber.trim()} | Reg Date: ${form.regDate} | PAN: ${form.panNumber.trim() || 'N/A'}`,
         `Contact: ${form.contactName.trim()} (${form.designation.trim()}) | Mobile: ${form.mobile.trim()} | Alt: ${form.alternateNumber.trim() || 'N/A'} | WhatsApp: ${form.whatsappNumber.trim() || 'N/A'}`,
@@ -737,7 +737,7 @@ export const NgoPartnershipForm: React.FC<{
                   </div>
                   <button
                     type="button"
-                    disabled={razorpayBusy}
+                    disabled={razorpayBusy || Boolean(razorpayPaymentRef)}
                     onClick={async () => {
                       if (form.orgName.trim().length < 2 || form.contactName.trim().length < 2) {
                         setError('Please enter Organization Name and Contact Person Name before paying via Razorpay.');

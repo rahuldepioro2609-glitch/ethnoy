@@ -673,20 +673,23 @@ export default function App() {
 
   if (/^\/ngo\/volunteer\/?$/.test(pathname)) {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
-    const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
-    return <Suspense fallback={RouteLoadingFallback}><NgoVolunteerPortal onBack={() => navigate(backPath)} /></Suspense>;
+    const effectiveSiteSlug = ORIGIN_SITE_RE.test(siteParam) ? siteParam : (customSiteSlug || undefined);
+    const backPath = customSiteSlug ? '/' : (ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/');
+    return <Suspense fallback={RouteLoadingFallback}><NgoVolunteerPortal siteSlug={effectiveSiteSlug} onBack={() => navigate(backPath)} /></Suspense>;
   }
 
   if (/^\/ngo\/staff\/?$/.test(pathname)) {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
-    const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
-    return <Suspense fallback={RouteLoadingFallback}><NgoStaffPortal onBack={() => navigate(backPath)} /></Suspense>;
+    const effectiveSiteSlug = ORIGIN_SITE_RE.test(siteParam) ? siteParam : (customSiteSlug || undefined);
+    const backPath = customSiteSlug ? '/' : (ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/');
+    return <Suspense fallback={RouteLoadingFallback}><NgoStaffPortal siteSlug={effectiveSiteSlug} onBack={() => navigate(backPath)} /></Suspense>;
   }
 
   if (/^\/ngo\/etest\/?$/.test(pathname)) {
     const siteParam = new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '';
-    const backPath = ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/';
-    return <Suspense fallback={RouteLoadingFallback}><NgoPublicETestPortal onBack={() => navigate(backPath)} /></Suspense>;
+    const effectiveSiteSlug = ORIGIN_SITE_RE.test(siteParam) ? siteParam : (customSiteSlug || undefined);
+    const backPath = customSiteSlug ? '/' : (ORIGIN_SITE_RE.test(siteParam) ? `/i/${encodeURIComponent(siteParam)}` : '/');
+    return <Suspense fallback={RouteLoadingFallback}><NgoPublicETestPortal siteSlug={effectiveSiteSlug} onBack={() => navigate(backPath)} /></Suspense>;
   }
 
   if (/^\/verify-certificate\/?$/.test(pathname)) {

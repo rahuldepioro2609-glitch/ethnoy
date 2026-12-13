@@ -933,7 +933,13 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       </label>
                       <select
                         value={selectedCategory}
-                        onChange={(e) => setSelectedCategory(e.target.value as NgoMembershipCategoryId)}
+                        onChange={(e) => {
+                          setSelectedCategory(e.target.value as NgoMembershipCategoryId);
+                          if (razorpayRegVerifiedId) {
+                            setRazorpayRegVerifiedId(null);
+                            setUtrNumber('');
+                          }
+                        }}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white font-semibold"
                       >
                         {NGO_MEMBERSHIP_CATEGORIES.map((cat) => (
@@ -961,7 +967,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                           </div>
                           <button
                             type="button"
-                            disabled={razorpayBusy}
+                            disabled={razorpayBusy || Boolean(razorpayRegVerifiedId)}
                             onClick={async () => {
                               if (applicantName.trim().length < 2) {
                                 setSubmitError('Please enter your Full Name before paying via Razorpay.');
@@ -1599,7 +1605,13 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Renewal Plan</label>
                       <select
                         value={renewCategory}
-                        onChange={(e) => setRenewCategory(e.target.value as NgoMembershipCategoryId)}
+                        onChange={(e) => {
+                          setRenewCategory(e.target.value as NgoMembershipCategoryId);
+                          if (razorpayRenewVerifiedId) {
+                            setRazorpayRenewVerifiedId(null);
+                            setRenewUtr('');
+                          }
+                        }}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white font-semibold"
                       >
                         {NGO_MEMBERSHIP_CATEGORIES.map((c) => (
@@ -1643,7 +1655,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                           </div>
                           <button
                             type="button"
-                            disabled={razorpayBusy}
+                            disabled={razorpayBusy || Boolean(razorpayRenewVerifiedId)}
                             onClick={async () => {
                               const chosen = getMembershipCategory(renewCategory);
                               setRenewMsg('');

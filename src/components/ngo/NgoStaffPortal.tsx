@@ -116,6 +116,7 @@ interface StaffDashboardData {
 }
 
 interface NgoStaffPortalProps {
+  siteSlug?: string;
   onBack?: () => void;
 }
 
@@ -136,14 +137,14 @@ function formatDate(iso: string | null | undefined): string {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ onBack }) => {
+export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSiteSlug, onBack }) => {
   const initialSiteSlug = useMemo(() => {
     try {
-      return new URLSearchParams(window.location.search).get('site')?.trim() || '';
+      return new URLSearchParams(window.location.search).get('site')?.trim() || propSiteSlug?.trim() || '';
     } catch {
-      return '';
+      return propSiteSlug?.trim() || '';
     }
-  }, []);
+  }, [propSiteSlug]);
 
   const [siteSlug, setSiteSlug] = useState(initialSiteSlug);
   const [authTab, setAuthTab] = useState<'login' | 'register'>('login');

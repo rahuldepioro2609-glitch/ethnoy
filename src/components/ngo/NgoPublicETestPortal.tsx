@@ -168,9 +168,9 @@ function downloadCertificatePng(result: SubmitResultPayload) {
   link.click();
 }
 
-export const NgoPublicETestPortal: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+export const NgoPublicETestPortal: React.FC<{ siteSlug?: string; onBack: () => void }> = ({ siteSlug: propSiteSlug, onBack }) => {
   const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
-  const siteSlug = (params.get('site') || '').trim().toLowerCase();
+  const siteSlug = (params.get('site') || propSiteSlug || '').trim().toLowerCase();
   const initialExamCode = (params.get('exam') || '').trim().toUpperCase();
 
   const [ngoName, setNgoName] = useState('NGO E-Test Portal');
