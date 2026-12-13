@@ -174,6 +174,10 @@ const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/center\/launch-portal\/items(?:\/[^/]+(?:\/test-columns)?)?\/?$/i,
   /^\/api\/ngo\/admin\/memberships(?:\/[^/]+(?:\/(?:status|renew))?)?\/?$/i,
   /^\/api\/ngo\/admin\/(?:team|stories|campaigns|etests|social-manager\/posts)(?:\/[^/]+)?\/?$/i,
+  /^\/api\/ngo\/member\/renew\/?$/i,
+  /^\/api\/ngo\/admin\/live-meets(?:\/[^/]+)?\/?$/i,
+  /^\/api\/center\/launch-portal\/items\/[^/]+\/(?:request-quota|pdf\/unlock)\/?$/i,
+  /^\/api\/center\/doc-utility\/activate-request\/?$/i,
   /^\/api\/center\/lms-hub(?:\/.*)?$/i,
 ];
 app.use((request, response, next) => {

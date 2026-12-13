@@ -956,24 +956,44 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     };
   }
 
-  async function loadInstituteLmsHub(instituteId: string): Promise<{ draft: Record<string, unknown>; hub: InstituteLmsHubState }> {
-    const res = await database
-      .query('SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1', [instituteId])
-      .catch(() => ({ rows: [] as Row[] }));
-    const draft = (res.rows[0]?.draft_json && typeof res.rows[0].draft_json === 'object'
-      ? { ...(res.rows[0].draft_json as Record<string, unknown>) }
-      : {}) as Record<string, unknown>;
-    const hub = normalizeLmsHub(draft.instituteLmsHub);
-    return { draft, hub };
+  let lmsHubTableReady = false;
+  async function ensureLmsHubTable(): Promise<void> {
+    if (lmsHubTableReady) return;
+    await database.query(
+      `CREATE TABLE IF NOT EXISTS institute_lms_hub (
+         institute_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+         state_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    );
+    lmsHubTableReady = true;
   }
 
-  async function saveInstituteLmsHub(instituteId: string, draft: Record<string, unknown>, hub: InstituteLmsHubState): Promise<void> {
-    const nextDraft = { ...draft, instituteLmsHub: hub };
+  async function loadInstituteLmsHub(instituteId: string): Promise<{ draft: Record<string, unknown>; hub: InstituteLmsHubState }> {
+    await ensureLmsHubTable();
+    const res = await database
+      .query('SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 LIMIT 1', [instituteId])
+      .catch(() => ({ rows: [] as Row[] }));
+    if (res.rows[0]?.state_json && typeof res.rows[0].state_json === 'object') {
+      return { draft: {}, hub: normalizeLmsHub(res.rows[0].state_json) };
+    }
+    // Seamless fallback if an institute already saved earlier state in website_content.draft_json
+    const legacyRes = await database
+      .query('SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1', [instituteId])
+      .catch(() => ({ rows: [] as Row[] }));
+    const legacyDraft = (legacyRes.rows[0]?.draft_json && typeof legacyRes.rows[0].draft_json === 'object'
+      ? (legacyRes.rows[0].draft_json as Record<string, unknown>)
+      : {}) as Record<string, unknown>;
+    return { draft: {}, hub: normalizeLmsHub(legacyDraft.instituteLmsHub) };
+  }
+
+  async function saveInstituteLmsHub(instituteId: string, _draft: Record<string, unknown>, hub: InstituteLmsHubState): Promise<void> {
+    await ensureLmsHubTable();
     await database.query(
-      `INSERT INTO website_content (institute_id, draft_json, updated_at)
+      `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
        VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
-      [instituteId, JSON.stringify(nextDraft)],
+       ON CONFLICT (institute_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
+      [instituteId, JSON.stringify(hub)],
     );
   }
 
