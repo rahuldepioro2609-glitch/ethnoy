@@ -174,6 +174,7 @@ const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/center\/launch-portal\/items(?:\/[^/]+(?:\/test-columns)?)?\/?$/i,
   /^\/api\/ngo\/admin\/memberships(?:\/[^/]+(?:\/(?:status|renew))?)?\/?$/i,
   /^\/api\/ngo\/admin\/(?:team|stories|campaigns|etests|social-manager\/posts)(?:\/[^/]+)?\/?$/i,
+  /^\/api\/center\/lms-hub(?:\/.*)?$/i,
 ];
 app.use((request, response, next) => {
   if (
@@ -2674,9 +2675,15 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (request, response) =>
         // as method 'password' and stops counting when AUTH_MOBILE_VERIFICATION is back to required.
         const token = newSessionToken();
         const now = new Date();
+        const tokenHash = hashSessionToken(token);
         await authVerificationStore().issueStudentPasswordSession({
-          userId: String(user.id), sessionTokenHash: hashSessionToken(token), sessionExpiresAt: new Date(now.getTime() + SESSION_TTL_MS), now,
+          userId: String(user.id), sessionTokenHash: tokenHash, sessionExpiresAt: new Date(now.getTime() + SESSION_TTL_MS), now,
         });
+        // Single active session per account: revoke any earlier active sessions for this user.
+        await pool.query(
+          `UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND token_hash <> $2 AND revoked_at IS NULL`,
+          [user.id, tokenHash],
+        ).catch(() => undefined);
         setSessionCookie(response, token);
         response.json({ user: { id: user.id, loginId: user.login_id, name: user.display_name, role: user.role, isSuperAdmin: false } });
         return;
@@ -2732,6 +2739,11 @@ app.post('/api/auth/login', authLimiter, asyncRoute(async (request, response) =>
   const token = newSessionToken();
   const tokenHash = hashSessionToken(token);
   try {
+    // Single active session per account: revoke all prior active sessions before issuing a new one.
+    await pool.query(
+      `UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [user.id],
+    );
     await pool.query(
       `INSERT INTO auth_sessions (token_hash, user_id, expires_at)
        VALUES ($1, $2, now() + ($3 * interval '1 second'))`,

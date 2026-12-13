@@ -22,6 +22,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { InstituteLmsHubPanel } from './InstituteLmsHubPanel';
 
 export const LIVE_ECLASS_STORAGE_KEY = 'eltnoy:live-eclass:catalog:v1';
 
@@ -318,7 +319,7 @@ interface ApiLiveEClassResponse {
 }
 
 export interface LiveEClassDashboardSectionProps {
-  orgTypeCode: 'ET-001' | 'ET-005';
+  orgTypeCode: 'ET-001' | 'ET-004' | 'ET-005';
   instituteName: string;
   centerCode: string;
 }
@@ -820,6 +821,9 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
           <span>{notice}</span>
         </div>
       )}
+
+      {/* UNIFIED LMS HUB: YouTube Live, Zoom, OBS, Recorded Videos, PDFs, 50 GB Storage & Test Maker */}
+      <InstituteLmsHubPanel instituteName={ownInstitute.name} />
 
       {/* TAB 1: LIVE CLASSES & HOST STAGE */}
       {activeTab === 'classes' && (

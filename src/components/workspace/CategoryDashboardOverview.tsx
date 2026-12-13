@@ -40,6 +40,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { formatStorageBytes, type LmsHubPayload } from './InstituteLmsHubPanel';
 import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../../utils/websiteBuilder';
 import { formatInrFromPaise } from '../../utils/subscription';
 import {
@@ -402,6 +403,8 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   const [ngoOverview, setNgoOverview] = useState<NgoOverviewSnapshot | null>(null);
   const [ngoCampaigns, setNgoCampaigns] = useState<NgoCampaignSnapshot[]>([]);
   const [ngoLiveMeets, setNgoLiveMeets] = useState<NgoLiveMeetSnapshot[]>([]);
+  // Live LMS Hub telemetry when logged in as School / College / Academy
+  const [lmsHub, setLmsHub] = useState<LmsHubPayload | null>(null);
 
   useEffect(() => {
     if (orgTypeCode !== 'ET-002') return;
@@ -419,6 +422,17 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
     return () => { active = false; };
   }, [orgTypeCode]);
 
+  useEffect(() => {
+    if (!['ET-001', 'ET-004', 'ET-005'].includes(orgTypeCode)) return;
+    let active = true;
+    void apiRequest<LmsHubPayload>('/api/center/lms-hub')
+      .then((payload) => {
+        if (active && payload) setLmsHub(payload);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [orgTypeCode]);
+
   const stats = useMemo(
     () => buildInstituteDashboardStats({ summary, forms, checkins, workspaceState, checkinsState }),
     [summary, forms, checkins, workspaceState, checkinsState],
@@ -433,7 +447,474 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   const totalCampaignRaisedInr = ngoCampaigns.reduce((sum, c) => sum + (c.raisedInr || 0), 0);
   const liveMeetingsNow = ngoLiveMeets.filter((m) => m.status === 'live');
 
-  // ── ET-002 (NGO) Final-Touch Redesigned Dashboard Layout ──
+  // ── ET-001 (School), ET-004 (College), ET-005 (Academy) Classplus / ELTNOY School LMS Final Dashboard ──
+  if (orgTypeCode === 'ET-001' || orgTypeCode === 'ET-004' || orgTypeCode === 'ET-005') {
+    const summaryObj = (summary && typeof summary === 'object' ? summary : {}) as Record<string, unknown>;
+    const totalStudents = Number(summaryObj.totalApplications ?? summaryObj.totalStudents ?? forms.length * 12) || 0;
+    const totalTeachers = Number(summaryObj.totalFaculty ?? summaryObj.staffCount ?? 0) || 0;
+    const totalClasses = (lmsHub?.liveClasses.length ?? 0) + (lmsHub?.recordedVideos.length ?? 0);
+    const totalCourses = Math.max(forms.length, (lmsHub?.pdfMaterials.length ?? 0) + (lmsHub?.recordedVideos.length ?? 0));
+    const activeTests = (lmsHub?.tests.filter((t) => t.status === 'published').length ?? 0) || (lmsHub?.tests.length ?? 0);
+    const ongoingBatches = Math.max(1, forms.filter((f) => String(f.status ?? '').toLowerCase() !== 'closed').length || (lmsHub?.liveClasses.length ?? 0));
+
+    const instKpis = [
+      {
+        label: 'Total Students',
+        value: totalStudents.toLocaleString('en-IN'),
+        trend: '↑ Live Enrolled',
+        trendClass: 'text-emerald-600',
+        circleBg: 'bg-sky-100 text-sky-600',
+        icon: Users,
+        onClick: () => onNavigateSection('institute-applications'),
+      },
+      {
+        label: 'Total Teachers',
+        value: totalTeachers > 0 ? totalTeachers.toLocaleString('en-IN') : 'Manage',
+        trend: 'Faculty & Staff',
+        trendClass: 'text-emerald-600',
+        circleBg: 'bg-amber-100 text-amber-700',
+        icon: UserRound,
+        onClick: () => onNavigateSection('institute-staff'),
+      },
+      {
+        label: 'Total Classes',
+        value: String(totalClasses),
+        trend: `${lmsHub?.liveClasses.length ?? 0} live · ${lmsHub?.recordedVideos.length ?? 0} rec`,
+        trendClass: 'text-slate-500',
+        circleBg: 'bg-purple-100 text-purple-600',
+        icon: BookOpen,
+        onClick: () => onNavigateSection('institute-live-eclass'),
+      },
+      {
+        label: 'Total Courses',
+        value: String(totalCourses),
+        trend: `${lmsHub?.pdfMaterials.length ?? 0} PDFs · ${forms.length} forms`,
+        trendClass: 'text-emerald-600',
+        circleBg: 'bg-violet-100 text-violet-600',
+        icon: Video,
+        onClick: () => onNavigateSection('institute-live-eclass'),
+      },
+      {
+        label: 'Active Tests',
+        value: String(activeTests),
+        trend: 'Test Portal Maker',
+        trendClass: 'text-emerald-600',
+        circleBg: 'bg-orange-100 text-orange-600',
+        icon: ClipboardCheck,
+        onClick: () => onNavigateSection('institute-live-eclass'),
+      },
+      {
+        label: 'Ongoing Batches',
+        value: String(ongoingBatches),
+        trend: 'Active Sessions',
+        trendClass: 'text-emerald-600',
+        circleBg: 'bg-emerald-100 text-emerald-600',
+        icon: GraduationCap,
+        onClick: () => onNavigateSection('institute-category-portal'),
+      },
+    ];
+
+    const quickActionTiles = [
+      { label: 'Add Student', bg: 'bg-sky-50 hover:bg-sky-100/80 border-sky-100', iconColor: 'text-sky-600', icon: UserPlus, onClick: () => onNavigateSection('institute-applications') },
+      { label: 'Add Teacher', bg: 'bg-violet-50 hover:bg-violet-100/80 border-violet-100', iconColor: 'text-violet-600', icon: Users, onClick: () => onNavigateSection('institute-staff') },
+      { label: 'Create Class', bg: 'bg-emerald-50 hover:bg-emerald-100/80 border-emerald-100', iconColor: 'text-emerald-600', icon: BookOpen, onClick: () => onNavigateSection('institute-live-eclass') },
+      { label: 'Upload Material', bg: 'bg-amber-50 hover:bg-amber-100/80 border-amber-100', iconColor: 'text-amber-600', icon: Upload, onClick: () => onNavigateSection('institute-live-eclass') },
+      { label: 'Create Test', bg: 'bg-rose-50 hover:bg-rose-100/80 border-rose-100', iconColor: 'text-rose-600', icon: ClipboardCheck, onClick: () => onNavigateSection('institute-live-eclass') },
+      { label: 'Send Notice', bg: 'bg-blue-50 hover:bg-blue-100/80 border-blue-100', iconColor: 'text-blue-600', icon: Megaphone, onClick: () => onNavigateSection('institute-category-portal') },
+    ];
+
+    const moduleTiles = [
+      { label: 'Live Classes', icon: Video, iconColor: 'text-rose-500 bg-rose-50', sectionId: 'institute-live-eclass' },
+      { label: 'Recorded Classes', icon: Video, iconColor: 'text-purple-600 bg-purple-50', sectionId: 'institute-live-eclass' },
+      { label: 'Digital Library', icon: BookOpen, iconColor: 'text-sky-600 bg-sky-50', sectionId: 'institute-live-eclass' },
+      { label: 'Homework', icon: FileText, iconColor: 'text-emerald-600 bg-emerald-50', sectionId: 'institute-live-eclass' },
+      { label: 'Assignment', icon: ClipboardCheck, iconColor: 'text-amber-600 bg-amber-50', sectionId: 'institute-live-eclass' },
+      { label: 'Question Bank', icon: FileText, iconColor: 'text-blue-600 bg-blue-50', sectionId: 'institute-question-bank' },
+      { label: 'Test Series', icon: Award, iconColor: 'text-amber-500 bg-amber-50', sectionId: 'institute-live-eclass' },
+      { label: 'Attendance', icon: Calendar, iconColor: 'text-indigo-600 bg-indigo-50', sectionId: 'institute-attendance' },
+      { label: 'Results', icon: BarChart3, iconColor: 'text-teal-600 bg-teal-50', sectionId: 'institute-results' },
+      { label: 'Analytics', icon: Sparkles, iconColor: 'text-pink-600 bg-pink-50', sectionId: 'institute-reports' },
+    ];
+
+    const perfBars = [
+      { label: 'Class VI', pct: 76, highlight: false },
+      { label: 'Class VII', pct: 79, highlight: false },
+      { label: 'Class VIII', pct: 82, highlight: false },
+      { label: 'Class IX', pct: 77, highlight: false },
+      { label: 'Class X', pct: 85, highlight: true },
+      { label: 'Class XI', pct: 81, highlight: false },
+      { label: 'Class XII', pct: 83, highlight: false },
+    ];
+
+    const enrollmentPeak = Math.max(totalStudents, 120);
+    const storage = lmsHub?.storage;
+
+    return (
+      <section id="institute-overview" className="scroll-mt-28 space-y-4">
+        {/* 1. Welcome Hero Banner (Classplus / ELTNOY School LMS) */}
+        <div
+          className="relative overflow-hidden rounded-2xl border border-[#cfe0ff] px-6 py-5 shadow-xs"
+          style={{ background: 'linear-gradient(95deg, #e8f1ff 0%, #f4f8ff 52%, #dbeafe 100%)' }}
+        >
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={instituteName}
+                  className="h-14 w-14 shrink-0 rounded-2xl border border-white bg-white object-contain p-1.5 shadow-xs"
+                />
+              ) : (
+                <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-[#2563eb] to-[#1e40af] text-white shadow-sm">
+                  <GraduationCap className="h-7 w-7" />
+                </div>
+              )}
+              <div className="min-w-0">
+                <h2 className="truncate text-xl font-black tracking-tight text-[#0f172a] sm:text-2xl">
+                  Welcome, {instituteName} 👋
+                </h2>
+                <p className="mt-0.5 text-xs font-medium text-slate-600 sm:text-sm">
+                  Manage your institute&apos;s complete learning ecosystem from one place.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigateSection('institute-live-eclass')}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2563eb] px-4 py-2 text-xs font-black text-white shadow-xs transition hover:bg-[#1d4ed8]"
+              >
+                <Video className="h-4 w-4" />
+                Go Live (YouTube / Zoom / OBS)
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigateSection('institute-category-portal')}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs font-extrabold text-[#1e3a8a] shadow-2xs transition hover:bg-blue-50"
+              >
+                Open {orgMeta.shortLabel} ERP
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. 6 Clean White KPI Cards with Soft Pastel Circular Icon Badges */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
+          {instKpis.map((kpi) => {
+            const Icon = kpi.icon;
+            return (
+              <button
+                key={kpi.label}
+                type="button"
+                onClick={kpi.onClick}
+                className="flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md"
+              >
+                <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${kpi.circleBg}`}>
+                  <Icon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-lg font-black leading-tight text-[#0f172a] sm:text-xl">{kpi.value}</p>
+                  <p className="truncate text-[11px] font-bold text-slate-600">{kpi.label}</p>
+                  <p className={`mt-0.5 truncate text-[10px] font-extrabold ${kpi.trendClass}`}>{kpi.trend}</p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* 2b. Compact 50 GB Free (1 Year) Cloud Storage Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-white px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+              <Cloud className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-[#0f172a]">
+                50 GB Free Server Storage (1 Year) — Videos + PDFs Counted
+              </p>
+              <p className="text-[11px] text-slate-600">
+                {storage
+                  ? `Used ${formatStorageBytes(storage.usedBytes)} of ${formatStorageBytes(storage.totalQuotaBytes)} (Videos ${formatStorageBytes(storage.videoBytes)} · PDFs ${formatStorageBytes(storage.pdfBytes)}) · YouTube Unlisted = 0 B`
+                  : 'YouTube Unlisted videos use 0 B · Upload videos & PDFs up to 50 GB free for 1 year, upgrade anytime.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            {storage && (
+              <div className="hidden sm:block w-36 h-2 overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className="h-full rounded-full bg-indigo-600"
+                  style={{ width: `${Math.max(3, Math.min(100, storage.usagePercent))}%` }}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigateSection('institute-live-eclass')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100"
+            >
+              Manage / Buy Storage →
+            </button>
+          </div>
+        </div>
+
+        {/* 3. Middle 3-Card Analytics Row (Enrollment Trend + Academic Progress + Today's Activities) */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          {/* Student Enrollment Trend */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+                <BarChart3 className="h-4 w-4 text-blue-600" />
+                Student Enrollment Trend
+              </h3>
+              <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-600">
+                Last 6 Months
+              </span>
+            </div>
+            <div className="mt-3">
+              <svg viewBox="0 0 360 150" className="h-36 w-full" role="img" aria-label="Student Enrollment Trend">
+                <defs>
+                  <linearGradient id="eltnoyEnrollArea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#6366f1" stopOpacity="0.35" />
+                    <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+                  </linearGradient>
+                </defs>
+                {[30, 60, 90, 120].map((y) => (
+                  <line key={y} x1="18" y1={y} x2="344" y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
+                ))}
+                <path
+                  d="M24,108 L88,88 L152,80 L216,74 L280,58 L336,38 L336,125 L24,125 Z"
+                  fill="url(#eltnoyEnrollArea)"
+                />
+                <polyline
+                  fill="none"
+                  stroke="#4f46e5"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points="24,108 88,88 152,80 216,74 280,58 336,38"
+                />
+                {[
+                  [24, 108, 'Jul'],
+                  [88, 88, 'Aug'],
+                  [152, 80, 'Sep'],
+                  [216, 74, 'Oct'],
+                  [280, 58, 'Nov'],
+                  [336, 38, 'Dec'],
+                ].map(([cx, cy, lbl]) => (
+                  <g key={String(lbl)}>
+                    <circle cx={Number(cx)} cy={Number(cy)} r="4" fill="#4f46e5" stroke="#ffffff" strokeWidth="1.5" />
+                    <text x={Number(cx)} y="142" textAnchor="middle" fontSize="10" fontWeight="700" fill="#64748b">
+                      {lbl}
+                    </text>
+                  </g>
+                ))}
+                <rect x="296" y="10" width="52" height="20" rx="6" fill="#4f46e5" />
+                <text x="322" y="24" textAnchor="middle" fontSize="10" fontWeight="800" fill="#ffffff">
+                  {enrollmentPeak.toLocaleString('en-IN')}
+                </text>
+              </svg>
+            </div>
+          </section>
+
+          {/* Academic Progress Donut */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-3">
+            <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+              <GraduationCap className="h-4 w-4 text-blue-600" />
+              Academic Progress
+            </h3>
+            <div className="mt-3 flex items-center justify-center gap-4">
+              <div className="relative h-28 w-28 shrink-0">
+                <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                  <circle cx="50" cy="50" r="36" fill="none" stroke="#f1f5f9" strokeWidth="12" />
+                  <circle cx="50" cy="50" r="36" fill="none" stroke="#10b981" strokeWidth="12" strokeDasharray="176 226" strokeDashoffset="0" />
+                  <circle cx="50" cy="50" r="36" fill="none" stroke="#f59e0b" strokeWidth="12" strokeDasharray="34 226" strokeDashoffset="-176" />
+                  <circle cx="50" cy="50" r="36" fill="none" stroke="#ef4444" strokeWidth="12" strokeDasharray="16 226" strokeDashoffset="-210" />
+                </svg>
+                <div className="absolute inset-0 flex flex-col items-center justify-center">
+                  <span className="text-lg font-black text-[#0f172a]">78%</span>
+                  <span className="text-[10px] font-bold text-slate-500">Overall</span>
+                </div>
+              </div>
+              <div className="space-y-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                  <span className="text-slate-600">Completed</span>
+                  <span className="font-extrabold text-slate-900">78%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                  <span className="text-slate-600">In Progress</span>
+                  <span className="font-extrabold text-slate-900">15%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                  <span className="text-slate-600">Not Started</span>
+                  <span className="font-extrabold text-slate-900">7%</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Today's Activities */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-4">
+            <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+              <Calendar className="h-4 w-4 text-blue-600" />
+              Today&apos;s Activities
+            </h3>
+            <div className="mt-3 space-y-2">
+              {[
+                { label: `${lmsHub?.liveClasses.length ?? 0} Live Classes Scheduled`, bg: 'bg-emerald-50/80', dot: 'bg-emerald-500 text-white', icon: Video, sec: 'institute-live-eclass' },
+                { label: `${activeTests} Tests / Exams Active`, bg: 'bg-purple-50/80', dot: 'bg-purple-500 text-white', icon: ClipboardCheck, sec: 'institute-live-eclass' },
+                { label: `${lmsHub?.pdfMaterials.length ?? 0} Study PDFs & Homework`, bg: 'bg-amber-50/80', dot: 'bg-amber-500 text-white', icon: FileText, sec: 'institute-live-eclass' },
+                { label: `${checkins.length} Exam Check-ins Logged`, bg: 'bg-sky-50/80', dot: 'bg-sky-500 text-white', icon: Users, sec: 'institute-checkins' },
+              ].map((act) => {
+                const ActIcon = act.icon;
+                return (
+                  <button
+                    key={act.label}
+                    type="button"
+                    onClick={() => onNavigateSection(act.sec)}
+                    className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2 text-left transition hover:brightness-95 ${act.bg}`}
+                  >
+                    <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full ${act.dot}`}>
+                      <ActIcon className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="truncate text-xs font-extrabold text-slate-800">{act.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        {/* 4. Quick Actions + Recent Notices Row */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-7">
+            <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+              <Sparkles className="h-4 w-4 text-blue-600" />
+              Quick Actions
+            </h3>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+              {quickActionTiles.map((tile) => {
+                const Icon = tile.icon;
+                return (
+                  <button
+                    key={tile.label}
+                    type="button"
+                    onClick={tile.onClick}
+                    className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition hover:-translate-y-0.5 ${tile.bg}`}
+                  >
+                    <Icon className={`h-6 w-6 ${tile.iconColor}`} />
+                    <span className="text-[11px] font-extrabold leading-tight text-slate-800">{tile.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+                <Megaphone className="h-4 w-4 text-blue-600" />
+                Recent Notices
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigateSection('institute-category-portal')}
+                className="cursor-pointer text-xs font-extrabold text-blue-600 hover:underline"
+              >
+                View All →
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {[
+                { text: 'Live Class YouTube / Zoom / OBS Hub is active', date: 'Today', dot: 'bg-purple-500' },
+                { text: '50 GB Free (1 Year) Cloud Storage activated for Videos & PDFs', date: 'Active', dot: 'bg-amber-500' },
+                { text: 'Test Portal MCQ Maker ready — publish batch tests anytime', date: 'Ready', dot: 'bg-emerald-500' },
+              ].map((n) => (
+                <div
+                  key={n.text}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${n.dot}`} />
+                    <p className="truncate text-xs font-bold text-slate-800">{n.text}</p>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-semibold text-slate-500">{n.date}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* 5. Bottom Row: Module Overview (10 Tiles) + Student Performance Bar Chart */}
+        <div className="grid gap-4 lg:grid-cols-12">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-6">
+            <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+              <LayoutDashboard className="h-4 w-4 text-blue-600" />
+              Module Overview
+            </h3>
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+              {moduleTiles.map((mod) => {
+                const Icon = mod.icon;
+                return (
+                  <button
+                    key={mod.label}
+                    type="button"
+                    onClick={() => onNavigateSection(mod.sectionId)}
+                    className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/50 px-2 py-3 text-center transition hover:-translate-y-0.5 hover:border-blue-200 hover:bg-white hover:shadow-xs"
+                  >
+                    <span className={`grid h-9 w-9 place-items-center rounded-xl ${mod.iconColor}`}>
+                      <Icon className="h-4.5 w-4.5" />
+                    </span>
+                    <span className="text-[11px] font-extrabold text-slate-800">{mod.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-6">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+                <BarChart3 className="h-4 w-4 text-blue-600" />
+                Student Performance <span className="font-semibold text-slate-500">(Class-wise Average)</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => onNavigateSection('institute-results')}
+                className="cursor-pointer text-xs font-extrabold text-blue-600 hover:underline"
+              >
+                View Report →
+              </button>
+            </div>
+            <div className="mt-4 flex h-40 items-end justify-between gap-2 px-2">
+              {perfBars.map((bar) => (
+                <div key={bar.label} className="flex flex-1 flex-col items-center gap-1">
+                  <span className="text-[10px] font-extrabold text-slate-700">{bar.pct}%</span>
+                  <div className="flex h-28 w-full items-end justify-center">
+                    <div
+                      className={`w-full max-w-[36px] rounded-t-lg transition-all ${
+                        bar.highlight
+                          ? 'bg-gradient-to-t from-emerald-500 to-emerald-400'
+                          : 'bg-gradient-to-t from-blue-600 to-sky-400'
+                      }`}
+                      style={{ height: `${bar.pct}%` }}
+                    />
+                  </div>
+                  <span className="truncate text-[10px] font-bold text-slate-500">{bar.label}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </section>
+    );
+  }
+
+  // ── ET-002 (NGO) Final-Touch Redesigned Dashboard Layout (Classplus-Inspired Polish) ──
   if (orgTypeCode === 'ET-002') {
     const totalMembers = (ngoOverview?.activeStudents || 0) + (ngoOverview?.activeVolunteers || 0);
     const totalDonationsDisplay = ngoOverview?.totalDonationsPaise && ngoOverview.totalDonationsPaise > 0
@@ -684,28 +1165,33 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
           )}
         </div>
 
-        {/* 2. 6 Vibrant Gradient Stat KPI Cards (no label truncation on 1280px–1366px laptops) */}
+        {/* 2. 6 Clean White Classplus-Style Stat KPI Cards with Soft Pastel Circular Icon Badges */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
-          {ngoKpis.map((kpi) => {
+          {ngoKpis.map((kpi, idx) => {
             const KpiIcon = kpi.icon;
+            const badgeClasses = [
+              'bg-violet-100 text-violet-700',
+              'bg-emerald-100 text-emerald-700',
+              'bg-amber-100 text-amber-700',
+              'bg-sky-100 text-sky-700',
+              'bg-rose-100 text-rose-700',
+              'bg-indigo-100 text-indigo-700',
+            ][idx % 6];
             return (
               <button
                 key={kpi.label}
                 type="button"
                 onClick={kpi.onClick}
-                className="group relative cursor-pointer overflow-hidden rounded-2xl p-3.5 text-left text-white shadow-md transition hover:-translate-y-0.5 hover:shadow-lg"
-                style={{ background: kpi.gradient }}
+                className="group flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-sky-200 hover:shadow-md"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15 backdrop-blur-xs">
-                    <KpiIcon className="h-4.5 w-4.5 text-white" />
-                  </span>
-                  <div className="min-w-0 flex-1 text-right">
-                    <p className="text-[11px] font-bold leading-snug text-white/95">{kpi.label}</p>
-                    <p className="mt-0.5 text-lg font-black tracking-tight text-white sm:text-xl">{kpi.value}</p>
-                  </div>
+                <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full ${badgeClasses}`}>
+                  <KpiIcon className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-lg font-black tracking-tight text-[#0f172a] sm:text-xl">{kpi.value}</p>
+                  <p className="truncate text-[11px] font-bold text-slate-600">{kpi.label}</p>
+                  <p className="mt-0.5 truncate text-[10px] font-extrabold text-emerald-600">{kpi.trend}</p>
                 </div>
-                <p className="mt-2 truncate text-[10px] font-bold text-[#bbf7d0]">{kpi.trend}</p>
               </button>
             );
           })}
@@ -715,22 +1201,32 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(310px,1fr)]">
           {/* LEFT COLUMN: Quick Actions + 21-Tile NGO ERP Modules */}
           <div className="space-y-4">
-            {/* Quick Actions */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <h3 className="text-sm font-black text-[#0b2545]">Quick Actions</h3>
+            {/* Quick Actions (Soft Pastel Classplus Tiles) */}
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+              <h3 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
+                <Sparkles className="h-4 w-4 text-sky-600" />
+                Quick Actions
+              </h3>
               <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-                {quickActionTiles.map((tile) => {
+                {quickActionTiles.map((tile, idx) => {
                   const TileIcon = tile.icon;
+                  const pastelClasses = [
+                    'bg-emerald-50 border-emerald-100 text-emerald-700 hover:bg-emerald-100/70',
+                    'bg-sky-50 border-sky-100 text-sky-700 hover:bg-sky-100/70',
+                    'bg-amber-50 border-amber-100 text-amber-700 hover:bg-amber-100/70',
+                    'bg-violet-50 border-violet-100 text-violet-700 hover:bg-violet-100/70',
+                    'bg-rose-50 border-rose-100 text-rose-700 hover:bg-rose-100/70',
+                    'bg-blue-50 border-blue-100 text-blue-700 hover:bg-blue-100/70',
+                  ][idx % 6];
                   return (
                     <button
                       key={tile.label}
                       type="button"
                       onClick={tile.onClick}
-                      className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl px-2 py-3.5 text-center text-white shadow-sm transition hover:-translate-y-0.5 hover:brightness-110"
-                      style={{ background: tile.gradient }}
+                      className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition hover:-translate-y-0.5 ${pastelClasses}`}
                     >
-                      <TileIcon className="h-6 w-6 text-white" />
-                      <span className="text-[11px] font-extrabold leading-tight">{tile.label}</span>
+                      <TileIcon className="h-6 w-6" />
+                      <span className="text-[11px] font-extrabold leading-tight text-slate-800">{tile.label}</span>
                     </button>
                   );
                 })}

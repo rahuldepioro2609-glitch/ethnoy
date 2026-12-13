@@ -3074,6 +3074,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const rawToken = newSessionToken();
     const tokenHash = hashSessionToken(rawToken);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    // Single active session per volunteer account.
+    await database.query(
+      'UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+      [user.id],
+    );
     await database.query(
       'INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
       [tokenHash, user.id, expiresAt],
@@ -4516,6 +4521,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const token = newSessionToken();
     const tokenHash = hashSessionToken(token);
     const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+    // Single active session per NGO staff account.
+    await database.query(
+      `UPDATE ngo_staff_sessions SET revoked_at = now() WHERE staff_id = $1 AND revoked_at IS NULL`,
+      [staff.id],
+    );
     await database.query(
       `INSERT INTO ngo_staff_sessions (token_hash, staff_id, expires_at) VALUES ($1, $2, $3)`,
       [tokenHash, staff.id, expiresAt],
@@ -5439,6 +5449,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const token = newSessionToken();
+    // Single active session per NGO member account.
+    await database.query(
+      `UPDATE ngo_member_sessions SET revoked_at = now() WHERE member_id = $1 AND revoked_at IS NULL`,
+      [String(row.id)],
+    );
     await database.query(
       `INSERT INTO ngo_member_sessions (token_hash, member_id, expires_at) VALUES ($1, $2, $3)`,
       [hashSessionToken(token), String(row.id), new Date(Date.now() + SESSION_TTL_MS)],

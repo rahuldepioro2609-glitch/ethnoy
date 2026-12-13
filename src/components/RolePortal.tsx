@@ -72,7 +72,6 @@ import { describeOnlineExamAttempt } from '../utils/onlineExamDashboard';
 import { adminPermissions, canLoadAdminSection, canSeeAdminTab, SUPER_ADMIN_ONLY_TEXT, withdrawalPaymentState } from '../utils/adminPermissions';
 import { DashboardSectionLoader, getDashboardSectionContentState, type DashboardSectionStatusMap } from '../utils/dashboardData';
 import { PendingInstitutionSubmission } from './PendingInstitutionSubmission';
-import { InstituteDashboardOverview } from './InstituteDashboardOverview';
 import { CategoryDashboardOverview } from './workspace/CategoryDashboardOverview';
 import { CategorySectionBanner } from './workspace/CategorySectionBanner';
 import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../utils/websiteBuilder';
@@ -1331,8 +1330,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     instituteOrgTypeCode === 'ET-002'
       ? { id: 'institute-ngo-portal', label: 'NGO Portal', icon: HeartHandshake }
       : { id: 'institute-category-portal', label: categoryPortalMeta[instituteOrgTypeCode].label, icon: categoryPortalMeta[instituteOrgTypeCode].icon },
-    ...(instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005'
-      ? [{ id: 'institute-live-eclass', label: 'Live E-Class', icon: Video }]
+    ...(instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005'
+      ? [{ id: 'institute-live-eclass', label: 'Live Class, LMS & Tests', icon: Video }]
       : []),
     { id: 'institute-profile', label: 'My Institute', icon: Building2 },
     // The same 5-step wizard as Exam Management → Create Examination (ExamManagementPanel), not the listing form.
@@ -2658,7 +2657,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         <Suspense fallback={PanelLoadingFallback}>
         {/* One page heading per section. The Create Examination wizard brings its own heading (it is the same wizard as
             Exam Management's), so the shell header is not repeated above it. */}
-        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && !(user.role === 'center' && activeInstituteSection === 'institute-overview' && instituteOrgTypeCode === 'ET-002') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
+        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && !(user.role === 'center' && activeInstituteSection === 'institute-overview' && ['ET-001', 'ET-002', 'ET-004', 'ET-005'].includes(instituteOrgTypeCode)) && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className={`text-xs font-bold uppercase tracking-[0.16em] ${
@@ -3127,54 +3126,21 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
 
             {user.role === 'center' && activeInstituteSection === 'institute-overview' && (
-              instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' ? (
-                <div className="space-y-5">
-                  <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 shadow-xs ${instituteOrgTypeCode === 'ET-004' ? 'border-purple-200 bg-gradient-to-r from-purple-50 via-white to-indigo-50' : 'border-blue-200 bg-gradient-to-r from-blue-50 via-white to-sky-50'}`}>
-                    <div>
-                      <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${instituteOrgMeta.badgeClass}`}>
-                        {instituteOrgMeta.shortLabel} Workspace · {instituteOrgMeta.code}
-                      </span>
-                      <p className="mt-1.5 text-sm font-semibold text-slate-700">{categoryPortalMeta[instituteOrgTypeCode].description}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => jumpToInstituteSection('institute-category-portal')}
-                      className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0B2545] px-4 py-2.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#1D4ED8]"
-                    >
-                      Open {categoryPortalMeta[instituteOrgTypeCode].label} →
-                    </button>
-                  </div>
-                  <InstituteDashboardOverview
-                    centerCode={user.id}
-                    forms={list('forms')}
-                    checkins={list('checkins')}
-                    summary={data.dashboardSummary}
-                    workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
-                    checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
-                    availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
-                    onOpenForms={() => jumpToInstituteSection('institute-forms')}
-                    onVerifyCandidate={() => jumpToInstituteSection('institute-checkins')}
-                    onOpenProfile={() => jumpToInstituteSection('institute-profile')}
-                    onOpenWallet={openWallet}
-                  />
-                </div>
-              ) : (
-                <CategoryDashboardOverview
-                  orgTypeCode={instituteOrgTypeCode}
-                  instituteName={instituteDisplayName}
-                  instituteCode={typeof rawCenterProfile.institute_code === 'string' && rawCenterProfile.institute_code ? rawCenterProfile.institute_code : user.id}
-                  logoUrl={instituteLogoUrl}
-                  forms={list('forms')}
-                  checkins={list('checkins')}
-                  summary={data.dashboardSummary}
-                  workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
-                  checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
-                  availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
-                  onNavigateSection={jumpToInstituteSection}
-                  onOpenWallet={openWallet}
-                  onOpenPublicWebsite={openInstitutePublicWebsite}
-                />
-              )
+              <CategoryDashboardOverview
+                orgTypeCode={instituteOrgTypeCode}
+                instituteName={instituteDisplayName}
+                instituteCode={typeof rawCenterProfile.institute_code === 'string' && rawCenterProfile.institute_code ? rawCenterProfile.institute_code : user.id}
+                logoUrl={instituteLogoUrl}
+                forms={list('forms')}
+                checkins={list('checkins')}
+                summary={data.dashboardSummary}
+                workspaceState={getDashboardSectionContentState(sectionStatuses['center:workspace'])}
+                checkinsState={getDashboardSectionContentState(sectionStatuses['center:checkins'])}
+                availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
+                onNavigateSection={jumpToInstituteSection}
+                onOpenWallet={openWallet}
+                onOpenPublicWebsite={openInstitutePublicWebsite}
+              />
             )}
             {user.role === 'official' && tab === 'overview' && (
               <div className="space-y-5">
@@ -3677,7 +3643,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 )}
               </div>
             )}
-            {user.role === 'center' && activeInstituteSection === 'institute-live-eclass' && (instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005') && (
+            {user.role === 'center' && activeInstituteSection === 'institute-live-eclass' && (instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005') && (
               <div id="institute-live-eclass" className="scroll-mt-28">
                 <LiveEClassDashboardSection
                   orgTypeCode={instituteOrgTypeCode}

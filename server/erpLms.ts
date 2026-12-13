@@ -30,7 +30,7 @@ export const ERP_LMS_MODULE_SUITES = {
 export type ErpLmsModuleId = keyof typeof ERP_LMS_MODULE_SUITES;
 const VALID_MODULE_IDS = Object.keys(ERP_LMS_MODULE_SUITES) as [ErpLmsModuleId, ...ErpLmsModuleId[]];
 
-const ALLOWED_ORG_TYPES = new Set(['ET-001', 'ET-005']);
+const ALLOWED_ORG_TYPES = new Set(['ET-001', 'ET-004', 'ET-005']);
 
 const TEMPLATE_TO_ORG_CODE: Record<string, string> = {
   school: 'ET-001',
@@ -759,7 +759,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
          JOIN users u ON u.id = s.institute_id AND u.account_status = 'approved'
         WHERE s.institute_id = $1
           AND s.is_public = true
-          AND s.org_type_code IN ('ET-001', 'ET-005')
+          AND s.org_type_code IN ('ET-001', 'ET-004', 'ET-005')
         LIMIT 1`,
       [d.instituteId],
     );
@@ -787,6 +787,534 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       `Live E-Class Enrollment Confirmed!\nStudent: ${d.studentName} (${d.rollNo})\nInstitute: ${String(inst.institute_name)}\nPlan: ${d.plan === 'yearly' ? 'Yearly' : 'Monthly'} (Rs. ${authoritativeAmount.toLocaleString('en-IN')})\nRef: ${enrollmentId.slice(0, 8).toUpperCase()}`,
     );
     response.status(201).json({ enrollment, whatsappReceiptUrl });
+  }));
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // INSTITUTE LMS HUB: Live Classes (YouTube Live / Zoom / OBS / ELTNOY),
+  // Recorded Videos (YouTube Unlisted vs Server Upload), PDFs (counted in 50 GB),
+  // 50 GB Free (1 Year) Cloud Storage + Add-On Purchase, and Test Portal Maker
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  const FREE_STORAGE_BYTES = 50 * 1024 * 1024 * 1024; // 50 GB free for 1 year
+
+  const STORAGE_ADDON_PLANS = [
+    { id: 'add-50gb', label: '+50 GB Cloud Storage', addedGb: 50, addedBytes: 50 * 1024 * 1024 * 1024, priceInr: 999, validityDays: 365, badge: 'Starter' },
+    { id: 'add-100gb', label: '+100 GB Cloud Storage', addedGb: 100, addedBytes: 100 * 1024 * 1024 * 1024, priceInr: 1799, validityDays: 365, badge: 'Popular' },
+    { id: 'add-250gb', label: '+250 GB Cloud Storage', addedGb: 250, addedBytes: 250 * 1024 * 1024 * 1024, priceInr: 3999, validityDays: 365, badge: 'Growth' },
+    { id: 'add-500gb', label: '+500 GB Cloud Storage', addedGb: 500, addedBytes: 500 * 1024 * 1024 * 1024, priceInr: 6999, validityDays: 365, badge: 'Campus' },
+    { id: 'add-1tb', label: '+1 TB (1024 GB) Storage', addedGb: 1024, addedBytes: 1024 * 1024 * 1024 * 1024, priceInr: 11999, validityDays: 365, badge: 'Enterprise' },
+  ] as const;
+
+  interface LmsHubLiveClass {
+    id: string;
+    title: string;
+    subject: string;
+    batchName: string;
+    teacherName: string;
+    provider: 'youtube_live' | 'zoom' | 'obs' | 'eltnoy';
+    scheduleLabel: string;
+    status: 'scheduled' | 'live' | 'completed';
+    youtubeLiveUrl?: string;
+    zoomJoinUrl?: string;
+    zoomMeetingId?: string;
+    zoomPasscode?: string;
+    obsRtmpUrl?: string;
+    obsStreamKey?: string;
+    obsPlaybackUrl?: string;
+    createdAt: string;
+  }
+
+  interface LmsHubRecordedVideo {
+    id: string;
+    title: string;
+    subject: string;
+    batchName: string;
+    durationLabel: string;
+    sourceType: 'youtube_unlisted' | 'server_upload';
+    youtubeUrl?: string;
+    fileName?: string;
+    mimeType?: string;
+    sizeBytes: number;
+    fileDataUrl?: string;
+    createdAt: string;
+  }
+
+  interface LmsHubPdfMaterial {
+    id: string;
+    title: string;
+    subject: string;
+    batchName: string;
+    category: 'notes' | 'assignment' | 'homework' | 'syllabus' | 'pyq';
+    fileName: string;
+    sizeBytes: number;
+    fileDataUrl?: string;
+    createdAt: string;
+  }
+
+  interface LmsHubTestQuestion {
+    id: string;
+    prompt: string;
+    optionA: string;
+    optionB: string;
+    optionC: string;
+    optionD: string;
+    correctOption: 'A' | 'B' | 'C' | 'D';
+    marks: number;
+  }
+
+  interface LmsHubTest {
+    id: string;
+    title: string;
+    subject: string;
+    classBatch: string;
+    durationMinutes: number;
+    totalMarks: number;
+    passingMarks: number;
+    negativeMarking: number;
+    status: 'draft' | 'published';
+    questions: LmsHubTestQuestion[];
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  interface LmsHubStorageOrder {
+    id: string;
+    planId: string;
+    label: string;
+    addedGb: number;
+    addedBytes: number;
+    priceInr: number;
+    paymentRef: string;
+    purchasedAt: string;
+    expiresAt: string;
+    status: 'active';
+  }
+
+  interface InstituteLmsHubState {
+    freeStartedAt: string;
+    freeExpiresAt: string;
+    purchasedBytes: number;
+    storageOrders: LmsHubStorageOrder[];
+    liveClasses: LmsHubLiveClass[];
+    recordedVideos: LmsHubRecordedVideo[];
+    pdfMaterials: LmsHubPdfMaterial[];
+    tests: LmsHubTest[];
+  }
+
+  function defaultLmsHubState(): InstituteLmsHubState {
+    const now = new Date();
+    const nextYear = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    return {
+      freeStartedAt: now.toISOString(),
+      freeExpiresAt: nextYear.toISOString(),
+      purchasedBytes: 0,
+      storageOrders: [],
+      liveClasses: [],
+      recordedVideos: [],
+      pdfMaterials: [],
+      tests: [],
+    };
+  }
+
+  function normalizeLmsHub(raw: unknown): InstituteLmsHubState {
+    const fallback = defaultLmsHubState();
+    if (!raw || typeof raw !== 'object') return fallback;
+    const obj = raw as Record<string, unknown>;
+    return {
+      freeStartedAt: typeof obj.freeStartedAt === 'string' && obj.freeStartedAt ? obj.freeStartedAt : fallback.freeStartedAt,
+      freeExpiresAt: typeof obj.freeExpiresAt === 'string' && obj.freeExpiresAt ? obj.freeExpiresAt : fallback.freeExpiresAt,
+      purchasedBytes: Number.isFinite(Number(obj.purchasedBytes)) && Number(obj.purchasedBytes) >= 0 ? Number(obj.purchasedBytes) : 0,
+      storageOrders: Array.isArray(obj.storageOrders) ? (obj.storageOrders as LmsHubStorageOrder[]) : [],
+      liveClasses: Array.isArray(obj.liveClasses) ? (obj.liveClasses as LmsHubLiveClass[]) : [],
+      recordedVideos: Array.isArray(obj.recordedVideos) ? (obj.recordedVideos as LmsHubRecordedVideo[]) : [],
+      pdfMaterials: Array.isArray(obj.pdfMaterials) ? (obj.pdfMaterials as LmsHubPdfMaterial[]) : [],
+      tests: Array.isArray(obj.tests) ? (obj.tests as LmsHubTest[]) : [],
+    };
+  }
+
+  function computeStorageSummary(hub: InstituteLmsHubState) {
+    const videoBytes = hub.recordedVideos
+      .filter((v) => v.sourceType === 'server_upload')
+      .reduce((sum, v) => sum + Math.max(0, Number(v.sizeBytes) || 0), 0);
+    const pdfBytes = hub.pdfMaterials.reduce((sum, p) => sum + Math.max(0, Number(p.sizeBytes) || 0), 0);
+    const usedBytes = videoBytes + pdfBytes;
+    const totalQuotaBytes = FREE_STORAGE_BYTES + Math.max(0, Number(hub.purchasedBytes) || 0);
+    const remainingBytes = Math.max(0, totalQuotaBytes - usedBytes);
+    const usagePercent = totalQuotaBytes > 0 ? Math.min(100, Number(((usedBytes / totalQuotaBytes) * 100).toFixed(2))) : 0;
+    return {
+      freeQuotaBytes: FREE_STORAGE_BYTES,
+      purchasedBytes: Math.max(0, Number(hub.purchasedBytes) || 0),
+      totalQuotaBytes,
+      videoBytes,
+      pdfBytes,
+      usedBytes,
+      remainingBytes,
+      usagePercent,
+      isQuotaExceeded: usedBytes >= totalQuotaBytes,
+      freeStartedAt: hub.freeStartedAt,
+      freeExpiresAt: hub.freeExpiresAt,
+    };
+  }
+
+  async function loadInstituteLmsHub(instituteId: string): Promise<{ draft: Record<string, unknown>; hub: InstituteLmsHubState }> {
+    const res = await database
+      .query('SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1', [instituteId])
+      .catch(() => ({ rows: [] as Row[] }));
+    const draft = (res.rows[0]?.draft_json && typeof res.rows[0].draft_json === 'object'
+      ? { ...(res.rows[0].draft_json as Record<string, unknown>) }
+      : {}) as Record<string, unknown>;
+    const hub = normalizeLmsHub(draft.instituteLmsHub);
+    return { draft, hub };
+  }
+
+  async function saveInstituteLmsHub(instituteId: string, draft: Record<string, unknown>, hub: InstituteLmsHubState): Promise<void> {
+    const nextDraft = { ...draft, instituteLmsHub: hub };
+    await database.query(
+      `INSERT INTO website_content (institute_id, draft_json, updated_at)
+       VALUES ($1, $2::jsonb, now())
+       ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
+      [instituteId, JSON.stringify(nextDraft)],
+    );
+  }
+
+  const lmsLiveClassSchema = z.object({
+    title: z.string().trim().min(2).max(160),
+    subject: z.string().trim().min(1).max(80).default('General'),
+    batchName: z.string().trim().min(1).max(80).default('All Batches'),
+    teacherName: z.string().trim().min(1).max(80).default('Faculty'),
+    provider: z.enum(['youtube_live', 'zoom', 'obs', 'eltnoy']),
+    scheduleLabel: z.string().trim().min(1).max(120).default('Today · Live'),
+    status: z.enum(['scheduled', 'live', 'completed']).optional().default('scheduled'),
+    youtubeLiveUrl: z.string().trim().max(500).optional().default(''),
+    zoomJoinUrl: z.string().trim().max(500).optional().default(''),
+    zoomMeetingId: z.string().trim().max(80).optional().default(''),
+    zoomPasscode: z.string().trim().max(80).optional().default(''),
+    obsRtmpUrl: z.string().trim().max(500).optional().default(''),
+    obsStreamKey: z.string().trim().max(240).optional().default(''),
+    obsPlaybackUrl: z.string().trim().max(500).optional().default(''),
+  });
+
+  const lmsRecordedVideoSchema = z.object({
+    title: z.string().trim().min(2).max(160),
+    subject: z.string().trim().min(1).max(80).default('General'),
+    batchName: z.string().trim().min(1).max(80).default('All Batches'),
+    durationLabel: z.string().trim().max(40).optional().default('45 min'),
+    sourceType: z.enum(['youtube_unlisted', 'server_upload']),
+    youtubeUrl: z.string().trim().max(500).optional().default(''),
+    fileName: z.string().trim().max(240).optional().default(''),
+    mimeType: z.string().trim().max(120).optional().default('video/mp4'),
+    sizeBytes: z.coerce.number().min(0).max(50 * 1024 * 1024 * 1024).optional().default(0),
+    fileDataUrl: z.string().max(12_000_000).optional().default(''),
+  });
+
+  const lmsPdfMaterialSchema = z.object({
+    title: z.string().trim().min(2).max(160),
+    subject: z.string().trim().min(1).max(80).default('General'),
+    batchName: z.string().trim().min(1).max(80).default('All Batches'),
+    category: z.enum(['notes', 'assignment', 'homework', 'syllabus', 'pyq']).optional().default('notes'),
+    fileName: z.string().trim().min(1).max(240),
+    sizeBytes: z.coerce.number().min(1).max(5 * 1024 * 1024 * 1024),
+    fileDataUrl: z.string().max(12_000_000).optional().default(''),
+  });
+
+  const lmsStoragePurchaseSchema = z.object({
+    planId: z.enum(['add-50gb', 'add-100gb', 'add-250gb', 'add-500gb', 'add-1tb']),
+    paymentRef: z.string().trim().min(2).max(120).optional().default(''),
+  });
+
+  const lmsTestQuestionSchema = z.object({
+    id: z.string().trim().optional(),
+    prompt: z.string().trim().min(2).max(600),
+    optionA: z.string().trim().min(1).max(240),
+    optionB: z.string().trim().min(1).max(240),
+    optionC: z.string().trim().min(1).max(240),
+    optionD: z.string().trim().min(1).max(240),
+    correctOption: z.enum(['A', 'B', 'C', 'D']),
+    marks: z.coerce.number().min(0.5).max(100).optional().default(4),
+  });
+
+  const lmsTestCreateSchema = z.object({
+    title: z.string().trim().min(2).max(160),
+    subject: z.string().trim().min(1).max(80).default('General'),
+    classBatch: z.string().trim().min(1).max(80).default('Class X / All Batches'),
+    durationMinutes: z.coerce.number().int().min(5).max(360).default(60),
+    totalMarks: z.coerce.number().min(1).max(2000).optional(),
+    passingMarks: z.coerce.number().min(0).max(2000).optional().default(33),
+    negativeMarking: z.coerce.number().min(0).max(10).optional().default(0),
+    status: z.enum(['draft', 'published']).optional().default('published'),
+    questions: z.array(lmsTestQuestionSchema).min(1).max(200),
+  });
+
+  router.get('/center/lms-hub', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { hub } = await loadInstituteLmsHub(instituteId);
+    response.json({
+      storage: computeStorageSummary(hub),
+      liveClasses: hub.liveClasses,
+      recordedVideos: hub.recordedVideos,
+      pdfMaterials: hub.pdfMaterials,
+      tests: hub.tests,
+      storagePlans: STORAGE_ADDON_PLANS,
+      storageOrders: hub.storageOrders,
+    });
+  }));
+
+  router.post('/center/lms-hub/live-classes', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = lmsLiveClassSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid live class details.' });
+      return;
+    }
+    const d = parsed.data;
+    if (d.provider === 'youtube_live' && !d.youtubeLiveUrl) {
+      response.status(400).json({ error: 'Please provide a YouTube Live URL.' });
+      return;
+    }
+    if (d.provider === 'zoom' && !d.zoomJoinUrl && !d.zoomMeetingId) {
+      response.status(400).json({ error: 'Please provide a Zoom Join URL or Meeting ID.' });
+      return;
+    }
+    if (d.provider === 'obs' && !d.obsRtmpUrl && !d.obsPlaybackUrl) {
+      response.status(400).json({ error: 'Please provide an OBS RTMP Server URL or Playback URL.' });
+      return;
+    }
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    const item: LmsHubLiveClass = {
+      id: randomUUID(),
+      ...d,
+      createdAt: new Date().toISOString(),
+    };
+    hub.liveClasses = [item, ...hub.liveClasses];
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.status(201).json({ liveClass: item, storage: computeStorageSummary(hub) });
+  }));
+
+  router.patch('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const id = String(request.params.id || '');
+    const status = String((request.body as Record<string, unknown>)?.status || '');
+    if (!['scheduled', 'live', 'completed'].includes(status)) {
+      response.status(400).json({ error: 'Status must be scheduled, live, or completed.' });
+      return;
+    }
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    const idx = hub.liveClasses.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      response.status(404).json({ error: 'Live class not found.' });
+      return;
+    }
+    hub.liveClasses[idx] = { ...hub.liveClasses[idx], status: status as 'scheduled' | 'live' | 'completed' };
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.json({ liveClass: hub.liveClasses[idx] });
+  }));
+
+  router.delete('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const id = String(request.params.id || '');
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    hub.liveClasses = hub.liveClasses.filter((c) => c.id !== id);
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.json({ deleted: true });
+  }));
+
+  router.post('/center/lms-hub/recorded-videos', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = lmsRecordedVideoSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid recorded video payload.' });
+      return;
+    }
+    const d = parsed.data;
+    if (d.sourceType === 'youtube_unlisted' && !d.youtubeUrl) {
+      response.status(400).json({ error: 'Please paste a YouTube Unlisted video link.' });
+      return;
+    }
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    const storageBefore = computeStorageSummary(hub);
+    const countedBytes = d.sourceType === 'server_upload' ? Math.max(1, Math.round(d.sizeBytes || 0)) : 0;
+    if (d.sourceType === 'server_upload' && storageBefore.usedBytes + countedBytes > storageBefore.totalQuotaBytes) {
+      response.status(400).json({
+        error: '50 GB free server storage quota exceeded. Please purchase an extra storage plan or use YouTube Unlisted video link.',
+        storage: storageBefore,
+      });
+      return;
+    }
+    const item: LmsHubRecordedVideo = {
+      id: randomUUID(),
+      title: d.title,
+      subject: d.subject,
+      batchName: d.batchName,
+      durationLabel: d.durationLabel || '45 min',
+      sourceType: d.sourceType,
+      youtubeUrl: d.sourceType === 'youtube_unlisted' ? d.youtubeUrl : undefined,
+      fileName: d.sourceType === 'server_upload' ? (d.fileName || `${d.title}.mp4`) : undefined,
+      mimeType: d.sourceType === 'server_upload' ? d.mimeType : undefined,
+      sizeBytes: countedBytes,
+      fileDataUrl: d.sourceType === 'server_upload' && d.fileDataUrl ? d.fileDataUrl : undefined,
+      createdAt: new Date().toISOString(),
+    };
+    hub.recordedVideos = [item, ...hub.recordedVideos];
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.status(201).json({ recordedVideo: item, storage: computeStorageSummary(hub) });
+  }));
+
+  router.delete('/center/lms-hub/recorded-videos/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const id = String(request.params.id || '');
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    hub.recordedVideos = hub.recordedVideos.filter((v) => v.id !== id);
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.json({ deleted: true, storage: computeStorageSummary(hub) });
+  }));
+
+  router.post('/center/lms-hub/pdf-materials', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = lmsPdfMaterialSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid PDF material payload.' });
+      return;
+    }
+    const d = parsed.data;
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    const storageBefore = computeStorageSummary(hub);
+    const countedBytes = Math.max(1, Math.round(d.sizeBytes));
+    if (storageBefore.usedBytes + countedBytes > storageBefore.totalQuotaBytes) {
+      response.status(400).json({
+        error: 'Server storage quota exceeded (Videos + PDFs share the 50 GB limit). Please purchase extra cloud storage.',
+        storage: storageBefore,
+      });
+      return;
+    }
+    const item: LmsHubPdfMaterial = {
+      id: randomUUID(),
+      title: d.title,
+      subject: d.subject,
+      batchName: d.batchName,
+      category: d.category,
+      fileName: d.fileName,
+      sizeBytes: countedBytes,
+      fileDataUrl: d.fileDataUrl || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    hub.pdfMaterials = [item, ...hub.pdfMaterials];
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.status(201).json({ pdfMaterial: item, storage: computeStorageSummary(hub) });
+  }));
+
+  router.delete('/center/lms-hub/pdf-materials/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const id = String(request.params.id || '');
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    hub.pdfMaterials = hub.pdfMaterials.filter((p) => p.id !== id);
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.json({ deleted: true, storage: computeStorageSummary(hub) });
+  }));
+
+  router.post('/center/lms-hub/storage/purchase', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = lmsStoragePurchaseSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid storage plan.' });
+      return;
+    }
+    const plan = STORAGE_ADDON_PLANS.find((p) => p.id === parsed.data.planId);
+    if (!plan) {
+      response.status(404).json({ error: 'Storage plan not found.' });
+      return;
+    }
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    const now = new Date();
+    const expires = new Date(now.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
+    const order: LmsHubStorageOrder = {
+      id: randomUUID(),
+      planId: plan.id,
+      label: plan.label,
+      addedGb: plan.addedGb,
+      addedBytes: plan.addedBytes,
+      priceInr: plan.priceInr,
+      paymentRef: parsed.data.paymentRef || `ELT-STR-${Date.now().toString(36).toUpperCase()}`,
+      purchasedAt: now.toISOString(),
+      expiresAt: expires.toISOString(),
+      status: 'active',
+    };
+    hub.purchasedBytes = Math.max(0, Number(hub.purchasedBytes) || 0) + plan.addedBytes;
+    hub.storageOrders = [order, ...hub.storageOrders];
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.status(201).json({
+      order,
+      storage: computeStorageSummary(hub),
+      storageOrders: hub.storageOrders,
+    });
+  }));
+
+  router.post('/center/lms-hub/tests', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = lmsTestCreateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid test details.' });
+      return;
+    }
+    const d = parsed.data;
+    const questions: LmsHubTestQuestion[] = d.questions.map((q) => ({
+      id: q.id || randomUUID(),
+      prompt: q.prompt,
+      optionA: q.optionA,
+      optionB: q.optionB,
+      optionC: q.optionC,
+      optionD: q.optionD,
+      correctOption: q.correctOption,
+      marks: q.marks,
+    }));
+    const computedMarks = questions.reduce((sum, q) => sum + Number(q.marks || 0), 0);
+    const nowIso = new Date().toISOString();
+    const item: LmsHubTest = {
+      id: randomUUID(),
+      title: d.title,
+      subject: d.subject,
+      classBatch: d.classBatch,
+      durationMinutes: d.durationMinutes,
+      totalMarks: d.totalMarks ?? computedMarks,
+      passingMarks: d.passingMarks,
+      negativeMarking: d.negativeMarking,
+      status: d.status,
+      questions,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    hub.tests = [item, ...hub.tests];
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.status(201).json({ test: item });
+  }));
+
+  router.patch('/center/lms-hub/tests/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const id = String(request.params.id || '');
+    const body = (request.body ?? {}) as Record<string, unknown>;
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    const idx = hub.tests.findIndex((t) => t.id === id);
+    if (idx === -1) {
+      response.status(404).json({ error: 'Test not found.' });
+      return;
+    }
+    const nextStatus = body.status === 'draft' || body.status === 'published' ? body.status : hub.tests[idx].status;
+    hub.tests[idx] = {
+      ...hub.tests[idx],
+      status: nextStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.json({ test: hub.tests[idx] });
+  }));
+
+  router.delete('/center/lms-hub/tests/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const id = String(request.params.id || '');
+    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    hub.tests = hub.tests.filter((t) => t.id !== id);
+    await saveInstituteLmsHub(instituteId, draft, hub);
+    response.json({ deleted: true });
   }));
 
   return router;
