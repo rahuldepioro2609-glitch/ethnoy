@@ -22,6 +22,21 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function escapeCsvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
 interface NgoFinanceAnalyticsDashboardProps {
   instituteCode: string;
   instituteName: string;
@@ -442,12 +457,12 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
     const csvRows = [
       ['Date', 'Type', 'Category', 'Description', 'Mode', 'Amount (INR)'],
       ...entries.map((e) => [
-        e.date,
-        e.type.toUpperCase(),
-        e.category,
-        `"${e.title.replace(/"/g, '""')}"`,
-        e.mode,
-        String(e.amount),
+        escapeCsvCell(e.date),
+        escapeCsvCell(e.type.toUpperCase()),
+        escapeCsvCell(e.category),
+        escapeCsvCell(e.title),
+        escapeCsvCell(e.mode),
+        escapeCsvCell(e.amount),
       ]),
     ]
       .map((r) => r.join(','))
@@ -457,7 +472,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${plan.title} — ${instituteName}</title>
+  <title>${escapeHtml(plan.title)} — ${escapeHtml(instituteName)}</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; color: #0f172a; max-width: 900px; margin: 32px auto; padding: 0 20px; }
     .header { border-bottom: 3px solid #4f46e5; padding-bottom: 14px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: flex-end; }
@@ -474,18 +489,18 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 <body>
   <div class="header">
     <div>
-      <h1 style="margin:0;font-size:22px;">${instituteName}</h1>
-      <p style="margin:4px 0 0;color:#475569;">${plan.title} · Code: ${instituteCode}</p>
+      <h1 style="margin:0;font-size:22px;">${escapeHtml(instituteName)}</h1>
+      <p style="margin:4px 0 0;color:#475569;">${escapeHtml(plan.title)} · Code: ${escapeHtml(instituteCode)}</p>
     </div>
     <div style="text-align:right;font-size:12px;color:#475569;">
-      <div>Generated: ${nowStr}</div>
-      <div>ELTNOY Payout UTR: <strong>${utr}</strong></div>
+      <div>Generated: ${escapeHtml(nowStr)}</div>
+      <div>ELTNOY Payout UTR: <strong>${escapeHtml(utr)}</strong></div>
     </div>
   </div>
   <div class="kpis">
-    <div class="kpi"><h4>Total Income / Grants</h4><p style="color:#059669;">${formatInr(totals.income)}</p></div>
-    <div class="kpi"><h4>Total Expenditure</h4><p style="color:#e11d48;">${formatInr(totals.expense)}</p></div>
-    <div class="kpi"><h4>Net Surplus / Balance</h4><p style="color:#4f46e5;">${formatInr(totals.surplus)}</p></div>
+    <div class="kpi"><h4>Total Income / Grants</h4><p style="color:#059669;">${escapeHtml(formatInr(totals.income))}</p></div>
+    <div class="kpi"><h4>Total Expenditure</h4><p style="color:#e11d48;">${escapeHtml(formatInr(totals.expense))}</p></div>
+    <div class="kpi"><h4>Net Surplus / Balance</h4><p style="color:#4f46e5;">${escapeHtml(formatInr(totals.surplus))}</p></div>
   </div>
   <h3>Ledger Entries (${entries.length})</h3>
   <table>
@@ -494,12 +509,12 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
       ${entries
         .map(
           (e) =>
-            `<tr><td>${e.date}</td><td>${e.type.toUpperCase()}</td><td>${e.category}</td><td>${e.title}</td><td>${e.mode}</td><td>${formatInr(e.amount)}</td></tr>`
+            `<tr><td>${escapeHtml(e.date)}</td><td>${escapeHtml(e.type.toUpperCase())}</td><td>${escapeHtml(e.category)}</td><td>${escapeHtml(e.title)}</td><td>${escapeHtml(e.mode)}</td><td>${escapeHtml(formatInr(e.amount))}</td></tr>`
         )
         .join('')}
     </tbody>
   </table>
-  <div class="footer">Generated via ELTNOY NGO Finance & Auto-Analytics Engine · Official Printable Report</div>
+  <div class="footer">Generated via ELTNOY NGO Finance &amp; Auto-Analytics Engine · Official Printable Report</div>
 </body>
 </html>`;
 
@@ -668,7 +683,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
         : `AI Mentor report generated & downloaded (UTR: ${utr}).`
     );
 
-    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"/><title>${reportTitle}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;line-height:1.6;color:#0f172a}pre{white-space:pre-wrap;font-family:inherit;background:#f8fafc;border:1px solid #e2e8f0;padding:20px;border-radius:12px}</style></head><body><h2>AI Mentor — ${reportTitle}</h2><pre>${body}</pre></body></html>`;
+    const htmlDoc = `<!doctype html><html><head><meta charset="utf-8"/><title>${escapeHtml(reportTitle)}</title><style>body{font-family:system-ui,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;line-height:1.6;color:#0f172a}pre{white-space:pre-wrap;font-family:inherit;background:#f8fafc;border:1px solid #e2e8f0;padding:20px;border-radius:12px}</style></head><body><h2>AI Mentor — ${escapeHtml(reportTitle)}</h2><pre>${escapeHtml(body)}</pre></body></html>`;
     const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
