@@ -427,7 +427,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           purpose: donateForm.purpose,
         }),
       });
-      const orderBody = (await orderRes.json()) as {
+      const orderBody = (await orderRes.json().catch(() => ({}))) as {
         orderId?: string;
         keyId?: string;
         amountPaise?: number;
@@ -458,12 +458,12 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                razorpayOrderId: response.razorpay_order_id,
-                razorpayPaymentId: response.razorpay_payment_id,
-                razorpaySignature: response.razorpay_signature,
+                orderId: response.razorpay_order_id,
+                paymentId: response.razorpay_payment_id,
+                signature: response.razorpay_signature,
               }),
             });
-            const verifyBody = (await verifyRes.json()) as {
+            const verifyBody = (await verifyRes.json().catch(() => ({}))) as {
               verified?: boolean;
               donation?: {
                 referenceNumber: string;
@@ -533,7 +533,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           utrNumber: donateForm.utrNumber.trim().toUpperCase(),
         }),
       });
-      const body = (await res.json()) as {
+      const body = (await res.json().catch(() => ({}))) as {
         donation?: {
           referenceNumber: string;
           utrNumber: string;

@@ -181,14 +181,16 @@ export const NgoPartnershipForm: React.FC<{
       return;
     }
     const cleanedUtr = utrInput.trim();
-    if (razorpayConfig?.enabled && effectiveFeeInr > 0) {
-      if (!razorpayPaymentRef || !cleanedUtr) {
-        setError(`Please complete the ₹${effectiveFeeInr.toLocaleString('en-IN')} payment via Razorpay above before submitting.`);
+    if (effectiveFeeInr > 0) {
+      if (razorpayConfig?.enabled) {
+        if (!razorpayPaymentRef || !cleanedUtr) {
+          setError(`Please complete the ₹${effectiveFeeInr.toLocaleString('en-IN')} payment via Razorpay above before submitting.`);
+          return;
+        }
+      } else if (!isValidUtr(cleanedUtr)) {
+        setError(`Please pay ₹${effectiveFeeInr.toLocaleString('en-IN')} via UPI and enter your valid 6–40 character UPI UTR / Transaction Reference Number.`);
         return;
       }
-    } else if (!isValidUtr(cleanedUtr)) {
-      setError(`Please pay ₹${effectiveFeeInr.toLocaleString('en-IN')} via UPI and enter your valid 6–40 character UPI UTR / Transaction Reference Number.`);
-      return;
     }
     if (!form.declared) {
       setError('Please accept the declaration before submitting.');
@@ -224,7 +226,10 @@ export const NgoPartnershipForm: React.FC<{
         throw new Error(body?.error || 'Could not submit partnership application. Please try again.');
       }
 
-      if (razorpayPaymentRef && razorpayPaymentRef.utrNumber === cleanedUtr) {
+      if (effectiveFeeInr <= 0) {
+        setApplicationRef(refCode);
+        setPaymentReceipt({ referenceNumber: refCode, utrNumber: 'FREE', status: 'verified' });
+      } else if (razorpayPaymentRef && razorpayPaymentRef.utrNumber === cleanedUtr) {
         setApplicationRef(refCode);
         setPaymentReceipt(razorpayPaymentRef);
       } else {

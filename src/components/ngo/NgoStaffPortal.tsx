@@ -272,7 +272,11 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
     setAuthError(null);
     setAuthSuccess(null);
     if (!siteSlug.trim()) {
-      setAuthError('NGO Site Slug is required (e.g. growindia). Open this page from your NGO website or enter the NGO slug.');
+      setAuthError('NGO Site Slug is required (e.g. growindiango). Open this page from your NGO website or enter the NGO slug.');
+      return;
+    }
+    if (regForm.password.length < 12) {
+      setAuthError('Password must be at least 12 characters long.');
       return;
     }
     setAuthLoading(true);
@@ -597,7 +601,7 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                         type="text"
                         value={siteSlug}
                         onChange={(e) => setSiteSlug(e.target.value)}
-                        placeholder="e.g. growindia"
+                        placeholder="e.g. growindiango"
                         className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                         required
                       />
@@ -701,7 +705,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                         type={showRegPassword ? 'text' : 'password'}
                         value={regForm.password}
                         onChange={(e) => setRegForm((p) => ({ ...p, password: e.target.value }))}
-                        placeholder="Min 8 chars with letters & numbers"
+                        placeholder="Min 12 characters"
+                        minLength={12}
                         className="w-full rounded-xl border border-slate-300 px-3 py-2 pr-10 text-sm"
                         required
                       />

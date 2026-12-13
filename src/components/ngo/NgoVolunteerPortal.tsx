@@ -578,14 +578,16 @@ export const NgoVolunteerPortal: React.FC<{
       return;
     }
     const cleanedUtr = utrInput.trim();
-    if (resolvedRazorpayConfig?.enabled && effectiveFeeInr > 0) {
-      if (!razorpayPaymentRef || !cleanedUtr) {
-        setError(`Please complete the ₹${effectiveFeeInr} payment via Razorpay above before submitting.`);
+    if (effectiveFeeInr > 0) {
+      if (resolvedRazorpayConfig?.enabled) {
+        if (!razorpayPaymentRef || !cleanedUtr) {
+          setError(`Please complete the ₹${effectiveFeeInr} payment via Razorpay above before submitting.`);
+          return;
+        }
+      } else if (!isValidUtr(cleanedUtr)) {
+        setError(`Please pay ₹${effectiveFeeInr} via UPI and enter your valid 6–40 character UPI UTR / Transaction Reference Number.`);
         return;
       }
-    } else if (!isValidUtr(cleanedUtr)) {
-      setError(`Please pay ₹${effectiveFeeInr} via UPI and enter your valid 6–40 character UPI UTR / Transaction Reference Number.`);
-      return;
     }
     if (!reg.declared) {
       setError('Please accept the declaration, Terms & Conditions, and Privacy Policy.');
@@ -608,7 +610,7 @@ export const NgoVolunteerPortal: React.FC<{
         pinCode: reg.pinCode.trim(),
         qualification: reg.qualification.trim(),
         occupation: reg.occupation.trim(),
-        skills: reg.languagesKnown.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 20),
+        skills: reg.languagesKnown.split(',').map((s) => s.trim().slice(0, 60)).filter(Boolean).slice(0, 20),
         interests: reg.workAreas.slice(0, 20),
         preferredLocation: [reg.blockTehsil.trim(), reg.district.trim(), reg.state.trim()].filter(Boolean).join(', '),
         availability: reg.availability.trim(),
@@ -623,7 +625,13 @@ export const NgoVolunteerPortal: React.FC<{
       });
 
       let finalPaymentReceipt: { referenceNumber: string; utrNumber: string; status: string };
-      if (razorpayPaymentRef && razorpayPaymentRef.utrNumber === cleanedUtr) {
+      if (effectiveFeeInr <= 0) {
+        finalPaymentReceipt = {
+          referenceNumber: res.volunteer.volunteerCode,
+          utrNumber: 'FREE',
+          status: 'verified',
+        };
+      } else if (razorpayPaymentRef && razorpayPaymentRef.utrNumber === cleanedUtr) {
         finalPaymentReceipt = razorpayPaymentRef;
       } else {
         const payRes = await apiRequest<{
@@ -631,11 +639,11 @@ export const NgoVolunteerPortal: React.FC<{
         }>(`/api/ngo/${encodeURIComponent(targetSite)}/donate`, {
           method: 'POST',
           body: JSON.stringify({
-            donorName: `${res.volunteer.fullName} (${res.volunteer.volunteerCode})`,
+            donorName: `${res.volunteer.fullName} (${res.volunteer.volunteerCode})`.slice(0, 160),
             mobile: reg.mobile.trim(),
             email: res.volunteer.email,
             amountInr: effectiveFeeInr,
-            purpose: `Volunteer Registration Fee (${res.volunteer.volunteerCode})`,
+            purpose: `Volunteer Registration Fee (${res.volunteer.volunteerCode})`.slice(0, 120),
             utrNumber: cleanedUtr,
           }),
         });

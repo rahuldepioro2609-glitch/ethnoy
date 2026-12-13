@@ -458,10 +458,10 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          fullName: organizerName.trim(),
+          fullName: organizerName.trim().slice(0, 160),
           email: organizerEmail.trim(),
-          phone: organizerPhone.trim(),
-          subject: `Crowd Funding Campaign Proposal [${refId}]: ${campaignTitle.trim()}`,
+          mobile: organizerPhone.trim(),
+          subject: `Crowd Funding Campaign Proposal [${refId}]: ${campaignTitle.trim()}`.slice(0, 160),
           message: [
             `Reference ID: ${refId}`,
             `Category: ${campaignCategory}`,
@@ -471,7 +471,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
             '',
             'Campaign Story & Purpose:',
             campaignStory.trim(),
-          ].join('\n'),
+          ].join('\n').slice(0, 2000),
         }),
       });
       if (!response.ok) {

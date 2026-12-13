@@ -476,6 +476,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
       setLoggedInMember(data.member);
       syncProfileForm(data.member);
       setRenewUtr('');
+      setRazorpayRenewVerifiedId('');
       setRenewMsg(data.message || 'Membership renewed! Your Certificate & ID Card validity date has been extended.');
     } catch (err) {
       setRenewErr(err instanceof Error ? err.message : 'Renewal failed.');
