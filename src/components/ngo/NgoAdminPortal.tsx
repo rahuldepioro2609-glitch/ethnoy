@@ -363,7 +363,7 @@ export const NgoAdminPortal: React.FC = () => {
   const [storyForm, setStoryForm] = useState({ title: '', studentName: '', summary: '', imageUrl: '', videoUrl: '', displayOrder: 0 });
   const [updateForm, setUpdateForm] = useState({
     title: '',
-    category: 'General',
+    category: 'announcement' as 'announcement' | 'scholarship' | 'recruitment' | 'event' | 'news',
     badgeText: 'New',
     publishedDate: new Date().toISOString().slice(0, 10),
     summary: '',
@@ -683,7 +683,7 @@ export const NgoAdminPortal: React.FC = () => {
     }
   };
 
-  const handlePatchTeam = async (id: string, patch: { isActive?: boolean; remove?: boolean }) => {
+  const handlePatchTeam = async (id: string, patch: { isActive?: boolean; removed?: boolean }) => {
     setError(null);
     setNotice(null);
     try {
@@ -691,7 +691,7 @@ export const NgoAdminPortal: React.FC = () => {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      setNotice(patch.remove ? 'Team member removed.' : 'Team member updated.');
+      setNotice(patch.removed ? 'Team member removed.' : 'Team member updated.');
       await loadAll();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update team member.');
@@ -723,7 +723,7 @@ export const NgoAdminPortal: React.FC = () => {
     }
   };
 
-  const handlePatchStory = async (id: string, patch: { isPublished?: boolean; remove?: boolean }) => {
+  const handlePatchStory = async (id: string, patch: { isPublished?: boolean; removed?: boolean }) => {
     setError(null);
     setNotice(null);
     try {
@@ -731,7 +731,7 @@ export const NgoAdminPortal: React.FC = () => {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      setNotice(patch.remove ? 'Success story removed.' : 'Success story updated.');
+      setNotice(patch.removed ? 'Success story removed.' : 'Success story updated.');
       await loadAll();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update success story.');
@@ -747,7 +747,7 @@ export const NgoAdminPortal: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           title: updateForm.title.trim(),
-          category: updateForm.category.trim() || 'General',
+          category: updateForm.category || 'announcement',
           badgeText: updateForm.badgeText.trim(),
           publishedDate: updateForm.publishedDate,
           summary: updateForm.summary.trim(),
@@ -758,7 +758,7 @@ export const NgoAdminPortal: React.FC = () => {
       setNotice('Latest update published.');
       setUpdateForm({
         title: '',
-        category: 'General',
+        category: 'announcement',
         badgeText: 'New',
         publishedDate: new Date().toISOString().slice(0, 10),
         summary: '',
@@ -770,7 +770,7 @@ export const NgoAdminPortal: React.FC = () => {
     }
   };
 
-  const handlePatchUpdate = async (id: string, patch: { isPublished?: boolean; remove?: boolean }) => {
+  const handlePatchUpdate = async (id: string, patch: { isPublished?: boolean; removed?: boolean }) => {
     setError(null);
     setNotice(null);
     try {
@@ -778,7 +778,7 @@ export const NgoAdminPortal: React.FC = () => {
         method: 'PATCH',
         body: JSON.stringify(patch),
       });
-      setNotice(patch.remove ? 'Update removed.' : 'Update status saved.');
+      setNotice(patch.removed ? 'Update removed.' : 'Update status saved.');
       await loadAll();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update announcement.');
@@ -1223,7 +1223,7 @@ export const NgoAdminPortal: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void handlePatchTeam(m.id, { remove: true })}
+                    onClick={() => void handlePatchTeam(m.id, { removed: true })}
                     aria-label={`Remove ${m.full_name}`}
                     className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50"
                   >
@@ -1268,7 +1268,7 @@ export const NgoAdminPortal: React.FC = () => {
                   >
                     {s.is_published ? 'Published' : 'Draft'}
                   </button>
-                  <button type="button" onClick={() => void handlePatchStory(s.id, { remove: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
+                  <button type="button" onClick={() => void handlePatchStory(s.id, { removed: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1288,7 +1288,13 @@ export const NgoAdminPortal: React.FC = () => {
             <div className="grid gap-3 sm:grid-cols-3">
               <input required value={updateForm.title} onChange={(e) => setUpdateForm((f) => ({ ...f, title: e.target.value }))} placeholder="Announcement Title *" className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
               <input type="date" value={updateForm.publishedDate} onChange={(e) => setUpdateForm((f) => ({ ...f, publishedDate: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-              <input value={updateForm.category} onChange={(e) => setUpdateForm((f) => ({ ...f, category: e.target.value }))} placeholder="Category (e.g. Scholarship)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <select value={updateForm.category} onChange={(e) => setUpdateForm((f) => ({ ...f, category: e.target.value as typeof f.category }))} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                <option value="announcement">Announcement</option>
+                <option value="scholarship">Scholarship</option>
+                <option value="recruitment">Recruitment</option>
+                <option value="event">Event</option>
+                <option value="news">News</option>
+              </select>
               <input value={updateForm.badgeText} onChange={(e) => setUpdateForm((f) => ({ ...f, badgeText: e.target.value }))} placeholder="Badge (e.g. New)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               <input value={updateForm.linkUrl} onChange={(e) => setUpdateForm((f) => ({ ...f, linkUrl: e.target.value }))} placeholder="Optional Link URL" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             </div>
@@ -1313,7 +1319,7 @@ export const NgoAdminPortal: React.FC = () => {
                   >
                     {u.is_published ? 'Published' : 'Hidden'}
                   </button>
-                  <button type="button" onClick={() => void handlePatchUpdate(u.id, { remove: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
+                  <button type="button" onClick={() => void handlePatchUpdate(u.id, { removed: true })} className="rounded-lg border border-rose-200 p-1.5 text-rose-600 hover:bg-rose-50">
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1481,7 +1487,7 @@ export const NgoAdminPortal: React.FC = () => {
                 <option value="manager">Manager</option>
                 <option value="accountant">Accountant</option>
               </select>
-              <input required type="password" minLength={8} placeholder="Password (min 8 chars) *" value={staffForm.password} onChange={(e) => setStaffForm((f) => ({ ...f, password: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+              <input required type="password" minLength={12} placeholder="Password (min 12 chars) *" value={staffForm.password} onChange={(e) => setStaffForm((f) => ({ ...f, password: e.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-xs" />
             </div>
             <button type="submit" disabled={staffSaving} className="inline-flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-orange-700 disabled:opacity-60">
               <Plus className="h-4 w-4" /> {staffSaving ? 'Creating…' : 'Create Active Staff Account'}

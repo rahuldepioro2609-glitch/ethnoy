@@ -421,7 +421,7 @@ export const NgoStudentPortal: React.FC<NgoStudentPortalProps> = ({ initialTab, 
               <input
                 value={profileForm.instituteUsername}
                 onChange={(e) => setProfileForm((f) => ({ ...f, instituteUsername: e.target.value }))}
-                placeholder="e.g. growindia"
+                placeholder="e.g. growindiango"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
               />
             </label>
@@ -534,7 +534,7 @@ export const NgoStudentPortal: React.FC<NgoStudentPortalProps> = ({ initialTab, 
                 required
                 value={appForm.instituteUsername}
                 onChange={(e) => setAppForm((f) => ({ ...f, instituteUsername: e.target.value }))}
-                placeholder="e.g. growindia"
+                placeholder="e.g. growindiango"
                 className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
               />
             </label>
