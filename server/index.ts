@@ -157,11 +157,14 @@ const LARGE_JSON_POST_PATH_RES = [
   /^\/api\/ngo\/volunteer\/register\/?$/i,
   /^\/api\/ngo\/student\/documents\/?$/i,
   /^\/api\/center\/doc-utility\/convert\/?$/i,
+  /^\/api\/center\/csr-funding\/applications\/?$/i,
 ];
 const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/ngo\/member\/profile\/?$/i,
   /^\/api\/ngo\/volunteer\/profile\/?$/i,
   /^\/api\/admin\/revenue-ads\/ads(?:\/[^/]+)?\/?$/i,
+  /^\/api\/admin\/payment-settings\/?$/i,
+  /^\/api\/center\/dashboard-banner\/?$/i,
   /^\/api\/center\/launch-portal\/items(?:\/[^/]+(?:\/test-columns)?)?\/?$/i,
 ];
 app.use((request, response, next) => {

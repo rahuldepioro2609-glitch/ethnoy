@@ -5017,6 +5017,87 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     throw new Error('Could not generate a unique membership code.');
   };
 
+  // NGO Admin: List all memberships
+  router.get('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const [orgMeta, { rows }] = await Promise.all([
+      resolveInstituteOrgMeta(instituteId),
+      database.query(
+        `SELECT *
+         FROM ngo_memberships
+         WHERE institute_id = $1
+         ORDER BY created_at DESC
+         LIMIT 300`,
+        [instituteId],
+      ),
+    ]);
+    response.json({
+      memberships: rows.map((row) => formatMembershipRow(row as Record<string, unknown>, orgMeta)),
+    });
+  }));
+
+  // NGO Admin: Directly issue a new Membership (auto-approved with automatic issue & expiry dates)
+  router.post('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const instituteId = authUser.id;
+    const parsed = membershipCreateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid membership details.' });
+      return;
+    }
+    const d = parsed.data;
+    const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
+    const orgMeta = await resolveInstituteOrgMeta(instituteId);
+    const validity = computeMembershipValidity(d.category, new Date());
+    const id = randomUUID();
+    const insertedRow = await insertMembershipWithUniqueCode(instituteId, orgMeta.name, async (membershipCode) => {
+      const { rows } = await database.query(
+        `INSERT INTO ngo_memberships (
+           id, membership_code, institute_id, category, applicant_name, mobile, email,
+           application_data, status, reviewed_by, fee_paise, utr_number,
+           issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         RETURNING *`,
+        [
+          id,
+          membershipCode,
+          instituteId,
+          validity.category.id,
+          d.applicantName,
+          d.mobile,
+          d.email,
+          JSON.stringify({
+            fatherName: d.fatherName,
+            gender: d.gender,
+            bloodGroup: d.bloodGroup,
+            occupation: d.occupation,
+            qualification: d.qualification,
+            address: d.address,
+            city: d.city,
+            state: d.state,
+            pinCode: d.pinCode,
+            paymentMode: d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'Admin Issued'),
+            dateOfBirth: d.dateOfBirth,
+          }),
+          instituteId,
+          validity.category.feePaise,
+          d.utrNumber || null,
+          validity.issuedAtIso,
+          validity.expiresAtIso,
+          validity.isLifetime,
+          validity.validityLabel,
+          d.dateOfBirth || null,
+          safePhoto,
+        ],
+      );
+      return rows[0] as Record<string, unknown>;
+    });
+    response.status(201).json({
+      member: formatMembershipRow(insertedRow, orgMeta),
+    });
+  }));
+
   // Public: Subscribe / Register as NGO Member (categories with automatic issue & expiry dates)
   router.post('/ngo/:username/memberships', donateLimiter, asyncRoute(async (request, response) => {
     const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
@@ -5189,87 +5270,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         dateOfBirth: '',
         utrNumber: null,
       },
-    });
-  }));
-
-  // NGO Admin: List all memberships
-  router.get('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
-    const instituteId = (request as AuthenticatedRequest).user!.id;
-    const [orgMeta, { rows }] = await Promise.all([
-      resolveInstituteOrgMeta(instituteId),
-      database.query(
-        `SELECT *
-         FROM ngo_memberships
-         WHERE institute_id = $1
-         ORDER BY created_at DESC
-         LIMIT 300`,
-        [instituteId],
-      ),
-    ]);
-    response.json({
-      memberships: rows.map((row) => formatMembershipRow(row as Record<string, unknown>, orgMeta)),
-    });
-  }));
-
-  // NGO Admin: Directly issue a new Membership (auto-approved with automatic issue & expiry dates)
-  router.post('/ngo/admin/memberships', ...adminGuard, asyncRoute(async (request, response) => {
-    const authUser = (request as AuthenticatedRequest).user!;
-    const instituteId = authUser.id;
-    const parsed = membershipCreateSchema.safeParse(request.body);
-    if (!parsed.success) {
-      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid membership details.' });
-      return;
-    }
-    const d = parsed.data;
-    const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
-    const orgMeta = await resolveInstituteOrgMeta(instituteId);
-    const validity = computeMembershipValidity(d.category, new Date());
-    const id = randomUUID();
-    const insertedRow = await insertMembershipWithUniqueCode(instituteId, orgMeta.name, async (membershipCode) => {
-      const { rows } = await database.query(
-        `INSERT INTO ngo_memberships (
-           id, membership_code, institute_id, category, applicant_name, mobile, email,
-           application_data, status, reviewed_by, fee_paise, utr_number,
-           issued_at, expires_at, is_lifetime, validity_label, date_of_birth, photo_data_url
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'approved', $9, $10, $11, $12, $13, $14, $15, $16, $17)
-         RETURNING *`,
-        [
-          id,
-          membershipCode,
-          instituteId,
-          validity.category.id,
-          d.applicantName,
-          d.mobile,
-          d.email,
-          JSON.stringify({
-            fatherName: d.fatherName,
-            gender: d.gender,
-            bloodGroup: d.bloodGroup,
-            occupation: d.occupation,
-            qualification: d.qualification,
-            address: d.address,
-            city: d.city,
-            state: d.state,
-            pinCode: d.pinCode,
-            paymentMode: d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'Admin Issued'),
-            dateOfBirth: d.dateOfBirth,
-          }),
-          instituteId,
-          validity.category.feePaise,
-          d.utrNumber || null,
-          validity.issuedAtIso,
-          validity.expiresAtIso,
-          validity.isLifetime,
-          validity.validityLabel,
-          d.dateOfBirth || null,
-          safePhoto,
-        ],
-      );
-      return rows[0] as Record<string, unknown>;
-    });
-    response.status(201).json({
-      member: formatMembershipRow(insertedRow, orgMeta),
     });
   }));
 
@@ -6533,6 +6533,24 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     });
   }));
 
+  // Institute Admin: List Crowdfunding Campaigns
+  router.get('/ngo/admin/campaigns', ...adminGuard, asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const { rows } = await database.query(
+      `SELECT id, campaign_code, title, pillar, summary, story, image_url,
+              goal_paise, raised_paise, supporters_count, suggested_amount_inr,
+              beneficiary_info, end_date, status, is_featured, created_at, updated_at
+       FROM ngo_crowdfunding_campaigns
+       WHERE institute_id = $1 AND status <> 'archived'
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [instituteId],
+    );
+    response.set('Cache-Control', 'no-store').json({
+      campaigns: rows.map((r) => formatCampaignRow(r as Record<string, unknown>)),
+    });
+  }));
+
   // Public Live Crowdfunding Campaigns
   router.get('/ngo/:username/campaigns', asyncRoute(async (request, response) => {
     const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
@@ -6563,24 +6581,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         activeCount,
         completedCount,
       },
-    });
-  }));
-
-  // Institute Admin: List Crowdfunding Campaigns
-  router.get('/ngo/admin/campaigns', ...adminGuard, asyncRoute(async (request, response) => {
-    const instituteId = (request as AuthenticatedRequest).user!.id;
-    const { rows } = await database.query(
-      `SELECT id, campaign_code, title, pillar, summary, story, image_url,
-              goal_paise, raised_paise, supporters_count, suggested_amount_inr,
-              beneficiary_info, end_date, status, is_featured, created_at, updated_at
-       FROM ngo_crowdfunding_campaigns
-       WHERE institute_id = $1 AND status <> 'archived'
-       ORDER BY created_at DESC
-       LIMIT 100`,
-      [instituteId],
-    );
-    response.set('Cache-Control', 'no-store').json({
-      campaigns: rows.map((r) => formatCampaignRow(r as Record<string, unknown>)),
     });
   }));
 
