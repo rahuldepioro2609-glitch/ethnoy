@@ -66,7 +66,7 @@ export const NgoInternshipPage: React.FC<{
   siteSlug?: string;
   orgName: string;
   logoSrc: string;
-}> = ({ siteSlug = 'growindia', orgName, logoSrc }) => {
+}> = ({ siteSlug = 'growindiango', orgName, logoSrc }) => {
   const [form, setForm] = useState({
     fullName: '',
     dob: '',

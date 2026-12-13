@@ -372,7 +372,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
             supporters: c.supportersCount,
             daysLeft: c.daysLeft,
             suggestedAmount: String(c.suggestedAmountInr || 1000),
-            featured: c.isFeatured || true,
+            featured: Boolean(c.isFeatured),
             isLiveDb: true,
           };
         });

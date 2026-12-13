@@ -5002,6 +5002,33 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const rawPassword = (d.password && d.password.trim()) || d.mobile.replace(/\D/g, '').slice(-10) || 'Member@123';
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const validity = computeMembershipValidity(d.category, new Date());
+    const razorpayConfigured = Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
+    if (razorpayConfigured && isRazorpayAllowedForSlug(String(request.params.username || '')) && validity.category.feePaise > 0) {
+      const paymentRef = (d.utrNumber || '').trim();
+      if (!paymentRef) {
+        response.status(400).json({ error: `Please complete the ₹${validity.category.feeInr.toLocaleString('en-IN')} Razorpay payment before submitting.` });
+        return;
+      }
+      const verifiedPay = await database.query(
+        `SELECT id, amount_paise FROM ngo_donations
+         WHERE institute_id = $1 AND razorpay_payment_id = $2 AND status = 'verified'
+         LIMIT 1`,
+        [institute.instituteId, paymentRef],
+      );
+      const payRow = verifiedPay.rows[0] as { id: string; amount_paise: string | number } | undefined;
+      if (!payRow || Number(payRow.amount_paise) < validity.category.feePaise) {
+        response.status(400).json({ error: `Verified Razorpay payment of at least ₹${validity.category.feeInr.toLocaleString('en-IN')} is required for ${validity.category.label}.` });
+        return;
+      }
+      const reused = await database.query(
+        `SELECT id FROM ngo_memberships WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
+        [institute.instituteId, paymentRef],
+      );
+      if (reused.rows[0]) {
+        response.status(409).json({ error: 'This Razorpay payment has already been used for a membership registration.' });
+        return;
+      }
+    }
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName || 'Organization');
     const id = randomUUID();
     const insertedRow = await insertMembershipWithUniqueCode(institute.instituteId, orgMeta.name, async (membershipCode) => {
@@ -5054,7 +5081,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     );
     setNgoMemberSessionCookie(response, token);
     const formattedMember = formatMembershipRow(insertedRow, orgMeta);
-    const memberFeeLabel = Number(insertedRow.fee_inr ?? 0) > 0 ? `Rs. ${Number(insertedRow.fee_inr).toLocaleString('en-IN')}` : 'Free';
+    const memberFeeLabel = validity.category.feeInr > 0 ? `Rs. ${validity.category.feeInr.toLocaleString('en-IN')}` : 'Free';
+    const resolvedPaymentMode = d.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'Online');
     const memberReceiptPayload = {
       receiptType: 'Membership Confirmation' as const,
       referenceCode: String(insertedRow.membership_code),
@@ -5064,12 +5092,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       recipientEmail: String(insertedRow.email || ''),
       recipientPhone: String(insertedRow.mobile || ''),
       amountLabel: memberFeeLabel,
-      paymentMode: String(insertedRow.payment_mode || 'Online'),
+      paymentMode: resolvedPaymentMode,
       paymentReference: String(insertedRow.utr_number || ''),
       statusLabel: String(insertedRow.status || 'approved').toUpperCase(),
       details: [
-        { label: 'Membership Category', value: String(insertedRow.category_label || insertedRow.category || 'Member') },
-        { label: 'Valid Until', value: insertedRow.valid_until ? new Date(String(insertedRow.valid_until)).toLocaleDateString('en-IN') : 'Lifetime' },
+        { label: 'Membership Category', value: validity.category.label },
+        { label: 'Valid Until', value: validity.isLifetime || !validity.expiresAtIso ? 'Lifetime' : new Date(validity.expiresAtIso).toLocaleDateString('en-IN') },
       ],
       issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
     };
@@ -5077,7 +5105,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const emailResult = await sendReceiptEmail(memberReceiptPayload, memberReceiptPdf).catch(() => ({ status: 'failed' as const }));
     const whatsappReceiptUrl = buildWhatsAppReceiptUrl(
       String(insertedRow.mobile || ''),
-      `Welcome ${String(insertedRow.applicant_name)}! Your ${orgMeta.name} Membership is registered.\nMembership No: ${String(insertedRow.membership_code)}\nCategory: ${String(insertedRow.category_label || insertedRow.category || 'Member')}\nFee: ${memberFeeLabel}`,
+      `Welcome ${String(insertedRow.applicant_name)}! Your ${orgMeta.name} Membership is registered.\nMembership No: ${String(insertedRow.membership_code)}\nCategory: ${validity.category.label}\nFee: ${memberFeeLabel}`,
     );
     response.status(201).json({
       member: formattedMember,
