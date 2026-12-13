@@ -27,6 +27,7 @@ import {
   LMS_STORAGE_ADDON_PLANS,
   StoragePaymentError,
   decideStorageOrderBySuperAdmin,
+  ensureLmsStoragePaymentTables,
   initiateStoragePurchase,
   listInstituteStorageOrders,
   processRazorpayStorageWebhook,
@@ -783,4 +784,26 @@ test('Phase 1.3 Step 6: Institute A vs Institute B isolation enforced across all
   });
   const crossStaffRes = runMiddleware(requireCenterPermission('dashboard:read'), staffAReq);
   assert.equal(crossStaffRes.statusCode, 403);
+});
+
+test('Least-privilege eltnoy_app role: ensureLmsStoragePaymentTables tolerates PostgreSQL 42501 on CREATE TABLE IF NOT EXISTS', async () => {
+  resetStorageTablesReadyForTests();
+  const leastPrivDb = {
+    async query(sql: string) {
+      if (/^CREATE\s+(TABLE|INDEX)/i.test(sql.trim())) {
+        throw Object.assign(new Error('permission denied for schema public'), { code: '42501' });
+      }
+      return { rows: [] };
+    },
+  };
+  await ensureLmsStoragePaymentTables(leastPrivDb);
+
+  resetStorageTablesReadyForTests();
+  const brokenDb = {
+    async query() {
+      throw Object.assign(new Error('connection terminated'), { code: '57P01' });
+    },
+  };
+  await assert.rejects(() => ensureLmsStoragePaymentTables(brokenDb), /connection terminated/);
+  resetStorageTablesReadyForTests();
 });

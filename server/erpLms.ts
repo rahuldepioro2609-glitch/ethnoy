@@ -972,13 +972,22 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   let lmsHubTableReady = false;
   async function ensureLmsHubTable(): Promise<void> {
     if (lmsHubTableReady) return;
-    await database.query(
-      `CREATE TABLE IF NOT EXISTS institute_lms_hub (
-         institute_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-         state_json jsonb NOT NULL DEFAULT '{}'::jsonb,
-         updated_at timestamptz NOT NULL DEFAULT now()
-       )`,
-    );
+    try {
+      await database.query(
+        `CREATE TABLE IF NOT EXISTS institute_lms_hub (
+           institute_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+           state_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+           updated_at timestamptz NOT NULL DEFAULT now()
+         )`,
+      );
+    } catch (error) {
+      // Production runtime connects as least-privilege role eltnoy_app (CREATE revoked on schema public);
+      // lmsStoragePaymentsMigration.sql creates institute_lms_hub during ops migration.
+      const pgCode = typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+      if (pgCode !== '42501') throw error;
+    }
     lmsHubTableReady = true;
   }
 

@@ -232,51 +232,60 @@ let storageTablesReady = false;
 
 export async function ensureLmsStoragePaymentTables(database: { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }): Promise<void> {
   if (storageTablesReady) return;
-  await database.query(
-    `CREATE TABLE IF NOT EXISTS institute_lms_storage_orders (
-       id text PRIMARY KEY,
-       institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-       plan_id text NOT NULL,
-       plan_label text NOT NULL,
-       added_gb integer NOT NULL CHECK (added_gb > 0),
-       added_bytes bigint NOT NULL CHECK (added_bytes > 0),
-       expected_amount_paise integer NOT NULL CHECK (expected_amount_paise > 0),
-       currency text NOT NULL DEFAULT 'INR',
-       gateway text NOT NULL CHECK (gateway IN ('razorpay', 'super_admin_utr')),
-       status text NOT NULL CHECK (status IN ('initiated', 'pending_payment', 'payment_verified', 'fulfilled', 'failed', 'refunded')),
-       idempotency_key text,
-       gateway_order_id text UNIQUE,
-       gateway_payment_id text UNIQUE,
-       utr_number text UNIQUE,
-       payer_name text,
-       verification_source text,
-       failure_reason text,
-       refund_reason text,
-       verified_by text,
-       verified_at timestamptz,
-       fulfilled_at timestamptz,
-       refunded_at timestamptz,
-       expires_at timestamptz,
-       created_by text NOT NULL,
-       created_at timestamptz NOT NULL DEFAULT now(),
-       updated_at timestamptz NOT NULL DEFAULT now(),
-       UNIQUE (institute_id, idempotency_key)
-     )`,
-  );
-  await database.query(
-    `CREATE INDEX IF NOT EXISTS idx_lms_storage_orders_institute_created
-       ON institute_lms_storage_orders (institute_id, created_at DESC)`,
-  );
-  await database.query(
-    `CREATE TABLE IF NOT EXISTS institute_lms_storage_webhook_events (
-       event_id text PRIMARY KEY,
-       event_type text NOT NULL,
-       gateway_order_id text,
-       gateway_payment_id text,
-       payload_hash text NOT NULL,
-       processed_at timestamptz NOT NULL DEFAULT now()
-     )`,
-  );
+  try {
+    await database.query(
+      `CREATE TABLE IF NOT EXISTS institute_lms_storage_orders (
+         id text PRIMARY KEY,
+         institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+         plan_id text NOT NULL,
+         plan_label text NOT NULL,
+         added_gb integer NOT NULL CHECK (added_gb > 0),
+         added_bytes bigint NOT NULL CHECK (added_bytes > 0),
+         expected_amount_paise integer NOT NULL CHECK (expected_amount_paise > 0),
+         currency text NOT NULL DEFAULT 'INR',
+         gateway text NOT NULL CHECK (gateway IN ('razorpay', 'super_admin_utr')),
+         status text NOT NULL CHECK (status IN ('initiated', 'pending_payment', 'payment_verified', 'fulfilled', 'failed', 'refunded')),
+         idempotency_key text,
+         gateway_order_id text UNIQUE,
+         gateway_payment_id text UNIQUE,
+         utr_number text UNIQUE,
+         payer_name text,
+         verification_source text,
+         failure_reason text,
+         refund_reason text,
+         verified_by text,
+         verified_at timestamptz,
+         fulfilled_at timestamptz,
+         refunded_at timestamptz,
+         expires_at timestamptz,
+         created_by text NOT NULL,
+         created_at timestamptz NOT NULL DEFAULT now(),
+         updated_at timestamptz NOT NULL DEFAULT now(),
+         UNIQUE (institute_id, idempotency_key)
+       )`,
+    );
+    await database.query(
+      `CREATE INDEX IF NOT EXISTS idx_lms_storage_orders_institute_created
+         ON institute_lms_storage_orders (institute_id, created_at DESC)`,
+    );
+    await database.query(
+      `CREATE TABLE IF NOT EXISTS institute_lms_storage_webhook_events (
+         event_id text PRIMARY KEY,
+         event_type text NOT NULL,
+         gateway_order_id text,
+         gateway_payment_id text,
+         payload_hash text NOT NULL,
+         processed_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    );
+  } catch (error) {
+    // Production runtime connects as least-privilege role eltnoy_app (CREATE revoked on schema public);
+    // lmsStoragePaymentsMigration.sql creates these tables and indexes during ops migration.
+    const pgCode = typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+    if (pgCode !== '42501') throw error;
+  }
   storageTablesReady = true;
 }
 
