@@ -527,6 +527,42 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                       </div>
                     </div>
 
+                    {row.item.kind === 'scholarship' && (d.subExamCategories?.length ?? 0) > 0 && (
+                      <div className="rounded-xl border border-violet-200 bg-white p-3">
+                        <p className="font-black text-[#0b2545]">
+                          Sub Exam Categories ({d.subExamCategories!.length})
+                        </p>
+                        <div className="mt-2 divide-y divide-slate-100">
+                          {d.subExamCategories!.map((cat) => (
+                            <div key={cat.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                              <span className="font-bold text-slate-900">{cat.name}</span>
+                              <span className="text-slate-600">
+                                Age: {cat.minAge}–{cat.maxAge} yrs · Qualification: {cat.qualification || '-'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {(d.examCities?.length ?? 0) > 0 && (
+                      <div className="rounded-xl border border-sky-200 bg-white p-3">
+                        <p className="font-black text-[#0b2545]">
+                          Exam Cities ({d.examCities!.length})
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {d.examCities!.map((c) => (
+                            <span
+                              key={c.id}
+                              className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-900"
+                            >
+                              {c.city}, {c.state}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {row.item.kind === 'job' && d.posts.length > 0 && (
                       <div className="rounded-xl border border-slate-200 bg-white p-3">
                         <p className="font-black text-[#0b2545]">Posts &amp; Vacancies ({d.posts.length})</p>
@@ -761,7 +797,7 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[11px] font-black text-blue-700">{app.id}</span>
+                            <span className="font-mono text-[11px] font-black text-blue-700">{app.applicationCode || app.id}</span>
                             {app.otrRegistrationNumber && (
                               <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
                                 OTR: {app.otrRegistrationNumber}
@@ -772,7 +808,7 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                             </span>
                           </div>
                           <p className="mt-1 text-xs font-black text-slate-900">
-                            {app.candidateName || 'Candidate'}{' '}
+                            {app.applicantName || 'Candidate'}{' '}
                             <span className="font-semibold text-slate-500">
                               {app.mobile ? `· ${app.mobile}` : ''} {app.email ? `· ${app.email}` : ''}
                             </span>

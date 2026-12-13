@@ -10,6 +10,7 @@ import {
   LogIn,
   LogOut,
   MailCheck,
+  MapPin,
   Send,
   ShieldCheck,
   Sparkles,
@@ -213,6 +214,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
   const [selectedPost, setSelectedPost] = useState('');
+  const [selectedExamState, setSelectedExamState] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -295,6 +297,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
     setOtrNotice(null);
     setReceipt(null);
     setSelectedPost(item.kind === 'job' && item.data.posts.length > 0 ? item.data.posts[0].postName || '' : '');
+    setSelectedExamState('');
     if (otrCandidate) {
       setApplicantName(otrCandidate.fullName || '');
       setMobile(otrCandidate.mobile || '');
@@ -485,6 +488,15 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
     }
     if (resolvedMobile.length < 8) {
       setErrorMsg('Please enter a valid mobile number.');
+      return;
+    }
+
+    if (activeItem.kind === 'scholarship' && (activeItem.data.subExamCategories?.length ?? 0) > 0 && !(answers.sub_exam_category || '').trim()) {
+      setErrorMsg('Please select a Sub Exam Category.');
+      return;
+    }
+    if ((activeItem.data.examCities?.length ?? 0) > 0 && !(answers.preferred_exam_city || '').trim()) {
+      setErrorMsg('Please select your Preferred Exam State and City.');
       return;
     }
 
@@ -689,11 +701,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                         : `Slots: ${activeItem.applicationsCount ?? 0} / ${activeItem.formQuotaLimit}`}
                     </span>
                   )}
-                  {activeItem.kind === 'scholarship' && activeItem.data.scholarshipBenefit && (
-                    <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-emerald-100">
-                      Benefit: {activeItem.data.scholarshipBenefit}
-                    </span>
-                  )}
+
                 </div>
               </div>
               <button
@@ -1091,6 +1099,115 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                     </div>
                   </div>
                 )}
+
+                {/* Sub Exam Category Selection for Scholarship Launches */}
+                {activeItem.kind === 'scholarship' && (activeItem.data.subExamCategories?.length ?? 0) > 0 && (
+                  <div className="rounded-xl border border-violet-200 bg-violet-50/40 p-3.5">
+                    <label className="mb-2 block font-black text-[#0b2545]">
+                      Select Sub Exam Category <span className="text-rose-600">*</span>
+                    </label>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {activeItem.data.subExamCategories!.map((cat) => {
+                        const isPicked = answers.sub_exam_category === cat.name;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() =>
+                              setAnswers((prev) => ({
+                                ...prev,
+                                sub_exam_category: cat.name,
+                                sub_exam_category_age: `${cat.minAge}-${cat.maxAge} Years`,
+                                sub_exam_category_qualification: cat.qualification || '',
+                              }))
+                            }
+                            className={`cursor-pointer rounded-xl border p-2.5 text-left transition ${
+                              isPicked
+                                ? 'border-violet-600 bg-violet-100/80 ring-2 ring-violet-500/25'
+                                : 'border-slate-200 bg-white hover:border-violet-300'
+                            }`}
+                          >
+                            <p className="text-xs font-black text-slate-900">{cat.name}</p>
+                            <p className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                              Age: {cat.minAge}–{cat.maxAge} yrs{cat.qualification ? ` · ${cat.qualification}` : ''}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Preferred Exam City Selection (State -> City) */}
+                {(activeItem.data.examCities?.length ?? 0) > 0 && (() => {
+                  const cities = activeItem.data.examCities!;
+                  const uniqueStates = Array.from(new Set(cities.map((c) => c.state.trim()).filter(Boolean)));
+                  const activeState = selectedExamState || (uniqueStates.length === 1 ? uniqueStates[0] : '');
+                  const citiesForState = activeState
+                    ? cities.filter((c) => c.state.trim() === activeState)
+                    : [];
+                  return (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-3.5">
+                      <p className="mb-2 flex items-center gap-1.5 font-black text-[#0b2545]">
+                        <MapPin className="h-3.5 w-3.5 text-sky-700" />
+                        Select Preferred Exam City (State &amp; City) <span className="text-rose-600">*</span>
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-extrabold text-slate-700">
+                            1. Select State <span className="text-rose-600">*</span>
+                          </label>
+                          <select
+                            required
+                            value={activeState}
+                            onChange={(e) => {
+                              const nextState = e.target.value;
+                              setSelectedExamState(nextState);
+                              setAnswers((prev) => ({
+                                ...prev,
+                                preferred_exam_state: nextState,
+                                preferred_exam_city: '',
+                              }));
+                            }}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                          >
+                            <option value="">-- Choose State --</option>
+                            {uniqueStates.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[11px] font-extrabold text-slate-700">
+                            2. Select Exam City <span className="text-rose-600">*</span>
+                          </label>
+                          <select
+                            required
+                            disabled={!activeState}
+                            value={answers.preferred_exam_city || ''}
+                            onChange={(e) =>
+                              setAnswers((prev) => ({
+                                ...prev,
+                                preferred_exam_state: activeState,
+                                preferred_exam_city: e.target.value,
+                              }))
+                            }
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 disabled:bg-slate-100"
+                          >
+                            <option value="">{activeState ? '-- Choose City --' : 'Select State First'}</option>
+                            {citiesForState.map((c) => (
+                              <option key={c.id} value={`${c.city}, ${c.state}`}>
+                                {c.city}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Post Selection for Job Launches */}
                 {activeItem.kind === 'job' && activeItem.data.posts.length > 0 && (

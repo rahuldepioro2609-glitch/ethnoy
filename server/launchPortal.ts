@@ -63,14 +63,30 @@ const testColumnSchema = z.object({
   mode: z.enum(['Online CBT', 'OMR Offline', 'Interview / Practical', 'Document Verification']),
 });
 
+const subExamCategorySchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(160),
+  minAge: z.coerce.number().int().min(3).max(80).default(8),
+  maxAge: z.coerce.number().int().min(3).max(80).default(25),
+  qualification: z.string().trim().max(240).default(''),
+});
+
+const examCitySchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  state: z.string().trim().min(1).max(120),
+  city: z.string().trim().min(1).max(120),
+});
+
 const formDataSchema = z.object({
   kind: z.enum(['scholarship', 'job']),
   examPreset: z.string().trim().max(180).default(''),
   examName: z.string().trim().max(220).default(''),
-  subSectionName: z.string().trim().max(220).default(''),
+  subSectionName: z.string().trim().max(500).default(''),
+  subExamCategories: z.array(subExamCategorySchema).max(30).default([]),
   classOrLevel: z.string().trim().max(180).default(''),
   scholarshipBenefit: z.string().trim().max(300).default(''),
   totalSeats: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  examCities: z.array(examCitySchema).max(100).default([]),
   department: z.string().trim().max(160).default('Health & Sanitary Department'),
   customDepartment: z.string().trim().max(160).default(''),
   jobCategory: z.string().trim().max(120).default('Full-Time'),

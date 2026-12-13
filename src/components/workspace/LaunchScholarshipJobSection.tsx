@@ -13,6 +13,7 @@ import {
   GraduationCap,
   IndianRupee,
   Lock,
+  MapPin,
   Plus,
   QrCode,
   RefreshCw,
@@ -32,6 +33,7 @@ import {
   DEFAULT_AI_PDF_FEE_INR,
   DEFAULT_LAUNCH_BILLING,
   EXTRA_APPLICANT_FIELD_PRESETS,
+  INDIAN_STATES_AND_UTS,
   ONLINE_FORM_ONLY_FEE_INR,
   OFFLINE_PAGE_RATE_INR,
   ONLINE_FORM_AND_EXAM_FEE_INR,
@@ -41,6 +43,7 @@ import {
   JOB_CATEGORY_OPTIONS,
   JOB_DEPARTMENT_OPTIONS,
   SCHOLARSHIP_EXAM_PRESETS,
+  SUB_EXAM_CATEGORY_PRESETS,
   buildLiveFormUrl,
   calculateLaunchServiceEstimate,
   createEmptyLaunchForm,
@@ -51,6 +54,7 @@ import {
   type ApplicantFieldType,
   type ApplicantFormField,
   type DocumentCheckStatus,
+  type ExamCityItem,
   type JobPostItem,
   type LaunchApplicationRecord,
   type LaunchKind,
@@ -60,6 +64,7 @@ import {
   type LaunchServiceBilling,
   type LaunchStatus,
   type ServiceBillingMode,
+  type SubExamCategoryItem,
   type TestColumnItem,
 } from '../../utils/launchPortal';
 
@@ -207,6 +212,17 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   const [newFieldType, setNewFieldType] = useState<ApplicantFieldType>('text');
   const [newFieldOptions, setNewFieldOptions] = useState('');
   const [newFieldRequired, setNewFieldRequired] = useState(true);
+
+  // Sub Exam Category custom adder state
+  const [customSubCatName, setCustomSubCatName] = useState('');
+  const [customSubCatMinAge, setCustomSubCatMinAge] = useState(8);
+  const [customSubCatMaxAge, setCustomSubCatMaxAge] = useState(16);
+  const [customSubCatQual, setCustomSubCatQual] = useState('');
+
+  // Exam City (State + City, both editable) state
+  const [examCityStateSelect, setExamCityStateSelect] = useState('');
+  const [examCityStateInput, setExamCityStateInput] = useState('');
+  const [examCityNameInput, setExamCityNameInput] = useState('');
 
   // Step 5 quick document upload requirement state
   const [newDocLabel, setNewDocLabel] = useState('');
@@ -458,6 +474,12 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
         : 'online_form_only';
     setForm({
       ...record.data,
+      subExamCategories: record.data.subExamCategories
+        ? record.data.subExamCategories.map((c) => ({ ...c }))
+        : [],
+      examCities: record.data.examCities
+        ? record.data.examCities.map((c) => ({ ...c }))
+        : [],
       posts: record.data.posts ? record.data.posts.map((p) => ({ ...p })) : [],
       applicantFields: record.data.applicantFields ? record.data.applicantFields.map((f) => ({ ...f })) : [],
       testColumns: record.data.testColumns ? record.data.testColumns.map((c) => ({ ...c })) : [],
@@ -473,6 +495,101 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
 
   const updateField = <K extends keyof LaunchPortalFormData>(key: K, value: LaunchPortalFormData[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  // Sub Exam Category helpers (multi-select presets + custom + per-category editable criteria)
+  const syncSubCategories = (next: SubExamCategoryItem[]) => {
+    setForm((prev) => ({
+      ...prev,
+      subExamCategories: next,
+      subSectionName: next.map((c) => c.name.trim()).filter(Boolean).join(', '),
+    }));
+  };
+
+  const toggleSubExamCategoryPreset = (preset: Omit<SubExamCategoryItem, 'id'>) => {
+    const current = form.subExamCategories ?? [];
+    const exists = current.some((c) => c.name.trim().toLowerCase() === preset.name.toLowerCase());
+    if (exists) {
+      syncSubCategories(current.filter((c) => c.name.trim().toLowerCase() !== preset.name.toLowerCase()));
+    } else {
+      const item: SubExamCategoryItem = {
+        id: `subcat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: preset.name,
+        minAge: preset.minAge,
+        maxAge: preset.maxAge,
+        qualification: preset.qualification,
+      };
+      syncSubCategories([...current, item]);
+    }
+  };
+
+  const addCustomSubExamCategory = () => {
+    const name = customSubCatName.trim();
+    if (!name) {
+      setFeedback({ tone: 'error', text: 'Custom Sub Exam Category ka naam enter karein.' });
+      return;
+    }
+    const current = form.subExamCategories ?? [];
+    const item: SubExamCategoryItem = {
+      id: `subcat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      minAge: Math.max(3, Number(customSubCatMinAge) || 8),
+      maxAge: Math.max(3, Number(customSubCatMaxAge) || 18),
+      qualification: customSubCatQual.trim() || `Studying in ${name}`,
+    };
+    syncSubCategories([...current, item]);
+    setCustomSubCatName('');
+    setCustomSubCatQual('');
+    setFeedback(null);
+  };
+
+  const updateSubExamCategory = (catId: string, patch: Partial<SubExamCategoryItem>) => {
+    const current = form.subExamCategories ?? [];
+    syncSubCategories(current.map((c) => (c.id === catId ? { ...c, ...patch } : c)));
+  };
+
+  const removeSubExamCategory = (catId: string) => {
+    const current = form.subExamCategories ?? [];
+    syncSubCategories(current.filter((c) => c.id !== catId));
+  };
+
+  // Exam City helpers (State first -> City name, both directly editable)
+  const addExamCity = () => {
+    const state = examCityStateInput.trim();
+    const city = examCityNameInput.trim();
+    if (!state) {
+      setFeedback({ tone: 'error', text: 'Pehle State select ya enter karein.' });
+      return;
+    }
+    if (!city) {
+      setFeedback({ tone: 'error', text: 'Exam City ka naam enter karein.' });
+      return;
+    }
+    const item: ExamCityItem = {
+      id: `city_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      state,
+      city,
+    };
+    setForm((prev) => ({
+      ...prev,
+      examCities: [...(prev.examCities ?? []), item],
+    }));
+    setExamCityNameInput('');
+    setFeedback(null);
+  };
+
+  const updateExamCity = (cityId: string, patch: Partial<ExamCityItem>) => {
+    setForm((prev) => ({
+      ...prev,
+      examCities: (prev.examCities ?? []).map((c) => (c.id === cityId ? { ...c, ...patch } : c)),
+    }));
+  };
+
+  const removeExamCity = (cityId: string) => {
+    setForm((prev) => ({
+      ...prev,
+      examCities: (prev.examCities ?? []).filter((c) => c.id !== cityId),
+    }));
   };
 
   // Job Post helpers
@@ -906,32 +1023,12 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     />
                   </label>
                   <label className="block text-xs font-bold text-slate-700">
-                    Sub-Section / Group Name
-                    <input
-                      type="text"
-                      value={form.subSectionName}
-                      onChange={(e) => updateField('subSectionName', e.target.value)}
-                      placeholder="e.g. Junior (Class 8-10) & Senior (Class 11-12)"
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-700">
                     Target Class / Academic Level
                     <input
                       type="text"
                       value={form.classOrLevel}
                       onChange={(e) => updateField('classOrLevel', e.target.value)}
-                      placeholder="e.g. Class 8th to 12th / UG"
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
-                    />
-                  </label>
-                  <label className="block text-xs font-bold text-slate-700">
-                    Scholarship Benefit / Prize
-                    <input
-                      type="text"
-                      value={form.scholarshipBenefit}
-                      onChange={(e) => updateField('scholarshipBenefit', e.target.value)}
-                      placeholder="e.g. Up to ₹25,000 + Merit Certificate"
+                      placeholder="e.g. Class 3rd to 12th"
                       className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
                     />
                   </label>
@@ -945,6 +1042,169 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                       className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
                     />
                   </label>
+
+                  {/* Multi-Select Sub Exam Categories with Per-Category Age & Qualification */}
+                  <div className="sm:col-span-2 rounded-2xl border border-violet-200 bg-violet-50/40 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-black text-[#0b2545]">
+                          Select Sub Exam Category (Multi-Select + Custom)
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          Ek se zyada category select karein — har category ka alag Age Criteria aur Qualification khud edit kar sakte hain.
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-violet-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                        {(form.subExamCategories ?? []).length} Selected
+                      </span>
+                    </div>
+
+                    {/* 1-Click Preset Multi-Select Pills */}
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {SUB_EXAM_CATEGORY_PRESETS.map((preset) => {
+                        const selected = (form.subExamCategories ?? []).some(
+                          (c) => c.name.trim().toLowerCase() === preset.name.toLowerCase(),
+                        );
+                        return (
+                          <button
+                            key={preset.name}
+                            type="button"
+                            onClick={() => toggleSubExamCategoryPreset(preset)}
+                            className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                              selected
+                                ? 'border-violet-600 bg-violet-600 text-white shadow-xs'
+                                : 'border-slate-300 bg-white text-slate-700 hover:border-violet-400 hover:text-violet-800'
+                            }`}
+                          >
+                            {selected ? <CheckCircle2 className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                            {preset.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Add Custom Sub Exam Category */}
+                    <div className="mt-3 rounded-xl border border-dashed border-violet-300 bg-white/90 p-3">
+                      <p className="text-[11px] font-black text-violet-900">Add Custom Sub Exam Category</p>
+                      <div className="mt-2 grid gap-2 sm:grid-cols-12">
+                        <input
+                          type="text"
+                          value={customSubCatName}
+                          onChange={(e) => setCustomSubCatName(e.target.value)}
+                          placeholder="Category Name (e.g. Graduate / Class 12th)"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-4"
+                        />
+                        <input
+                          type="number"
+                          min={3}
+                          max={80}
+                          value={customSubCatMinAge}
+                          onChange={(e) => setCustomSubCatMinAge(Math.max(3, Number(e.target.value) || 3))}
+                          placeholder="Min Age"
+                          title="Minimum Age"
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
+                        />
+                        <input
+                          type="number"
+                          min={3}
+                          max={80}
+                          value={customSubCatMaxAge}
+                          onChange={(e) => setCustomSubCatMaxAge(Math.max(3, Number(e.target.value) || 3))}
+                          placeholder="Max Age"
+                          title="Maximum Age"
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
+                        />
+                        <input
+                          type="text"
+                          value={customSubCatQual}
+                          onChange={(e) => setCustomSubCatQual(e.target.value)}
+                          placeholder="Qualification"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
+                        />
+                        <button
+                          type="button"
+                          onClick={addCustomSubExamCategory}
+                          className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-violet-700 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-violet-800 sm:col-span-2"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Per-Category Editable Age Criteria & Qualification Cards */}
+                    {(form.subExamCategories ?? []).length > 0 && (
+                      <div className="mt-3 space-y-2">
+                        {(form.subExamCategories ?? []).map((cat, idx) => (
+                          <div
+                            key={cat.id}
+                            className="rounded-xl border border-violet-200 bg-white p-3 shadow-2xs"
+                          >
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-black text-violet-900">
+                                Category #{idx + 1}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => removeSubExamCategory(cat.id)}
+                                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Remove
+                              </button>
+                            </div>
+                            <div className="grid gap-2 sm:grid-cols-12">
+                              <label className="block text-[10px] font-bold text-slate-600 sm:col-span-4">
+                                Category Name
+                                <input
+                                  type="text"
+                                  value={cat.name}
+                                  onChange={(e) => updateSubExamCategory(cat.id, { name: e.target.value })}
+                                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                                />
+                              </label>
+                              <label className="block text-[10px] font-bold text-slate-600 sm:col-span-2">
+                                Min Age (Yrs)
+                                <input
+                                  type="number"
+                                  min={3}
+                                  max={80}
+                                  value={cat.minAge}
+                                  onChange={(e) =>
+                                    updateSubExamCategory(cat.id, { minAge: Math.max(3, Number(e.target.value) || 3) })
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold text-slate-900"
+                                />
+                              </label>
+                              <label className="block text-[10px] font-bold text-slate-600 sm:col-span-2">
+                                Max Age (Yrs)
+                                <input
+                                  type="number"
+                                  min={3}
+                                  max={80}
+                                  value={cat.maxAge}
+                                  onChange={(e) =>
+                                    updateSubExamCategory(cat.id, { maxAge: Math.max(3, Number(e.target.value) || 3) })
+                                  }
+                                  className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold text-slate-900"
+                                />
+                              </label>
+                              <label className="block text-[10px] font-bold text-slate-600 sm:col-span-4">
+                                Qualification
+                                <input
+                                  type="text"
+                                  value={cat.qualification}
+                                  onChange={(e) => updateSubExamCategory(cat.id, { qualification: e.target.value })}
+                                  placeholder="e.g. Studying in Class 4th to 6th"
+                                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                                />
+                              </label>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               ) : (
                 <>
@@ -1012,6 +1272,105 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
                 />
               </label>
+
+              {/* Add Exam City (State first -> City Name, both directly editable) */}
+              <div className="sm:col-span-2 rounded-2xl border border-sky-200 bg-sky-50/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-xs font-black text-[#0b2545]">
+                      <MapPin className="h-4 w-4 text-sky-700" />
+                      Add Exam City (State &amp; City — Dono Khud Edit Karein)
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Pehle State select/edit karein, phir City name add karein. Add karne ke baad bhi State aur City dono khud edit kar sakte hain.
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-sky-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                    {(form.examCities ?? []).length} Cities
+                  </span>
+                </div>
+
+                <div className="mt-3 grid gap-2 sm:grid-cols-12">
+                  <select
+                    value={examCityStateSelect}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setExamCityStateSelect(val);
+                      if (val && val !== '__custom__') {
+                        setExamCityStateInput(val);
+                      } else if (val === '__custom__') {
+                        setExamCityStateInput('');
+                      }
+                    }}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 sm:col-span-3"
+                  >
+                    <option value="">1. Select State</option>
+                    {INDIAN_STATES_AND_UTS.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom State (Type Manually)</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={examCityStateInput}
+                    onChange={(e) => setExamCityStateInput(e.target.value)}
+                    placeholder="State Name (Khud Edit Karein)"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 sm:col-span-3"
+                  />
+                  <input
+                    type="text"
+                    value={examCityNameInput}
+                    onChange={(e) => setExamCityNameInput(e.target.value)}
+                    placeholder="2. Exam City Name (e.g. Indore)"
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold text-slate-900 sm:col-span-4"
+                  />
+                  <button
+                    type="button"
+                    onClick={addExamCity}
+                    className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-sky-700 px-3 py-2 text-xs font-extrabold text-white hover:bg-sky-800 sm:col-span-2"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add City
+                  </button>
+                </div>
+
+                {(form.examCities ?? []).length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    {(form.examCities ?? []).map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="grid items-center gap-2 rounded-xl border border-sky-200 bg-white p-2.5 sm:grid-cols-12"
+                      >
+                        <span className="text-[11px] font-black text-sky-900 sm:col-span-1">#{idx + 1}</span>
+                        <input
+                          type="text"
+                          value={item.state}
+                          onChange={(e) => updateExamCity(item.id, { state: e.target.value })}
+                          placeholder="State Name"
+                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-900 sm:col-span-5"
+                        />
+                        <input
+                          type="text"
+                          value={item.city}
+                          onChange={(e) => updateExamCity(item.id, { city: e.target.value })}
+                          placeholder="City Name"
+                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-900 sm:col-span-5"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeExamCity(item.id)}
+                          className="inline-flex cursor-pointer items-center justify-center rounded-lg p-1.5 text-rose-600 hover:bg-rose-50 sm:col-span-1"
+                          title="Remove exam city"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Dynamic Posts Builder for Job Recruitment */}
@@ -2430,7 +2789,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
                         <div>
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-[11px] font-black text-blue-700">{app.id}</span>
+                            <span className="font-mono text-[11px] font-black text-blue-700">{app.applicationCode || app.id}</span>
                             {app.otrRegistrationNumber && (
                               <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
                                 OTR: {app.otrRegistrationNumber}
@@ -2441,7 +2800,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                             </span>
                           </div>
                           <p className="mt-1 text-xs font-black text-slate-900">
-                            {app.candidateName || 'Candidate'}{' '}
+                            {app.applicantName || 'Candidate'}{' '}
                             <span className="font-semibold text-slate-500">
                               {app.mobile ? `· ${app.mobile}` : ''} {app.email ? `· ${app.email}` : ''}
                             </span>

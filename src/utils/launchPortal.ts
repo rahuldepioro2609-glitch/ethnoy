@@ -40,6 +40,20 @@ export interface JobPostItem {
   qualification: string;
 }
 
+export interface SubExamCategoryItem {
+  id: string;
+  name: string;
+  minAge: number;
+  maxAge: number;
+  qualification: string;
+}
+
+export interface ExamCityItem {
+  id: string;
+  state: string;
+  city: string;
+}
+
 export interface TestColumnItem {
   id: string;
   sectionName: string;
@@ -57,9 +71,12 @@ export interface LaunchPortalFormData {
   examPreset: string;
   examName: string;
   subSectionName: string;
+  subExamCategories?: SubExamCategoryItem[];
   classOrLevel: string;
   scholarshipBenefit: string;
   totalSeats: number;
+  // Exam cities (State & City — both custom editable)
+  examCities?: ExamCityItem[];
   // Job-specific
   department: string;
   customDepartment: string;
@@ -270,6 +287,60 @@ export const SCHOLARSHIP_EXAM_PRESETS: string[] = [
   'Custom Exam Name',
 ];
 
+export const SUB_EXAM_CATEGORY_PRESETS: Array<Omit<SubExamCategoryItem, 'id'>> = [
+  { name: 'Class 3', minAge: 7, maxAge: 10, qualification: 'Studying in Class 3' },
+  { name: 'Class 4', minAge: 8, maxAge: 11, qualification: 'Studying in Class 4' },
+  { name: 'Class 5', minAge: 9, maxAge: 12, qualification: 'Studying in Class 5' },
+  { name: 'Class 6', minAge: 10, maxAge: 13, qualification: 'Studying in Class 6' },
+  { name: 'Class 7', minAge: 11, maxAge: 14, qualification: 'Studying in Class 7' },
+  { name: 'Class 8', minAge: 12, maxAge: 15, qualification: 'Studying in Class 8' },
+  { name: 'Class 9', minAge: 13, maxAge: 16, qualification: 'Studying in Class 9' },
+  { name: 'Class 10', minAge: 14, maxAge: 17, qualification: 'Studying in Class 10' },
+  { name: 'Junior (Class 4th to 6th)', minAge: 8, maxAge: 13, qualification: 'Studying in Class 4th to 6th' },
+  { name: 'Upper Junior (Class 7th to 8th)', minAge: 11, maxAge: 15, qualification: 'Studying in Class 7th to 8th' },
+  { name: 'Senior (Class 9th to 10th)', minAge: 13, maxAge: 17, qualification: 'Studying in Class 9th to 10th' },
+  { name: 'Upper Senior (Class 11th to 12th)', minAge: 15, maxAge: 19, qualification: 'Studying in Class 11th to 12th' },
+];
+
+export const INDIAN_STATES_AND_UTS: string[] = [
+  'Andhra Pradesh',
+  'Arunachal Pradesh',
+  'Assam',
+  'Bihar',
+  'Chhattisgarh',
+  'Goa',
+  'Gujarat',
+  'Haryana',
+  'Himachal Pradesh',
+  'Jharkhand',
+  'Karnataka',
+  'Kerala',
+  'Madhya Pradesh',
+  'Maharashtra',
+  'Manipur',
+  'Meghalaya',
+  'Mizoram',
+  'Nagaland',
+  'Odisha',
+  'Punjab',
+  'Rajasthan',
+  'Sikkim',
+  'Tamil Nadu',
+  'Telangana',
+  'Tripura',
+  'Uttar Pradesh',
+  'Uttarakhand',
+  'West Bengal',
+  'Andaman and Nicobar Islands',
+  'Chandigarh',
+  'Dadra and Nagar Haveli and Daman and Diu',
+  'Delhi (NCT)',
+  'Jammu and Kashmir',
+  'Ladakh',
+  'Lakshadweep',
+  'Puducherry',
+];
+
 export const JOB_DEPARTMENT_OPTIONS: string[] = [
   'Health & Sanitary Department',
   'Management & Administration',
@@ -435,9 +506,11 @@ export function createEmptyLaunchForm(kind: LaunchKind): LaunchPortalFormData {
     examPreset: SCHOLARSHIP_EXAM_PRESETS[0],
     examName: kind === 'scholarship' ? SCHOLARSHIP_EXAM_PRESETS[0] : '',
     subSectionName: '',
-    classOrLevel: kind === 'scholarship' ? 'Class 8th to 12th' : '',
+    subExamCategories: [],
+    classOrLevel: kind === 'scholarship' ? 'Class 3rd to 12th' : '',
     scholarshipBenefit: '',
     totalSeats: kind === 'scholarship' ? 100 : 0,
+    examCities: [],
     department: JOB_DEPARTMENT_OPTIONS[0],
     customDepartment: '',
     jobCategory: JOB_CATEGORY_OPTIONS[0],
@@ -457,7 +530,7 @@ export function createEmptyLaunchForm(kind: LaunchKind): LaunchPortalFormData {
     notificationTitle: '',
     shortDescription: '',
     eligibilityCriteria: '',
-    minAge: kind === 'scholarship' ? 12 : 18,
+    minAge: kind === 'scholarship' ? 8 : 18,
     maxAge: kind === 'scholarship' ? 25 : 40,
     ageRelaxationNote: 'SC/ST: 5 Years, OBC: 3 Years as per norms',
     feeType: 'paid',
@@ -482,10 +555,20 @@ export function createSampleScholarshipForm(orgName = 'Our Organisation'): Launc
     kind: 'scholarship',
     examPreset: 'State Pratibha Khoj Scholarship Test',
     examName: 'State Pratibha Khoj Scholarship Test 2027',
-    subSectionName: 'Junior (Class 8-10) & Senior (Class 11-12 / UG)',
-    classOrLevel: 'Class 8th to 12th & Undergraduate Students',
-    scholarshipBenefit: 'Up to Rs. 25,000 Annual Scholarship + Merit Certificate & Free Coaching',
+    subSectionName: 'Junior (Class 4th to 6th), Senior (Class 9th to 10th), Upper Senior (Class 11th to 12th)',
+    subExamCategories: [
+      { id: 'cat-1', name: 'Junior (Class 4th to 6th)', minAge: 8, maxAge: 13, qualification: 'Studying in Class 4th to 6th' },
+      { id: 'cat-2', name: 'Senior (Class 9th to 10th)', minAge: 13, maxAge: 17, qualification: 'Studying in Class 9th to 10th' },
+      { id: 'cat-3', name: 'Upper Senior (Class 11th to 12th)', minAge: 15, maxAge: 19, qualification: 'Studying in Class 11th to 12th' },
+    ],
+    classOrLevel: 'Class 4th to 12th Students',
+    scholarshipBenefit: '',
     totalSeats: 250,
+    examCities: [
+      { id: 'city-1', state: 'Madhya Pradesh', city: 'Indore' },
+      { id: 'city-2', state: 'Madhya Pradesh', city: 'Bhopal' },
+      { id: 'city-3', state: 'Uttar Pradesh', city: 'Lucknow' },
+    ],
     department: JOB_DEPARTMENT_OPTIONS[0],
     customDepartment: '',
     jobCategory: JOB_CATEGORY_OPTIONS[0],
@@ -494,9 +577,9 @@ export function createSampleScholarshipForm(orgName = 'Our Organisation'): Launc
     shortDescription:
       'Merit-cum-means scholarship examination designed to support bright students from rural and urban areas with direct financial assistance, study kits, and mentorship.',
     eligibilityCriteria:
-      'Applicant must be a regular student in Class 8th to 12th or Graduation from any recognised board/university with minimum 55% marks in the previous academic session.',
-    minAge: 13,
-    maxAge: 23,
+      'Applicant must be a regular student in the selected sub-exam category from any recognised board/school with minimum 55% marks in the previous academic session.',
+    minAge: 8,
+    maxAge: 19,
     ageRelaxationNote: '2 years relaxation for Girl candidates and SC/ST/PwD students.',
     feeType: 'paid',
     applicationFeeInr: 150,
@@ -520,9 +603,14 @@ export function createSampleJobForm(orgName = 'Our Organisation'): LaunchPortalF
     examPreset: SCHOLARSHIP_EXAM_PRESETS[0],
     examName: '',
     subSectionName: '',
+    subExamCategories: [],
     classOrLevel: '',
     scholarshipBenefit: '',
     totalSeats: 0,
+    examCities: [
+      { id: 'city-1', state: 'Madhya Pradesh', city: 'Indore' },
+      { id: 'city-2', state: 'Madhya Pradesh', city: 'Bhopal' },
+    ],
     department: 'Health & Sanitary Department',
     customDepartment: '',
     jobCategory: 'Full-Time',
@@ -616,14 +704,37 @@ export function buildAiNotificationPdfBlocks(
   ];
 
   if (isScholarship) {
+    const subCatSummary =
+      d.subExamCategories && d.subExamCategories.length > 0
+        ? d.subExamCategories.map((c) => c.name).join(', ')
+        : d.subSectionName || '-';
     blocks.push(
       { text: `Examination Name: ${d.examName || d.examPreset || '-'}`, heading: false },
-      { text: `Sub-Section / Category: ${d.subSectionName || '-'} | Target Class / Level: ${d.classOrLevel || '-'}`, heading: false },
-      { text: `Scholarship Benefit / Prize: ${d.scholarshipBenefit || '-'} | Total Scholarships / Seats: ${d.totalSeats || 0}`, heading: false },
+      { text: `Sub Exam Categories: ${subCatSummary} | Target Class / Level: ${d.classOrLevel || '-'}`, heading: false },
+      { text: `Total Scholarships / Seats: ${d.totalSeats || 0}`, heading: false },
     );
+    if (d.subExamCategories && d.subExamCategories.length > 0) {
+      blocks.push({ text: 'SUB EXAM CATEGORIES (AGE CRITERIA & QUALIFICATION)', heading: true });
+      d.subExamCategories.forEach((cat, idx) => {
+        blocks.push({
+          text: `${idx + 1}. ${cat.name} | Age Limit: ${cat.minAge} to ${cat.maxAge} Years | Qualification: ${cat.qualification || 'As per norms'}`,
+          heading: false,
+        });
+      });
+    }
   } else {
     blocks.push(
       { text: `Department: ${resolveDepartmentLabel(d)} | Job Category: ${d.jobCategory || '-'} | Total Vacancies: ${totalVacancies}`, heading: false },
+    );
+  }
+
+  if (d.examCities && d.examCities.length > 0) {
+    blocks.push(
+      { text: 'EXAMINATION CITIES (STATE & CITY)', heading: true },
+      {
+        text: d.examCities.map((c, idx) => `${idx + 1}. ${c.city}, ${c.state}`).join(' | '),
+        heading: false,
+      },
     );
   }
 
