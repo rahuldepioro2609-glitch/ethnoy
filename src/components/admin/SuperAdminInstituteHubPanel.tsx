@@ -229,15 +229,25 @@ interface HubDetailResponse {
     donationsCount: number;
     pendingDonationsCount: number;
     pendingDonationsPaise: number;
+    activitySummary?: {
+      liveMeetsCount: number;
+      campaignsCount: number;
+      etestsCount: number;
+    };
     donationSubmissions: Array<{
       id: string;
       donationCode: string;
       donorName: string;
       donorMobile: string;
       donorEmail: string;
+      donorPan?: string | null;
+      donorType?: string | null;
+      want80g?: boolean;
       purpose: string;
       amountPaise: number;
       utrNumber: string;
+      paymentGateway?: string;
+      razorpayPaymentId?: string | null;
       status: 'pending_verification' | 'verified' | 'rejected' | string;
       walletEntryId: string | null;
       verifiedAt: string | null;
@@ -2298,7 +2308,9 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                     <span className="text-xs text-slate-500">· {d.purpose}</span>
                                   </div>
                                   <p className="mt-1 text-xs text-slate-600">
-                                    UPI UTR: <span className="font-mono font-bold text-slate-900">{d.utrNumber}</span>
+                                    {d.paymentGateway === 'razorpay' ? 'Razorpay ID' : 'UPI UTR'}:{' '}
+                                    <span className="font-mono font-bold text-slate-900">{d.razorpayPaymentId || d.utrNumber || '—'}</span>
+                                    {d.donorPan ? ` · PAN: ${d.donorPan}` : ''}
                                     {d.donorMobile ? ` · Mobile: ${d.donorMobile}` : ''}
                                     {d.donorEmail ? ` · Email: ${d.donorEmail}` : ''}
                                     {' · '}Submitted {formatDate(d.createdAt)}
@@ -2337,6 +2349,23 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                     </div>
                   )}
 
+                  {detail.ngo.activitySummary && (
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                        <p className="text-[11px] font-bold uppercase text-slate-500">Live Meets</p>
+                        <p className="mt-1 text-xl font-black text-eltnoy-navy-800">{detail.ngo.activitySummary.liveMeetsCount}</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                        <p className="text-[11px] font-bold uppercase text-slate-500">Crowdfunding Campaigns</p>
+                        <p className="mt-1 text-xl font-black text-eltnoy-navy-800">{detail.ngo.activitySummary.campaignsCount}</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+                        <p className="text-[11px] font-bold uppercase text-slate-500">Public E-Tests</p>
+                        <p className="mt-1 text-xl font-black text-eltnoy-navy-800">{detail.ngo.activitySummary.etestsCount}</p>
+                      </div>
+                    </div>
+                  )}
+
                   {detail.ngo.donationSubmissions.length > 0 && (
                     <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                       <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
@@ -2347,8 +2376,8 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                           <thead className="bg-slate-50 uppercase text-slate-600">
                             <tr>
                               <th className="p-3">Date / Code</th>
-                              <th className="p-3">Donor &amp; Purpose</th>
-                              <th className="p-3">UPI UTR</th>
+                              <th className="p-3">Donor, Purpose &amp; 80G</th>
+                              <th className="p-3">Gateway / Payment ID</th>
                               <th className="p-3">Status</th>
                               <th className="p-3">Review Note</th>
                               <th className="p-3 text-right">Amount</th>
@@ -2364,8 +2393,18 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                 <td className="p-3">
                                   <div className="font-bold text-slate-900">{d.donorName}</div>
                                   <div className="text-[11px] text-slate-500">{d.purpose}{d.donorMobile ? ` · ${d.donorMobile}` : ''}</div>
+                                  {(d.donorPan || d.donorType) && (
+                                    <div className="mt-0.5 text-[10px] font-semibold text-emerald-700">
+                                      {d.donorPan ? `PAN: ${d.donorPan}` : ''}{d.donorPan && d.donorType ? ' · ' : ''}{d.donorType || ''}
+                                    </div>
+                                  )}
                                 </td>
-                                <td className="p-3 font-mono text-slate-700">{d.utrNumber}</td>
+                                <td className="p-3 font-mono text-xs text-slate-700">
+                                  <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                                    {d.paymentGateway || 'upi_qr'}
+                                  </span>
+                                  {d.razorpayPaymentId || d.utrNumber || '—'}
+                                </td>
                                 <td className="p-3">
                                   <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold capitalize ${statusPillClass(d.status)}`}>
                                     {d.status.replace(/_/g, ' ')}

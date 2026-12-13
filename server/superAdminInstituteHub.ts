@@ -383,6 +383,9 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ngoPackagesRes,
       websiteContentRes,
       websiteLogoRes,
+      ngoLiveMeetsRes,
+      ngoCampaignsRes,
+      ngoETestsRes,
     ] = await Promise.all([
       safeQuery(
         database,
@@ -624,6 +627,21 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           LIMIT 1`,
         [instituteId],
       ),
+      safeQuery(
+        database,
+        `SELECT COUNT(*)::int AS total FROM ngo_live_meetings WHERE institute_id = $1`,
+        [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT COUNT(*)::int AS total FROM ngo_crowdfunding_campaigns WHERE institute_id = $1`,
+        [instituteId],
+      ),
+      safeQuery(
+        database,
+        `SELECT COUNT(*)::int AS total FROM ngo_etests WHERE institute_id = $1`,
+        [instituteId],
+      ),
     ]);
 
     const w = websiteRes.rows[0];
@@ -684,9 +702,14 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       donorName: String(row.donor_name),
       donorMobile: String(row.donor_mobile ?? ''),
       donorEmail: String(row.donor_email ?? ''),
+      donorPan: row.donor_pan ? String(row.donor_pan) : null,
+      donorType: row.donor_type ? String(row.donor_type) : null,
+      want80g: Boolean(row.want_80g),
       purpose: String(row.purpose ?? ''),
       amountPaise: Number(row.amount_paise ?? 0),
-      utrNumber: String(row.utr_number),
+      utrNumber: String(row.utr_number ?? ''),
+      paymentGateway: String(row.payment_gateway || 'upi_qr'),
+      razorpayPaymentId: row.razorpay_payment_id ? String(row.razorpay_payment_id) : null,
       status: String(row.status),
       walletEntryId: row.wallet_entry_id ? String(row.wallet_entry_id) : null,
       verifiedAt: iso(row.verified_at),
@@ -878,6 +901,11 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         donationsCount: verifiedDonations.length,
         pendingDonationsCount,
         pendingDonationsPaise,
+        activitySummary: {
+          liveMeetsCount: Number(ngoLiveMeetsRes.rows[0]?.total ?? 0),
+          campaignsCount: Number(ngoCampaignsRes.rows[0]?.total ?? 0),
+          etestsCount: Number(ngoETestsRes.rows[0]?.total ?? 0),
+        },
         donationSubmissions,
         donations: verifiedDonations,
         students: studentsRes.rows.map((row) => {
