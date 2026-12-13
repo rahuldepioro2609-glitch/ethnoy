@@ -254,6 +254,16 @@ export const NgoSiteTemplate: React.FC<{
     const pageParam = (params.get('page') || '').trim().toLowerCase();
     const verifyId = (params.get('id') || params.get('verify-member') || params.get('member') || '').trim();
     const verifyReceipt = (params.get('verifyReceipt') || '').trim();
+    const validPages = new Set<NgoPageId>([
+      'home', 'about', 'our-story', 'vision-mission', 'director-message', 'legal-status', 'board-members',
+      'our-mission', 'health-mission', 'women-empowerment', 'child-welfare', 'social-welfare',
+      'rural-development', 'skill-development', 'health-camps', 'food-support', 'community-outreach',
+      'emergency-relief', 'projects', 'impact', 'free-education', 'scholarship', 'student-login',
+      'become-member', 'verify-member', 'member-portal', 'live-meet', 'become-partner', 'apply-partnership',
+      'institutional-collaboration', 'volunteer', 'apply-volunteer', 'volunteer-portal', 'internship',
+      'apply-job', 'crowdfunding', 'donate', 'downloads', 'policies', 'gallery', 'notices', 'contact',
+      'privacy', 'terms',
+    ]);
     if (verifyReceipt || pageParam === 'donate') {
       setActivePage('donate');
     } else if (pageParam === 'verify-member' || verifyId) {
@@ -261,20 +271,8 @@ export const NgoSiteTemplate: React.FC<{
       setActivePage('verify-member');
     } else if (pageParam === 'student-login' || pageParam === 'admit-card' || pageParam === 'results') {
       setActivePage('student-login');
-    } else if (pageParam === 'become-member') {
-      setActivePage('become-member');
-    } else if (pageParam === 'member-portal') {
-      setActivePage('member-portal');
-    } else if (pageParam === 'apply-volunteer') {
-      setActivePage('apply-volunteer');
-    } else if (pageParam === 'volunteer-portal') {
-      setActivePage('volunteer-portal');
-    } else if (pageParam === 'live-meet') {
-      setActivePage('live-meet');
-    } else if (pageParam === 'crowdfunding') {
-      setActivePage('crowdfunding');
-    } else if (pageParam === 'projects') {
-      setActivePage('projects');
+    } else if (validPages.has(pageParam as NgoPageId)) {
+      setActivePage(pageParam as NgoPageId);
     }
   }, []);
   const [language, setLanguage] = useState<'en' | 'hi'>('en');

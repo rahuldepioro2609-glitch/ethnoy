@@ -313,6 +313,10 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   const [submitError, setSubmitError] = useState('');
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
   const [copiedCampaignId, setCopiedCampaignId] = useState<string | null>(null);
+  const [highlightedCampaignId, setHighlightedCampaignId] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    return (new URLSearchParams(window.location.search).get('campaign') || '').trim();
+  });
 
   const getCampaignShareUrl = (campaign: CrowdfundingCampaign) => {
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://eltnoy.com';
@@ -405,6 +409,21 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
     }
     return showAllCampaigns ? activeCampaignPool : activeCampaignPool.filter((c) => c.featured);
   }, [activeCampaignPool, selectedPillar, showAllCampaigns]);
+
+  useEffect(() => {
+    if (!highlightedCampaignId) return;
+    const match = activeCampaignPool.find((c) => c.id === highlightedCampaignId);
+    if (!match) return;
+    if (!match.featured && !showAllCampaigns) {
+      setShowAllCampaigns(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`campaign-${highlightedCampaignId}`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [highlightedCampaignId, activeCampaignPool, showAllCampaigns]);
 
   const scrollToForm = () => {
     const el = document.getElementById('start-fundraiser');
@@ -622,7 +641,15 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
               {visibleCampaigns.map((campaign) => (
                 <article
                   key={campaign.id}
-                  className="bg-white rounded-2xl border border-purple-100 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col"
+                  id={`campaign-${campaign.id}`}
+                  onClick={() => {
+                    if (highlightedCampaignId === campaign.id) setHighlightedCampaignId('');
+                  }}
+                  className={`bg-white rounded-2xl border shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col ${
+                    highlightedCampaignId === campaign.id
+                      ? 'border-[#6B1D8C] ring-2 ring-[#F59E0B] shadow-lg'
+                      : 'border-purple-100'
+                  }`}
                 >
                   <div className="relative h-40 bg-slate-100 overflow-hidden">
                     <img

@@ -354,17 +354,29 @@ export const NgoDonationForm: React.FC<{
       window.print();
       return;
     }
-    const panDisplay = receipt.donorPan || receipt.donorPanMasked || 'Not Provided';
+    const escapeHtml = (value: string) =>
+      String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    const panDisplay = escapeHtml(receipt.donorPan || receipt.donorPanMasked || 'Not Provided');
     const statusLabel = receipt.status === 'verified' ? 'VERIFIED & CREDITED' : 'RECORDED (PENDING VERIFICATION)';
-    const escapedOrg = (receipt.instituteName || orgName).replace(/</g, '&lt;');
-    const escapedDonor = receipt.donorName.replace(/</g, '&lt;');
-    const escapedPurpose = receipt.purpose.replace(/</g, '&lt;');
-    const escapedAddress = (receipt.donorAddress || '').replace(/</g, '&lt;');
+    const escapedOrg = escapeHtml(receipt.instituteName || orgName);
+    const escapedDonor = escapeHtml(receipt.donorName);
+    const escapedPurpose = escapeHtml(receipt.purpose);
+    const escapedAddress = escapeHtml(receipt.donorAddress || '');
+    const escapedRef = escapeHtml(receipt.referenceNumber);
+    const escapedUtr = escapeHtml(receipt.utrNumber);
+    const escapedRegNo = escapeHtml(receipt.orgRegistrationNumber || '');
+    const escapedDonorType = escapeHtml(receipt.donorType || 'Individual');
+    const escapedManager = escapeHtml(receipt.orgManagerName || '');
     printWin.document.write(`<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>80G Donation Receipt - ${receipt.referenceNumber}</title>
+  <title>80G Donation Receipt - ${escapedRef}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 0; padding: 28px; background: #fff; }
     .card { max-width: 760px; margin: 0 auto; border: 2px solid #0B2545; border-radius: 16px; overflow: hidden; }
@@ -391,19 +403,19 @@ export const NgoDonationForm: React.FC<{
     <div class="hdr">
       <div>
         <h1>${escapedOrg}</h1>
-        <p>${receipt.orgRegistrationNumber ? `Reg. No: ${receipt.orgRegistrationNumber} · ` : ''}12A &amp; 80G Tax Exemption Donation Receipt</p>
+        <p>${escapedRegNo ? `Reg. No: ${escapedRegNo} · ` : ''}12A &amp; 80G Tax Exemption Donation Receipt</p>
       </div>
       <span class="badge">${statusLabel}</span>
     </div>
     <div class="body">
       <div class="meta">
-        <div><strong>Receipt No:</strong> ${receipt.referenceNumber}</div>
+        <div><strong>Receipt No:</strong> ${escapedRef}</div>
         <div><strong>Date:</strong> ${formatReceiptDate(receipt.createdAt)}</div>
-        <div><strong>${receipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UTR / Ref'}:</strong> ${receipt.utrNumber}</div>
+        <div><strong>${receipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UTR / Ref'}:</strong> ${escapedUtr}</div>
       </div>
       <div class="grid">
         <div><div class="lbl">Received With Thanks From</div><div class="val">${escapedDonor}</div></div>
-        <div><div class="lbl">Donor Category</div><div class="val">${receipt.donorType || 'Individual'}</div></div>
+        <div><div class="lbl">Donor Category</div><div class="val">${escapedDonorType}</div></div>
         <div><div class="lbl">Donor PAN (for Section 80G)</div><div class="val">${panDisplay}</div></div>
         <div><div class="lbl">Purpose / Cause</div><div class="val">${escapedPurpose}</div></div>
         ${escapedAddress ? `<div style="grid-column: span 2;"><div class="lbl">Donor Address</div><div class="val">${escapedAddress}</div></div>` : ''}
@@ -418,7 +430,7 @@ export const NgoDonationForm: React.FC<{
       <div class="ftr">
         <div class="note">
           <strong>Section 80G Declaration:</strong> Donations to this organization are eligible for deduction under Section 80G of the Income Tax Act, 1961 (subject to payment verification). Scan the QR code to verify authenticity online.<br/>
-          ${receipt.orgManagerName ? `<strong>Authorized Signatory:</strong> ${receipt.orgManagerName}` : ''}
+          ${escapedManager ? `<strong>Authorized Signatory:</strong> ${escapedManager}` : ''}
         </div>
         <div class="qr">${receiptQrSvg}</div>
       </div>
