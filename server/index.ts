@@ -130,10 +130,10 @@ app.use(helmet({
     directives: {
       styleSrc: ["'self'", "'unsafe-inline'"],
       styleSrcAttr: ["'unsafe-inline'"],
-      scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com'],
-      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com'],
-      connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com'],
-      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com'],
+      scriptSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://www.gstatic.com', 'https://checkout.razorpay.com'],
+      frameSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://recaptcha.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+      connectSrc: ["'self'", 'https://challenges.cloudflare.com', 'https://www.google.com', 'https://api.razorpay.com', 'https://checkout.razorpay.com', 'https://lumberjack.razorpay.com'],
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://www.gstatic.com', 'https://checkout.razorpay.com', 'https://cdn.razorpay.com', 'https://*.razorpay.com'],
     },
   },
 }));
