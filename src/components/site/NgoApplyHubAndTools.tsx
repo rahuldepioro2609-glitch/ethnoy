@@ -29,7 +29,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { SiteData } from '../../utils/site';
-import { evaluateFormLimitStatus, resolvePortalControls } from '../../utils/portalControls';
+import { evaluateFormLimitStatus, resolvePortalControls } from '../../utils/websiteBuilder';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import type { NgoPageId, NgoVerifiedStats } from './NgoSubPages';
 
