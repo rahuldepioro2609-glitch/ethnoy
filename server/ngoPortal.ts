@@ -27,6 +27,7 @@ import {
   type PublicCaptchaConfig,
 } from './captcha.js';
 import { pool } from './db.js';
+import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 import { computeMembershipValidity, getMembershipCategory } from '../src/utils/ngoMembership.js';
 import {
   evaluateFormLimitStatus,
@@ -3765,33 +3766,70 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const donationCode = generateUniqueCode('DON');
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-    const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-      method: 'POST',
-      headers: {
-        'Authorization': authHeader,
-        'Content-Type': 'application/json',
+    const rzpEndpoint = 'https://api.razorpay.com/v1/orders';
+    const rzpHeaders = {
+      Authorization: authHeader,
+      'Content-Type': 'application/json',
+    };
+    const rzpPayload = JSON.stringify({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt: donationCode,
+      notes: {
+        institute_id: institute.instituteId,
+        institute_slug: institute.slug,
+        purpose,
+        donor_name: donorName,
       },
-      body: JSON.stringify({
-        amount: amountPaise,
-        currency: 'INR',
-        receipt: donationCode,
-        notes: {
-          institute_id: institute.instituteId,
-          institute_slug: institute.slug,
-          purpose,
-          donor_name: donorName,
-        },
-      }),
     });
-    if (!rzpRes.ok) {
-      if (rzpRes.status === 401) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let rzpStatus = 0;
+    let rzpRawBody = '';
+    try {
+      const egress = parseEgressAddress(process.env.RESEND_EGRESS_ADDRESS ?? '');
+      if (egress) {
+        const res = await postThroughEgressWithResponse(
+          egress,
+          new URL(rzpEndpoint),
+          rzpHeaders,
+          rzpPayload,
+          controller.signal,
+        );
+        rzpStatus = res.status;
+        rzpRawBody = res.body;
+      } else {
+        const rzpRes = await fetch(rzpEndpoint, {
+          method: 'POST',
+          headers: rzpHeaders,
+          signal: controller.signal,
+          body: rzpPayload,
+        });
+        rzpStatus = rzpRes.status;
+        rzpRawBody = await rzpRes.text();
+      }
+    } catch (caught) {
+      console.warn('[razorpay] order API request failed:', caught instanceof Error ? caught.message : caught);
+      response.status(502).json({ error: 'Could not reach Razorpay payment gateway. Please try again in a moment.' });
+      return;
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (rzpStatus < 200 || rzpStatus > 299) {
+      console.warn(`[razorpay] order API HTTP ${rzpStatus}: ${rzpRawBody.slice(0, 260)}`);
+      if (rzpStatus === 401) {
         response.status(401).json({ error: 'Razorpay authentication failed. Please verify RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.' });
         return;
       }
-      response.status(500).json({ error: 'Could not create Razorpay payment order. Please try again or use UPI QR.' });
+      response.status(500).json({ error: 'Could not create Razorpay payment order. Please try again.' });
       return;
     }
-    const order = (await rzpRes.json()) as { id?: string; amount?: number; currency?: string };
+    let order: { id?: string; amount?: number; currency?: string } = {};
+    try {
+      order = JSON.parse(rzpRawBody) as { id?: string; amount?: number; currency?: string };
+    } catch {
+      order = {};
+    }
     if (!order.id) {
       response.status(500).json({ error: 'Invalid response from Razorpay order API.' });
       return;
