@@ -29,6 +29,7 @@ interface AdminLaunchRow {
   instituteName: string;
   email: string;
   websiteUrl: string;
+  applicationsCount?: number;
   item: LaunchPortalRecord;
 }
 
@@ -135,6 +136,24 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
       });
     } finally {
       setSavingFee(false);
+    }
+  };
+
+  const handleGrantQuota = async (row: AdminLaunchRow, addForms: number) => {
+    const key = `${row.instituteId}:${row.item.id}`;
+    setBusyKey(key);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/admin/launch-portal/${encodeURIComponent(row.instituteId)}/${encodeURIComponent(row.item.id)}/quota`, {
+        method: 'POST',
+        body: JSON.stringify({ addForms }),
+      });
+      setFeedback({ tone: 'success', text: `Granted +${addForms} extra form quota for ${row.item.referenceCode}.` });
+      await loadData();
+    } catch (err) {
+      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to extend quota.' });
+    } finally {
+      setBusyKey(null);
     }
   };
 
@@ -352,10 +371,27 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                       )}
                       {(() => {
                         const est = calculateLaunchServiceEstimate(d.billing);
+                        const used = row.applicationsCount || 0;
+                        const locked = used >= est.formQuantity;
                         return (
-                          <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-800">
-                            {est.modeLabel} · Qty {est.formQuantity} · Est. ₹{est.grandTotalInr.toLocaleString('en-IN')} (incl. 18% GST)
-                          </span>
+                          <>
+                            <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                              {est.modeLabel} · Used {used}/{est.formQuantity} · Est. ₹{est.grandTotalInr.toLocaleString('en-IN')} (incl. 18% GST)
+                              {d.billing?.orderPaymentUtr ? ` · UTR: ${d.billing.orderPaymentUtr}` : ''}
+                            </span>
+                            {(locked || row.item.quotaRequest) && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleGrantQuota(row, row.item.quotaRequest?.requestedExtraForms || 500)}
+                                className="cursor-pointer rounded-full bg-rose-600 px-2.5 py-0.5 text-[10px] font-black text-white hover:bg-rose-700 disabled:opacity-60"
+                              >
+                                {row.item.quotaRequest
+                                  ? `Approve +${row.item.quotaRequest.requestedExtraForms} Quota${row.item.quotaRequest.utrNumber ? ` (UTR: ${row.item.quotaRequest.utrNumber})` : ''}`
+                                  : 'Quota Full — Unlock +500 Forms'}
+                              </button>
+                            )}
+                          </>
                         );
                       })()}
                     </div>

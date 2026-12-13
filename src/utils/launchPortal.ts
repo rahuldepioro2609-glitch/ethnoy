@@ -90,6 +90,8 @@ export interface LaunchPortalFormData {
   billing?: LaunchServiceBilling;
 }
 
+export const LOCKED_PER_FORM_FEE_INR = 100;
+
 export type ServiceBillingMode = 'online_form_only' | 'online_form_and_exam' | 'offline_exam';
 
 export interface LaunchServiceBilling {
@@ -97,6 +99,14 @@ export interface LaunchServiceBilling {
   formQuantity: number;
   offlineQuestionsCount: number;
   offlinePagesPerPaper: number;
+  orderPaymentUtr?: string;
+}
+
+export interface LaunchQuotaExtensionRequest {
+  requestedExtraForms: number;
+  note: string;
+  utrNumber: string;
+  requestedAt: string;
 }
 
 export interface LaunchServiceEstimate {
@@ -112,9 +122,10 @@ export interface LaunchServiceEstimate {
 
 export const DEFAULT_LAUNCH_BILLING: LaunchServiceBilling = {
   serviceMode: 'online_form_only',
-  formQuantity: 100,
+  formQuantity: 1000,
   offlineQuestionsCount: 200,
   offlinePagesPerPaper: 12,
+  orderPaymentUtr: '',
 };
 
 export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBilling> | null): LaunchServiceEstimate {
@@ -126,13 +137,13 @@ export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBi
   const offlineQuestions = Math.max(0, Math.round(Number(billing?.offlineQuestionsCount ?? DEFAULT_LAUNCH_BILLING.offlineQuestionsCount) || 0));
 
   let modeLabel = 'Online Form + Admit Card + Result';
-  let rateSummary = '₹20 / form (+ 18% GST extra)';
-  let perCandidateInr = 20;
+  let rateSummary = `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked · + 18% GST extra)`;
+  let perCandidateInr = LOCKED_PER_FORM_FEE_INR;
 
   if (mode === 'online_form_and_exam') {
     modeLabel = 'Online Form + Online Exam (CBT) + Admit Card + Result';
-    rateSummary = '₹80 / form (+ 18% GST extra)';
-    perCandidateInr = 80;
+    rateSummary = `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked · + 18% GST extra)`;
+    perCandidateInr = LOCKED_PER_FORM_FEE_INR;
   } else if (mode === 'offline_exam') {
     modeLabel = `Offline Exam (${offlineQuestions} Qs · ${offlinePages} Pages/Paper)`;
     perCandidateInr = offlinePages * 3;
@@ -176,6 +187,7 @@ export interface LaunchPortalRecord {
   reviewedBy: string | null;
   reviewedAt: string | null;
   pdfPayment: LaunchPdfPaymentInfo;
+  quotaRequest?: LaunchQuotaExtensionRequest | null;
   createdAt: string;
   updatedAt: string;
   submittedAt: string | null;

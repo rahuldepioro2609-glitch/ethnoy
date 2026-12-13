@@ -95,9 +95,10 @@ const formDataSchema = z.object({
   testColumns: z.array(testColumnSchema).max(25).default([]),
   billing: z.object({
     serviceMode: z.enum(['online_form_only', 'online_form_and_exam', 'offline_exam']).default('online_form_only'),
-    formQuantity: z.coerce.number().int().min(1).max(1_000_000).default(100),
+    formQuantity: z.coerce.number().int().min(1).max(1_000_000).default(1000),
     offlineQuestionsCount: z.coerce.number().int().min(0).max(5000).default(200),
     offlinePagesPerPaper: z.coerce.number().int().min(0).max(500).default(12),
+    orderPaymentUtr: z.string().trim().max(80).optional().default(''),
   }).optional(),
 });
 
@@ -160,7 +161,10 @@ async function readPlatformUpiConfig(db: QueryClient): Promise<{ upiId: string; 
   } catch {
     // ignore
   }
-  return { upiId: '', upiPayeeName: 'ELTNOY' };
+  return {
+    upiId: String(process.env.ELTNOY_UPI_ID || '8816876007@jio').trim(),
+    upiPayeeName: String(process.env.ELTNOY_UPI_PAYEE_NAME || 'ELTNOY').trim(),
+  };
 }
 
 async function writeAiPdfFeeInr(db: QueryClient, feeInr: number, actorId: string): Promise<number> {
@@ -544,7 +548,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       database.query(
         `SELECT u.id AS institute_id, u.display_name, u.contact_email,
                 w.slug, w.custom_domain, w.custom_domain_status,
-                wc.draft_json->'launchPortals' AS launches
+                wc.draft_json->'launchPortals' AS launches,
+                wc.draft_json->'launchPortalApplications' AS apps
            FROM users u
            LEFT JOIN institute_websites w ON w.institute_id = u.id
            LEFT JOIN website_content wc ON wc.institute_id = u.id
@@ -561,11 +566,20 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       instituteName: string;
       email: string;
       websiteUrl: string;
+      applicationsCount: number;
       item: LaunchPortalRecord;
     }> = [];
 
     for (const row of res.rows) {
       const list = Array.isArray(row.launches) ? (row.launches as LaunchPortalRecord[]) : [];
+      const rawApps = Array.isArray(row.apps) ? row.apps : [];
+      const countsByItem: Record<string, number> = {};
+      for (const a of rawApps) {
+        if (a && typeof a === 'object' && typeof (a as { itemId?: unknown }).itemId === 'string') {
+          const k = (a as { itemId: string }).itemId;
+          countsByItem[k] = (countsByItem[k] || 0) + 1;
+        }
+      }
       const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, host);
 
       for (const launch of list) {
@@ -575,6 +589,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
             instituteName: String(row.display_name || ''),
             email: String(row.contact_email || ''),
             websiteUrl,
+            applicationsCount: countsByItem[launch.id] || 0,
             item: launch,
           });
         }
@@ -677,16 +692,31 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       ? (row.draft_json as Record<string, unknown>)
       : {};
     const rawList = Array.isArray(draftJson.launchPortals) ? draftJson.launchPortals : [];
+    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const appCountMap: Record<string, number> = {};
+    for (const a of rawApps) {
+      if (a && typeof a === 'object' && typeof (a as { itemId?: unknown }).itemId === 'string') {
+        const k = (a as { itemId: string }).itemId;
+        appCountMap[k] = (appCountMap[k] || 0) + 1;
+      }
+    }
     const approvedItems = rawList
       .filter((x): x is LaunchPortalRecord => Boolean(x && typeof x === 'object' && (x as LaunchPortalRecord).status === 'approved'))
-      .map((item) => ({
-        id: item.id,
-        kind: item.kind,
-        referenceCode: item.referenceCode,
-        approvedAt: item.reviewedAt || item.updatedAt,
-        liveFormUrl: buildLiveFormUrl(websiteUrl, item.referenceCode),
-        data: item.data,
-      }));
+      .map((item) => {
+        const formQuotaLimit = Math.max(1, Number(item.data?.billing?.formQuantity) || 1000);
+        const applicationsCount = appCountMap[item.id] || 0;
+        return {
+          id: item.id,
+          kind: item.kind,
+          referenceCode: item.referenceCode,
+          approvedAt: item.reviewedAt || item.updatedAt,
+          liveFormUrl: buildLiveFormUrl(websiteUrl, item.referenceCode),
+          applicationsCount,
+          formQuotaLimit,
+          quotaReached: applicationsCount >= formQuotaLimit,
+          data: item.data,
+        };
+      });
 
     response.set('Cache-Control', 'no-store').json({
       organisationName: orgName,
@@ -695,7 +725,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     });
   }));
 
-  // 10. Public candidate submits an application to an APPROVED Scholarship or Job Launch form
+  // 10. Public candidate submits an application to an APPROVED Scholarship or Job Launch form (enforces hard quota cap)
   const publicApplySchema = z.object({
     applicantName: z.string().trim().min(2, 'Enter applicant full name.').max(180),
     mobile: z.string().trim().min(8, 'Enter valid mobile number.').max(25),
@@ -738,6 +768,21 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       return;
     }
 
+    const existingApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const currentCount = existingApps.filter(
+      (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
+    ).length;
+    const formQuotaLimit = Math.max(1, Number(target.data?.billing?.formQuantity) || 1000);
+    if (currentCount >= formQuotaLimit) {
+      response.status(403).json({
+        error: `Form limit reached (${currentCount}/${formQuotaLimit}). This form is now locked. Organisation must request Super Admin permission to unlock additional forms.`,
+        quotaReached: true,
+        applicationsCount: currentCount,
+        formQuotaLimit,
+      });
+      return;
+    }
+
     const nowIso = new Date().toISOString();
     const prefix = target.kind === 'scholarship' ? 'APP-SCH' : 'APP-JOB';
     const applicationCode = `${prefix}-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
@@ -756,10 +801,9 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       submittedAt: nowIso,
     };
 
-    const existingApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
     const merged = {
       ...draftJson,
-      launchPortalApplications: [applicationRecord, ...existingApps].slice(0, 500),
+      launchPortalApplications: [applicationRecord, ...existingApps].slice(0, 5000),
     };
 
     await database.query(
@@ -776,7 +820,94 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
         ...applicationRecord,
         organisationName: orgName,
       },
+      applicationsCount: currentCount + 1,
+      formQuotaLimit,
     });
+  }));
+
+  // 11. Organisation requests Super Admin permission to increase locked form quota
+  const requestQuotaSchema = z.object({
+    requestedExtraForms: z.coerce.number().int().min(10).max(500_000),
+    utrNumber: z.string().trim().max(80).optional().default(''),
+    note: z.string().trim().max(400).optional().default(''),
+  }).strict();
+
+  router.post('/center/launch-portal/items/:id/request-quota', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const itemId = String(request.params.id || '').trim();
+    const parsed = requestQuotaSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid quota request.' });
+      return;
+    }
+    const { draftJson, items } = await loadInstituteLaunches(database, user.id);
+    const idx = items.findIndex((x) => x.id === itemId);
+    if (idx < 0) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const updated: LaunchPortalRecord = {
+      ...items[idx],
+      quotaRequest: {
+        requestedExtraForms: parsed.data.requestedExtraForms,
+        utrNumber: parsed.data.utrNumber,
+        note: parsed.data.note,
+        requestedAt: nowIso,
+      },
+      updatedAt: nowIso,
+    };
+    const nextList = items.map((x, i) => (i === idx ? updated : x));
+    await saveInstituteLaunches(database, user.id, draftJson, nextList);
+    response.status(200).json({ item: updated, items: nextList });
+  }));
+
+  // 12. Super Admin grants permission to extend form quota (unlocks locked form automatically)
+  const approveQuotaSchema = z.object({
+    addForms: z.coerce.number().int().min(1).max(1_000_000),
+    remarks: z.string().trim().max(400).optional().default(''),
+  }).strict();
+
+  router.post('/admin/launch-portal/:instituteId/:itemId/quota', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const instituteId = String(request.params.instituteId || '').trim();
+    const itemId = String(request.params.itemId || '').trim();
+    const parsed = approveQuotaSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid quota increment.' });
+      return;
+    }
+    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
+    const idx = items.findIndex((x) => x.id === itemId);
+    if (idx < 0) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    const cur = items[idx];
+    const curQty = Math.max(1, Number(cur.data?.billing?.formQuantity) || 1000);
+    const nextQty = curQty + parsed.data.addForms;
+    const nowIso = new Date().toISOString();
+    const updated: LaunchPortalRecord = {
+      ...cur,
+      data: {
+        ...cur.data,
+        billing: {
+          serviceMode: cur.data.billing?.serviceMode ?? 'online_form_only',
+          formQuantity: nextQty,
+          offlineQuestionsCount: cur.data.billing?.offlineQuestionsCount ?? 200,
+          offlinePagesPerPaper: cur.data.billing?.offlinePagesPerPaper ?? 12,
+          orderPaymentUtr: cur.data.billing?.orderPaymentUtr ?? '',
+        },
+      },
+      quotaRequest: null,
+      adminRemarks: parsed.data.remarks || cur.adminRemarks,
+      reviewedBy: authUser.loginId || authUser.id,
+      reviewedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const nextList = items.map((x, i) => (i === idx ? updated : x));
+    await saveInstituteLaunches(database, instituteId, draftJson, nextList);
+    response.status(200).json({ item: updated, newFormQuotaLimit: nextQty });
   }));
 
   return router;

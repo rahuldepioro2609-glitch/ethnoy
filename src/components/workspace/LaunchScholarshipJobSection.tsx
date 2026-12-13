@@ -13,6 +13,7 @@ import {
   IndianRupee,
   Lock,
   Plus,
+  QrCode,
   RefreshCw,
   Save,
   Send,
@@ -21,10 +22,13 @@ import {
   Unlock,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { buildUpiUri } from '../../utils/subscription';
 import {
   DEFAULT_AI_PDF_FEE_INR,
   DEFAULT_LAUNCH_BILLING,
   EXTRA_APPLICANT_FIELD_PRESETS,
+  LOCKED_PER_FORM_FEE_INR,
   JOB_CATEGORY_OPTIONS,
   JOB_DEPARTMENT_OPTIONS,
   SCHOLARSHIP_EXAM_PRESETS,
@@ -150,6 +154,9 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   const [unlockingPdf, setUnlockingPdf] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [utrInput, setUtrInput] = useState('');
+  const [extraQuotaInput, setExtraQuotaInput] = useState(500);
+  const [quotaUtrInput, setQuotaUtrInput] = useState('');
+  const [requestingQuota, setRequestingQuota] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
@@ -194,6 +201,62 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   );
   const billing: LaunchServiceBilling = form.billing ?? DEFAULT_LAUNCH_BILLING;
   const serviceEstimate = useMemo(() => calculateLaunchServiceEstimate(billing), [billing]);
+  const resolvedUpiId = settings.upiId || '8816876007@jio';
+  const resolvedUpiPayee = settings.upiPayeeName || 'ELTNOY';
+  const orderUpiUri = useMemo(() => {
+    if (!resolvedUpiId || serviceEstimate.grandTotalInr <= 0) return '';
+    return buildUpiUri({
+      upiId: resolvedUpiId,
+      payeeName: resolvedUpiPayee,
+      amountPaise: Math.round(serviceEstimate.grandTotalInr * 100),
+      note: `Form Order (${serviceEstimate.formQuantity} Forms)`,
+    });
+  }, [resolvedUpiId, resolvedUpiPayee, serviceEstimate.grandTotalInr, serviceEstimate.formQuantity]);
+  const orderQrSvg = useMemo(() => {
+    if (!orderUpiUri) return '';
+    try { return generateQrSvgMarkup(orderUpiUri, 3); } catch { return ''; }
+  }, [orderUpiUri]);
+  const pdfUpiUri = useMemo(() => {
+    if (!resolvedUpiId || settings.aiPdfFeeInr <= 0) return '';
+    return buildUpiUri({
+      upiId: resolvedUpiId,
+      payeeName: resolvedUpiPayee,
+      amountPaise: Math.round(settings.aiPdfFeeInr * 100),
+      note: `Prospectus PDF ${activeRecord?.referenceCode || ''}`.trim(),
+    });
+  }, [resolvedUpiId, resolvedUpiPayee, settings.aiPdfFeeInr, activeRecord?.referenceCode]);
+  const pdfQrSvg = useMemo(() => {
+    if (!pdfUpiUri) return '';
+    try { return generateQrSvgMarkup(pdfUpiUri, 3); } catch { return ''; }
+  }, [pdfUpiUri]);
+
+  const handleRequestQuotaExtension = async () => {
+    if (!activeRecord) return;
+    if (extraQuotaInput < 10) {
+      setFeedback({ tone: 'error', text: 'Enter at least 10 extra forms to request quota permission.' });
+      return;
+    }
+    setRequestingQuota(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<SaveLaunchResponse>(`/api/center/launch-portal/items/${encodeURIComponent(activeRecord.id)}/request-quota`, {
+        method: 'POST',
+        body: JSON.stringify({
+          requestedExtraForms: extraQuotaInput,
+          utrNumber: quotaUtrInput.trim(),
+          note: `Requesting +${extraQuotaInput} extra forms (₹${LOCKED_PER_FORM_FEE_INR}/form + 18% GST)`,
+        }),
+      });
+      setItems(Array.isArray(res.items) ? res.items : []);
+      setQuotaUtrInput('');
+      setFeedback({ tone: 'success', text: `Super Admin permission request sent for +${extraQuotaInput} extra forms.` });
+    } catch (err) {
+      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to request quota extension.' });
+    } finally {
+      setRequestingQuota(false);
+    }
+  };
+
   const updateBilling = (patch: Partial<LaunchServiceBilling>) => {
     setForm((prev) => ({
       ...prev,
@@ -1333,20 +1396,31 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               </span>
             </div>
 
+            {/* Locked Per-Form Rate & Hard Quota Notice */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[11px] text-amber-950">
+              <p className="flex items-center gap-1.5 font-extrabold">
+                <Lock className="h-3.5 w-3.5 text-amber-700" />
+                Per-Form Fee Locked at ₹{LOCKED_PER_FORM_FEE_INR} / Form (+ 18% GST Extra)
+              </p>
+              <p className="font-semibold">
+                Ordered quantity ({billing.formQuantity}) par form automatically LOCK ho jayega — aage ke liye Super Admin permission zaroori hogi.
+              </p>
+            </div>
+
             {/* 3 Selectable Service Mode Cards */}
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {([
                 {
                   id: 'online_form_only' as ServiceBillingMode,
                   title: 'Online Form + Admit Card + Result',
-                  rate: '₹20 / form',
-                  sub: 'Only online registration form, admit card & result (+ 18% GST extra)',
+                  rate: `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked)`,
+                  sub: `Fixed ₹${LOCKED_PER_FORM_FEE_INR}/form × quantity (+ 18% GST extra). Auto-locks at limit.`,
                 },
                 {
                   id: 'online_form_and_exam' as ServiceBillingMode,
-                  title: 'Online Form + Online Exam',
-                  rate: '₹80 / form',
-                  sub: 'Online form + Online CBT Exam + admit card & result (+ 18% GST extra)',
+                  title: 'Online Form + Online Exam (CBT)',
+                  rate: `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked)`,
+                  sub: `Online form + Online CBT Exam + Admit Card & Result (+ 18% GST extra).`,
                 },
                 {
                   id: 'offline_exam' as ServiceBillingMode,
@@ -1454,6 +1528,50 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               </div>
             </div>
 
+            {/* Online Payment UPI QR Scanner */}
+            <div className="mt-4 grid gap-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4 sm:grid-cols-[170px_1fr] items-center">
+              <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
+                {orderQrSvg ? (
+                  <div
+                    className="h-36 w-36 [&>svg]:h-full [&>svg]:w-full"
+                    dangerouslySetInnerHTML={{ __html: orderQrSvg }}
+                  />
+                ) : (
+                  <div className="grid h-36 w-36 place-items-center text-slate-400">
+                    <QrCode className="h-10 w-10" />
+                  </div>
+                )}
+                <span className="mt-1 text-[10px] font-black text-slate-700">Scan &amp; Pay via UPI</span>
+              </div>
+              <div className="space-y-2 text-xs">
+                <p className="flex items-center gap-1.5 font-black text-[#0b2545]">
+                  <QrCode className="h-4 w-4 text-blue-600" />
+                  Online Payment Scanner (PhonePe / GPay / Paytm / BHIM)
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  Scan QR to pay <strong>₹{serviceEstimate.grandTotalInr.toLocaleString('en-IN')}</strong> for <strong>{serviceEstimate.formQuantity} forms</strong> (incl. 18% GST) to UPI ID:{' '}
+                  <strong className="font-mono text-slate-900">{resolvedUpiId}</strong>
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {orderUpiUri && (
+                    <a
+                      href={orderUpiUri}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-blue-700"
+                    >
+                      Open UPI App
+                    </a>
+                  )}
+                  <input
+                    type="text"
+                    value={billing.orderPaymentUtr || ''}
+                    onChange={(e) => updateBilling({ orderPaymentUtr: e.target.value })}
+                    placeholder="Enter UPI UTR / Ref No. after scanning"
+                    className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
             {/* Final Save / Submit Actions */}
             <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
               <button
@@ -1508,10 +1626,62 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
                       Live Form Active on Your Website
                     </p>
-                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
-                      {applicationCounts[activeRecord.id] || 0} Applications
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black text-white ${(applicationCounts[activeRecord.id] || 0) >= (activeRecord.data?.billing?.formQuantity || 1000) ? 'bg-rose-600' : 'bg-emerald-600'}`}>
+                      {applicationCounts[activeRecord.id] || 0} / {activeRecord.data?.billing?.formQuantity || 1000} Used
                     </span>
                   </div>
+                  {(() => {
+                    const used = applicationCounts[activeRecord.id] || 0;
+                    const limit = Math.max(1, Number(activeRecord.data?.billing?.formQuantity) || 1000);
+                    const locked = used >= limit;
+                    return (
+                      <div className="mt-2 rounded-lg border border-emerald-200 bg-white/80 p-2.5 text-[11px]">
+                        <div className="flex items-center justify-between font-bold">
+                          <span className={locked ? 'text-rose-700' : 'text-slate-700'}>
+                            {locked ? 'Form Quota Full — LOCKED!' : 'Active Form Quota'}
+                          </span>
+                          <span>{used} / {limit}</span>
+                        </div>
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+                          <div
+                            className={`h-full rounded-full ${locked ? 'bg-rose-600' : 'bg-emerald-600'}`}
+                            style={{ width: `${Math.min(100, Math.round((used / limit) * 100))}%` }}
+                          />
+                        </div>
+                        {activeRecord.quotaRequest ? (
+                          <p className="mt-1.5 font-bold text-amber-800">
+                            Permission Pending: +{activeRecord.quotaRequest.requestedExtraForms} extra forms requested from Super Admin.
+                          </p>
+                        ) : (
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={10}
+                              value={extraQuotaInput}
+                              onChange={(e) => setExtraQuotaInput(Math.max(10, Number(e.target.value) || 10))}
+                              className="w-20 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold text-slate-900"
+                              title="Extra Forms"
+                            />
+                            <input
+                              type="text"
+                              value={quotaUtrInput}
+                              onChange={(e) => setQuotaUtrInput(e.target.value)}
+                              placeholder="UTR (optional)"
+                              className="min-w-[100px] flex-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-900"
+                            />
+                            <button
+                              type="button"
+                              disabled={requestingQuota}
+                              onClick={() => void handleRequestQuotaExtension()}
+                              className="cursor-pointer rounded-md bg-[#0b2545] px-2.5 py-1 text-[10px] font-black text-white hover:bg-[#163a6b] disabled:opacity-60"
+                            >
+                              {requestingQuota ? 'Sending…' : 'Request Admin Permission'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {websiteUrl && (
                     <>
                       <a
@@ -1617,15 +1787,21 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                       <IndianRupee className="h-3.5 w-3.5" />
                       Unlock Fee: ₹{settings.aiPdfFeeInr}
                     </p>
-                    {settings.upiId ? (
-                      <p className="mt-1 text-[11px]">
-                        Pay via UPI to <strong className="font-mono">{settings.upiId}</strong>
-                        {settings.upiPayeeName ? ` (${settings.upiPayeeName})` : ''} and enter your UTR below to unlock instant download.
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-[11px]">
-                        Complete UPI payment and enter your UTR / Transaction Reference below to unlock instant download.
-                      </p>
+                    <p className="mt-1 text-[11px]">
+                      Scan QR or pay via UPI to <strong className="font-mono">{resolvedUpiId}</strong> and enter your UTR below.
+                    </p>
+                    {pdfQrSvg && (
+                      <div className="mt-2.5 flex flex-col items-center rounded-xl border border-amber-200 bg-white p-2.5">
+                        <div
+                          className="h-32 w-32 [&>svg]:h-full [&>svg]:w-full"
+                          dangerouslySetInnerHTML={{ __html: pdfQrSvg }}
+                        />
+                        {pdfUpiUri && (
+                          <a href={pdfUpiUri} className="mt-1 text-[10px] font-black text-blue-700 hover:underline">
+                            Open UPI App (₹{settings.aiPdfFeeInr})
+                          </a>
+                        )}
+                      </div>
                     )}
                   </div>
 

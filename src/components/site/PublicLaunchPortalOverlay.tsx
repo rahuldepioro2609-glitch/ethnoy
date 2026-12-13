@@ -23,6 +23,9 @@ interface PublicLaunchItem {
   referenceCode: string;
   approvedAt: string;
   liveFormUrl: string;
+  applicationsCount?: number;
+  formQuotaLimit?: number;
+  quotaReached?: boolean;
   data: LaunchPortalFormData;
 }
 
@@ -336,6 +339,13 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                       ? 'FREE (₹0)'
                       : `₹${activeItem.data.applicationFeeInr}`}
                   </span>
+                  {typeof activeItem.formQuotaLimit === 'number' && (
+                    <span className={`rounded-full px-2.5 py-0.5 ${activeItem.quotaReached ? 'bg-rose-500/90 text-white font-black' : 'bg-white/15 text-blue-100'}`}>
+                      {activeItem.quotaReached
+                        ? `Form Locked (${activeItem.applicationsCount ?? activeItem.formQuotaLimit}/${activeItem.formQuotaLimit} Full)`
+                        : `Slots: ${activeItem.applicationsCount ?? 0} / ${activeItem.formQuotaLimit}`}
+                    </span>
+                  )}
                   {activeItem.kind === 'scholarship' && activeItem.data.scholarshipBenefit && (
                     <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-emerald-100">
                       Benefit: {activeItem.data.scholarshipBenefit}
@@ -382,6 +392,23 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                     Done
                   </button>
                 </div>
+              </div>
+            ) : activeItem.quotaReached ? (
+              <div className="p-8 text-center">
+                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-100 text-rose-700">
+                  <X className="h-6 w-6" />
+                </div>
+                <h3 className="mt-3 text-base font-black text-rose-900">Registration Limit Reached — Form Locked</h3>
+                <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-600">
+                  Maximum allowed applications ({activeItem.applicationsCount ?? activeItem.formQuotaLimit}/{activeItem.formQuotaLimit}) for <strong>{resolveLaunchTitle(activeItem.data)}</strong> have been filled. New submissions are locked until the organisation gets Super Admin permission to extend the form limit.
+                </p>
+                <button
+                  type="button"
+                  onClick={closeForm}
+                  className="mt-5 rounded-xl bg-[#0b2545] px-5 py-2 text-xs font-black text-white hover:bg-[#163a6b]"
+                >
+                  Close
+                </button>
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
