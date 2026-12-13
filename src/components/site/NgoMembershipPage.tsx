@@ -471,7 +471,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
           utrNumber: razorpayRenewVerifiedId || renewUtr.trim(),
         }),
       });
-      const data = (await res.json()) as { member?: NgoMemberRecord; message?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { member?: NgoMemberRecord; message?: string; error?: string };
       if (!res.ok || !data.member) throw new Error(data.error || 'Renewal failed.');
       setLoggedInMember(data.member);
       syncProfileForm(data.member);

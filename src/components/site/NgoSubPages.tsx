@@ -575,7 +575,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(contactForm),
       });
-      const body = (await res.json()) as { enquiryId?: string; message?: string; error?: string };
+      const body = (await res.json().catch(() => ({}))) as { enquiryId?: string; message?: string; error?: string };
       if (!res.ok) throw new Error(body.error || 'Could not submit enquiry.');
       setContactResult({ ok: true, text: `${body.message || 'Enquiry submitted!'} Reference: ${body.enquiryId ?? ''}` });
       setContactForm({ fullName: '', mobile: '', email: '', subject: 'Scholarship Help', message: '' });
@@ -594,7 +594,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     setCertResult(null);
     try {
       const res = await fetch(`/api/ngo/certificates/verify/${encodeURIComponent(cleaned)}`);
-      const body = (await res.json()) as { valid?: boolean; error?: string; certificate?: Record<string, string> };
+      const body = (await res.json().catch(() => ({}))) as { valid?: boolean; error?: string; certificate?: Record<string, string> };
       if (!res.ok || !body.valid) {
         setCertResult({ valid: false, message: body.error || 'Certificate code not found.' });
       } else {
@@ -4919,7 +4919,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           tagline: data.site.tagline || 'Education | Empowerment | Equality | Opportunity',
           managerName: creatorName,
           managerDesignation: creatorDesignation,
-          siteSlug: siteSlug || 'growindia',
+          siteSlug: siteSlug || 'growindiango',
         }}
         onNavigate={(p) => onNavigatePage(p)}
       />
@@ -4949,7 +4949,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           managerName: creatorName,
           managerDesignation: creatorDesignation,
           tagline: data.site.tagline || '',
-          siteSlug: siteSlug || 'growindia',
+          siteSlug: siteSlug || 'growindiango',
         }}
       />
     );
@@ -5281,7 +5281,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoPartnershipForm
-        siteSlug={siteSlug || 'growindia'}
+        siteSlug={siteSlug || 'growindiango'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -5301,7 +5301,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       <NgoVolunteerPortal
         embedded
         initialMode={page === 'volunteer-portal' ? 'login' : 'register'}
-        siteSlug={siteSlug || 'growindia'}
+        siteSlug={siteSlug || 'growindiango'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -5319,7 +5319,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoInstitutionalCollaborationForm
-        siteSlug={siteSlug || 'growindia'}
+        siteSlug={siteSlug || 'growindiango'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -5337,7 +5337,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoInternshipPage
-        siteSlug={siteSlug || 'growindia'}
+        siteSlug={siteSlug || 'growindiango'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
       />
@@ -5347,7 +5347,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   if (page === 'crowdfunding') {
     return (
       <NgoCrowdfundingPage
-        siteSlug={siteSlug || 'growindia'}
+        siteSlug={siteSlug || 'growindiango'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         onNavigatePage={onNavigatePage}
@@ -5928,7 +5928,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoDonationForm
-        siteSlug={siteSlug || 'growindia'}
+        siteSlug={siteSlug || 'growindiango'}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -6211,7 +6211,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           <h2 className="text-lg font-black text-[#240B52]">Terms &amp; Conditions</h2>
           <p>All notices, scholarship criteria, free education enrollments, and recruitment listings published on this website are administered by {name}. Applicants must provide accurate information and authentic supporting documents.</p>
           <h2 className="text-lg font-black text-[#240B52]">Fee &amp; Refund Policy</h2>
-          <p>Scholarship, Free Education, and Job applications carry zero automatic portal fee (₹0). For any paid examination or optional membership fee paid via verified UPI QR directly to the organization, refund requests are governed by the organization&apos;s published notice terms and verified against the UTR transaction reference.</p>
+          <p>Scholarship, Free Education, and Job applications carry zero automatic portal fee (₹0). For any paid examination, donation, or optional membership fee paid via verified online payment (Razorpay / UPI) directly to the organization, refund requests are governed by the organization&apos;s published notice terms and verified against the Payment ID or UTR transaction reference.</p>
         </div>
 
         <form onSubmit={(e) => void handleCertVerify(e)} className="space-y-3.5 rounded-2xl border border-purple-200 bg-white p-6 shadow-xs lg:col-span-5">

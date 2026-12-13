@@ -450,7 +450,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
         return;
       }
       setMeetingsError('');
-      const data = (await res.json()) as { meetings?: BackendLiveMeeting[] };
+      const data = (await res.json().catch(() => ({}))) as { meetings?: BackendLiveMeeting[] };
       const list = Array.isArray(data.meetings) ? data.meetings : [];
       setPublicMeetings(list);
       // Auto-select first LIVE meeting if user hasn't typed a room code
@@ -640,7 +640,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           { cache: 'no-store' },
         );
         if (!res.ok) return;
-        const data = (await res.json()) as { status?: string; attendeeCount?: number };
+        const data = (await res.json().catch(() => ({}))) as { status?: string; attendeeCount?: number };
         if (data.status === 'ended' || data.status === 'cancelled') {
           handleLeaveMeeting(
             data.status === 'ended'

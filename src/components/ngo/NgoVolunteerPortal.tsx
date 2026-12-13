@@ -204,7 +204,7 @@ export const NgoVolunteerPortal: React.FC<{
     const raw = typeof window !== 'undefined'
       ? (new URLSearchParams(window.location.search).get('site')?.trim().toLowerCase() ?? '')
       : '';
-    return /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(raw) ? raw : 'growindia';
+    return /^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(raw) ? raw : 'growindiango';
   })();
   const resolvedInitialMode: 'login' | 'register' =
     propInitialMode ??
@@ -1285,7 +1285,7 @@ export const NgoVolunteerPortal: React.FC<{
                           setRazorpayBusy(true);
                           try {
                             const result = await openNgoRazorpayCheckout({
-                              siteSlug: initialSite || 'growindia',
+                              siteSlug: initialSite || 'growindiango',
                               orgName: orgName || 'Grow India Education and Social Welfare Foundation',
                               amountInr: effectiveFeeInr,
                               purpose: `Volunteer Registration Fee (${reg.fullName.trim().slice(0, 50)})`,
@@ -1598,7 +1598,7 @@ export const NgoVolunteerPortal: React.FC<{
                     website: profile.institute_website || '',
                     managerName: profile.institute_manager_name || profile.institute_name || orgName || 'Manager',
                     managerDesignation: profile.institute_manager_designation || 'Manager',
-                    siteSlug: profile.institute_slug || siteSlug || 'growindia',
+                    siteSlug: profile.institute_slug || siteSlug || 'growindiango',
                   }}
                 />
               </div>
@@ -1801,7 +1801,7 @@ export const NgoVolunteerPortal: React.FC<{
                     website: profile.institute_website || '',
                     managerName: profile.institute_manager_name || profile.institute_name || orgName || 'Manager',
                     managerDesignation: profile.institute_manager_designation || 'Manager',
-                    siteSlug: profile.institute_slug || siteSlug || 'growindia',
+                    siteSlug: profile.institute_slug || siteSlug || 'growindiango',
                   }}
                 />
 

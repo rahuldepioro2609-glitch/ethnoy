@@ -250,7 +250,7 @@ export const NgoDonationForm: React.FC<{
     try {
       const res = await fetch(`/api/ngo/${encodeURIComponent(slug)}/donations/recent`);
       if (!res.ok) return;
-      const data = (await res.json()) as RecentDonorsResponse;
+      const data = (await res.json().catch(() => ({}))) as RecentDonorsResponse;
       if (data && data.stats) setDonorsWall(data);
     } catch {
       // non-fatal
@@ -559,7 +559,7 @@ export const NgoDonationForm: React.FC<{
           campaignId: campaignId || '',
         }),
       });
-      const body = (await res.json()) as {
+      const body = (await res.json().catch(() => ({}))) as {
         donation?: DonationReceiptData;
         error?: string;
       };

@@ -206,7 +206,7 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
         setDashboard(null);
         return false;
       }
-      const data = (await res.json()) as StaffDashboardData;
+      const data = (await res.json().catch(() => ({}))) as StaffDashboardData;
       setDashboard(data);
       if (data.staff) {
         setProfileForm({

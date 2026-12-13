@@ -314,13 +314,26 @@ export const NgoDownloadCenter: React.FC<{
             </div>
             <button
               type="button"
-              className="rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-6 py-2 text-xs font-black text-white shadow-xs hover:brightness-110 sm:text-sm"
+              onClick={() => setSearchQuery((q) => q.trim())}
+              className="cursor-pointer rounded-full bg-gradient-to-r from-[#581C87] to-[#7E22CE] px-6 py-2 text-xs font-black text-white shadow-xs hover:brightness-110 sm:text-sm"
             >
               Search
             </button>
           </div>
 
           {/* 4x2 Grid of Category Cards with "Check Now" Buttons */}
+          {filteredCategories.length === 0 ? (
+            <div className="mt-7 rounded-2xl border border-slate-200 bg-slate-50 px-6 py-8 text-center">
+              <p className="text-sm font-bold text-slate-700">No download category matched &ldquo;{searchQuery.trim()}&rdquo;.</p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="mt-3 cursor-pointer rounded-full bg-[#581C87] px-5 py-2 text-xs font-black text-white hover:brightness-110"
+              >
+                Show All Categories
+              </button>
+            </div>
+          ) : (
           <div className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {filteredCategories.map((cat) => {
               const CIcon = cat.icon;
@@ -346,6 +359,7 @@ export const NgoDownloadCenter: React.FC<{
               );
             })}
           </div>
+          )}
 
           {/* Inline Guidelines Viewer when user clicks Check Now on Guidelines */}
           {showGuidelines && (

@@ -345,7 +345,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
       try {
         const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/campaigns`);
         if (!res.ok) return;
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           campaigns?: LiveCampaignApiRow[];
           summary?: {
             totalRaisedPaise: number;

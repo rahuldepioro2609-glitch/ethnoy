@@ -1684,7 +1684,7 @@ export const NgoAdminPortal: React.FC = () => {
                   managerName: previewMember.managerName,
                   managerDesignation: previewMember.managerDesignation,
                   tagline: previewMember.tagline,
-                  siteSlug: previewMember.siteSlug || 'growindia',
+                  siteSlug: previewMember.siteSlug || 'growindiango',
                 }}
                 defaultView="both"
               />

@@ -298,7 +298,7 @@ export const NgoStudentPortal: React.FC<NgoStudentPortalProps> = ({ initialTab, 
         headers: { 'Content-Type': 'application/octet-stream' },
         body: await file.arrayBuffer(),
       });
-      const body = (await res.json()) as { error?: string; document?: NgoDocument };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; document?: NgoDocument };
       if (!res.ok) throw new Error(body.error || 'Document upload failed.');
       setNotice(`Uploaded ${body.document?.file_name ?? file.name} securely.`);
       await loadAll();
