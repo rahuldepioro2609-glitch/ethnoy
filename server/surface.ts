@@ -794,6 +794,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
 
   // Institution registration status (Institute Dashboard).
   institution('GET', '/api/center/registration-status'),
+  institution('GET', '/api/center/global-marquee'),
   institution('GET', '/api/center/doc-utility/status'),
   institution('POST', '/api/center/doc-utility/activate-request'),
   institution('POST', '/api/center/doc-utility/convert'),
@@ -958,6 +959,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/revenue-ads/ads'),
   superAdmin('PATCH', '/api/admin/revenue-ads/ads/:id'),
   superAdmin('PATCH', '/api/admin/revenue-ads/orders/:id'),
+  superAdmin('GET', '/api/admin/global-marquee'),
+  superAdmin('PUT', '/api/admin/global-marquee'),
   superAdmin('POST', '/api/admin/institutes/:id/credits'),
   superAdmin('PATCH', '/api/admin/institute-withdrawals/:id'),
   superAdmin('GET', '/api/admin/feedback'),

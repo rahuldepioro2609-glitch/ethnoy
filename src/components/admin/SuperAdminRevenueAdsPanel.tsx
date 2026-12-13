@@ -133,12 +133,20 @@ const EMPTY_AD_FORM = {
   isActive: true,
 };
 
+interface GlobalMarqueeConfig {
+  message: string;
+  badgeLabel: string;
+  isActive: boolean;
+  updatedBy?: string | null;
+  updatedAt?: string | null;
+}
+
 export const SuperAdminRevenueAdsPanel: React.FC = () => {
   const [data, setData] = useState<RevenueAdsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'orders' | 'ads'>('orders');
+  const [activeTab, setActiveTab] = useState<'orders' | 'ads' | 'marquee'>('orders');
 
   // Orders filter & inline notes
   const [orderSearch, setOrderSearch] = useState('');
@@ -152,18 +160,68 @@ export const SuperAdminRevenueAdsPanel: React.FC = () => {
   const [savingAd, setSavingAd] = useState(false);
   const [togglingAdId, setTogglingAdId] = useState<string | null>(null);
 
+  // Global Marquee Strip (controlled by Super Admin for ALL organisations)
+  const [marqueeForm, setMarqueeForm] = useState<GlobalMarqueeConfig>({
+    message: '★ Happy New Year 2027 to All Our Partners! ★',
+    badgeLabel: 'News & Updates',
+    isActive: true,
+  });
+  const [savingMarquee, setSavingMarquee] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const payload = await apiRequest<RevenueAdsOverview>('/api/admin/revenue-ads/overview');
+      const [payload, marqueePayload] = await Promise.all([
+        apiRequest<RevenueAdsOverview>('/api/admin/revenue-ads/overview'),
+        apiRequest<{ marquee: GlobalMarqueeConfig }>('/api/admin/global-marquee').catch(() => null),
+      ]);
       setData(payload);
+      if (marqueePayload?.marquee) {
+        setMarqueeForm({
+          message: marqueePayload.marquee.message || '★ Happy New Year 2027 to All Our Partners! ★',
+          badgeLabel: marqueePayload.marquee.badgeLabel || 'News & Updates',
+          isActive: Boolean(marqueePayload.marquee.isActive),
+          updatedBy: marqueePayload.marquee.updatedBy ?? null,
+          updatedAt: marqueePayload.marquee.updatedAt ?? null,
+        });
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load Revenue & Ads overview.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleSaveMarquee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanMessage = marqueeForm.message.trim();
+    if (!cleanMessage) {
+      setError('Marquee message cannot be empty.');
+      return;
+    }
+    setSavingMarquee(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ marquee: GlobalMarqueeConfig }>('/api/admin/global-marquee', {
+        method: 'PUT',
+        body: JSON.stringify({
+          message: cleanMessage,
+          badgeLabel: marqueeForm.badgeLabel.trim() || 'News & Updates',
+          isActive: marqueeForm.isActive,
+        }),
+      });
+      if (res?.marquee) {
+        setMarqueeForm(res.marquee);
+      }
+      setNotice('Global Marquee Strip updated live for all organisations.');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update global marquee.');
+    } finally {
+      setSavingMarquee(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -461,6 +519,18 @@ export const SuperAdminRevenueAdsPanel: React.FC = () => {
         >
           <Megaphone className="h-4 w-4" />
           1:1 Sidebar Promo &amp; Monetization Ads ({summary.totalAdsCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('marquee')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition ${
+            activeTab === 'marquee'
+              ? 'bg-[#1E1B4B] text-white shadow-sm'
+              : 'border border-slate-200 bg-white text-slate-700 hover:border-purple-300'
+          }`}
+        >
+          <Sparkles className="h-4 w-4 text-amber-400" />
+          Global Marquee Strip (All Orgs)
         </button>
       </div>
 
@@ -957,6 +1027,113 @@ export const SuperAdminRevenueAdsPanel: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TAB 3: GLOBAL MARQUEE STRIP (SUPER ADMIN CONTROL FOR ALL ORGANISATIONS) */}
+      {activeTab === 'marquee' && (
+        <div className="space-y-5">
+          {/* Live Golden Marquee Preview */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-black text-[#1E1B4B]">Live Top Marquee Preview (All Organisation Dashboards)</h3>
+                <p className="text-xs text-slate-500">
+                  This scrolling announcement strip appears at the very top of every organisation dashboard across ELTNOY.
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-[11px] font-black uppercase ${
+                  marqueeForm.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {marqueeForm.isActive ? 'LIVE ON ALL ORGS' : 'HIDDEN / PAUSED'}
+              </span>
+            </div>
+
+            <div
+              className="overflow-hidden rounded-xl border-y-2 border-[#facc15] px-3 py-2 text-white shadow-md"
+              style={{ background: 'linear-gradient(90deg, #15083f 0%, #2b1070 50%, #15083f 100%)' }}
+            >
+              <div className="flex items-center gap-3">
+                <div className="shrink-0 flex items-center gap-1.5 pr-3 border-r border-[#facc15]/40">
+                  <Sparkles className="h-4 w-4 text-[#facc15]" />
+                  <span className="text-xs font-black tracking-wide text-[#facc15] uppercase">
+                    {marqueeForm.badgeLabel.trim() || 'News & Updates'}
+                  </span>
+                </div>
+                <div className="min-w-0 flex-1 overflow-hidden rounded-full border-2 border-[#facc15] bg-white px-4 py-1 shadow-[0_0_12px_rgba(250,204,21,0.55)]">
+                  <div className="global-marquee-track text-sm font-black tracking-wide text-[#0b2a8f]">
+                    <span className="pr-16">{marqueeForm.message || '★ Happy New Year 2027 to All Our Partners! ★'}</span>
+                    <span className="pr-16" aria-hidden="true">{marqueeForm.message || '★ Happy New Year 2027 to All Our Partners! ★'}</span>
+                  </div>
+                </div>
+                <div className="hidden sm:flex shrink-0 items-center gap-2 pl-3 border-l border-[#facc15]/40">
+                  <span className="text-[11px] font-black text-[#facc15]">ORG:</span>
+                  <span className="text-[11px] font-bold text-white/95">Active Organisation Name</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Super Admin Marquee Editor Form */}
+          <form
+            onSubmit={handleSaveMarquee}
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4"
+          >
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Left Label</label>
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={marqueeForm.badgeLabel}
+                  onChange={(e) => setMarqueeForm((p) => ({ ...p, badgeLabel: e.target.value }))}
+                  placeholder="News & Updates"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">Scrolling Announcement Message *</label>
+                <input
+                  type="text"
+                  required
+                  maxLength={280}
+                  value={marqueeForm.message}
+                  onChange={(e) => setMarqueeForm((p) => ({ ...p, message: e.target.value }))}
+                  placeholder="★ Happy New Year 2027 to All Our Partners! ★"
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marqueeForm.isActive}
+                  onChange={(e) => setMarqueeForm((p) => ({ ...p, isActive: e.target.checked }))}
+                  className="h-4 w-4 rounded border-slate-300 text-purple-600"
+                />
+                Show scrolling marquee strip on all organisation dashboards
+              </label>
+              <button
+                type="submit"
+                disabled={savingMarquee}
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#15083f] to-[#4c1d95] px-5 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#facc15]" />
+                {savingMarquee ? 'Saving…' : 'Save & Broadcast to All Organisations'}
+              </button>
+            </div>
+
+            {marqueeForm.updatedAt && (
+              <p className="text-[11px] text-slate-500">
+                Last updated {new Date(marqueeForm.updatedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                {marqueeForm.updatedBy ? ` by ${marqueeForm.updatedBy}` : ''}.
+              </p>
+            )}
+          </form>
         </div>
       )}
     </section>

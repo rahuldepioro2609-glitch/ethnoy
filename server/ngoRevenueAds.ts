@@ -451,5 +451,122 @@ export function createNgoRevenueAdsRouter(): Router {
     }),
   );
 
+  // =========================================================================
+  // GLOBAL ANNOUNCEMENT MARQUEE (Super Admin controls for ALL organisations)
+  // =========================================================================
+
+  const DEFAULT_MARQUEE = {
+    message: '★ Happy New Year 2027 to All Our Partners! ★',
+    badgeLabel: 'News & Updates',
+    isActive: true,
+  };
+
+  let marqueeTableReady = false;
+  async function ensureGlobalMarqueeTable(): Promise<void> {
+    if (marqueeTableReady) return;
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS platform_global_marquee (
+        id TEXT PRIMARY KEY DEFAULT 'default',
+        message TEXT NOT NULL,
+        badge_label TEXT NOT NULL DEFAULT 'News & Updates',
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        updated_by TEXT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await pool.query(
+      `INSERT INTO platform_global_marquee (id, message, badge_label, is_active)
+       VALUES ('default', $1, $2, TRUE)
+       ON CONFLICT (id) DO NOTHING`,
+      [DEFAULT_MARQUEE.message, DEFAULT_MARQUEE.badgeLabel],
+    );
+    marqueeTableReady = true;
+  }
+
+  async function readGlobalMarquee() {
+    try {
+      await ensureGlobalMarqueeTable();
+      const { rows } = await pool.query(
+        `SELECT message, badge_label, is_active, updated_by, updated_at
+           FROM platform_global_marquee
+          WHERE id = 'default'
+          LIMIT 1`,
+      );
+      if (rows[0]) {
+        return {
+          message: String(rows[0].message ?? DEFAULT_MARQUEE.message),
+          badgeLabel: String(rows[0].badge_label ?? DEFAULT_MARQUEE.badgeLabel),
+          isActive: Boolean(rows[0].is_active),
+          updatedBy: rows[0].updated_by ? String(rows[0].updated_by) : null,
+          updatedAt: rows[0].updated_at ? String(rows[0].updated_at) : null,
+        };
+      }
+    } catch {
+      // fall through to default
+    }
+    return {
+      ...DEFAULT_MARQUEE,
+      updatedBy: null,
+      updatedAt: null,
+    };
+  }
+
+  router.get(
+    '/center/global-marquee',
+    ...CENTER,
+    asyncRoute(async (_request, response) => {
+      const marquee = await readGlobalMarquee();
+      return response.json({ marquee });
+    }),
+  );
+
+  router.get(
+    '/admin/global-marquee',
+    ...SUPER_ADMIN,
+    asyncRoute(async (_request, response) => {
+      const marquee = await readGlobalMarquee();
+      return response.json({ marquee });
+    }),
+  );
+
+  router.put(
+    '/admin/global-marquee',
+    ...SUPER_ADMIN,
+    asyncRoute(async (request, response) => {
+      const authUser = (request as AuthenticatedRequest).user!;
+      const body = (request.body ?? {}) as Record<string, unknown>;
+      const message = cleanStr(body.message, 320);
+      if (!message) {
+        return response.status(400).json({ error: 'Marquee announcement message is required.' });
+      }
+      const badgeLabel = cleanStr(body.badgeLabel || DEFAULT_MARQUEE.badgeLabel, 48) || DEFAULT_MARQUEE.badgeLabel;
+      const isActive = body.isActive !== false;
+
+      await ensureGlobalMarqueeTable();
+      const { rows } = await pool.query(
+        `INSERT INTO platform_global_marquee (id, message, badge_label, is_active, updated_by, updated_at)
+         VALUES ('default', $1, $2, $3, $4, NOW())
+         ON CONFLICT (id) DO UPDATE SET
+           message = EXCLUDED.message,
+           badge_label = EXCLUDED.badge_label,
+           is_active = EXCLUDED.is_active,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = NOW()
+         RETURNING message, badge_label, is_active, updated_by, updated_at`,
+        [message, badgeLabel, isActive, authUser.loginId || authUser.id],
+      );
+
+      return response.json({
+        marquee: {
+          message: String(rows[0].message),
+          badgeLabel: String(rows[0].badge_label),
+          isActive: Boolean(rows[0].is_active),
+          updatedBy: rows[0].updated_by ? String(rows[0].updated_by) : null,
+          updatedAt: rows[0].updated_at ? String(rows[0].updated_at) : null,
+        },
+      });
+    }),
+  );
+
   return router;
 }

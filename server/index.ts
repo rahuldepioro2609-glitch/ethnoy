@@ -1540,10 +1540,22 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), asyncRoute
   const [profile, forms, profileChanges, entries, withdrawals, balance] = await Promise.all(
     centerWorkspaceQueries(user!.id).map(({ text, values }) => pool.query(text, values)),
   );
-  const [orgWebsiteRes, orgIdentRes, orgIdentityProfileRes] = await Promise.all([
-    pool.query('SELECT organization_type_code, site_template FROM institute_websites WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+  const [orgWebsiteRes, orgIdentRes, orgIdentityProfileRes, orgDomainRes] = await Promise.all([
+    pool.query(
+      `SELECT w.organization_type_code, w.site_template, w.slug, w.custom_domain, w.custom_domain_status, w.status,
+              (SELECT m.id FROM institute_website_media m
+                WHERE m.institute_id = w.institute_id AND m.kind = 'logo'
+                  AND m.moderation_status IN ('approved', 'pending')
+                ORDER BY CASE WHEN m.moderation_status = 'approved' THEN 0 ELSE 1 END, m.created_at DESC
+                LIMIT 1) AS logo_media_id
+         FROM institute_websites w
+        WHERE w.institute_id = $1
+        LIMIT 1`,
+      [user!.id],
+    ).catch(() => ({ rows: [] as Record<string, unknown>[] })),
     pool.query('SELECT organization_type_code, institute_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
     pool.query('SELECT institute_type FROM institute_identity_profiles WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    pool.query('SELECT primary_domain, custom_domain FROM website_domains WHERE institute_id = $1 LIMIT 1', [user!.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
   const validOrgTypeCodes = new Set<string>(ORG_TYPE_CODES);
   const templateToOrgCode: Record<string, string> = {
@@ -1567,11 +1579,28 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), asyncRoute
     || templateToOrgCode[rawSiteTemplate]
     || 'ET-001';
   const instituteCode = orgIdentRes.rows[0]?.institute_code ? String(orgIdentRes.rows[0].institute_code) : null;
+  const websiteRow = orgWebsiteRes.rows[0] as Record<string, unknown> | undefined;
+  const domainRow = orgDomainRes.rows[0] as Record<string, unknown> | undefined;
+  const slug = websiteRow?.slug ? String(websiteRow.slug).trim() : null;
+  const customDomain = String(websiteRow?.custom_domain || domainRow?.custom_domain || '').trim() || null;
+  const customDomainStatus = websiteRow?.custom_domain_status ? String(websiteRow.custom_domain_status) : null;
+  const primaryDomain = domainRow?.primary_domain ? String(domainRow.primary_domain).trim() : null;
+  const logoMediaId = websiteRow?.logo_media_id ? String(websiteRow.logo_media_id) : null;
+  const officialWebsite = profile.rows[0]?.website ? String(profile.rows[0].website).trim() : null;
   const wallet = balance.rows[0];
   response.json({
     profile: profile.rows[0]
       ? { ...profile.rows[0], organization_type_code: organizationTypeCode, institute_code: instituteCode }
       : profile.rows[0],
+    website: {
+      slug,
+      status: websiteRow?.status ? String(websiteRow.status) : null,
+      customDomain,
+      customDomainStatus,
+      primaryDomain,
+      officialWebsite,
+      logoUrl: slug && logoMediaId ? `/api/public/sites/${encodeURIComponent(slug)}/media/${encodeURIComponent(logoMediaId)}` : null,
+    },
     forms: forms.rows,
     profileChanges: profileChanges.rows,
     entries: entries.rows,

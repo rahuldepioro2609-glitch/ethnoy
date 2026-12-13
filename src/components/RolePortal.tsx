@@ -86,6 +86,7 @@ import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegi
 import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
 import { MARKETING_CHANNELS, type MarketingChannelId } from './ngo/marketingChannels';
 import { NgoSidebarPromoBox } from './ngo/NgoSidebarPromoBox';
+import { InstituteDashboardHeader } from './workspace/InstituteDashboardHeader';
 
 const OnlineExamRunner = lazy(() => import('./OnlineExamRunner').then((m) => ({ default: m.OnlineExamRunner })));
 const ExamApplyModal = lazy(() => import('./ExamApplyModal').then((m) => ({ default: m.ExamApplyModal })));
@@ -1315,10 +1316,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   })();
   const instituteOrgMeta = ORG_TYPE_BY_CODE[instituteOrgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
   const categoryPortalMeta: Record<Exclude<OrgTypeCode, 'ET-002'>, { label: string; icon: LucideIcon; description: string }> = {
-    'ET-001': { label: 'School ERP & LMS', icon: Building2, description: 'Unified School ERP & LMS: manage admissions, classes, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
+    'ET-001': { label: 'School ERP', icon: Building2, description: 'Unified School ERP: manage admissions, classes, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-003': { label: 'Hospital Portal', icon: HeartPulse, description: 'Manage OPD appointments, doctors, wards & ICU beds, lab reports, billing, and emergency dispatch.' },
     'ET-004': { label: 'College Portal', icon: Landmark, description: 'Manage departments, degree programs, semester admissions, faculty, placements, and library.' },
-    'ET-005': { label: 'Academy ERP & LMS', icon: GraduationCap, description: 'Unified Academy ERP & LMS: manage batches, admissions, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
+    'ET-005': { label: 'Academy ERP', icon: GraduationCap, description: 'Unified Academy ERP: manage batches, admissions, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-006': { label: 'Industry Portal', icon: Factory, description: 'Manage products & inventory, B2B client orders, workforce HR, and ISO/QA compliance.' },
     'ET-007': { label: 'Government Portal', icon: Landmark, description: 'Manage public schemes, tenders, circulars/GOs, and citizen grievance redressal.' },
     'ET-008': { label: 'PSU Portal', icon: ShieldCheck, description: 'Manage PSU projects, e-procurement tenders, recruitment drives, and compliance.' },
@@ -1481,7 +1482,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             type="button"
             aria-current={active ? 'page' : undefined}
             onClick={() => jumpToInstituteSection(item.id)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-brand-600 font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
           >
             <Icon className="h-4 w-4 shrink-0 text-amber-300" />
             <span className="min-w-0 flex-1">{t(item.label)}</span>
@@ -1527,7 +1528,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             type="button"
             aria-current={active ? 'page' : undefined}
             onClick={() => jumpToInstituteSection(item.id)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-brand-600 font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
           >
             <Icon className="h-4 w-4 shrink-0 text-emerald-300" />
             <span className="min-w-0 flex-1">{t(item.label)}</span>
@@ -1566,7 +1567,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         type="button"
         aria-current={active ? 'page' : undefined}
         onClick={() => jumpToInstituteSection(item.id)}
-        className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-brand-600 font-bold text-white shadow-sm' : variant === 'desktop' ? 'font-semibold text-slate-200 hover:bg-white/10' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+        className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
       >
         <Icon className="h-4 w-4 shrink-0" />
         <span className="min-w-0 flex-1">{t(item.label)}</span>
@@ -1726,6 +1727,45 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const instituteDisplayName = typeof instituteProfile.display_name === 'string' && instituteProfile.display_name.trim()
     ? instituteProfile.display_name
     : user.name;
+  const instituteWebsite = record('website');
+  const normalizeExternalDomainUrl = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith('/')) return `${window.location.origin}${trimmed}`;
+    return `https://${trimmed.replace(/^\/+/, '')}`;
+  };
+  const institutePublicWebsiteUrl = (() => {
+    const customDomain = typeof instituteWebsite.customDomain === 'string' ? instituteWebsite.customDomain.trim() : '';
+    if (customDomain) return normalizeExternalDomainUrl(customDomain);
+    const officialSite = normalizeExternalDomainUrl(instituteWebsite.officialWebsite) ?? normalizeExternalDomainUrl(instituteProfile.website);
+    if (officialSite) return officialSite;
+    const primaryDomain = typeof instituteWebsite.primaryDomain === 'string' ? instituteWebsite.primaryDomain.trim() : '';
+    if (primaryDomain) return normalizeExternalDomainUrl(primaryDomain);
+    const slug = typeof instituteWebsite.slug === 'string' ? instituteWebsite.slug.trim() : '';
+    if (slug) return `${window.location.origin}/i/${encodeURIComponent(slug)}`;
+    return null;
+  })();
+  const institutePublicWebsiteLabel = (() => {
+    if (!institutePublicWebsiteUrl) return 'My Website';
+    try {
+      return new URL(institutePublicWebsiteUrl).hostname.replace(/^www\./i, '');
+    } catch {
+      return 'My Website';
+    }
+  })();
+  const instituteLogoUrl = (typeof instituteWebsite.logoUrl === 'string' && instituteWebsite.logoUrl.trim())
+    ? instituteWebsite.logoUrl.trim()
+    : (typeof instituteProfile.logo_url === 'string' && instituteProfile.logo_url.trim() ? instituteProfile.logo_url.trim() : null);
+  const openInstitutePublicWebsite = () => {
+    setIsInstituteMenuOpen(false);
+    if (institutePublicWebsiteUrl) {
+      window.open(institutePublicWebsiteUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    jumpToInstituteSection('institute-website');
+  };
   const openWallet = () => {
     if (user.role === 'official') {
       openAdminTab('institute-wallet');
@@ -2358,16 +2398,60 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           {t('Live institute data is connected. Changes are disabled in this local preview.')}
         </div>
       )}
-      {(user.role === 'center' || user.role === 'candidate') && (
+      {user.role === 'candidate' && (
         <div className="bg-eltnoy-navy-800 text-white">
           <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-2 text-[11px] font-bold tracking-[0.12em] sm:px-6">
             <span className="uppercase">ELTNOY {t('Examination portal')}</span>
-            <span className="hidden text-blue-100 sm:inline"><span className="uppercase">{t(user.role === 'center' ? 'Institute workspace' : 'Student workspace')}</span> · {user.role === 'center' ? instituteDisplayName : user.name}</span>
+            <span className="hidden text-blue-100 sm:inline"><span className="uppercase">{t('Student workspace')}</span> · {user.name}</span>
           </div>
         </div>
       )}
+      {user.role === 'center' ? (
+        <div className="sticky top-0 z-40">
+          <InstituteDashboardHeader
+            instituteName={instituteDisplayName}
+            orgShortLabel={instituteOrgMeta.shortLabel}
+            userName={user.name}
+            userId={user.id}
+            logoUrl={instituteLogoUrl}
+            publicWebsiteLabel={institutePublicWebsiteLabel}
+            isMobileMenuOpen={isInstituteMenuOpen}
+            mobileMenuButtonRef={instituteMenuButtonRef}
+            onToggleMobileMenu={() => setIsInstituteMenuOpen((isOpen) => !isOpen)}
+            onOpenPublicWebsite={openInstitutePublicWebsite}
+            onOpenProfile={() => jumpToInstituteSection('institute-profile')}
+            onOpenWallet={openWallet}
+            onOpenSection={(section) => jumpToInstituteSection(section === 'institute-subscription' ? 'institute-subscription' : section === 'institute-website-publish' ? 'institute-website-publish' : section === 'institute-website' ? 'institute-website' : 'institute-profile')}
+            onLogout={() => void onLogout()}
+          />
+          <nav
+            ref={instituteMenuRef}
+            id="institute-section-menu"
+            aria-label={t('Institute sections')}
+            className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-[#15083f] p-3 text-white shadow-2xl lg:hidden`}
+          >
+            <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-[#7dd3fc]">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
+            <div className="mb-2">
+              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
+            </div>
+            <div className="space-y-1">
+              {renderInstituteNavItems('mobile')}
+            </div>
+            <div className="mt-2 border-t border-white/15 pt-2">
+              <button type="button" onClick={openInstitutePublicWebsite} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
+                <Home className="h-5 w-5 shrink-0" />
+                <span>{institutePublicWebsiteLabel || t('Public website')}</span>
+              </button>
+              <button type="button" onClick={() => { setIsInstituteMenuOpen(false); void onLogout(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
+                <LogOut className="h-5 w-5 shrink-0" />
+                <span>{t('Sign out')}</span>
+              </button>
+            </div>
+          </nav>
+        </div>
+      ) : (
       <header className={`${user.role !== 'official' ? 'sticky top-0 z-40 border-b border-slate-200 bg-white text-slate-900 shadow-sm' : 'sticky top-0 z-40 border-b border-eltnoy-border bg-white text-slate-900 shadow-sm'}`}>
-        {/* Student and institute headers keep navigation reachable on small screens. */}
+        {/* Student and admin headers keep navigation reachable on small screens. */}
         <div className={user.role !== 'official'
           ? 'relative mx-auto flex max-w-[1600px] items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6'
           : 'mx-auto flex w-full max-w-[1920px] items-center justify-between gap-2 px-3 py-3 sm:gap-4 sm:px-6'}
@@ -2383,19 +2467,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:hidden"
               >
                 {isAdminMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-              </button>
-            )}
-            {user.role === 'center' && (
-              <button
-                ref={instituteMenuButtonRef}
-                type="button"
-                aria-label={t(isInstituteMenuOpen ? 'Close institute workspace menu' : 'Open institute workspace menu')}
-                aria-controls="institute-section-menu"
-                aria-expanded={isInstituteMenuOpen}
-                onClick={() => setIsInstituteMenuOpen((isOpen) => !isOpen)}
-                className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-slate-700 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:hidden"
-              >
-                {isInstituteMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
               </button>
             )}
             {user.role === 'candidate' && (
@@ -2418,24 +2489,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <h1 className="truncate text-base font-extrabold text-eltnoy-navy-800 sm:text-lg">{activeAdminTitle}</h1>
               </div>
             ) : (
-              <div className="hidden min-w-0 lg:block"><p className="truncate font-black tracking-wide">{user.role === 'center' ? t('Institute Dashboard') : t('Student Dashboard')}</p><p className="truncate text-xs text-slate-500">{user.role === 'center' ? instituteDisplayName : user.name} · {user.id}</p></div>
+              <div className="hidden min-w-0 lg:block"><p className="truncate font-black tracking-wide">{t('Student Dashboard')}</p><p className="truncate text-xs text-slate-500">{user.name} · {user.id}</p></div>
             )}
           </div>
-          {user.role === 'center' ? (
-            <div className="flex shrink-0 items-center gap-2">
-              <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 md:inline-flex">{t('Public website')}</button>
-              <NotificationBell onOpenSection={(section) => jumpToInstituteSection(section === 'institute-subscription' ? 'institute-subscription' : section === 'institute-website-publish' ? 'institute-website-publish' : section === 'institute-website' ? 'institute-website' : 'institute-profile')} />
-              <button type="button" aria-label={t('Open institute profile')} onClick={() => jumpToInstituteSection('institute-profile')} className="hidden h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 sm:grid"><UserRound className="h-5 w-5" /></button>
-              {/* Below 320px the logo and these two buttons do not fit on one row: they move into the
-                  menu ("Payments & fees" and the Sign out item at the bottom of the menu). */}
-              <button type="button" onClick={openWallet} className="inline-flex h-10 min-w-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-bold text-slate-700 hover:bg-slate-50 max-[319px]:hidden sm:px-3">
-                <Wallet className="h-4 w-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t('Wallet')}</span>
-              </button>
-              <button type="button" onClick={() => void onLogout()} className="inline-flex h-10 min-w-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-brand-600 px-2.5 text-sm font-bold text-white hover:bg-brand-500 max-[319px]:hidden sm:px-3">
-                <LogOut className="h-4 w-4 shrink-0" /><span className="sr-only sm:not-sr-only">{t('Sign out')}</span>
-              </button>
-            </div>
-          ) : user.role === 'candidate' ? (
+          {user.role === 'candidate' ? (
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <button type="button" onClick={onHome} className="hidden whitespace-nowrap rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-100 sm:inline-flex">{t('Public website')}</button>
               <button type="button" onClick={() => openCandidateSection('profile')} aria-label="Open student profile" className="grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"><UserRound className="h-5 w-5" /></button>
@@ -2463,34 +2520,6 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </button>
             </div>
           )}
-          {user.role === 'center' && (
-            <nav
-              ref={instituteMenuRef}
-              id="institute-section-menu"
-              aria-label={t('Institute sections')}
-              className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-0 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-eltnoy-navy-950 p-3 text-white shadow-2xl`}
-            >
-              <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
-              <div className="mb-2">
-                <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
-              </div>
-              <div className="space-y-1">
-                {renderInstituteNavItems('mobile')}
-              </div>
-              {/* The header hides this link below the md breakpoint, so phones reach it here. */}
-              <div className="mt-2 border-t border-white/15 pt-2 md:hidden">
-                <button type="button" onClick={() => { setIsInstituteMenuOpen(false); onHome(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
-                  <Home className="h-5 w-5 shrink-0" />
-                  <span>{t('Public website')}</span>
-                </button>
-                {/* Below 320px the header hides Sign out (see the header buttons above). */}
-                <button type="button" onClick={() => { setIsInstituteMenuOpen(false); void onLogout(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10 min-[320px]:hidden">
-                  <LogOut className="h-5 w-5 shrink-0" />
-                  <span>{t('Sign out')}</span>
-                </button>
-              </div>
-            </nav>
-          )}
           {user.role === 'candidate' && (
             <nav
               ref={candidateMenuRef}
@@ -2507,6 +2536,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           )}
         </div>
       </header>
+      )}
       {user.role === 'official' && isAdminMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button type="button" aria-label={t('Close admin navigation')} onClick={() => setIsAdminMenuOpen(false)} className="absolute inset-0 bg-slate-950/50" />
@@ -2623,7 +2653,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         <Suspense fallback={PanelLoadingFallback}>
         {/* One page heading per section. The Create Examination wizard brings its own heading (it is the same wizard as
             Exam Management's), so the shell header is not repeated above it. */}
-        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
+        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && !(user.role === 'center' && activeInstituteSection === 'institute-overview' && instituteOrgTypeCode === 'ET-002') && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className={`text-xs font-bold uppercase tracking-[0.16em] ${
@@ -3127,6 +3157,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   orgTypeCode={instituteOrgTypeCode}
                   instituteName={instituteDisplayName}
                   instituteCode={typeof rawCenterProfile.institute_code === 'string' && rawCenterProfile.institute_code ? rawCenterProfile.institute_code : user.id}
+                  logoUrl={instituteLogoUrl}
                   forms={list('forms')}
                   checkins={list('checkins')}
                   summary={data.dashboardSummary}
@@ -3135,6 +3166,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   availableBalance={data.availablePaise === undefined ? '—' : formatPaise(data.availablePaise)}
                   onNavigateSection={jumpToInstituteSection}
                   onOpenWallet={openWallet}
+                  onOpenPublicWebsite={openInstitutePublicWebsite}
                 />
               )
             )}
