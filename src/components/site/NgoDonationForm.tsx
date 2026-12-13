@@ -448,7 +448,7 @@ export const NgoDonationForm: React.FC<{
       setError('Razorpay online checkout is not enabled for this organization. Please use UPI QR below.');
       return;
     }
-    const donorName = (form.receiptName.trim() || form.fullName.trim()).slice(0, 160);
+    const donorName = (form.receiptName.trim().length >= 2 ? form.receiptName.trim() : form.fullName.trim()).slice(0, 160);
     if (donorName.length < 2) {
       setError('Please enter your Full Name before paying via Razorpay.');
       return;
@@ -546,7 +546,7 @@ export const NgoDonationForm: React.FC<{
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          donorName: (form.receiptName.trim() || form.fullName.trim()).slice(0, 160),
+          donorName: (form.receiptName.trim().length >= 2 ? form.receiptName.trim() : form.fullName.trim()).slice(0, 160),
           mobile: form.mobile.trim(),
           email: form.email.trim(),
           amountInr: parsedAmount,
@@ -858,7 +858,14 @@ export const NgoDonationForm: React.FC<{
                     <input
                       required
                       value={form.fullName}
-                      onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value, receiptName: f.receiptName || e.target.value }))}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setForm((f) => ({
+                          ...f,
+                          fullName: nextName,
+                          receiptName: !f.receiptName || f.receiptName === f.fullName ? nextName : f.receiptName,
+                        }));
+                      }}
                       placeholder="Enter your full name"
                       className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-[#1D4ED8] focus:outline-hidden"
                     />
