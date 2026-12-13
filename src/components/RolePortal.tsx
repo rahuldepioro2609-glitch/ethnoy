@@ -112,6 +112,7 @@ const EltnoyAiChatbox = lazy(() => import('./ngo/EltnoyAiChatbox').then((m) => (
 const OrganizationCategoryPortal = lazy(() => import('./workspace/OrganizationCategoryPortal').then((m) => ({ default: m.OrganizationCategoryPortal })));
 const LiveEClassDashboardSection = lazy(() => import('./workspace/LiveEClassDashboardSection').then((m) => ({ default: m.LiveEClassDashboardSection })));
 const DocUtilitySection = lazy(() => import('./workspace/DocUtilitySection').then((m) => ({ default: m.DocUtilitySection })));
+const CsrFundingApplicationSection = lazy(() => import('./workspace/CsrFundingApplicationSection').then((m) => ({ default: m.CsrFundingApplicationSection })));
 const SharedErpLmsPortal = lazy(() => import('./workspace/SharedErpLmsPortal').then((m) => ({ default: m.SharedErpLmsPortal })));
 const CategoryReportsSection = lazy(() => import('./workspace/CategoryReportsSection').then((m) => ({ default: m.CategoryReportsSection })));
 const SubscriptionPaymentsSection = lazy(() => import('./workspace/subscription/SubscriptionPaymentsSection').then((m) => ({ default: m.SubscriptionPaymentsSection })));
@@ -846,7 +847,7 @@ const emptyNoticeDraft: NoticeDraft = {
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
   'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal', 'institute-live-eclass',
-  'institute-finance-reports', 'institute-ai-mentor', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services',
+  'institute-finance-reports', 'institute-ai-mentor', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-csr-funding',
 ]);
 
 export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, onHome, onOpenAdmitCard, onOpenResults }) => {
@@ -1349,6 +1350,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-website', label: 'My Website', icon: Globe },
     { id: 'institute-website-publish', label: 'Website Publish Request', icon: Send },
     { id: 'institute-doc-utility', label: 'Document Utility (5 Free · Credits)', icon: FileText },
+    { id: 'institute-csr-funding', label: 'CSR Funding Application (9-Step)', icon: Building2 },
     ...(instituteOrgTypeCode === 'ET-002'
       ? [
           { id: 'institute-ai-mentor', label: 'AI Mentor (Paid Reports)', icon: Bot },
@@ -1364,12 +1366,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const allowedIdsByCategory: Record<OrgTypeCode, ReadonlySet<string> | null> = {
     'ET-001': null,
     'ET-004': null,
-    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-ai-mentor', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
-    'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
-    'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-live-eclass', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
-    'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
-    'ET-007': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
-    'ET-008': new Set(['institute-overview', 'institute-category-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-csr-funding', 'institute-ai-mentor', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-live-eclass', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-007': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-008': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
   };
   const categoryLabelOverrides: Partial<Record<OrgTypeCode, Partial<Record<string, string>>>> = {
     'ET-001': { 'institute-profile': 'My School Profile', 'institute-website': 'My School Website', 'institute-wallet': 'Fees & Wallet' },
@@ -1805,6 +1807,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     const fallbackMap: Record<string, string[]> = {
       'institute-marketing-services': ['institute-website', 'institute-overview'],
       'institute-eltnoy-services': ['institute-reports', 'institute-overview'],
+      'institute-cloud-storage': ['institute-doc-utility', 'institute-overview'],
       'institute-exam-management': ['institute-eltnoy-services', 'institute-overview'],
       'institute-ngo-portal': ['institute-training', 'institute-category-portal', 'institute-overview'],
     };
@@ -3647,6 +3650,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'center' && activeInstituteSection === 'institute-doc-utility' && (
               <div id="institute-doc-utility" className="scroll-mt-28">
                 <DocUtilitySection initialTool={activeDocUtilityTool} />
+              </div>
+            )}
+            {user.role === 'center' && activeInstituteSection === 'institute-csr-funding' && (
+              <div id="institute-csr-funding" className="scroll-mt-28">
+                <CsrFundingApplicationSection instituteName={instituteDisplayName} />
               </div>
             )}
             {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-ai-mentor' && (

@@ -220,6 +220,9 @@ export const AUDIT_CONTRACTS = Object.freeze({
   'doc_utility.approve': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', plan_id: 'string', credits_added: 'integer', credits_balance: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
   'doc_utility.reject': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', plan_id: 'string', credits_added: 'integer', credits_balance: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
   'doc_utility.revoke': { category: 'payment', resourceType: 'doc_utility_pack', retention: 'financial', metadata: { action: 'string', plan_id: 'string', credits_added: 'integer', credits_balance: 'string', note: 'string', expires_at: 'string' }, required: ['action'] },
+  // 9-Step CSR Funding Application Portal
+  'csr_funding.application_saved': { category: 'application', resourceType: 'csr_funding_application', retention: 'governance', metadata: { reference_code: 'string', status: 'string', csr_requested_inr: 'integer' }, required: ['reference_code', 'status'] },
+  'csr_funding.status_updated': { category: 'review', resourceType: 'csr_funding_application', retention: 'governance', metadata: { reference_code: 'string', status: 'string', note: 'string' }, required: ['reference_code', 'status'] },
   // NGO Funding Engine (Proof-of-Impact Ledger, Peer-to-Peer Fundraisers, CSR Pitch PDF)
   'ngo_funding.ledger_created': { category: 'finance', resourceType: 'ngo_impact_ledger', retention: 'financial', metadata: { proof_code: 'string', category: 'string', amount_paise: 'integer' }, required: ['proof_code', 'amount_paise'] },
   'ngo_funding.ledger_updated': { category: 'finance', resourceType: 'ngo_impact_ledger', retention: 'financial', metadata: { proof_code: 'string', is_published: 'boolean', removed: 'boolean' }, required: ['proof_code'] },

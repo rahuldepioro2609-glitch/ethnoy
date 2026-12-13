@@ -96,6 +96,7 @@ import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js'
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
 import { createErpLmsRouter } from './erpLms.js';
 import { createDocUtilityRouter } from './docUtility.js';
+import { createCsrFundingRouter } from './csrFunding.js';
 import { createNgoFundingEngineRouter } from './ngoFundingEngine.js';
 import { createNgoSocialManagerRouter } from './ngoSocialManager.js';
 import { createNgoETestRouter } from './ngoETest.js';
@@ -4100,6 +4101,7 @@ app.use('/api', createMarketingEnquiriesRouter());
 // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
 app.use('/api', createErpLmsRouter());
 app.use('/api', createDocUtilityRouter());
+app.use('/api', createCsrFundingRouter());
 app.use('/api', createNgoFundingEngineRouter());
 app.use('/api', createNgoSocialManagerRouter());
 app.use('/api', createNgoETestRouter());
