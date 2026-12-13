@@ -6126,7 +6126,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                         ) : cat === 'scholarship' ? (
                           <button
                             type="button"
-                            onClick={() => onNavigatePage('apply-scholarship')}
+                            onClick={() => onNavigatePage('scholarship')}
                             className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[#087A35] px-3.5 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-[#06622A]"
                           >
                             Apply Now <ArrowRight className="h-3 w-3" />
