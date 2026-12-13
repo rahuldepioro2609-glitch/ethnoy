@@ -23,9 +23,11 @@ import {
 import { apiRequest } from '../../api';
 import {
   DEFAULT_AI_PDF_FEE_INR,
+  EXTRA_APPLICANT_FIELD_PRESETS,
   JOB_CATEGORY_OPTIONS,
   JOB_DEPARTMENT_OPTIONS,
   SCHOLARSHIP_EXAM_PRESETS,
+  buildLiveFormUrl,
   createEmptyLaunchForm,
   createSampleJobForm,
   createSampleScholarshipForm,
@@ -48,6 +50,7 @@ interface LaunchScholarshipJobSectionProps {
 
 interface CenterLaunchListResponse {
   items: LaunchPortalRecord[];
+  applicationCounts?: Record<string, number>;
   orgName: string;
   websiteUrl: string;
   settings: LaunchPortalSettings;
@@ -113,6 +116,8 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   instituteName,
 }) => {
   const [items, setItems] = useState<LaunchPortalRecord[]>([]);
+  const [applicationCounts, setApplicationCounts] = useState<Record<string, number>>({});
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [orgName, setOrgName] = useState<string>(instituteName || 'Organisation');
   const [websiteUrl, setWebsiteUrl] = useState<string>('');
   const [settings, setSettings] = useState<LaunchPortalSettings>({
@@ -149,6 +154,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
     try {
       const res = await apiRequest<CenterLaunchListResponse>('/api/center/launch-portal/items');
       setItems(Array.isArray(res.items) ? res.items : []);
+      setApplicationCounts(res.applicationCounts ?? {});
       if (res.orgName) setOrgName(res.orgName);
       if (res.websiteUrl) setWebsiteUrl(res.websiteUrl);
       if (res.settings) setSettings(res.settings);
@@ -285,6 +291,22 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
       ...prev,
       applicantFields: prev.applicantFields.filter((f) => f.id !== fieldId),
     }));
+  };
+
+  const toggleExtraPresetField = (preset: ApplicantFormField) => {
+    setForm((prev) => {
+      const exists = prev.applicantFields.some((f) => f.id === preset.id);
+      if (exists) {
+        return {
+          ...prev,
+          applicantFields: prev.applicantFields.filter((f) => f.id !== preset.id),
+        };
+      }
+      return {
+        ...prev,
+        applicantFields: [...prev.applicantFields, { ...preset, enabled: true, isCustom: true }],
+      };
+    });
   };
 
   // Test / Selection Column helpers
@@ -1062,6 +1084,34 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               ))}
             </div>
 
+            {/* Quick-Select Remaining Form Fields (Before Admin Submission) */}
+            <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/40 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-black text-[#0b2545]">Quick-Select Additional Form Fields (1-Click)</p>
+                <span className="text-[10px] font-bold text-slate-500">Admin ko bhejne se pehle sabhi fields select kar lein</span>
+              </div>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {EXTRA_APPLICANT_FIELD_PRESETS.map((preset) => {
+                  const selected = form.applicantFields.some((f) => f.id === preset.id);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => toggleExtraPresetField(preset)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                        selected
+                          ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-blue-400 hover:text-blue-700'
+                      }`}
+                    >
+                      {selected ? <CheckCircle2 className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Add Custom Field Bar */}
             <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5">
               <p className="text-xs font-black text-slate-700">Add Custom Field</p>
@@ -1139,22 +1189,16 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
             </div>
           </div>
 
-          {/* Step 4: Post-Approval Test / Selection Columns */}
+          {/* Step 4: Exam / Selection Test Columns (Configure in 1 Go Before Submitting) */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
-                  {isApproved ? (
-                    <Unlock className="h-4 w-4 text-emerald-600" />
-                  ) : (
-                    <Lock className="h-4 w-4 text-amber-600" />
-                  )}
-                  4. {form.kind === 'scholarship' ? 'Post-Approval Exam Test Columns' : 'Post-Approval Selection & Test Stages'}
+                  <ClipboardList className="h-4 w-4 text-indigo-600" />
+                  4. {form.kind === 'scholarship' ? 'Exam Test Columns & Marking Scheme' : 'Selection Stages & Test Structure'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  {isApproved
-                    ? 'Your launch is approved! Configure subject/stage columns, marks, duration, and save.'
-                    : 'Unlocks automatically once Super Admin approves your launch request.'}
+                  Configure all subject/stage columns, marks, and duration right now before submitting — automatically saved with your form.
                 </p>
               </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-700">
@@ -1162,15 +1206,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               </span>
             </div>
 
-            {!isApproved ? (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
-                <p className="font-extrabold">Locked until Super Admin Approval</p>
-                <p className="mt-1 text-[11px] leading-relaxed">
-                  Submit this {form.kind === 'scholarship' ? 'Scholarship Exam' : 'Job Recruitment'} for approval first. As soon as Super Admin approves it, you can edit all subject/stage test columns here and they will also reflect in your official notification PDF.
-                </p>
-              </div>
-            ) : (
-              <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-3">
                 {form.testColumns.map((col, idx) => (
                   <div key={col.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                     <div className="mb-2 flex items-center justify-between">
@@ -1261,24 +1297,29 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     <Plus className="h-3.5 w-3.5" />
                     Add Test Column
                   </button>
-                  <button
-                    type="button"
-                    disabled={savingColumns}
-                    onClick={() => void handleSaveTestColumns()}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {savingColumns ? 'Saving Columns…' : 'Save Test Columns'}
-                  </button>
+                  {activeRecord ? (
+                    <button
+                      type="button"
+                      disabled={savingColumns}
+                      onClick={() => void handleSaveTestColumns()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      {savingColumns ? 'Saving Columns…' : 'Save Test Columns'}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Included automatically when you click Save Draft or Submit for Approval
+                    </span>
+                  )}
                 </div>
               </div>
-            )}
           </div>
         </div>
 
         {/* RIGHT COLUMN: Side-by-Side Paid AI Notification PDF Card + Submitted Launches */}
         <div className="space-y-5">
-          {/* Card A: Paid AI-Generated Official Notification PDF */}
+          {/* Card A: Approval-Gated White-Label Project Report / Official Prospectus PDF & Live Website Link */}
           <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
             <div
               className="px-4 py-3.5 text-white"
@@ -1287,43 +1328,102 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider">
                   <Sparkles className="h-4 w-4" />
-                  AI Official Notification PDF
+                  Project Report / Prospectus PDF
                 </span>
                 <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-black">
                   {settings.aiPdfFeeInr > 0 ? `₹${settings.aiPdfFeeInr}` : 'FREE'}
                 </span>
               </div>
               <p className="mt-1 text-[11px] text-indigo-100">
-                Ready-to-publish A4 Official Notification PDF with your organisation&apos;s live website link embedded automatically.
+                100% White-Label A4 Prospectus (only your organisation name &amp; live form link — zero third-party branding). Activates after Super Admin approval.
               </p>
             </div>
 
             <div className="space-y-3.5 p-4 text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
-                  Auto-Embedded Official Website Link
-                </p>
-                {websiteUrl ? (
-                  <a
-                    href={websiteUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-1 inline-flex items-center gap-1 break-all font-bold text-blue-700 hover:underline"
-                  >
-                    {websiteUrl}
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </a>
-                ) : (
-                  <p className="mt-1 font-semibold text-slate-600">Loading organisation website URL…</p>
-                )}
-              </div>
+              {activeRecord && isApproved ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-3 text-emerald-950">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-black uppercase tracking-wide text-emerald-700">
+                      Live Form Active on Your Website
+                    </p>
+                    <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
+                      {applicationCounts[activeRecord.id] || 0} Applications
+                    </span>
+                  </div>
+                  {websiteUrl && (
+                    <>
+                      <a
+                        href={buildLiveFormUrl(websiteUrl, activeRecord.referenceCode)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 inline-flex items-center gap-1 break-all font-bold text-blue-700 hover:underline"
+                      >
+                        {buildLiveFormUrl(websiteUrl, activeRecord.referenceCode)}
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const liveUrl = buildLiveFormUrl(websiteUrl, activeRecord.referenceCode);
+                            void navigator.clipboard?.writeText(liveUrl);
+                            setCopiedLink(true);
+                            window.setTimeout(() => setCopiedLink(false), 2000);
+                          }}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          {copiedLink ? 'Copied!' : 'Copy Live Link'}
+                        </button>
+                        <a
+                          href={buildLiveFormUrl(websiteUrl, activeRecord.referenceCode)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-700"
+                        >
+                          Open Live Form
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                    Your Official Website (Auto-Activates on Approval)
+                  </p>
+                  {websiteUrl ? (
+                    <a
+                      href={websiteUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-1 inline-flex items-center gap-1 break-all font-bold text-blue-700 hover:underline"
+                    >
+                      {websiteUrl}
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </a>
+                  ) : (
+                    <p className="mt-1 font-semibold text-slate-600">Loading organisation website URL…</p>
+                  )}
+                </div>
+              )}
 
               {!activeRecord ? (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 text-center text-slate-600">
                   <FileText className="mx-auto h-6 w-6 text-slate-400" />
-                  <p className="mt-1.5 font-bold text-slate-800">Save or Submit Form First</p>
+                  <p className="mt-1.5 font-bold text-slate-800">Complete &amp; Submit Form First</p>
                   <p className="mt-0.5 text-[11px]">
-                    Click <strong>Save Draft</strong> or <strong>Submit for Super Admin Approval</strong> on the left to generate your AI Notification PDF.
+                    Select all form fields &amp; test columns on the left, then click <strong>Submit for Super Admin Approval</strong>.
+                  </p>
+                </div>
+              ) : !isApproved ? (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 text-amber-950">
+                  <p className="flex items-center gap-1.5 font-black">
+                    <Lock className="h-4 w-4 text-amber-600" />
+                    Locked Until Super Admin Approval
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed">
+                    Super Admin approval ke baad <strong>Download Project Report / Prospectus PDF</strong> active hoga, aur yeh online form automatically aapki website par direct link ke saath live ho jayega.
                   </p>
                 </div>
               ) : isPdfUnlocked ? (
@@ -1331,7 +1431,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-emerald-800">
                     <FileCheck2 className="h-4 w-4 shrink-0" />
                     <div>
-                      <p className="font-extrabold">AI Notification PDF Unlocked</p>
+                      <p className="font-extrabold">Project Report / Prospectus PDF Unlocked</p>
                       {activeRecord.pdfPayment?.utrNumber && (
                         <p className="text-[10px] font-semibold">UTR: {activeRecord.pdfPayment.utrNumber}</p>
                       )}
@@ -1345,7 +1445,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     style={{ background: 'linear-gradient(135deg, #16a34a 0%, #059669 100%)' }}
                   >
                     <Download className="h-4 w-4" />
-                    {downloadingPdf ? 'Generating A4 PDF…' : 'Download AI Notification PDF'}
+                    {downloadingPdf ? 'Generating A4 Prospectus PDF…' : 'Download Project Report / Prospectus PDF'}
                   </button>
                 </div>
               ) : (
@@ -1362,7 +1462,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                       </p>
                     ) : (
                       <p className="mt-1 text-[11px]">
-                        Complete payment via official ELTNOY UPI and enter your UTR / Transaction Reference below to unlock instant download.
+                        Complete UPI payment and enter your UTR / Transaction Reference below to unlock instant download.
                       </p>
                     )}
                   </div>
@@ -1386,7 +1486,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' }}
                   >
                     <Unlock className="h-4 w-4" />
-                    {unlockingPdf ? 'Verifying & Unlocking…' : `Unlock AI PDF (₹${settings.aiPdfFeeInr})`}
+                    {unlockingPdf ? 'Verifying & Unlocking…' : `Unlock Prospectus PDF (₹${settings.aiPdfFeeInr})`}
                   </button>
                 </div>
               )}

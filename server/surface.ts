@@ -538,6 +538,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/public/sites/:username/scholarship-otr/verify', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/scholarship-login', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/sites/:username/scholarship-apply', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/public/sites/:username/launch-portal', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/sites/:username/launch-portal/:itemId/apply', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   // Verified institutes strip on public homepage + public subscription package catalog for Institute registration.
   entry('GET', '/api/public/homepage-institutes', 'public_content', only('marketing', allow('anonymous'))),
   entry('GET', '/api/public/subscription-packages', 'public_content', Object.freeze({

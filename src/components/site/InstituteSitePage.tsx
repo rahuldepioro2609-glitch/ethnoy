@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { checkUsername, siteUrl } from '../../utils/instituteWebsite';
 import { customSiteSlugForHostname, urlForSurface, type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { InstituteSite, type SiteData } from './InstituteSite';
+import { PublicLaunchPortalOverlay } from './PublicLaunchPortalOverlay';
 
 type State = { kind: 'loading' } | { kind: 'found'; data: SiteData } | { kind: 'not_found' } | { kind: 'error'; message: string };
 
@@ -54,7 +55,15 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
   }, [check.ok ? check.username : '']);
 
   if (state.kind === 'found') {
-    return <InstituteSite data={state.data} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/public/sites/${encodeURIComponent(state.data.site.username)}/media/${encodeURIComponent(id)}`} />;
+    return (
+      <>
+        <PublicLaunchPortalOverlay
+          username={state.data.site.username}
+          organisationName={state.data.institute?.name || state.data.site.title || 'Organisation'}
+        />
+        <InstituteSite data={state.data} candidatePortal={candidatePortal} mediaUrl={(id) => `/api/public/sites/${encodeURIComponent(state.data.site.username)}/media/${encodeURIComponent(id)}`} />
+      </>
+    );
   }
   return (
     <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted px-4">

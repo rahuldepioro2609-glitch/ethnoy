@@ -13,6 +13,7 @@ import { buildPdfFromBlocks } from './docUtility.js';
 import {
   DEFAULT_AI_PDF_FEE_INR,
   buildAiNotificationPdfBlocks,
+  buildLiveFormUrl,
   resolveLaunchTitle,
   type LaunchPortalFormData,
   type LaunchPortalRecord,
@@ -205,11 +206,11 @@ async function resolveOrgPublicWebsite(
       [instituteId],
     );
     const row = rows[0] ?? {};
-    const orgName = String(row.display_name || 'ELTNOY Partner Organisation').trim();
+    const orgName = String(row.display_name || 'Organisation').trim();
     const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, fallbackHost);
     return { orgName, websiteUrl };
   } catch {
-    return { orgName: 'ELTNOY Partner Organisation', websiteUrl: `https://${fallbackHost || 'eltnoy.com'}` };
+    return { orgName: 'Organisation', websiteUrl: `https://${fallbackHost || 'eltnoy.com'}` };
   }
 }
 
@@ -255,14 +256,23 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   router.get('/center/launch-portal/items', ...CENTER, asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const host = String(request.get('host') || 'eltnoy.com').trim();
-    const [{ items }, orgInfo, aiPdfFeeInr, upiCfg] = await Promise.all([
+    const [{ draftJson, items }, orgInfo, aiPdfFeeInr, upiCfg] = await Promise.all([
       loadInstituteLaunches(database, user.id),
       resolveOrgPublicWebsite(database, user.id, host),
       readAiPdfFeeInr(database),
       readPlatformUpiConfig(database),
     ]);
+    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const applicationCounts: Record<string, number> = {};
+    for (const app of rawApps) {
+      if (app && typeof app === 'object' && typeof (app as { itemId?: unknown }).itemId === 'string') {
+        const key = (app as { itemId: string }).itemId;
+        applicationCounts[key] = (applicationCounts[key] || 0) + 1;
+      }
+    }
     response.set('Cache-Control', 'no-store').json({
       items,
+      applicationCounts,
       orgName: orgInfo.orgName,
       websiteUrl: orgInfo.websiteUrl,
       settings: {
@@ -390,10 +400,6 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       response.status(404).json({ error: 'Launch record not found.' });
       return;
     }
-    if (items[idx].status !== 'approved') {
-      response.status(403).json({ error: 'Test / Selection columns unlock only after Super Admin approval.' });
-      return;
-    }
 
     const updated: LaunchPortalRecord = {
       ...items[idx],
@@ -439,6 +445,12 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const idx = items.findIndex((x) => x.id === itemId);
     if (idx < 0) {
       response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    if (items[idx].status !== 'approved') {
+      response.status(403).json({
+        error: 'Project Report / Official Prospectus download unlocks only after Super Admin approves this launch.',
+      });
       return;
     }
 
@@ -488,12 +500,18 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     ]);
     const record = items.find((x) => x.id === itemId);
     if (!record) {
-      response.status(404).json({ error: 'Save your form first before generating the AI Notification PDF.' });
+      response.status(404).json({ error: 'Save your form first before generating the Project Report / Prospectus PDF.' });
+      return;
+    }
+    if (record.status !== 'approved') {
+      response.status(403).json({
+        error: 'Project Report / Official Prospectus PDF becomes active only after Super Admin approval.',
+      });
       return;
     }
     if (!record.pdfPayment?.unlocked && aiPdfFeeInr > 0) {
       response.status(402).json({
-        error: `Please complete the Rs. ${aiPdfFeeInr} payment to unlock and download the AI-Generated Official Notification PDF.`,
+        error: `Please complete the Rs. ${aiPdfFeeInr} payment to unlock and download the Official Prospectus / Project Report PDF.`,
         amountInr: aiPdfFeeInr,
       });
       return;
@@ -622,6 +640,137 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
 
     const aiPdfFeeInr = await writeAiPdfFeeInr(database, parsed.data.aiPdfFeeInr, authUser.loginId || authUser.id);
     response.status(200).json({ settings: { aiPdfFeeInr } });
+  }));
+
+  // 9. Public website fetches Super Admin APPROVED Scholarship & Job Launch forms
+  router.get('/public/sites/:username/launch-portal', asyncRoute(async (request, response) => {
+    const username = String(request.params.username || '').trim().toLowerCase();
+    if (!username) {
+      response.status(400).json({ error: 'Invalid website slug.' });
+      return;
+    }
+    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const { rows } = await database.query(
+      `SELECT w.institute_id, w.slug, w.custom_domain, w.custom_domain_status,
+              u.display_name, wc.draft_json
+         FROM institute_websites w
+         JOIN users u ON u.id = w.institute_id
+         LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
+        WHERE LOWER(w.slug) = LOWER($1)
+        LIMIT 1`,
+      [username],
+    );
+    if (rows.length === 0) {
+      response.status(404).json({ error: 'Website not found.' });
+      return;
+    }
+    const row = rows[0];
+    const orgName = String(row.display_name || 'Organisation').trim();
+    const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, host);
+    const draftJson = row.draft_json && typeof row.draft_json === 'object' && !Array.isArray(row.draft_json)
+      ? (row.draft_json as Record<string, unknown>)
+      : {};
+    const rawList = Array.isArray(draftJson.launchPortals) ? draftJson.launchPortals : [];
+    const approvedItems = rawList
+      .filter((x): x is LaunchPortalRecord => Boolean(x && typeof x === 'object' && (x as LaunchPortalRecord).status === 'approved'))
+      .map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        referenceCode: item.referenceCode,
+        approvedAt: item.reviewedAt || item.updatedAt,
+        liveFormUrl: buildLiveFormUrl(websiteUrl, item.referenceCode),
+        data: item.data,
+      }));
+
+    response.set('Cache-Control', 'no-store').json({
+      organisationName: orgName,
+      websiteUrl,
+      items: approvedItems,
+    });
+  }));
+
+  // 10. Public candidate submits an application to an APPROVED Scholarship or Job Launch form
+  const publicApplySchema = z.object({
+    applicantName: z.string().trim().min(2, 'Enter applicant full name.').max(180),
+    mobile: z.string().trim().min(8, 'Enter valid mobile number.').max(25),
+    email: z.string().trim().max(160).optional().default(''),
+    selectedPost: z.string().trim().max(180).optional().default(''),
+    answers: z.record(z.string().max(120), z.string().max(2000)).default({}),
+  }).strict();
+
+  router.post('/public/sites/:username/launch-portal/:itemId/apply', asyncRoute(async (request, response) => {
+    const username = String(request.params.username || '').trim().toLowerCase();
+    const itemId = String(request.params.itemId || '').trim();
+    const parsed = publicApplySchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid application payload.' });
+      return;
+    }
+
+    const { rows } = await database.query(
+      `SELECT w.institute_id, u.display_name, wc.draft_json
+         FROM institute_websites w
+         JOIN users u ON u.id = w.institute_id
+         LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
+        WHERE LOWER(w.slug) = LOWER($1)
+        LIMIT 1`,
+      [username],
+    );
+    if (rows.length === 0) {
+      response.status(404).json({ error: 'Website not found.' });
+      return;
+    }
+    const instituteId = String(rows[0].institute_id);
+    const orgName = String(rows[0].display_name || 'Organisation').trim();
+    const draftJson = rows[0].draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
+      ? { ...(rows[0].draft_json as Record<string, unknown>) }
+      : {};
+    const launches = Array.isArray(draftJson.launchPortals) ? (draftJson.launchPortals as LaunchPortalRecord[]) : [];
+    const target = launches.find((x) => x && (x.id === itemId || x.referenceCode === itemId) && x.status === 'approved');
+    if (!target) {
+      response.status(404).json({ error: 'This application form is not active or has not been approved yet.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const prefix = target.kind === 'scholarship' ? 'APP-SCH' : 'APP-JOB';
+    const applicationCode = `${prefix}-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
+    const applicationRecord = {
+      id: randomUUID(),
+      applicationCode,
+      itemId: target.id,
+      referenceCode: target.referenceCode,
+      kind: target.kind,
+      title: resolveLaunchTitle(target.data),
+      applicantName: parsed.data.applicantName,
+      mobile: parsed.data.mobile,
+      email: parsed.data.email,
+      selectedPost: parsed.data.selectedPost,
+      answers: parsed.data.answers,
+      submittedAt: nowIso,
+    };
+
+    const existingApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const merged = {
+      ...draftJson,
+      launchPortalApplications: [applicationRecord, ...existingApps].slice(0, 500),
+    };
+
+    await database.query(
+      `INSERT INTO website_content (institute_id, draft_json, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (institute_id) DO UPDATE SET
+         draft_json = EXCLUDED.draft_json,
+         updated_at = NOW()`,
+      [instituteId, JSON.stringify(merged)],
+    );
+
+    response.status(201).json({
+      application: {
+        ...applicationRecord,
+        organisationName: orgName,
+      },
+    });
   }));
 
   return router;
