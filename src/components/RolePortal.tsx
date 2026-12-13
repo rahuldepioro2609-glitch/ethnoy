@@ -1348,7 +1348,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     { id: 'institute-training', label: 'Online Training', icon: Award },
     { id: 'institute-website', label: 'My Website', icon: Globe },
     { id: 'institute-website-publish', label: 'Website Publish Request', icon: Send },
-    { id: 'institute-doc-utility', label: 'Document Utility (₹300/yr)', icon: FileText },
+    { id: 'institute-doc-utility', label: 'Document Utility (5 Free · Credits)', icon: FileText },
     ...(instituteOrgTypeCode === 'ET-002'
       ? [
           { id: 'institute-ai-mentor', label: 'AI Mentor (Paid Reports)', icon: Bot },
@@ -1439,7 +1439,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-ngo-portal': 'Manage tenant-scoped NGO students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.',
     'institute-category-portal': instituteOrgTypeCode === 'ET-002' ? 'Manage organization operations.' : categoryPortalMeta[instituteOrgTypeCode].description,
     'institute-live-eclass': 'Configure Monthly & Yearly Live E-Class fees, recharge ELTNOY Recording Credits, and host live classes for students.',
-    'institute-doc-utility': 'Convert Word to PDF, PDF to Word, Images to PDF, merge PDFs, and export notices (₹300/year annual add-on).',
+    'institute-doc-utility': 'Start with 5 free file conversions, then use credits (₹1/credit · 1.5 credits/file + 18% GST) or 1-year unlimited access (₹2,000 + 18% GST).',
     'institute-ai-mentor': 'Paid AI Mentor studio for NGOs — automatically generate executive P&L, CSR utilization, donor impact, and custom reports from your live NGO data.',
     'institute-finance-reports': 'Live NGO income vs expenditure ledger, auto-updating Daily/Monthly/Yearly P&L charts, and paid official audit report exports.',
     'institute-cloud-storage': 'Dedicated NGO Cloud Storage Vault with separate Images (500 MB+), Videos (2 GB+), and PDFs (2 GB+) buckets, upgradeable tiers, and team sharing.',
@@ -1801,8 +1801,20 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    const availableIds = new Set(instituteNavItems.map((item) => item.id));
+    const fallbackMap: Record<string, string[]> = {
+      'institute-marketing-services': ['institute-website', 'institute-overview'],
+      'institute-eltnoy-services': ['institute-reports', 'institute-overview'],
+      'institute-exam-management': ['institute-eltnoy-services', 'institute-overview'],
+      'institute-ngo-portal': ['institute-training', 'institute-category-portal', 'institute-overview'],
+    };
+    let resolvedSection = sectionId;
+    if (sectionId !== 'institute-forms' && !availableIds.has(sectionId)) {
+      const fallbacks = fallbackMap[sectionId] || ['institute-overview'];
+      resolvedSection = fallbacks.find((candidate) => availableIds.has(candidate)) || 'institute-overview';
+    }
     setSubscriptionFromCreateExam(false);
-    setActiveInstituteSection(sectionId);
+    setActiveInstituteSection(resolvedSection);
     setIsInstituteMenuOpen(false);
     setError(null);
     setNotice(null);
@@ -2456,11 +2468,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-0 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-eltnoy-navy-950 p-3 text-white shadow-2xl`}
             >
               <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-blue-200">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
-              {instituteOrgTypeCode === 'ET-002' && (
-                <div className="mb-2">
-                  <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
-                </div>
-              )}
+              <div className="mb-2">
+                <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
+              </div>
               <div className="space-y-1">
                 {renderInstituteNavItems('mobile')}
               </div>
@@ -2555,10 +2565,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </div>
             )}
 
-            {/* 1:1 Square New Launch / Monetization Ads Box (Below Top Logo for NGO) */}
-            {instituteOrgTypeCode === 'ET-002' && (
-              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
-            )}
+            {/* 1:1 Square New Launch / Monetization Ads Box (All Institute Dashboards) */}
+            <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
 
             {/* Middle Vertically Scrollable Navigation */}
             <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin" aria-label={t('Institute navigation')}>

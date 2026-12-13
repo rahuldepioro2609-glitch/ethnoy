@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Sparkles, Megaphone, ChevronLeft, ChevronRight, ArrowUpRight, Rocket } from 'lucide-react';
 
 interface NgoSidebarPromoBoxProps {
   onNavigateSection: (sectionId: string) => void;
 }
 
-interface PromoSlide {
+export interface PromoSlide {
   id: string;
   badge: string;
   tag: 'NEW LAUNCH' | 'MONETIZATION AD';
@@ -13,6 +13,9 @@ interface PromoSlide {
   subtitle: string;
   ctaLabel: string;
   targetSectionId: string;
+  /** Optional relative requisition form slug/URL to connect later when custom form is ready. */
+  requisitionFormSlug?: string;
+  requisitionFormUrl?: string | null;
   externalUrl?: string | null;
   imageUrl?: string | null;
   gradient: string;
@@ -21,45 +24,104 @@ interface PromoSlide {
   isFromDb?: boolean;
 }
 
-const DEFAULT_PROMO_SLIDES: PromoSlide[] = [
+export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
   {
-    id: 'launch-ai-mentor',
-    badge: 'New Launch #1',
-    tag: 'NEW LAUNCH',
-    title: 'AI Mentor Reports',
-    subtitle: 'Generate CA-ready P&L, CSR & Donor Impact reports in 1 click · ₹99/report',
-    ctaLabel: 'Open AI Mentor',
-    targetSectionId: 'institute-ai-mentor',
-    gradient: 'from-violet-600 via-indigo-600 to-blue-700',
+    id: 'ad-social-marketing',
+    badge: 'Social Growth · 1:1',
+    tag: 'MONETIZATION AD',
+    title: 'Social Marketing, Post & Promotion',
+    subtitle: 'अपनी संस्था की सभी गतिविधियों की सोशल मार्केटिंग, पोस्ट और प्रमोशन करें।',
+    ctaLabel: 'यहाँ क्लिक करें',
+    targetSectionId: 'institute-marketing-services',
+    requisitionFormSlug: 'social-marketing',
+    imageUrl: '/assets/ads/social-marketing.jpg',
+    gradient: 'from-blue-700 via-indigo-700 to-purple-800',
     accentCls: 'bg-amber-300 text-slate-950',
   },
   {
-    id: 'launch-cloud-camp',
-    badge: 'New Launch #2',
+    id: 'ad-utility-tool-suite',
+    badge: '5 Free Files · Credits',
     tag: 'NEW LAUNCH',
-    title: 'Cloud Vault & Camp ERP',
-    subtitle: '25 GB NGO Storage (₹199/mo) & Blood Camp ERP (₹999/mo) now live',
-    ctaLabel: 'Explore Store',
-    targetSectionId: 'institute-eltnoy-services',
-    gradient: 'from-emerald-600 via-teal-600 to-cyan-700',
-    accentCls: 'bg-white text-emerald-950',
+    title: 'Utility Tool Suite',
+    subtitle: 'PDF ↔ Word, JPG → PDF, Merge & Compress · 5 Free Files, फिर ₹1/Credit (+18% GST)',
+    ctaLabel: 'Use Utility Tools',
+    targetSectionId: 'institute-doc-utility',
+    requisitionFormSlug: 'utility-tool-suite',
+    imageUrl: '/assets/ads/utility-tool-suite.jpg',
+    gradient: 'from-indigo-700 via-blue-700 to-cyan-700',
+    accentCls: 'bg-amber-300 text-slate-950',
   },
   {
-    id: 'monetization-ad-slot',
-    badge: 'Sponsored · 1:1 Ad',
+    id: 'ad-online-survey',
+    badge: 'Digital Survey · 1:1',
     tag: 'MONETIZATION AD',
-    title: 'ELTNOY Ad Network',
-    subtitle: 'Promote CSR drives, NGO events & partner brands directly on NGO dashboards',
-    ctaLabel: 'Book Ad Slot',
-    targetSectionId: 'institute-marketing-services',
-    gradient: 'from-rose-600 via-fuchsia-600 to-purple-700',
+    title: 'Online Survey Portal',
+    subtitle: 'NGO, Social Organisation व Research Project के लिए लिंक/QR से डिजिटल सर्वे व Analytics।',
+    ctaLabel: 'अपना सर्वे बनाएं',
+    targetSectionId: 'institute-eltnoy-services',
+    requisitionFormSlug: 'online-survey',
+    imageUrl: '/assets/ads/online-survey.jpg',
+    gradient: 'from-violet-700 via-purple-700 to-indigo-800',
+    accentCls: 'bg-amber-300 text-slate-950',
+  },
+  {
+    id: 'ad-csr-project-file',
+    badge: 'CSR & DPR · 1:1',
+    tag: 'MONETIZATION AD',
+    title: 'CSR / Project File',
+    subtitle: 'कंपनी CSR गाइडलाइन के अनुसार प्रोफेशनल DPR, Log Frame, M&E रिपोर्ट व Proposal।',
+    ctaLabel: 'CSR फाइल बनवाएं',
+    targetSectionId: 'institute-eltnoy-services',
+    requisitionFormSlug: 'csr-project-file',
+    imageUrl: '/assets/ads/csr-project-file.jpg',
+    gradient: 'from-sky-700 via-blue-700 to-indigo-800',
+    accentCls: 'bg-amber-300 text-slate-950',
+  },
+  {
+    id: 'ad-exam-tender',
+    badge: 'Exam Tender · 1:1',
+    tag: 'MONETIZATION AD',
+    title: 'Offline / Online Exam Tender',
+    subtitle: 'NGO, स्कूल, कॉलेज व Govt Bodies के लिए EOI/RFP, OMR/CBT परीक्षा और Result Automation।',
+    ctaLabel: 'Exam Tender संपर्क करें',
+    targetSectionId: 'institute-exam-management',
+    requisitionFormSlug: 'exam-tender',
+    imageUrl: '/assets/ads/exam-tender.jpg',
+    gradient: 'from-blue-800 via-indigo-700 to-teal-700',
+    accentCls: 'bg-amber-300 text-slate-950',
+  },
+  {
+    id: 'ad-live-training-ngo',
+    badge: 'Live Training · 1:1',
+    tag: 'NEW LAUNCH',
+    title: 'Live Training for NGO',
+    subtitle: 'NGO ERP, CSR फंड, 80G/12A/FCRA कंप्लायंस व सोशल प्रमोशन हेतु लाइव प्रशिक्षण।',
+    ctaLabel: 'ट्रेनिंग में जुड़ें',
+    targetSectionId: 'institute-ngo-portal',
+    requisitionFormSlug: 'live-training-ngo',
+    imageUrl: '/assets/ads/live-training-ngo.jpg',
+    gradient: 'from-indigo-700 via-violet-700 to-fuchsia-700',
+    accentCls: 'bg-amber-300 text-slate-950',
+  },
+  {
+    id: 'ad-ngo-staff-erp',
+    badge: 'Staff ERP · 1:1',
+    tag: 'MONETIZATION AD',
+    title: 'NGO Staff ERP',
+    subtitle: 'Staff Login, GPS Attendance, Field Visit, Task Tracking व MIS रिपोर्टिंग 100% डिजिटल।',
+    ctaLabel: 'आज ही Connect करें',
+    targetSectionId: 'institute-staff',
+    requisitionFormSlug: 'ngo-staff-erp',
+    imageUrl: '/assets/ads/ngo-staff-erp.jpg',
+    gradient: 'from-emerald-700 via-teal-700 to-blue-800',
     accentCls: 'bg-amber-300 text-slate-950',
   },
 ];
 
 export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNavigateSection }) => {
-  const [slides, setSlides] = useState<PromoSlide[]>(DEFAULT_PROMO_SLIDES);
+  const [dbSlides, setDbSlides] = useState<PromoSlide[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +129,7 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ads?: PromoSlide[] } | null) => {
         if (cancelled || !data?.ads?.length) return;
-        const dbSlides = data.ads.map((ad) => ({
+        const parsed = data.ads.map((ad) => ({
           id: ad.id,
           badge: ad.badge || (ad.tag === 'MONETIZATION AD' ? 'Sponsored · 1:1 Ad' : 'New Launch'),
           tag: ad.tag === 'MONETIZATION AD' ? 'MONETIZATION AD' : 'NEW LAUNCH',
@@ -75,6 +137,7 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
           subtitle: ad.subtitle,
           ctaLabel: ad.ctaLabel || 'Explore Now',
           targetSectionId: ad.targetSectionId || 'institute-eltnoy-services',
+          requisitionFormUrl: ad.requisitionFormUrl ?? null,
           externalUrl: ad.externalUrl ?? null,
           imageUrl: ad.imageUrl ?? null,
           gradient: ad.gradient || 'from-violet-600 via-indigo-600 to-blue-700',
@@ -82,16 +145,23 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
           sponsorName: ad.sponsorName ?? null,
           isFromDb: true,
         } satisfies PromoSlide));
-        setSlides(dbSlides);
-        setActiveIdx(0);
+        setDbSlides(parsed);
       })
       .catch(() => {
-        // Keep built-in fallback slides silently
+        // Keep built-in income-source banners silently
       });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // Keep the 7 core income-source banners permanently active alongside any Super Admin DB ads
+  const slides = useMemo(() => {
+    if (dbSlides.length === 0) return INSTITUTE_PROMO_BANNERS;
+    const seen = new Set(dbSlides.map((s) => s.id));
+    const coreRemaining = INSTITUTE_PROMO_BANNERS.filter((s) => !seen.has(s.id));
+    return [...dbSlides, ...coreRemaining];
+  }, [dbSlides]);
 
   useEffect(() => {
     if (slides.length <= 1) return;
@@ -102,7 +172,8 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
   }, [slides.length]);
 
   const safeIdx = activeIdx % slides.length;
-  const slide = slides[safeIdx] ?? DEFAULT_PROMO_SLIDES[0];
+  const slide = slides[safeIdx] ?? INSTITUTE_PROMO_BANNERS[0];
+  const showBannerImage = Boolean(slide.imageUrl && !failedImages[slide.id]);
 
   const handlePrev = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -121,8 +192,9 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
         credentials: 'include',
       }).catch(() => {});
     }
-    if (slide.externalUrl && /^https?:\/\//i.test(slide.externalUrl)) {
-      window.open(slide.externalUrl, '_blank', 'noopener,noreferrer');
+    const directUrl = slide.requisitionFormUrl || slide.externalUrl;
+    if (directUrl && /^https?:\/\//i.test(directUrl)) {
+      window.open(directUrl, '_blank', 'noopener,noreferrer');
       return;
     }
     onNavigateSection(slide.targetSectionId);
@@ -131,22 +203,27 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
   return (
     <div className="px-3 py-2.5 shrink-0 border-b border-white/10">
       <div
+        role="region"
+        aria-label="Institute Services & Ad Banners"
         className={`relative aspect-square w-full overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br ${slide.gradient} p-3.5 text-white shadow-inner flex flex-col justify-between`}
       >
-        {slide.imageUrl && (
+        {showBannerImage && slide.imageUrl && (
           <>
             <img
               src={slide.imageUrl}
               alt={slide.title}
+              onError={() =>
+                setFailedImages((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }))
+              }
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-slate-950/55" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-slate-950/50" />
           </>
         )}
 
         {/* Top Tag + Arrows */}
         <div className="relative z-10 flex items-center justify-between gap-1">
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/35 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white/95 backdrop-blur-sm">
+          <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white/95 backdrop-blur-sm">
             {slide.tag === 'NEW LAUNCH' ? (
               <Rocket className="h-2.5 w-2.5 text-amber-300" />
             ) : (
@@ -160,7 +237,7 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
                 type="button"
                 onClick={handlePrev}
                 aria-label="Previous promo"
-                className="grid h-5 w-5 cursor-pointer place-items-center rounded-full bg-black/35 text-white/90 hover:bg-black/55"
+                className="grid h-5 w-5 cursor-pointer place-items-center rounded-full bg-black/45 text-white/90 hover:bg-black/65"
               >
                 <ChevronLeft className="h-3 w-3" />
               </button>
@@ -168,7 +245,7 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
                 type="button"
                 onClick={handleNext}
                 aria-label="Next promo"
-                className="grid h-5 w-5 cursor-pointer place-items-center rounded-full bg-black/35 text-white/90 hover:bg-black/55"
+                className="grid h-5 w-5 cursor-pointer place-items-center rounded-full bg-black/45 text-white/90 hover:bg-black/65"
               >
                 <ChevronRight className="h-3 w-3" />
               </button>
@@ -176,20 +253,24 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
           )}
         </div>
 
-        {/* Center Promo Copy */}
-        <div className="relative z-10 my-auto py-1">
-          <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white/85">
-            <Sparkles className="h-3 w-3 text-amber-300" />
-            <span>
-              {slide.sponsorName
-                ? `By ${slide.sponsorName}`
-                : slide.tag === 'NEW LAUNCH'
-                  ? 'ELTNOY Feature'
-                  : 'Monetization Slot'}
-            </span>
-          </div>
+        {/* Center Promo Copy (condensed when full banner image is rendered) */}
+        <div className={`relative z-10 my-auto py-1 ${showBannerImage ? 'mt-auto pb-1' : ''}`}>
+          {!showBannerImage && (
+            <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white/85">
+              <Sparkles className="h-3 w-3 text-amber-300" />
+              <span>
+                {slide.sponsorName
+                  ? `By ${slide.sponsorName}`
+                  : slide.tag === 'NEW LAUNCH'
+                    ? 'ELTNOY Feature'
+                    : 'ELTNOY Service'}
+              </span>
+            </div>
+          )}
           <h4 className="mt-1 text-sm font-black leading-tight text-white drop-shadow-sm">{slide.title}</h4>
-          <p className="mt-1 line-clamp-3 text-[11px] leading-snug text-white/90 drop-shadow-sm">{slide.subtitle}</p>
+          <p className={`mt-1 text-[11px] leading-snug text-white/90 drop-shadow-sm ${showBannerImage ? 'line-clamp-2' : 'line-clamp-3'}`}>
+            {slide.subtitle}
+          </p>
         </div>
 
         {/* Bottom CTA + Dots */}
@@ -197,13 +278,14 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
           <button
             type="button"
             onClick={handleCtaClick}
+            data-requisition-slug={slide.requisitionFormSlug || ''}
             className={`flex w-full cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-black shadow-sm transition hover:brightness-95 ${slide.accentCls}`}
           >
             <span>{slide.ctaLabel}</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </button>
           {slides.length > 1 && (
-            <div className="flex items-center justify-center gap-1.5">
+            <div className="flex items-center justify-center gap-1">
               {slides.map((s, idx) => (
                 <button
                   key={s.id}

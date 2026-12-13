@@ -14,7 +14,7 @@ import {
 } from '../../utils/websiteBuilder';
 import { type DisclosedSurfaceHostnames } from '../../utils/surfaceNavigation';
 import { dateText, dateTimeText } from '../../utils/settingsView';
-import type { ResolvedDocUtilityPack } from '../../utils/docUtility';
+import { DOC_UTILITY_PLANS, type ResolvedDocUtilityPack } from '../../utils/docUtility';
 import { SOCIAL_MANAGER_PLANS, type ResolvedSocialSubscription } from '../../utils/ngoSocialManager';
 import { Badge } from '../workspace/finance/parts';
 import { InstituteSite, type SiteData, type SiteExam, type SiteListing } from '../site/InstituteSite';
@@ -187,11 +187,16 @@ export const WebsiteQueue: React.FC = () => {
     setBusyAddon(`docutil:${item.instituteId}`);
     setNotice(null);
     try {
+      const targetPlanId = item.pack.pendingPurchase?.planId ?? item.pack.planId;
+      const planSpec = DOC_UTILITY_PLANS[targetPlanId];
       await apiRequest(`/api/admin/doc-utility/${encodeURIComponent(item.instituteId)}/decision`, {
         method: 'POST',
         body: JSON.stringify({ action, note: docUtilityNotes[item.instituteId]?.trim() || undefined }),
       });
-      setNotice({ ok: true, text: `${item.instituteName}: Document Utility Pack ${action === 'approve' ? 'activated for 1 year' : action === 'reject' ? 'rejected' : 'revoked'}.` });
+      const approvedMsg = planSpec.kind === 'credits'
+        ? `+${planSpec.credits} credits added`
+        : `${planSpec.shortLabel} activated (${planSpec.validityDays} days)`;
+      setNotice({ ok: true, text: `${item.instituteName}: Document Utility ${action === 'approve' ? approvedMsg : action === 'reject' ? 'rejected' : 'revoked'}.` });
       await loadDocUtility();
     } catch (e) {
       setNotice({ ok: false, text: errorText(e) });
@@ -353,7 +358,7 @@ export const WebsiteQueue: React.FC = () => {
             onClick={() => setActiveView('doc-utility')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${activeView === 'doc-utility' ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`}
           >
-            <FileText className="h-3.5 w-3.5" /> Document Utility (₹300/yr)
+            <FileText className="h-3.5 w-3.5" /> Document Utility (Credits)
           </button>
           <button
             type="button"
@@ -487,8 +492,8 @@ export const WebsiteQueue: React.FC = () => {
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-extrabold text-eltnoy-navy-800">Document Utility Pack (₹300/year) Activations</h3>
-              <p className="text-xs text-slate-600">Verify ₹300 annual UPI payments to unlock Word ↔ PDF, Images → PDF, Merge PDF, and Notice exporters for 365 days.</p>
+              <h3 className="text-base font-extrabold text-eltnoy-navy-800">Document Utility Pack (Credits + 18% GST · Yearly Unlimited)</h3>
+              <p className="text-xs text-slate-600">5 free files on trial · Credit packs (300/600/900 @ ₹1/credit + 18% GST, 1.5 credits/file) or 1-Year Unlimited (₹2,000 + 18% GST = ₹2,360).</p>
             </div>
             <button type="button" onClick={() => void loadDocUtility()} disabled={docUtilityLoading} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
               {docUtilityLoading ? 'Refreshing…' : 'Refresh'}
@@ -497,69 +502,89 @@ export const WebsiteQueue: React.FC = () => {
           {docUtilityLoading && docUtilityItems.length === 0 ? (
             <p className="rounded-lg border border-slate-200 p-6 text-center text-sm text-slate-600">Loading Document Utility requests…</p>
           ) : docUtilityItems.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No organisations have requested or activated the ₹300/year Document Utility Pack yet.</p>
+            <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No organisations have activated trial or requested Document Utility credits yet.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-sm">
+              <table className="w-full min-w-[860px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="p-3">Organisation</th>
-                    <th className="p-3">Status</th>
-                    <th className="p-3">UPI Payment Proof</th>
-                    <th className="p-3">Validity &amp; Usage</th>
+                    <th className="p-3">Plan &amp; Status</th>
+                    <th className="p-3">UPI Payment Proof (incl. 18% GST)</th>
+                    <th className="p-3">Credits, Trial &amp; Usage</th>
                     <th className="p-3">Decision</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {docUtilityItems.map((item) => (
-                    <tr key={item.instituteId} className="align-top">
-                      <td className="p-3">
-                        <p className="font-bold text-slate-900">{item.instituteName || item.instituteId}</p>
-                        <p className="text-xs text-slate-500">{item.email || '—'}</p>
-                      </td>
-                      <td className="p-3">
-                        <Badge tone={item.pack.isActive ? 'green' : item.pack.status === 'pending_verification' ? 'amber' : item.pack.status === 'rejected' || item.pack.status === 'expired' ? 'red' : 'slate'}>
-                          {item.pack.status.replace(/_/g, ' ')}
-                        </Badge>
-                        {item.pack.decisionNote && <p className="mt-1 text-[11px] text-slate-500">Note: {item.pack.decisionNote}</p>}
-                      </td>
-                      <td className="p-3 text-xs">
-                        <p className="font-mono font-bold text-slate-800">UTR: {item.pack.utrNumber || '—'}</p>
-                        <p className="text-slate-600">Payer: {item.pack.payerName || '—'}</p>
-                        <p className="text-slate-500">Date: {item.pack.paymentDate || '—'} · ₹300/yr</p>
-                      </td>
-                      <td className="p-3 text-xs">
-                        <p className="font-semibold text-slate-800">{item.pack.expiresAt ? `Valid till ${dateText(item.pack.expiresAt)}` : 'Not activated'}</p>
-                        <p className="text-slate-500">{item.pack.isActive ? `${item.pack.daysRemaining} days left` : 'Inactive'} · {item.pack.totalConversions} conversions</p>
-                      </td>
-                      <td className="p-3 space-y-1.5">
-                        <input
-                          type="text"
-                          placeholder="Optional note (for reject/revoke)"
-                          value={docUtilityNotes[item.instituteId] ?? ''}
-                          onChange={(e) => setDocUtilityNotes((prev) => ({ ...prev, [item.instituteId]: e.target.value }))}
-                          className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
-                        />
-                        <div className="flex flex-wrap gap-1.5">
-                          {!item.pack.isActive && (
-                            <button type="button" disabled={busyAddon === `docutil:${item.instituteId}`} onClick={() => void decideDocUtility(item, 'approve')} className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
-                              Approve (1 Year)
-                            </button>
+                  {docUtilityItems.map((item) => {
+                    const pendingOrder = item.pack.pendingPurchase;
+                    const targetPlanId = pendingOrder?.planId ?? item.pack.planId;
+                    const planSpec = DOC_UTILITY_PLANS[targetPlanId];
+                    const hasPending = Boolean(pendingOrder) || item.pack.status === 'pending_verification';
+                    const proofUtr = pendingOrder?.utrNumber ?? item.pack.utrNumber;
+                    const proofPayer = pendingOrder?.payerName ?? item.pack.payerName;
+                    const proofDate = pendingOrder?.paymentDate ?? item.pack.paymentDate;
+                    return (
+                      <tr key={item.instituteId} className="align-top">
+                        <td className="p-3">
+                          <p className="font-bold text-slate-900">{item.instituteName || item.instituteId}</p>
+                          <p className="text-xs text-slate-500">{item.email || '—'}</p>
+                        </td>
+                        <td className="p-3 space-y-1">
+                          <Badge tone={hasPending ? 'amber' : item.pack.isActive ? 'green' : item.pack.status === 'rejected' || item.pack.status === 'expired' ? 'red' : 'slate'}>
+                            {hasPending ? 'pending purchase' : item.pack.status.replace(/_/g, ' ')}
+                          </Badge>
+                          <p className="text-xs font-semibold text-slate-800">{planSpec.shortLabel}</p>
+                          {item.pack.decisionNote && <p className="text-[11px] text-slate-500">Note: {item.pack.decisionNote}</p>}
+                        </td>
+                        <td className="p-3 text-xs">
+                          <p className="font-mono font-bold text-slate-800">UTR: {proofUtr || '—'}</p>
+                          <p className="text-slate-600">Payer: {proofPayer || '—'}</p>
+                          <p className="text-slate-500">Date: {proofDate || '—'}</p>
+                          {proofUtr && (
+                            <p className="mt-0.5 font-semibold text-emerald-700">
+                              ₹{planSpec.subtotalInr} + ₹{planSpec.gstInr} (18% GST) = ₹{planSpec.totalInr}
+                            </p>
                           )}
-                          {item.pack.status === 'pending_verification' && (
-                            <button type="button" disabled={busyAddon === `docutil:${item.instituteId}`} onClick={() => void decideDocUtility(item, 'reject')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
-                              Reject
-                            </button>
-                          )}
-                          {item.pack.isActive && (
-                            <button type="button" disabled={busyAddon === `docutil:${item.instituteId}`} onClick={() => void decideDocUtility(item, 'revoke')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
-                              Revoke
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="p-3 text-xs space-y-0.5">
+                          <p className="font-semibold text-slate-800">{item.pack.creditsBalance} credits · Free trial: {item.pack.freeFilesRemaining}/{item.pack.freeFilesTotal}</p>
+                          <p className="text-slate-600">
+                            {item.pack.isUnlimitedActive && item.pack.unlimitedExpiresAt
+                              ? `Yearly Unlimited till ${dateText(item.pack.unlimitedExpiresAt)} (${item.pack.daysRemaining}d left)`
+                              : 'Pay-per-credit (1.5 credits/file)'}
+                          </p>
+                          <p className="text-slate-500">{item.pack.totalConversions} conversions</p>
+                        </td>
+                        <td className="p-3 space-y-1.5">
+                          <input
+                            type="text"
+                            placeholder="Optional note (for reject/revoke)"
+                            value={docUtilityNotes[item.instituteId] ?? ''}
+                            onChange={(e) => setDocUtilityNotes((prev) => ({ ...prev, [item.instituteId]: e.target.value }))}
+                            className="w-full rounded-lg border border-slate-300 px-2.5 py-1 text-xs"
+                          />
+                          <div className="flex flex-wrap gap-1.5">
+                            {hasPending && (
+                              <button type="button" disabled={busyAddon === `docutil:${item.instituteId}`} onClick={() => void decideDocUtility(item, 'approve')} className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50">
+                                {planSpec.kind === 'credits' ? `Approve (+${planSpec.credits} Credits)` : 'Approve (1 Yr Unlimited)'}
+                              </button>
+                            )}
+                            {hasPending && (
+                              <button type="button" disabled={busyAddon === `docutil:${item.instituteId}`} onClick={() => void decideDocUtility(item, 'reject')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                                Reject
+                              </button>
+                            )}
+                            {item.pack.isActive && (
+                              <button type="button" disabled={busyAddon === `docutil:${item.instituteId}`} onClick={() => void decideDocUtility(item, 'revoke')} className="rounded-lg border border-rose-300 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+                                Revoke
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

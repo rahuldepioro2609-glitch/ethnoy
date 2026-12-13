@@ -89,12 +89,16 @@ const GRADIENT_PRESETS: { label: string; value: string; accent: string }[] = [
 ];
 
 const TARGET_SECTIONS: { id: string; label: string }[] = [
+  { id: 'institute-marketing-services', label: 'Social Marketing & Promotion' },
+  { id: 'institute-doc-utility', label: 'Utility Tool Suite (Credits & PDF)' },
+  { id: 'institute-eltnoy-services', label: 'Online Survey / CSR & ELTNOY Services' },
+  { id: 'institute-exam-management', label: 'Offline / Online Exam Tender' },
+  { id: 'institute-ngo-portal', label: 'Live Training for NGO' },
+  { id: 'institute-staff', label: 'NGO Staff ERP' },
+  { id: 'institute-training', label: 'Training & Workshops' },
   { id: 'institute-ai-mentor', label: 'AI Mentor (Paid Reports)' },
-  { id: 'institute-eltnoy-services', label: 'ELTNOY Services Store' },
-  { id: 'institute-marketing-services', label: 'Marketing & Ad Services' },
   { id: 'institute-cloud-storage', label: 'Cloud Storage Vault' },
   { id: 'institute-finance-analytics', label: 'Finance & Auto P&L' },
-  { id: 'institute-doc-utility', label: 'Utility & PDF Tools' },
   { id: 'institute-ngo-workspace', label: 'NGO Hub Overview' },
 ];
 

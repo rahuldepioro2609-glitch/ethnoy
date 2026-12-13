@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  Coins,
   Download,
+  ExternalLink,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -16,11 +18,15 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import {
-  DOC_UTILITY_ANNUAL_FEE_INR,
+  DOC_UTILITY_CREDITS_PER_FILE,
+  DOC_UTILITY_CREDIT_PRICE_INR,
+  DOC_UTILITY_FREE_FILES,
   DOC_UTILITY_MAX_BATCH_FILES,
   DOC_UTILITY_MAX_FILE_BYTES,
   DOC_UTILITY_PLANS,
+  DOC_UTILITY_PURCHASE_PLAN_IDS,
   DOC_UTILITY_TOOL_META,
+  DOC_UTILITY_YEARLY_UNLIMITED_INR,
   type DocUtilityConversionKind,
   type DocUtilityPlanId,
   type ResolvedDocUtilityPack,
@@ -95,7 +101,6 @@ function renderTextLinesToJpegBase64(lines: string[], pageNum: number, totalPage
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Subtle top accent bar
   ctx.fillStyle = '#0B2A6B';
   ctx.fillRect(0, 0, canvas.width, 16);
 
@@ -234,8 +239,10 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Payment activation form
-  const [selectedPlan, setSelectedPlan] = useState<DocUtilityPlanId>('1_year');
+  // Free trial & credit purchase flyer state
+  const [activatingTrial, setActivatingTrial] = useState(false);
+  const [showPurchaseFlyer, setShowPurchaseFlyer] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<DocUtilityPlanId>('credits_300');
   const [utrNumber, setUtrNumber] = useState('');
   const [payerName, setPayerName] = useState('');
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -285,7 +292,25 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
 
   const activePlanSpec = DOC_UTILITY_PLANS[selectedPlan];
 
-  const handleActivateSubmit = async (e: React.FormEvent) => {
+  const handleActivateFreeTrial = async () => {
+    setError(null);
+    setNotice(null);
+    setActivatingTrial(true);
+    try {
+      const res = await apiRequest<{ pack: ResolvedDocUtilityPack }>('/api/center/doc-utility/activate-request', {
+        method: 'POST',
+        body: JSON.stringify({ mode: 'free_trial' }),
+      });
+      setPack(res.pack);
+      setNotice(`Utility Tool Suite activated! You now have ${DOC_UTILITY_FREE_FILES} free file conversions.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not activate free trial.');
+    } finally {
+      setActivatingTrial(false);
+    }
+  };
+
+  const handlePurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setNotice(null);
@@ -294,6 +319,7 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
       const res = await apiRequest<{ pack: ResolvedDocUtilityPack }>('/api/center/doc-utility/activate-request', {
         method: 'POST',
         body: JSON.stringify({
+          mode: 'purchase',
           planId: selectedPlan,
           utrNumber: utrNumber.trim(),
           payerName: payerName.trim(),
@@ -303,7 +329,11 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
       setPack(res.pack);
       setUtrNumber('');
       setNotice(
-        `Payment proof submitted for ${activePlanSpec.label} (₹${activePlanSpec.feeInr})! Super Admin will verify your UTR and activate unlimited conversions for ${activePlanSpec.validityDays} days.`,
+        `Payment proof submitted for ${activePlanSpec.shortLabel} (₹${activePlanSpec.subtotalInr} + ₹${activePlanSpec.gstInr} GST = ₹${activePlanSpec.totalInr})! Super Admin will verify your UTR and ${
+          activePlanSpec.kind === 'credits'
+            ? `add ${activePlanSpec.credits} credits to your balance.`
+            : `unlock 1-year unlimited access (${activePlanSpec.validityDays} days).`
+        }`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not submit payment details.');
@@ -437,52 +467,83 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
   const currentMeta = toolMetaByKind[activeKind];
   const isTextTool = activeKind === 'text_to_pdf' || activeKind === 'text_to_docx';
 
+  const needsTrialActivation = Boolean(
+    pack && !pack.trialActivated && !pack.isUnlimitedActive && pack.creditsBalance < pack.creditsPerFile,
+  );
+  const shouldShowFlyer = Boolean(
+    pack && (pack.needsCreditPurchase || Boolean(pack.pendingPurchase) || showPurchaseFlyer),
+  );
+
   return (
     <div className="space-y-5">
-      {/* Header & Pack Status Banner */}
+      {/* Header & Pack Status Strip */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-extrabold text-brand-800">
-              <Sparkles className="h-3.5 w-3.5" /> One-Time Utility Pack · ₹199 (6 Months) or ₹{DOC_UTILITY_ANNUAL_FEE_INR} (1 Year)
+              <Sparkles className="h-3.5 w-3.5" /> {DOC_UTILITY_FREE_FILES} Free Files · ₹{DOC_UTILITY_CREDIT_PRICE_INR}/Credit ({DOC_UTILITY_CREDITS_PER_FILE} Credits/File) · ₹{DOC_UTILITY_YEARLY_UNLIMITED_INR}/Yr Unlimited (+18% GST)
             </div>
             <h2 className="mt-2 text-xl font-black text-eltnoy-navy-800">Document Utility Suite — JPG ↔ PDF, Word ↔ PDF &amp; Converters</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Convert JPG to PDF, PDF to JPG, Word to PDF, PDF to Word, merge PDFs, compress/convert images, and export official notices — all inside one fast workspace.
+              Convert JPG to PDF, PDF to JPG, Word to PDF, PDF to Word, merge PDFs, compress/convert images, and export official notices inside one fast workspace.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadStatus()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {pack && pack.trialActivated && !pack.isUnlimitedActive && (
+              <button
+                type="button"
+                onClick={() => setShowPurchaseFlyer((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-brand-600"
+              >
+                <Coins className="h-3.5 w-3.5" /> {shouldShowFlyer && !pack.needsCreditPurchase && !pack.pendingPurchase ? 'Hide Credit Plans' : 'Buy Credits / Upgrade'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadStatus()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
         </div>
 
         {pack && (
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div className={`rounded-xl border p-3.5 ${pack.isActive ? 'border-emerald-200 bg-emerald-50/70' : pack.status === 'pending_verification' ? 'border-amber-200 bg-amber-50/70' : 'border-slate-200 bg-slate-50'}`}>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Pack Status</p>
-              <p className={`mt-1 flex items-center gap-1.5 text-sm font-black capitalize ${pack.isActive ? 'text-emerald-800' : pack.status === 'pending_verification' ? 'text-amber-800' : 'text-slate-800'}`}>
-                {pack.isActive ? <CheckCircle2 className="h-4 w-4" /> : pack.status === 'pending_verification' ? <Clock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                {pack.status.replace(/_/g, ' ')}
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className={`rounded-xl border p-3.5 ${pack.canConvert ? 'border-emerald-200 bg-emerald-50/70' : pack.pendingPurchase ? 'border-amber-200 bg-amber-50/70' : 'border-slate-200 bg-slate-50'}`}>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Suite Status</p>
+              <p className={`mt-1 flex items-center gap-1.5 text-sm font-black capitalize ${pack.canConvert ? 'text-emerald-800' : pack.pendingPurchase ? 'text-amber-800' : 'text-slate-800'}`}>
+                {pack.canConvert ? <CheckCircle2 className="h-4 w-4" /> : pack.pendingPurchase ? <Clock className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                {pack.isUnlimitedActive ? 'Yearly Unlimited' : pack.canConvert ? 'Active' : pack.pendingPurchase ? 'Purchase Pending' : 'Activation Needed'}
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Plan Validity</p>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Free Files</p>
               <p className="mt-1 text-sm font-black text-eltnoy-navy-800">
-                {pack.isActive ? `${pack.daysRemaining} days remaining` : `₹${pack.feeInr} / ${pack.validityDays} days`}
+                {pack.freeFilesRemaining} / {pack.freeFilesTotal} left
               </p>
-              {pack.expiresAt && (
-                <p className="mt-0.5 text-[11px] text-slate-500">Expires {new Date(pack.expiresAt).toLocaleDateString('en-IN')}</p>
-              )}
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {pack.trialActivated ? `${pack.freeFilesUsed} used after activation` : 'Activate to unlock 5 free files'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Credit Balance</p>
+              <p className="mt-1 text-sm font-black text-eltnoy-navy-800">
+                {pack.isUnlimitedActive
+                  ? `Unlimited · ${pack.daysRemaining}d left`
+                  : `${pack.creditsBalance} credits`}
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                {pack.isUnlimitedActive
+                  ? (pack.unlimitedExpiresAt ? `Expires ${new Date(pack.unlimitedExpiresAt).toLocaleDateString('en-IN')}` : '1-year unlimited active')
+                  : `${pack.creditsPerFile} credits per file · ₹${pack.creditPriceInr}/credit`}
+              </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Conversions</p>
               <p className="mt-1 text-sm font-black text-eltnoy-navy-800">{pack.totalConversions}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Unlimited while pack is active</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">All 8 document &amp; image tools</p>
             </div>
           </div>
         )}
@@ -499,20 +560,57 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
         </div>
       )}
 
-      {/* Activation / Payment Gate when not active */}
-      {pack && !pack.isActive && (
-        <section className="rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50/60 via-white to-sky-50/40 p-5 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="max-w-xl">
-              <h3 className="text-base font-extrabold text-eltnoy-navy-800">
-                {pack.status === 'pending_verification'
-                  ? `Payment Under Verification (₹${pack.feeInr} · ${pack.validityDays} Days)`
-                  : pack.status === 'expired'
-                    ? 'Renew Document Utility Pack — Activate Now'
-                    : 'Activate Now — Unlock All 8 Document & Image Converters'}
+      {/* State 1: Activate 5 Free Files Trial */}
+      {needsTrialActivation && (
+        <section className="rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/80 via-white to-sky-50/50 p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-900">
+                <Sparkles className="h-3.5 w-3.5" /> Free Trial Activation · 5 Free File Conversions
+              </div>
+              <h3 className="mt-2 text-lg font-black text-eltnoy-navy-800">
+                Activate Utility Tool Suite — Get {DOC_UTILITY_FREE_FILES} Files Completely Free
               </h3>
               <p className="mt-1 text-sm text-slate-600">
-                Choose a 6-month or 1-year one-time pack, pay via UPI, and submit your UTR below. Super Admin verifies within minutes and unlocks unlimited conversions.
+                Activate once to unlock <strong>{DOC_UTILITY_FREE_FILES} free file conversions</strong> across all 8 tools immediately. After your 5 free files, purchase credits at <strong>1 Credit = ₹{DOC_UTILITY_CREDIT_PRICE_INR}</strong> (<strong>{DOC_UTILITY_CREDITS_PER_FILE} credits per file</strong>, packs of 300 / 600 / 900 credits) or unlock <strong>1 Year Unlimited Access for ₹{DOC_UTILITY_YEARLY_UNLIMITED_INR}</strong>. <strong>+18% GST</strong> applies on every payment.
+              </p>
+            </div>
+            <div className="flex flex-col items-stretch gap-2 sm:items-end">
+              <button
+                type="button"
+                disabled={activatingTrial}
+                onClick={() => void handleActivateFreeTrial()}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-60"
+              >
+                <Sparkles className="h-4 w-4" /> {activatingTrial ? 'Activating…' : 'Activate Now (5 Free Files)'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPurchaseFlyer(true)}
+                className="text-xs font-bold text-brand-700 underline hover:text-brand-800"
+              >
+                Or purchase credits / yearly unlimited directly
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* State 2: Purchase Credits / Yearly Unlimited Flyer (+18% GST) */}
+      {pack && shouldShowFlyer && (
+        <section className="rounded-2xl border-2 border-brand-300 bg-gradient-to-br from-brand-50/70 via-white to-amber-50/40 p-5 shadow-md">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-[11px] font-extrabold text-amber-950">
+                <Coins className="h-3.5 w-3.5" /> Purchase Credits Flyer · 1 Credit = ₹{DOC_UTILITY_CREDIT_PRICE_INR} · {DOC_UTILITY_CREDITS_PER_FILE} Credits / File · +18% GST
+              </div>
+              <h3 className="mt-2 text-lg font-black text-eltnoy-navy-800">
+                {pack.needsCreditPurchase
+                  ? 'Your 5 Free Files Are Used — Purchase Credits or Yearly Unlimited to Continue'
+                  : 'Purchase Utility Credits or Upgrade to 1-Year Unlimited Access'}
+              </h3>
+              <p className="mt-1 text-sm text-slate-600">
+                Every credit costs <strong>₹1</strong> and is added 1:1 to your balance upon verification. Each file conversion uses <strong>1.5 credits</strong>. Minimum credit pack is <strong>300 credits</strong> (300 / 600 / 900) or choose <strong>One-Time Yearly Unlimited (₹2,000)</strong>. <strong>18% GST</strong> is applied on every payment.
               </p>
               {pack.decisionNote && (
                 <p className="mt-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
@@ -521,43 +619,64 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
               )}
             </div>
             <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-xs">
-              <p className="font-bold uppercase tracking-wider text-slate-500">ELTNOY UPI Payment</p>
+              <p className="font-bold uppercase tracking-wider text-slate-500">ELTNOY UPI Payment (GST Included)</p>
               <p className="mt-1 font-mono text-sm font-black text-brand-800">{upi.upiId}</p>
-              <p className="text-slate-600">
-                Payee: <strong>{upi.upiPayeeName}</strong> · Amount: <strong>₹{activePlanSpec.feeInr}</strong>
-              </p>
+              <p className="text-slate-600">Payee: <strong>{upi.upiPayeeName}</strong></p>
+              <div className="mt-2 space-y-0.5 border-t border-slate-100 pt-2 text-[11px] text-slate-700">
+                <div className="flex justify-between gap-4">
+                  <span>Base ({activePlanSpec.shortLabel}):</span>
+                  <span className="font-bold">₹{activePlanSpec.subtotalInr.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <span>GST (18%):</span>
+                  <span className="font-bold">₹{activePlanSpec.gstInr.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="flex justify-between gap-4 border-t border-slate-100 pt-1 text-xs font-black text-brand-800">
+                  <span>Total Payable:</span>
+                  <span>₹{activePlanSpec.totalInr.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
             </div>
           </div>
 
-          {pack.status !== 'pending_verification' && (
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              {(['6_months', '1_year'] as const).map((planId) => {
+          {/* 4 Plan Cards: 300, 600, 900 Credits + ₹2,000 Yearly Unlimited */}
+          {!pack.pendingPurchase && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {DOC_UTILITY_PURCHASE_PLAN_IDS.map((planId) => {
                 const spec = DOC_UTILITY_PLANS[planId];
                 const isSelected = selectedPlan === planId;
+                const estFiles = spec.kind === 'credits' ? Math.floor(spec.credits / DOC_UTILITY_CREDITS_PER_FILE) : null;
                 return (
                   <button
                     key={planId}
                     type="button"
                     onClick={() => setSelectedPlan(planId)}
-                    className={`flex items-center justify-between rounded-xl border p-3.5 text-left transition ${
+                    className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
                       isSelected
-                        ? 'border-brand-700 bg-white ring-2 ring-brand-600/30 shadow-xs'
-                        : 'border-slate-200 bg-white/70 hover:border-slate-300'
+                        ? 'border-brand-700 bg-white ring-2 ring-brand-600/30 shadow-sm'
+                        : 'border-slate-200 bg-white/80 hover:border-slate-300'
                     }`}
                   >
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-black text-eltnoy-navy-800">{spec.label}</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-black text-eltnoy-navy-800">{spec.shortLabel}</span>
                         {spec.badge && (
                           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
                             {spec.badge}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 text-xs text-slate-500">Unlimited conversions for {spec.validityDays} days · One-time fee</p>
+                      <p className="mt-1 text-[11px] text-slate-600">
+                        {spec.kind === 'credits'
+                          ? `${spec.credits} credits added · ~${estFiles} files (1.5 cr/file)`
+                          : `Unlimited conversions for ${spec.validityDays} days`}
+                      </p>
                     </div>
-                    <div className="text-right">
-                      <span className="text-lg font-black text-brand-800">₹{spec.feeInr}</span>
+                    <div className="mt-3 border-t border-slate-100 pt-2">
+                      <p className="text-base font-black text-brand-800">₹{spec.totalInr.toLocaleString('en-IN')}</p>
+                      <p className="text-[10px] font-semibold text-slate-500">
+                        ₹{spec.subtotalInr.toLocaleString('en-IN')} + ₹{spec.gstInr.toLocaleString('en-IN')} (18% GST)
+                      </p>
                     </div>
                   </button>
                 );
@@ -565,16 +684,16 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
             </div>
           )}
 
-          {pack.status === 'pending_verification' ? (
+          {pack.pendingPurchase ? (
             <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-              <p className="font-bold">Activation request received!</p>
+              <p className="font-bold">Credit / Plan purchase request is under verification!</p>
               <p className="mt-1 text-xs">
-                Plan: <strong>{DOC_UTILITY_PLANS[pack.planId].label} (₹{pack.feeInr})</strong> · UTR: <strong className="font-mono">{pack.utrNumber}</strong> · Payer: <strong>{pack.payerName}</strong> · Date: <strong>{pack.paymentDate}</strong>
+                Plan: <strong>{DOC_UTILITY_PLANS[pack.pendingPurchase.planId].shortLabel}</strong> · Amount: <strong>₹{pack.pendingPurchase.subtotalInr} + ₹{pack.pendingPurchase.gstInr} (18% GST) = ₹{pack.pendingPurchase.totalInr}</strong> · UTR: <strong className="font-mono">{pack.pendingPurchase.utrNumber}</strong> · Payer: <strong>{pack.pendingPurchase.payerName}</strong> · Date: <strong>{pack.pendingPurchase.paymentDate}</strong>
               </p>
-              <p className="mt-1 text-xs text-amber-800">Once Super Admin approves this UTR, all 8 converters below will unlock automatically.</p>
+              <p className="mt-1 text-xs text-amber-800">Once Super Admin approves this UTR, your credits / unlimited plan will be added automatically.</p>
             </div>
           ) : (
-            <form onSubmit={(e) => void handleActivateSubmit(e)} className="mt-4 grid gap-3 sm:grid-cols-4">
+            <form onSubmit={(e) => void handlePurchaseSubmit(e)} className="mt-4 grid gap-3 sm:grid-cols-4">
               <label className="text-xs font-bold text-slate-700">
                 UPI UTR / Transaction ID *
                 <input
@@ -615,10 +734,24 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
                   disabled={submittingPayment}
                   className="w-full rounded-lg bg-brand-700 px-4 py-2.5 text-xs font-extrabold text-white hover:bg-brand-600 disabled:opacity-60"
                 >
-                  {submittingPayment ? 'Submitting…' : `Activate Now (₹${activePlanSpec.feeInr})`}
+                  {submittingPayment ? 'Submitting…' : `Submit UTR (₹${activePlanSpec.totalInr.toLocaleString('en-IN')})`}
                 </button>
               </div>
             </form>
+          )}
+
+          {pack.requisitionFormUrl && (
+            <div className="mt-3 flex items-center justify-between rounded-xl border border-brand-200 bg-white px-4 py-2.5 text-xs">
+              <span className="font-semibold text-slate-700">Prefer submitting via the ELTNOY Requisition Form?</span>
+              <a
+                href={pack.requisitionFormUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 font-bold text-white hover:bg-brand-700"
+              >
+                Open Requisition Form <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
           )}
         </section>
       )}
@@ -665,11 +798,19 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
               <h3 className="text-base font-extrabold text-eltnoy-navy-800">{currentMeta.label}</h3>
               <p className="text-xs text-slate-600">{currentMeta.description}</p>
             </div>
-            {!pack?.isActive && (
+            {pack && !pack.canConvert ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900">
-                <Lock className="h-3 w-3" /> Activate Utility Pack (₹199 / ₹300)
+                <Lock className="h-3 w-3" /> {pack.trialActivated ? 'Purchase Credits (1.5 cr/file)' : 'Activate 5 Free Files Above'}
               </span>
-            )}
+            ) : pack ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-900">
+                {pack.isUnlimitedActive
+                  ? 'Unlimited Access Active'
+                  : pack.freeFilesRemaining > 0
+                    ? `Free Trial (${pack.freeFilesRemaining} free left)`
+                    : `Uses ${pack.creditsPerFile} credits (${pack.creditsBalance} left)`}
+              </span>
+            ) : null}
           </div>
 
           {activeKind === 'image_convert' && (
@@ -773,7 +914,7 @@ export const DocUtilitySection: React.FC<DocUtilitySectionProps> = ({ initialToo
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={converting || !pack?.isActive}
+              disabled={converting || !pack?.canConvert}
               className="inline-flex items-center gap-2 rounded-lg bg-eltnoy-navy-800 px-5 py-2.5 text-sm font-extrabold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {converting

@@ -12,6 +12,9 @@ import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest
 import { auditActor, recordAuditEvent, runAuditedTransaction } from './audit.js';
 import { pool } from './db.js';
 import {
+  DOC_UTILITY_CREDITS_PER_FILE,
+  DOC_UTILITY_FREE_FILES,
+  DOC_UTILITY_GST_RATE,
   DOC_UTILITY_MAX_BATCH_FILES,
   DOC_UTILITY_MAX_FILE_BYTES,
   DOC_UTILITY_PLANS,
@@ -19,6 +22,7 @@ import {
   resolveDocUtilityPack,
   type DocUtilityConversionKind,
   type DocUtilityPackRecord,
+  type DocUtilityPendingPurchase,
   type DocUtilityPlanId,
 } from '../src/utils/docUtility.js';
 
@@ -33,12 +37,20 @@ export interface DocUtilityPool extends QueryClient {
 const CENTER = [requireAuth, requireRoles('center')] as const;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 
-const activateRequestSchema = z.object({
-  planId: z.enum(['6_months', '1_year']).default('1_year'),
-  utrNumber: z.string().trim().min(6, 'Enter a valid UPI / Bank UTR (min 6 characters).').max(60),
-  payerName: z.string().trim().min(2, 'Enter payer name.').max(120),
-  paymentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD payment date.'),
-}).strict();
+const activateRequestSchema = z.union([
+  z.object({
+    mode: z.literal('free_trial'),
+    requisitionFormUrl: z.string().trim().max(500).optional(),
+  }).strict(),
+  z.object({
+    mode: z.literal('purchase').optional(),
+    planId: z.enum(['credits_300', 'credits_600', 'credits_900', 'unlimited_yearly', '6_months', '1_year']).default('credits_300'),
+    utrNumber: z.string().trim().min(6, 'Enter a valid UPI / Bank UTR (min 6 characters).').max(60),
+    payerName: z.string().trim().min(2, 'Enter payer name.').max(120),
+    paymentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD payment date.'),
+    requisitionFormUrl: z.string().trim().max(500).optional(),
+  }).strict(),
+]);
 
 const decisionSchema = z.object({
   action: z.enum(['approve', 'reject', 'revoke']),
@@ -897,33 +909,97 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
     });
   }));
 
-  // 2. Organisation submits ₹300/year annual UPI payment UTR for activation
+  // 2. Organisation activates 5-file free trial OR submits credit / yearly unlimited UPI purchase (18% GST)
   router.post('/center/doc-utility/activate-request', ...CENTER, asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const parsed = activateRequestSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
-      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid payment details.' });
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid request details.' });
       return;
     }
     const { draftJson, pack } = await loadInstituteDocUtilityPack(database, user.id);
-    if (pack.isActive) {
-      response.status(409).json({ error: 'Your Document Utility Pack is already active.' });
+    const nowIso = new Date().toISOString();
+
+    if ('mode' in parsed.data && parsed.data.mode === 'free_trial') {
+      if (pack.trialActivated || pack.isUnlimitedActive) {
+        response.status(409).json({ error: 'Your 5-file free trial is already activated.' });
+        return;
+      }
+      const nextPack: DocUtilityPackRecord = {
+        status: 'active',
+        planId: pack.planId,
+        validityDays: pack.validityDays,
+        feePaise: pack.feePaise,
+        utrNumber: pack.utrNumber,
+        payerName: pack.payerName,
+        paymentDate: pack.paymentDate,
+        submittedAt: pack.submittedAt,
+        activatedAt: pack.activatedAt ?? nowIso,
+        expiresAt: pack.expiresAt,
+        decisionNote: '',
+        trialActivated: true,
+        freeFilesUsed: pack.freeFilesUsed,
+        creditsBalance: pack.creditsBalance,
+        unlimitedExpiresAt: pack.unlimitedExpiresAt,
+        pendingPurchase: pack.pendingPurchase,
+        requisitionFormUrl: parsed.data.requisitionFormUrl ?? pack.requisitionFormUrl,
+        totalConversions: pack.totalConversions,
+        recentHistory: pack.recentHistory,
+      };
+      await runAuditedTransaction(database, async (client) => {
+        await saveInstituteDocUtilityPack(client, user.id, draftJson, nextPack);
+        await recordAuditEvent(client, {
+          action: 'doc_utility.trial_activated',
+          actor: auditActor(request),
+          organizationId: user.id,
+          resourceId: user.id,
+          metadata: { free_files: DOC_UTILITY_FREE_FILES },
+        });
+      });
+      response.status(201).json({ pack: resolveDocUtilityPack(nextPack) });
       return;
     }
-    const planId: DocUtilityPlanId = parsed.data.planId;
+
+    if (pack.pendingPurchase) {
+      response.status(409).json({ error: 'You already have a credit/unlimited purchase awaiting Super Admin verification.' });
+      return;
+    }
+    const purchaseData = parsed.data;
+    const planId: DocUtilityPlanId = purchaseData.planId;
     const plan = DOC_UTILITY_PLANS[planId];
+    const pendingPurchase: DocUtilityPendingPurchase = {
+      planId,
+      subtotalInr: plan.subtotalInr,
+      gstInr: plan.gstInr,
+      totalInr: plan.totalInr,
+      totalPaise: plan.totalPaise,
+      credits: plan.credits,
+      validityDays: plan.validityDays,
+      utrNumber: purchaseData.utrNumber,
+      payerName: purchaseData.payerName,
+      paymentDate: purchaseData.paymentDate,
+      submittedAt: nowIso,
+      requisitionFormUrl: purchaseData.requisitionFormUrl ?? pack.requisitionFormUrl,
+    };
+    const hasActiveAccess = pack.isUnlimitedActive || pack.trialActivated || pack.creditsBalance >= DOC_UTILITY_CREDITS_PER_FILE;
     const nextPack: DocUtilityPackRecord = {
-      status: 'pending_verification',
+      status: hasActiveAccess ? 'active' : 'pending_verification',
       planId,
       validityDays: plan.validityDays,
-      feePaise: plan.feePaise,
-      utrNumber: parsed.data.utrNumber,
-      payerName: parsed.data.payerName,
-      paymentDate: parsed.data.paymentDate,
-      submittedAt: new Date().toISOString(),
+      feePaise: plan.totalPaise,
+      utrNumber: purchaseData.utrNumber,
+      payerName: purchaseData.payerName,
+      paymentDate: purchaseData.paymentDate,
+      submittedAt: nowIso,
       activatedAt: pack.activatedAt,
       expiresAt: pack.expiresAt,
       decisionNote: '',
+      trialActivated: pack.trialActivated,
+      freeFilesUsed: pack.freeFilesUsed,
+      creditsBalance: pack.creditsBalance,
+      unlimitedExpiresAt: pack.unlimitedExpiresAt,
+      pendingPurchase,
+      requisitionFormUrl: purchaseData.requisitionFormUrl ?? pack.requisitionFormUrl,
       totalConversions: pack.totalConversions,
       recentHistory: pack.recentHistory,
     };
@@ -934,7 +1010,17 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
         actor: auditActor(request),
         organizationId: user.id,
         resourceId: user.id,
-        metadata: { plan_id: planId, utr_number: parsed.data.utrNumber, fee_paise: plan.feePaise, validity_days: plan.validityDays },
+        metadata: {
+          plan_id: planId,
+          utr_number: purchaseData.utrNumber,
+          fee_paise: plan.totalPaise,
+          gst_percent: Math.round(DOC_UTILITY_GST_RATE * 100),
+          subtotal_inr: plan.subtotalInr,
+          gst_inr: plan.gstInr,
+          total_inr: plan.totalInr,
+          credits: plan.credits,
+          validity_days: plan.validityDays,
+        },
       });
     });
     response.status(201).json({ pack: resolveDocUtilityPack(nextPack) });
@@ -944,9 +1030,12 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
   router.post('/center/doc-utility/convert', ...CENTER, convertLimiter, express.json({ limit: '24mb' }), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const { draftJson, pack } = await loadInstituteDocUtilityPack(database, user.id);
-    if (!pack.isActive) {
+    if (!pack.canConvert) {
       response.status(402).json({
-        error: 'Document Utility Pack (₹300/year) is not active yet. Please submit your ₹300 annual payment to unlock unlimited conversions.',
+        code: !pack.trialActivated ? 'TRIAL_NOT_ACTIVATED' : 'INSUFFICIENT_CREDITS',
+        error: !pack.trialActivated
+          ? 'Activate your 5 free file conversions first to start using the Utility Tool Suite.'
+          : 'Your 5 free file conversions are used and your credit balance is below 1.5 credits. Purchase a credit pack (300/600/900 + 18% GST) or 1-year unlimited (₹2,000 + 18% GST) to continue.',
       });
       return;
     }
@@ -1077,6 +1166,15 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
       outputBytes: recordedBytes,
       at: new Date().toISOString(),
     };
+    let nextFreeFilesUsed = pack.freeFilesUsed;
+    let nextCreditsBalance = pack.creditsBalance;
+    if (!pack.isUnlimitedActive) {
+      if (pack.trialActivated && pack.freeFilesRemaining > 0) {
+        nextFreeFilesUsed = Math.min(DOC_UTILITY_FREE_FILES, pack.freeFilesUsed + 1);
+      } else {
+        nextCreditsBalance = Math.max(0, Math.round((pack.creditsBalance - DOC_UTILITY_CREDITS_PER_FILE) * 100) / 100);
+      }
+    }
     const nextPack: DocUtilityPackRecord = {
       status: pack.status,
       planId: pack.planId,
@@ -1089,6 +1187,12 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
       activatedAt: pack.activatedAt,
       expiresAt: pack.expiresAt,
       decisionNote: pack.decisionNote,
+      trialActivated: pack.trialActivated,
+      freeFilesUsed: nextFreeFilesUsed,
+      creditsBalance: nextCreditsBalance,
+      unlimitedExpiresAt: pack.unlimitedExpiresAt,
+      pendingPurchase: pack.pendingPurchase,
+      requisitionFormUrl: pack.requisitionFormUrl,
       totalConversions: pack.totalConversions + 1,
       recentHistory: [historyEntry, ...pack.recentHistory].slice(0, 20),
     };
@@ -1143,19 +1247,59 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
     const { draftJson, pack } = await loadInstituteDocUtilityPack(database, institutionId);
     const now = new Date();
     const { action, note } = parsed.data;
-    const planSpec = DOC_UTILITY_PLANS[pack.planId];
+    const targetPlanId: DocUtilityPlanId = pack.pendingPurchase?.planId ?? pack.planId;
+    const planSpec = DOC_UTILITY_PLANS[targetPlanId];
+
+    let nextStatus = pack.status;
+    let nextTrialActivated = pack.trialActivated;
+    let nextCreditsBalance = pack.creditsBalance;
+    let nextUnlimitedExpiresAt = pack.unlimitedExpiresAt;
+    let nextExpiresAt = pack.expiresAt;
+    let nextActivatedAt = pack.activatedAt;
+    let nextPendingPurchase: DocUtilityPendingPurchase | null = pack.pendingPurchase;
+
+    if (action === 'approve') {
+      nextStatus = 'active';
+      nextTrialActivated = true;
+      nextActivatedAt = now.toISOString();
+      nextPendingPurchase = null;
+      if (planSpec.kind === 'credits') {
+        nextCreditsBalance = Math.round((pack.creditsBalance + planSpec.credits) * 100) / 100;
+      } else {
+        const expiryIso = computeDocUtilityExpiryIso(now, planSpec.validityDays || 365);
+        nextUnlimitedExpiresAt = expiryIso;
+        nextExpiresAt = expiryIso;
+      }
+    } else if (action === 'reject') {
+      const stillActive = pack.isUnlimitedActive || pack.trialActivated || pack.creditsBalance >= DOC_UTILITY_CREDITS_PER_FILE;
+      nextStatus = stillActive ? 'active' : 'rejected';
+      nextPendingPurchase = null;
+    } else {
+      nextStatus = 'inactive';
+      nextTrialActivated = false;
+      nextUnlimitedExpiresAt = null;
+      nextExpiresAt = null;
+      nextPendingPurchase = null;
+    }
+
     const nextPack: DocUtilityPackRecord = {
-      status: action === 'approve' ? 'active' : action === 'reject' ? 'rejected' : 'inactive',
-      planId: pack.planId,
+      status: nextStatus,
+      planId: targetPlanId,
       validityDays: planSpec.validityDays,
-      feePaise: planSpec.feePaise,
-      utrNumber: pack.utrNumber,
-      payerName: pack.payerName,
-      paymentDate: pack.paymentDate,
-      submittedAt: pack.submittedAt,
-      activatedAt: action === 'approve' ? now.toISOString() : pack.activatedAt,
-      expiresAt: action === 'approve' ? computeDocUtilityExpiryIso(now, planSpec.validityDays) : (action === 'revoke' ? null : pack.expiresAt),
+      feePaise: planSpec.totalPaise,
+      utrNumber: pack.pendingPurchase?.utrNumber ?? pack.utrNumber,
+      payerName: pack.pendingPurchase?.payerName ?? pack.payerName,
+      paymentDate: pack.pendingPurchase?.paymentDate ?? pack.paymentDate,
+      submittedAt: pack.pendingPurchase?.submittedAt ?? pack.submittedAt,
+      activatedAt: nextActivatedAt,
+      expiresAt: nextExpiresAt,
       decisionNote: note ?? '',
+      trialActivated: nextTrialActivated,
+      freeFilesUsed: pack.freeFilesUsed,
+      creditsBalance: nextCreditsBalance,
+      unlimitedExpiresAt: nextUnlimitedExpiresAt,
+      pendingPurchase: nextPendingPurchase,
+      requisitionFormUrl: pack.pendingPurchase?.requisitionFormUrl ?? pack.requisitionFormUrl,
       totalConversions: pack.totalConversions,
       recentHistory: pack.recentHistory,
     };
@@ -1167,7 +1311,14 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
         actor: auditActor(request),
         organizationId: institutionId,
         resourceId: institutionId,
-        metadata: { action, note: note ?? '', expires_at: nextPack.expiresAt ?? '' },
+        metadata: {
+          action,
+          plan_id: targetPlanId,
+          credits_added: action === 'approve' && planSpec.kind === 'credits' ? planSpec.credits : 0,
+          credits_balance: String(nextCreditsBalance),
+          note: note ?? '',
+          expires_at: nextPack.expiresAt ?? '',
+        },
       });
     });
 
