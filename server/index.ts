@@ -4179,13 +4179,15 @@ app.get('/sitemap.xml', (request, response) => {
           'scholarship', 'free-education', 'skill-development', 'health-camps',
           'food-support', 'community-outreach', 'emergency-relief', 'apply-job',
           'become-member', 'volunteer', 'donate', 'crowdfunding', 'notices',
-          'gallery', 'contact',
+          'gallery', 'contact', 'apply-hub', 'utility-tools',
         ].map((p) => ({ loc: `${origin}/?page=${p}`, priority: '0.8' })),
         { loc: `${origin}/ngo/etest?site=growindiango`, priority: '0.8' },
       ]
     : [
         { loc: `${origin}/`, priority: '1.0' },
-        { loc: `${origin}/visitor-enquiry`, priority: '0.7' },
+        { loc: `${origin}/utility`, priority: '0.9' },
+        { loc: `${origin}/visitor-enquiry`, priority: '0.8' },
+        { loc: `${origin}/login`, priority: '0.7' },
         { loc: `${origin}/i/growindiango`, priority: '0.8' },
       ];
   const xmlBody = [
