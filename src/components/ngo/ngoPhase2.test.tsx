@@ -1,12 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Writable } from 'node:stream';
 import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
 import { NgoSiteTemplate } from '../site/NgoSiteTemplate';
 import { NgoSubPages, type NgoPageId } from '../site/NgoSubPages';
 import type { SiteData } from '../site/InstituteSite';
 import { requiredSurfaceForPath } from '../../utils/surfaceNavigation';
 import { NgoStudentPortal } from './NgoStudentPortal';
+
+async function renderAsync(element: React.ReactElement): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const writable = new Writable({
+      write(chunk, _encoding, callback) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        callback();
+      },
+    });
+    writable.on('finish', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    writable.on('error', reject);
+    const { pipe } = renderToPipeableStream(element, {
+      onAllReady() {
+        pipe(writable);
+      },
+      onShellError(err) {
+        reject(err);
+      },
+      onError(err) {
+        reject(err);
+      },
+    });
+  });
+}
 
 const sampleSiteData: SiteData = {
   site: {
@@ -74,10 +100,10 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, in-page Member/Volun
   assert.match(html, /Login/);
   assert.match(html, /Our Mission/);
   assert.match(html, /Our Major Projects/);
-  assert.match(html, /Website Counter/);
+  assert.match(html, /Live Portal Counter/);
   assert.match(html, /Become a Member \(Online Registration\)/);
   assert.match(html, /Volunteer Registration &amp; Login Portal/);
-  assert.match(html, /Follow Us/);
+  assert.doesNotMatch(html, /Follow Us/);
   assert.match(html, /Scroll to top/);
   assert.match(html, /Scroll to bottom/);
   assert.match(html, /~ /);
@@ -85,7 +111,7 @@ test('NgoSiteTemplate renders Home with GROWINDIA sections, in-page Member/Volun
   assert.doesNotMatch(html, /href="\/login\/candidate/);
 });
 
-test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway cleanly', () => {
+test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway cleanly', async () => {
   const innerPages: Array<Exclude<NgoPageId, 'home'>> = [
     'about',
     'our-story',
@@ -131,7 +157,7 @@ test('NgoSubPages renders all 14 inner NGO pages including Donate UPI QR gateway
     'terms',
   ];
   for (const page of innerPages) {
-    const html = renderToStaticMarkup(
+    const html = await renderAsync(
       React.createElement(NgoSubPages, {
         page,
         data: sampleSiteData,

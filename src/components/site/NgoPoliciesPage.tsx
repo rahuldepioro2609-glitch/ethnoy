@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ClipboardCheck,
@@ -937,6 +937,15 @@ export const NgoPoliciesPage: React.FC<{
 }> = ({ orgName, logoSrc, onBack }) => {
   const [hoveredNum, setHoveredNum] = useState<string | null>(null);
   const [zoomNum, setZoomNum] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!zoomNum) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomNum(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomNum]);
 
   const hoveredPolicy = NGO_POLICIES.find((p) => p.num === hoveredNum) ?? null;
   const zoomedPolicy = NGO_POLICIES.find((p) => p.num === zoomNum) ?? null;

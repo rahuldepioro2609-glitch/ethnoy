@@ -948,8 +948,8 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">Cause Category</label>
-                    <select
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5" htmlFor="ngo-ngocrowdfundingpage-1">Cause Category</label>
+                    <select id="ngo-ngocrowdfundingpage-1"
                       value={campaignCategory}
                       onChange={(e) => setCampaignCategory(e.target.value as Exclude<PillarKey, 'All'>)}
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
@@ -964,8 +964,8 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Target Goal (₹)</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5" htmlFor="ngo-ngocrowdfundingpage-2">Target Goal (₹)</label>
+                      <input id="ngo-ngocrowdfundingpage-2"
                         type="number"
                         min={5000}
                         step={1000}
@@ -975,8 +975,8 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Duration</label>
-                      <select
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5" htmlFor="ngo-ngocrowdfundingpage-3">Duration</label>
+                      <select id="ngo-ngocrowdfundingpage-3"
                         value={durationDays}
                         onChange={(e) => setDurationDays(e.target.value)}
                         className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-[#6B21A8]"
@@ -1032,8 +1032,8 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1.5">City / State</label>
-                    <input
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5" htmlFor="ngo-ngocrowdfundingpage-4">City / State</label>
+                    <input id="ngo-ngocrowdfundingpage-4"
                       type="text"
                       value={organizerLocation}
                       onChange={(e) => setOrganizerLocation(e.target.value)}

@@ -567,16 +567,16 @@ export const NgoCloudStorageSection: React.FC<NgoCloudStorageSectionProps> = ({
             Store File &amp; Generate Team Share Link
           </h3>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Select File (Optional Auto-Fill)</label>
-            <input
+            <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngocloudstoragesection-1">Select File (Optional Auto-Fill)</label>
+            <input id="ngo-ngocloudstoragesection-1"
               type="file"
               onChange={handleFileInput}
               className="w-full rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Vault Bucket</label>
-            <select
+            <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngocloudstoragesection-2">Vault Bucket</label>
+            <select id="ngo-ngocloudstoragesection-2"
               value={uploadBucket}
               onChange={(e) => setUploadBucket(e.target.value as MediaBucket)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
@@ -588,8 +588,8 @@ export const NgoCloudStorageSection: React.FC<NgoCloudStorageSectionProps> = ({
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div className="col-span-2">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">File Name</label>
-              <input
+              <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngocloudstoragesection-3">File Name</label>
+              <input id="ngo-ngocloudstoragesection-3"
                 type="text"
                 placeholder="e.g. CSR_Deck_2026.pdf"
                 value={uploadFileName}
@@ -599,8 +599,8 @@ export const NgoCloudStorageSection: React.FC<NgoCloudStorageSectionProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Size (MB)</label>
-              <input
+              <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngocloudstoragesection-4">Size (MB)</label>
+              <input id="ngo-ngocloudstoragesection-4"
                 type="number"
                 min="1"
                 step="0.5"
@@ -721,8 +721,8 @@ export const NgoCloudStorageSection: React.FC<NgoCloudStorageSectionProps> = ({
 
             <form onSubmit={handleConfirmUpgrade} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Enter UPI UTR Reference</label>
-                <input
+                <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngocloudstoragesection-5">Enter UPI UTR Reference</label>
+                <input id="ngo-ngocloudstoragesection-5"
                   type="text"
                   placeholder="12-digit UTR number"
                   value={utrNumber}

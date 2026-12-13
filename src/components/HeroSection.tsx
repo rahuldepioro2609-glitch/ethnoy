@@ -186,13 +186,13 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 </div>
               ) : (
                 <img
-                  src="/assets/mission-students.png"
+                  src="/assets/mission-students.jpg"
                   alt="Student holding books on campus, with the message Your Future, Our Mission"
                   className="block aspect-[16/9] w-full rounded-xl object-contain"
                   loading="eager"
                   decoding="async"
                   onError={() => {
-                    console.error('Unable to load the homepage hero image at /assets/mission-students.png.');
+                    console.error('Unable to load the homepage hero image at /assets/mission-students.jpg.');
                     setHeroImageFailed(true);
                   }}
                 />

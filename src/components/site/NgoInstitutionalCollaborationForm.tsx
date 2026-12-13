@@ -36,6 +36,8 @@ import {
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, isValidUtr } from '../../utils/subscription';
+import { validateUploadFile } from '../../utils/ngoUploadValidation';
+import { useNgoLang } from '../../utils/ngoI18n';
 
 const COLLABORATION_FORM_FEE_INR = 1000;
 const COLLABORATION_FORM_FEE_PAISE = COLLABORATION_FORM_FEE_INR * 100;
@@ -171,9 +173,11 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
   const [utrInput, setUtrInput] = useState('');
   const [razorpayBusy, setRazorpayBusy] = useState(false);
   const [razorpayPaymentRef, setRazorpayPaymentRef] = useState<{ referenceNumber: string; utrNumber: string; status: string } | null>(null);
+  const lang = useNgoLang();
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
   const [paymentReceipt, setPaymentReceipt] = useState<{
     referenceNumber: string;
@@ -794,11 +798,11 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 {([
-                  { key: 'regCertFile' as const, label: 'Institution Registration Certificate', icon: FileText, accept: 'image/*,.pdf' },
-                  { key: 'affiliationFile' as const, label: 'Affiliation / Recognition Certificate', icon: Award, accept: 'image/*,.pdf' },
-                  { key: 'signatoryIdFile' as const, label: 'Authorized Signatory ID Proof', icon: ShieldCheck, accept: 'image/*,.pdf' },
-                  { key: 'proposalFile' as const, label: 'Collaboration Proposal / Concept Note', icon: BookOpen, accept: 'image/*,.pdf' },
-                  { key: 'logoFile' as const, label: 'Institution Logo (High Resolution)', icon: ImageIcon, accept: 'image/*' },
+                  { key: 'regCertFile' as const, label: 'Institution Registration Certificate', icon: FileText, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'affiliationFile' as const, label: 'Affiliation / Recognition Certificate', icon: Award, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'signatoryIdFile' as const, label: 'Authorized Signatory ID Proof', icon: ShieldCheck, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'proposalFile' as const, label: 'Collaboration Proposal / Concept Note', icon: BookOpen, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'logoFile' as const, label: 'Institution Logo (High Resolution)', icon: ImageIcon, accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp', imageOnly: true },
                 ]).map((doc) => {
                   const DIcon = doc.icon;
                   return (
@@ -822,14 +826,35 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                         accept={doc.accept}
                         className="hidden"
                         onChange={(e) => {
-                          const fileName = e.target.files?.[0]?.name ?? '';
-                          setForm((f) => ({ ...f, [doc.key]: fileName }));
+                          const file = e.target.files?.[0];
+                          if (!file) {
+                            setForm((f) => ({ ...f, [doc.key]: '' }));
+                            return;
+                          }
+                          const check = validateUploadFile(file, {
+                            lang,
+                            allowedMimeTypes: doc.imageOnly ? ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'] : undefined,
+                            allowedExtensions: doc.imageOnly ? ['.jpg', '.jpeg', '.png', '.webp'] : undefined,
+                          });
+                          if (!check.valid) {
+                            setUploadError(check.error || 'Invalid file selected.');
+                            setForm((f) => ({ ...f, [doc.key]: '' }));
+                            e.target.value = '';
+                            return;
+                          }
+                          setUploadError(null);
+                          setForm((f) => ({ ...f, [doc.key]: file.name }));
                         }}
                       />
                     </label>
                   );
                 })}
               </div>
+              {uploadError && (
+                <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700">
+                  {uploadError}
+                </p>
+              )}
             </section>
 
             {/* 7. Institutional Collaboration Form Fee Payment */}

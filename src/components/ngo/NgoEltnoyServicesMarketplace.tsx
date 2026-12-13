@@ -573,8 +573,8 @@ export const NgoEltnoyServicesMarketplace: React.FC<NgoEltnoyServicesMarketplace
             <form onSubmit={handleSubmitOrder} className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Quantity / Units</label>
-                  <input
+                  <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngoeltnoyservicesmarketplace-1">Quantity / Units</label>
+                  <input id="ngo-ngoeltnoyservicesmarketplace-1"
                     type="number"
                     min="1"
                     value={quantity}
@@ -584,8 +584,8 @@ export const NgoEltnoyServicesMarketplace: React.FC<NgoEltnoyServicesMarketplace
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Delivery City / District</label>
-                  <input
+                  <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngoeltnoyservicesmarketplace-2">Delivery City / District</label>
+                  <input id="ngo-ngoeltnoyservicesmarketplace-2"
                     type="text"
                     value={deliveryCity}
                     onChange={(e) => setDeliveryCity(e.target.value)}

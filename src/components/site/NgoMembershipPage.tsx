@@ -747,8 +747,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
 
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
-                        <select
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-1">Gender</label>
+                        <select id="ngo-ngomembershippage-1"
                           value={gender}
                           onChange={(e) => setGender(e.target.value)}
                           className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
@@ -759,8 +759,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Blood Group</label>
-                        <select
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-2">Blood Group</label>
+                        <select id="ngo-ngomembershippage-2"
                           value={bloodGroup}
                           onChange={(e) => setBloodGroup(e.target.value)}
                           className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
@@ -877,8 +877,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Full Residential Address</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-3">Full Residential Address</label>
+                      <input id="ngo-ngomembershippage-3"
                         type="text"
                         value={address}
                         onChange={(e) => setAddress(e.target.value)}
@@ -888,8 +888,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">City / District</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-4">City / District</label>
+                      <input id="ngo-ngomembershippage-4"
                         type="text"
                         value={city}
                         onChange={(e) => setCity(e.target.value)}
@@ -899,8 +899,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">State</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-5">State</label>
+                      <input id="ngo-ngomembershippage-5"
                         type="text"
                         value={stateName}
                         onChange={(e) => setStateName(e.target.value)}
@@ -910,8 +910,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">PIN Code</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-6">PIN Code</label>
+                      <input id="ngo-ngomembershippage-6"
                         type="text"
                         value={pinCode}
                         onChange={(e) => setPinCode(e.target.value)}
@@ -1003,8 +1003,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       ) : (
                         <>
                           <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">Payment Mode</label>
-                            <select
+                            <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-7">Payment Mode</label>
+                            <select id="ngo-ngomembershippage-7"
                               value={paymentMode}
                               onChange={(e) => setPaymentMode(e.target.value)}
                               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
@@ -1222,7 +1222,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     style={{ border: `2.5px solid ${portalTheme.photoBorder}` }}
                   >
                     {loggedInMember.photoDataUrl ? (
-                      <img src={loggedInMember.photoDataUrl} alt={loggedInMember.applicantName} className="w-full h-full object-cover" />
+                      <img loading="lazy" src={loggedInMember.photoDataUrl} alt={loggedInMember.applicantName} className="w-full h-full object-cover" />
                     ) : (
                       <User className="w-8 h-8 text-slate-400" />
                     )}
@@ -1328,8 +1328,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
 
                     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-8">Full Name</label>
+                        <input id="ngo-ngomembershippage-8"
                           type="text"
                           required
                           value={profileForm.applicantName}
@@ -1338,8 +1338,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Father&apos;s / Husband&apos;s Name</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-9">Father&apos;s / Husband&apos;s Name</label>
+                        <input id="ngo-ngomembershippage-9"
                           type="text"
                           value={profileForm.fatherName}
                           onChange={(e) => setProfileForm((f) => ({ ...f, fatherName: e.target.value }))}
@@ -1348,8 +1348,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       </div>
                       <div className="grid grid-cols-2 gap-2.5">
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
-                          <select
+                          <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-10">Gender</label>
+                          <select id="ngo-ngomembershippage-10"
                             value={profileForm.gender}
                             onChange={(e) => setProfileForm((f) => ({ ...f, gender: e.target.value }))}
                             className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"
@@ -1360,8 +1360,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                           </select>
                         </div>
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">Blood Group</label>
-                          <input
+                          <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-11">Blood Group</label>
+                          <input id="ngo-ngomembershippage-11"
                             type="text"
                             value={profileForm.bloodGroup}
                             onChange={(e) => setProfileForm((f) => ({ ...f, bloodGroup: e.target.value }))}
@@ -1371,8 +1371,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         </div>
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Date of Birth</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-12">Date of Birth</label>
+                        <input id="ngo-ngomembershippage-12"
                           type="date"
                           value={profileForm.dateOfBirth}
                           onChange={(e) => setProfileForm((f) => ({ ...f, dateOfBirth: e.target.value }))}
@@ -1380,8 +1380,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Mobile Number</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-13">Mobile Number</label>
+                        <input id="ngo-ngomembershippage-13"
                           type="tel"
                           required
                           value={profileForm.mobile}
@@ -1390,8 +1390,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-14">Email Address</label>
+                        <input id="ngo-ngomembershippage-14"
                           type="email"
                           required
                           value={profileForm.email}
@@ -1400,8 +1400,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Occupation</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-15">Occupation</label>
+                        <input id="ngo-ngomembershippage-15"
                           type="text"
                           value={profileForm.occupation}
                           onChange={(e) => setProfileForm((f) => ({ ...f, occupation: e.target.value }))}
@@ -1409,8 +1409,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Qualification</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-16">Qualification</label>
+                        <input id="ngo-ngomembershippage-16"
                           type="text"
                           value={profileForm.qualification}
                           onChange={(e) => setProfileForm((f) => ({ ...f, qualification: e.target.value }))}
@@ -1418,8 +1418,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">PIN Code</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-17">PIN Code</label>
+                        <input id="ngo-ngomembershippage-17"
                           type="text"
                           value={profileForm.pinCode}
                           onChange={(e) => setProfileForm((f) => ({ ...f, pinCode: e.target.value }))}
@@ -1427,8 +1427,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div className="sm:col-span-2 lg:col-span-3">
-                        <label className="block text-xs font-bold text-slate-700 mb-1">Full Address</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-18">Full Address</label>
+                        <input id="ngo-ngomembershippage-18"
                           type="text"
                           value={profileForm.address}
                           onChange={(e) => setProfileForm((f) => ({ ...f, address: e.target.value }))}
@@ -1436,8 +1436,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">City</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-19">City</label>
+                        <input id="ngo-ngomembershippage-19"
                           type="text"
                           value={profileForm.city}
                           onChange={(e) => setProfileForm((f) => ({ ...f, city: e.target.value }))}
@@ -1445,8 +1445,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">State</label>
-                        <input
+                        <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-20">State</label>
+                        <input id="ngo-ngomembershippage-20"
                           type="text"
                           value={profileForm.state}
                           onChange={(e) => setProfileForm((f) => ({ ...f, state: e.target.value }))}
@@ -1489,7 +1489,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       style={{ border: `3px solid ${portalTheme.photoBorder}` }}
                     >
                       {pendingPhoto ? (
-                        <img src={pendingPhoto} alt={loggedInMember.applicantName} className="w-full h-full object-cover" />
+                        <img loading="lazy" src={pendingPhoto} alt={loggedInMember.applicantName} className="w-full h-full object-cover" />
                       ) : (
                         <User className="w-10 h-10 text-slate-400" />
                       )}
@@ -1538,8 +1538,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       </div>
                     )}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Current Password</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-21">Current Password</label>
+                      <input id="ngo-ngomembershippage-21"
                         type="password"
                         required
                         value={currentPassword}
@@ -1548,8 +1548,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">New Password (min 6 chars)</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-22">New Password (min 6 chars)</label>
+                      <input id="ngo-ngomembershippage-22"
                         type="password"
                         required
                         minLength={6}
@@ -1559,8 +1559,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">Confirm New Password</label>
-                      <input
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-23">Confirm New Password</label>
+                      <input id="ngo-ngomembershippage-23"
                         type="password"
                         required
                         minLength={6}
@@ -1603,8 +1603,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                       </div>
                     )}
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Select Renewal Plan</label>
-                      <select
+                      <label className="block text-xs font-bold text-slate-700 mb-1.5" htmlFor="ngo-ngomembershippage-24">Select Renewal Plan</label>
+                      <select id="ngo-ngomembershippage-24"
                         value={renewCategory}
                         onChange={(e) => {
                           setRenewCategory(e.target.value as NgoMembershipCategoryId);
@@ -1687,8 +1687,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                         </div>
                       ) : (
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">UPI / Payment Reference (UTR)</label>
-                          <input
+                          <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-25">UPI / Payment Reference (UTR)</label>
+                          <input id="ngo-ngomembershippage-25"
                             type="text"
                             required
                             value={renewUtr}

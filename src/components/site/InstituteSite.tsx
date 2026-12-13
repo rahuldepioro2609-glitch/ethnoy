@@ -299,7 +299,7 @@ const InstitutionalSiteView: React.FC<{
     ? mediaUrl(data.media.gallery[1])
     : data.media.banner
       ? mediaUrl(data.media.banner)
-      : '/assets/mission-students.png';
+      : '/assets/mission-students.jpg';
 
   const topNotices = data.notices.slice(0, 3);
   const socialEntries = Object.entries(data.site.socialLinks || {}).filter(([, url]) => Boolean(url));

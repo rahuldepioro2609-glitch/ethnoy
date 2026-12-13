@@ -23,6 +23,8 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
+import { validateUploadFile } from '../../utils/ngoUploadValidation';
+import { useNgoLang } from '../../utils/ngoI18n';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa', 'Gujarat',
@@ -89,8 +91,10 @@ export const NgoInternshipPage: React.FC<{
     declared: false,
   });
 
+  const lang = useNgoLang();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
 
   const toggleDomain = (d: string) => {
@@ -444,10 +448,10 @@ export const NgoInternshipPage: React.FC<{
                 </div>
                 <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                   {([
-                    { key: 'resumeFile' as const, label: 'Resume / CV', icon: FileText, accept: '.pdf,.doc,.docx,image/*' },
-                    { key: 'marksheetFile' as const, label: 'Educational Certificate / Marksheet', icon: GraduationCap, accept: 'image/*,.pdf' },
-                    { key: 'photoFile' as const, label: 'Passport Size Photo', icon: ImageIcon, accept: 'image/*' },
-                    { key: 'idProofFile' as const, label: 'ID Proof (Aadhaar / Voter / Other)', icon: ShieldCheck, accept: 'image/*,.pdf' },
+                    { key: 'resumeFile' as const, label: 'Resume / CV', icon: FileText, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                    { key: 'marksheetFile' as const, label: 'Educational Certificate / Marksheet', icon: GraduationCap, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                    { key: 'photoFile' as const, label: 'Passport Size Photo', icon: ImageIcon, accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp', imageOnly: true },
+                    { key: 'idProofFile' as const, label: 'ID Proof (Aadhaar / Voter / Other)', icon: ShieldCheck, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
                   ]).map((doc) => {
                     const DIcon = doc.icon;
                     return (
@@ -458,11 +462,40 @@ export const NgoInternshipPage: React.FC<{
                           <Upload className="h-3 w-3" /> Upload File
                         </span>
                         {form[doc.key] && <p className="mt-1 max-w-full truncate text-[10px] font-bold text-[#087A35]">✓ {form[doc.key]}</p>}
-                        <input type="file" accept={doc.accept} className="hidden" onChange={(e) => setForm((f) => ({ ...f, [doc.key]: e.target.files?.[0]?.name ?? '' }))} />
+                        <input
+                          type="file"
+                          accept={doc.accept}
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) {
+                              setForm((f) => ({ ...f, [doc.key]: '' }));
+                              return;
+                            }
+                            const check = validateUploadFile(file, {
+                              lang,
+                              allowedMimeTypes: doc.imageOnly ? ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'] : undefined,
+                              allowedExtensions: doc.imageOnly ? ['.jpg', '.jpeg', '.png', '.webp'] : undefined,
+                            });
+                            if (!check.valid) {
+                              setUploadError(check.error || 'Invalid file selected.');
+                              setForm((f) => ({ ...f, [doc.key]: '' }));
+                              e.target.value = '';
+                              return;
+                            }
+                            setUploadError(null);
+                            setForm((f) => ({ ...f, [doc.key]: file.name }));
+                          }}
+                        />
                       </label>
                     );
                   })}
                 </div>
+                {uploadError && (
+                  <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700">
+                    {uploadError}
+                  </p>
+                )}
               </section>
 
               {/* 5. Declaration */}

@@ -1,7 +1,7 @@
 // Reusable inner page views for the ELTNOY Institutional NGO Public Website.
 // Dynamically styled via --ngo-primary, --ngo-secondary, and --ngo-accent CSS custom properties
 // (defaulting to ELTNOY Purple #351078 / #5126A5 and Green #15945B) with UDGI-inspired layout.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Ambulance,
@@ -57,24 +57,28 @@ import {
 } from 'lucide-react';
 import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
-import { NgoScholarshipPortal } from './NgoScholarshipPortal';
 import { dateText } from '../../utils/settingsView';
 import { evaluateFormLimitStatus, resolvePortalControls, type FormLimitEvaluation } from '../../utils/websiteBuilder';
 import { loadRazorpayCheckoutScript, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
-import { NgoPartnershipForm } from './NgoPartnershipForm';
-import { NgoVolunteerPortal } from '../ngo/NgoVolunteerPortal';
-import { NgoInstitutionalCollaborationForm } from './NgoInstitutionalCollaborationForm';
-import { NgoDonationForm } from './NgoDonationForm';
-import { NgoInternshipPage } from './NgoInternshipPage';
-import { NgoCrowdfundingPage } from './NgoCrowdfundingPage';
-import { NgoMembershipPage } from './NgoMembershipPage';
-import { NgoLiveMeetPortal } from './NgoLiveMeetPortal';
-import { NgoDownloadCenter } from './NgoDownloadCenter';
-import { NgoPoliciesPage } from './NgoPoliciesPage';
-import { NgoProjectsPage } from './NgoProjectsPage';
-import { NgoApplyHubPage, NgoUtilityToolsPage, type ApplyHubLiveRow } from './NgoApplyHubAndTools';
+import { useNgoLang, tNgo } from '../../utils/ngoI18n';
+import type { ApplyHubLiveRow } from './NgoApplyHubAndTools';
+
+const NgoScholarshipPortal = lazy(() => import('./NgoScholarshipPortal').then((m) => ({ default: m.NgoScholarshipPortal })));
+const NgoPartnershipForm = lazy(() => import('./NgoPartnershipForm').then((m) => ({ default: m.NgoPartnershipForm })));
+const NgoVolunteerPortal = lazy(() => import('../ngo/NgoVolunteerPortal').then((m) => ({ default: m.NgoVolunteerPortal })));
+const NgoInstitutionalCollaborationForm = lazy(() => import('./NgoInstitutionalCollaborationForm').then((m) => ({ default: m.NgoInstitutionalCollaborationForm })));
+const NgoDonationForm = lazy(() => import('./NgoDonationForm').then((m) => ({ default: m.NgoDonationForm })));
+const NgoInternshipPage = lazy(() => import('./NgoInternshipPage').then((m) => ({ default: m.NgoInternshipPage })));
+const NgoCrowdfundingPage = lazy(() => import('./NgoCrowdfundingPage').then((m) => ({ default: m.NgoCrowdfundingPage })));
+const NgoMembershipPage = lazy(() => import('./NgoMembershipPage').then((m) => ({ default: m.NgoMembershipPage })));
+const NgoLiveMeetPortal = lazy(() => import('./NgoLiveMeetPortal').then((m) => ({ default: m.NgoLiveMeetPortal })));
+const NgoDownloadCenter = lazy(() => import('./NgoDownloadCenter').then((m) => ({ default: m.NgoDownloadCenter })));
+const NgoPoliciesPage = lazy(() => import('./NgoPoliciesPage').then((m) => ({ default: m.NgoPoliciesPage })));
+const NgoProjectsPage = lazy(() => import('./NgoProjectsPage').then((m) => ({ default: m.NgoProjectsPage })));
+const NgoApplyHubPage = lazy(() => import('./NgoApplyHubAndTools').then((m) => ({ default: m.NgoApplyHubPage })));
+const NgoUtilityToolsPage = lazy(() => import('./NgoApplyHubAndTools').then((m) => ({ default: m.NgoUtilityToolsPage })));
 
 export type NgoPageId =
   | 'home'
@@ -330,9 +334,21 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   onOpenLightbox,
   onOpenDirectApply,
 }) => {
+  const lang = useNgoLang();
+  const t = (key: Parameters<typeof tNgo>[1]) => tNgo(lang, key);
+
   // About Organisation right-side certificate hover-enlarge & full-screen zoom state
   const [hoveredCertId, setHoveredCertId] = useState<string | null>(null);
   const [zoomCertId, setZoomCertId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!zoomCertId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomCertId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [zoomCertId]);
   const [activeWelfareIndex, setActiveWelfareIndex] = useState<number>(0);
 
   // Contact Us form state (wired to POST /api/ngo/:username/contact)
@@ -988,7 +1004,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 return (
                   <div key={m.id} className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
                     {photo ? (
-                      <img src={photo} alt={m.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
+                      <img loading="lazy" src={photo} alt={m.name} className="h-12 w-12 shrink-0 rounded-full object-cover" />
                     ) : (
                       <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-purple-100 text-xs font-black text-[#3B1E8C]">
                         {m.name.slice(0, 2).toUpperCase()}
@@ -1101,7 +1117,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                       key={thumb.src}
                       className="-mt-10 h-20 w-20 shrink-0 overflow-hidden rounded-full border-4 border-white bg-white shadow-lg ring-2 ring-[#087A35]/20 sm:h-22 sm:w-22"
                     >
-                      <img src={thumb.src} alt={thumb.alt} className="h-full w-full object-cover" />
+                      <img loading="lazy" src={thumb.src} alt={thumb.alt} className="h-full w-full object-cover" />
                     </div>
                   ))}
                 </div>
@@ -6296,7 +6312,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <textarea required minLength={5} maxLength={2000} rows={4} value={contactForm.message} onChange={(e) => setContactForm((f) => ({ ...f, message: e.target.value }))} placeholder="Type your message here…" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
             </label>
             <button type="submit" disabled={contactBusy} className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] to-[#6D28D9] px-6 py-2.5 text-sm font-extrabold text-white shadow-sm hover:brightness-110 disabled:opacity-60">
-              <Send className="h-4 w-4" /> {contactBusy ? 'Sending…' : 'Send Message'}
+              <Send className="h-4 w-4" /> {contactBusy ? t('common.submitting') : (lang === 'hi' ? 'संदेश भेजें' : 'Send Message')}
             </button>
           </form>
 

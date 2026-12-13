@@ -2,12 +2,12 @@
 // Complete GROW INDIA — Education and Social Welfare Foundation 17-section responsive homepage
 // powered by live PostgreSQL CMS feeds (/api/ngo/:username/homepage-feed & /statistics),
 // Razorpay + UPI QR donation checkout, and all preserved ELTNOY institutional portals.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle, ArrowDown, ArrowRight, ArrowUp, Award, BarChart3, BookOpen, Briefcase, Building2, Calendar, CheckCircle2, ChevronDown,
   ChevronLeft, ChevronRight, ClipboardCheck, CreditCard, Download, ExternalLink, Eye, FileText, Gavel,
   Globe, GraduationCap, Headphones, Heart, HeartHandshake, Home, Image as ImageIcon, Leaf, LifeBuoy,
-  ListChecks, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, MessageSquare, Network, Phone, Play,
+  ListChecks, LogIn, Mail, MapPin, Megaphone, Menu, MessageCircle, MessageSquare, Network, Pause, Phone, Play,
   Search, Sparkles, Sprout, Star, Stethoscope, Target, Trophy, User, UserPlus, Users, Utensils, Video,
   Wrench, X,
 } from 'lucide-react';
@@ -15,13 +15,35 @@ import type { SiteData } from './InstituteSite';
 import { dateText } from '../../utils/settingsView';
 import { evaluateFormLimitStatus, resolvePortalControls, resolveWebsiteTheme } from '../../utils/websiteBuilder';
 import {
-  NgoSubPages,
-  type NgoPageId,
-  type NgoPaymentGatewayConfig,
-  type NgoRazorpayConfig,
-  type NgoVerifiedStats,
+  getStoredNgoLang,
+  NgoLangContext,
+  setStoredNgoLang,
+  tNgo,
+  type NgoLang,
+} from '../../utils/ngoI18n';
+import type {
+  NgoPageId,
+  NgoPaymentGatewayConfig,
+  NgoRazorpayConfig,
+  NgoVerifiedStats,
 } from './NgoSubPages';
-import { PublicDirectApplyModal, type DirectApplyTarget } from './PublicDirectApplyModal';
+import type { DirectApplyTarget } from './PublicDirectApplyModal';
+
+const NgoSubPages = lazy(() => import('./NgoSubPages').then((m) => ({ default: m.NgoSubPages })));
+const PublicDirectApplyModal = lazy(() =>
+  import('./PublicDirectApplyModal').then((m) => ({ default: m.PublicDirectApplyModal })),
+);
+
+const VALID_NGO_PAGES = new Set<NgoPageId>([
+  'home', 'about', 'our-story', 'vision-mission', 'director-message', 'legal-status', 'board-members',
+  'our-mission', 'health-mission', 'women-empowerment', 'child-welfare', 'social-welfare',
+  'rural-development', 'skill-development', 'health-camps', 'food-support', 'community-outreach',
+  'emergency-relief', 'projects', 'impact', 'free-education', 'scholarship', 'student-login',
+  'become-member', 'verify-member', 'member-portal', 'live-meet', 'become-partner', 'apply-partnership',
+  'institutional-collaboration', 'volunteer', 'apply-volunteer', 'volunteer-portal', 'internship',
+  'apply-job', 'crowdfunding', 'donate', 'downloads', 'policies', 'gallery', 'notices', 'contact',
+  'privacy', 'terms', 'apply-hub', 'utility-tools',
+]);
 
 interface HomepageTeamMember {
   id: string;
@@ -150,12 +172,39 @@ function formatDayMonth(isoDate: string): { day: string; month: string } {
   return { day, month };
 }
 
-function mapHrefToPage(href: string, id: string): NgoPageId | null {
-  const key = `${id} ${href}`.toLowerCase();
-  if (key.includes('free-education') || key.includes('free_education')) return 'free-education';
-  if (key.includes('student-login') || key.includes('admit-card') || key.includes('result')) return 'student-login';
-  if (key.includes('scholarship')) return 'scholarship';
-  if (key.includes('live-meet') || key.includes('live_meet') || key.includes('livemeet')) return 'live-meet';
+export function mapHrefToPage(href: string, id: string): NgoPageId | null {
+  const key = `${id} ${href}`.trim().toLowerCase();
+  if (!key) return null;
+  if (
+    key.includes('utility-tools') ||
+    key.includes('utility') ||
+    key.includes('tool') ||
+    key.includes('photo resizer') ||
+    key.includes('resizer') ||
+    key.includes('signature') ||
+    key.includes('cgpa') ||
+    key.includes('age calc') ||
+    key.includes('pdf')
+  ) return 'utility-tools';
+  if (key.includes('80g') || key.includes('tax')) return 'donate';
+  if (key.includes('apply-hub') || key.includes('apply hub') || key.includes('all forms') || key.includes('chart')) return 'apply-hub';
+  if (key.includes('intern')) return 'internship';
+  if (key.includes('download') || key.includes('brochure') || key.includes('prospectus')) return 'downloads';
+  if (key.includes('polic') || key.includes('guideline') || key.includes('governance')) return 'policies';
+  if (key.includes('health camp') || key.includes('medical camp')) return 'health-camps';
+  if (key.includes('health')) return 'health-mission';
+  if (key.includes('skill') || key.includes('vocational')) return 'skill-development';
+  if (key.includes('women')) return 'women-empowerment';
+  if (key.includes('child')) return 'child-welfare';
+  if (key.includes('rural')) return 'rural-development';
+  if (key.includes('food') || key.includes('nutrition')) return 'food-support';
+  if (key.includes('emergency') || key.includes('disaster') || key.includes('relief')) return 'emergency-relief';
+  if (key.includes('outreach')) return 'community-outreach';
+  if (key.includes('free-education') || key.includes('free_education') || key.includes('free edu')) return 'free-education';
+  if (key.includes('student-login') || key.includes('admit-card') || key.includes('admit card') || key.includes('result')) return 'student-login';
+  if (key.includes('scholarship') || key.includes('shorya') || key.includes('exam')) return 'scholarship';
+  if (key.includes('live-meet') || key.includes('live_meet') || key.includes('livemeet') || key.includes('meeting')) return 'live-meet';
+  if (key.includes('institutional')) return 'institutional-collaboration';
   if (key.includes('partner') || key.includes('collaborat')) return 'become-partner';
   if (key.includes('verify-member') || key.includes('verify_member')) return 'verify-member';
   if (key.includes('member-portal') || key.includes('member-login')) return 'member-portal';
@@ -163,22 +212,22 @@ function mapHrefToPage(href: string, id: string): NgoPageId | null {
   if (key.includes('volunteer-portal') || key.includes('volunteer-login')) return 'volunteer-portal';
   if (key.includes('apply-volunteer')) return 'apply-volunteer';
   if (key.includes('volunteer') || key.includes('get-involved')) return 'volunteer';
-  if (key.includes('job') || key.includes('recruit')) return 'apply-job';
+  if (key.includes('job') || key.includes('recruit') || key.includes('career') || key.includes('vacancy')) return 'apply-job';
   if (key.includes('crowdfund') || key.includes('fundrais')) return 'crowdfunding';
   if (key.includes('story')) return 'our-story';
   if (key.includes('vision')) return 'vision-mission';
   if (key.includes('director') || key.includes('founder')) return 'director-message';
-  if (key.includes('legal')) return 'legal-status';
+  if (key.includes('legal') || key.includes('12a') || key.includes('darpan')) return 'legal-status';
   if (key.includes('board')) return 'board-members';
   if (key.includes('about')) return 'about';
   if (key.includes('project') || key.includes('program')) return 'projects';
   if (key.includes('impact')) return 'impact';
   if (key.includes('donat')) return 'donate';
-  if (key.includes('gallery')) return 'gallery';
-  if (key.includes('notice') || key.includes('resource')) return 'notices';
-  if (key.includes('contact')) return 'contact';
+  if (key.includes('gallery') || key.includes('photo')) return 'gallery';
+  if (key.includes('notice') || key.includes('resource') || key.includes('update')) return 'notices';
+  if (key.includes('contact') || key.includes('helpline') || key.includes('support')) return 'contact';
   if (key.includes('privacy')) return 'privacy';
-  if (key.includes('term') || key.includes('refund')) return 'terms';
+  if (key.includes('term') || key.includes('refund') || key.includes('certificate')) return 'terms';
   if (key.includes('home') || key.includes('mission') || href === '#ngo-top') return 'home';
   return null;
 }
@@ -243,41 +292,53 @@ export const NgoSiteTemplate: React.FC<{
   candidatePortal: string;
   preview?: boolean;
 }> = ({ data, mediaUrl, candidatePortal, preview = false }) => {
-  const [activePage, setActivePage] = useState<NgoPageId>('home');
-  const [initialDonateAmount, setInitialDonateAmount] = useState<string>('');
-  const [donateCampaign, setDonateCampaign] = useState<{ id: string; title: string } | null>(null);
-  const [initialMemberVerifyId, setInitialMemberVerifyId] = useState<string>('');
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
+  const resolvePageFromUrl = (): { page: NgoPageId; verifyId: string; unknownRoute: boolean } => {
+    if (typeof window === 'undefined') return { page: 'home', verifyId: '', unknownRoute: false };
     const params = new URLSearchParams(window.location.search);
     const pageParam = (params.get('page') || '').trim().toLowerCase();
     const verifyId = (params.get('id') || params.get('verify-member') || params.get('member') || '').trim();
     const verifyReceipt = (params.get('verifyReceipt') || '').trim();
-    const validPages = new Set<NgoPageId>([
-      'home', 'about', 'our-story', 'vision-mission', 'director-message', 'legal-status', 'board-members',
-      'our-mission', 'health-mission', 'women-empowerment', 'child-welfare', 'social-welfare',
-      'rural-development', 'skill-development', 'health-camps', 'food-support', 'community-outreach',
-      'emergency-relief', 'projects', 'impact', 'free-education', 'scholarship', 'student-login',
-      'become-member', 'verify-member', 'member-portal', 'live-meet', 'become-partner', 'apply-partnership',
-      'institutional-collaboration', 'volunteer', 'apply-volunteer', 'volunteer-portal', 'internship',
-      'apply-job', 'crowdfunding', 'donate', 'downloads', 'policies', 'gallery', 'notices', 'contact',
-      'privacy', 'terms', 'apply-hub', 'utility-tools',
-    ]);
-    if (verifyReceipt || pageParam === 'donate') {
-      setActivePage('donate');
-    } else if (pageParam === 'verify-member' || verifyId) {
-      setInitialMemberVerifyId(verifyId);
-      setActivePage('verify-member');
-    } else if (pageParam === 'student-login' || pageParam === 'admit-card' || pageParam === 'results') {
-      setActivePage('student-login');
-    } else if (validPages.has(pageParam as NgoPageId)) {
-      setActivePage(pageParam as NgoPageId);
+    if (verifyReceipt || pageParam === 'donate') return { page: 'donate', verifyId: '', unknownRoute: false };
+    if (pageParam === 'verify-member' || verifyId) return { page: 'verify-member', verifyId, unknownRoute: false };
+    if (pageParam === 'student-login' || pageParam === 'admit-card' || pageParam === 'results') {
+      return { page: 'student-login', verifyId: '', unknownRoute: false };
     }
+    if (!pageParam || pageParam === 'home') return { page: 'home', verifyId: '', unknownRoute: false };
+    if (VALID_NGO_PAGES.has(pageParam as NgoPageId)) return { page: pageParam as NgoPageId, verifyId: '', unknownRoute: false };
+    return { page: 'home', verifyId: '', unknownRoute: true };
+  };
+
+  const initialUrlState = resolvePageFromUrl();
+  const [activePage, setActivePage] = useState<NgoPageId>(initialUrlState.page);
+  const [routeFallbackNotice, setRouteFallbackNotice] = useState<boolean>(initialUrlState.unknownRoute);
+  const [initialDonateAmount, setInitialDonateAmount] = useState<string>('');
+  const [donateCampaign, setDonateCampaign] = useState<{ id: string; title: string } | null>(null);
+  const [initialMemberVerifyId, setInitialMemberVerifyId] = useState<string>(initialUrlState.verifyId);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const next = resolvePageFromUrl();
+      setActivePage(next.page);
+      setInitialMemberVerifyId(next.verifyId);
+      setRouteFallbackNotice(next.unknownRoute);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
-  const [language, setLanguage] = useState<'en' | 'hi'>('en');
+
+  const [language, setLanguage] = useState<NgoLang>(() => getStoredNgoLang());
+  useEffect(() => {
+    setStoredNgoLang(language);
+  }, [language]);
+  const t = (key: string, fallback?: string) => tNgo(language, key, fallback);
+
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFeedback, setSearchFeedback] = useState<string | null>(null);
+  const [heroPaused, setHeroPaused] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [openNavDropdown, setOpenNavDropdown] = useState<string | null>(null);
   const [mobileExpandedNav, setMobileExpandedNav] = useState<string | null>(null);
@@ -610,16 +671,42 @@ export const NgoSiteTemplate: React.FC<{
   ];
 
   const navigatePage = (nextPage: NgoPageId, presetDonate?: string, scrollToId?: string) => {
+    const resolvedPage: NgoPageId = VALID_NGO_PAGES.has(nextPage) ? nextPage : 'home';
     if (presetDonate !== undefined) {
       setInitialDonateAmount(presetDonate);
     }
-    if (nextPage !== 'donate') {
+    if (resolvedPage !== 'donate') {
       setDonateCampaign(null);
     }
-    setActivePage(nextPage);
+    setRouteFallbackNotice(false);
+    setSearchFeedback(null);
+    setActivePage(resolvedPage);
     setMobileNavOpen(false);
     setLoginMenuOpen(false);
+    setApplyMenuOpen(false);
     setOpenNavDropdown(null);
+    if (typeof window !== 'undefined' && !preview) {
+      try {
+        const url = new URL(window.location.href);
+        if (resolvedPage === 'home') {
+          url.searchParams.delete('page');
+        } else {
+          url.searchParams.set('page', resolvedPage);
+        }
+        if (resolvedPage !== 'verify-member') {
+          url.searchParams.delete('verify-member');
+        }
+        if (resolvedPage !== 'donate') {
+          url.searchParams.delete('verifyReceipt');
+        }
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+          window.history.pushState({ ngoPage: resolvedPage }, '', nextUrl);
+        }
+      } catch {
+        // Ignore history API errors in restricted environments
+      }
+    }
     if (scrollToId) {
       setTimeout(() => {
         document.getElementById(scrollToId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -655,12 +742,21 @@ export const NgoSiteTemplate: React.FC<{
   ];
 
   useEffect(() => {
-    if (heroSlides.length <= 1) return;
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (heroSlides.length <= 1 || heroPaused || prefersReducedMotion) return;
     const timer = window.setInterval(() => {
       setActiveSlideIndex((i) => (i + 1) % heroSlides.length);
-    }, 2000);
+    }, 4500);
     return () => window.clearInterval(timer);
-  }, [heroSlides.length]);
+  }, [heroSlides.length, heroPaused, prefersReducedMotion]);
   const impactMetrics = Array.isArray(cms?.impactMetrics) ? cms.impactMetrics.filter((m) => m.value?.trim() && m.label?.trim()) : [];
   const projects = Array.isArray(cms?.projects) && cms.projects.length > 0
     ? cms.projects
@@ -854,14 +950,20 @@ export const NgoSiteTemplate: React.FC<{
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const mapped = mapHrefToPage(searchQuery, searchQuery);
-    if (mapped) {
-      navigatePage(mapped);
-    } else {
-      navigatePage('notices');
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchFeedback(t('header.noSearchResults'));
+      return;
     }
-    setSearchOpen(false);
-    setSearchQuery('');
+    const mapped = mapHrefToPage(trimmed, trimmed);
+    if (mapped) {
+      setSearchFeedback(null);
+      navigatePage(mapped);
+      setSearchOpen(false);
+      setSearchQuery('');
+    } else {
+      setSearchFeedback(t('header.noSearchResults'));
+    }
   };
 
   useEffect(() => {
@@ -875,9 +977,22 @@ export const NgoSiteTemplate: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, galleryPhotos.length]);
 
+  useEffect(() => {
+    if (!selectedTeamMember && !storyModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (selectedTeamMember) setSelectedTeamMember(null);
+        if (storyModal) setStoryModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTeamMember, storyModal]);
+
   const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '916265388460'}`;
 
   return (
+    <NgoLangContext.Provider value={language}>
     <div id="ngo-top" style={themeVars} className="min-h-screen bg-[#F5F9F6] text-[#102B55] antialiased">
       {preview && (
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
@@ -1078,7 +1193,7 @@ export const NgoSiteTemplate: React.FC<{
             </div>
 
             {/* Right Action Buttons: Live Meet + Member Login (Forest Green) + Donate Now */}
-            <div className="ml-auto flex shrink-0 items-center gap-2">
+            <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:ml-auto sm:w-auto sm:shrink-0 sm:flex-nowrap sm:gap-2">
               <button
                 type="button"
                 onClick={() => navigatePage('live-meet')}
@@ -1296,17 +1411,25 @@ export const NgoSiteTemplate: React.FC<{
 
               <button
                 type="button"
+                onClick={() => navigatePage('apply-hub')}
+                className="inline-flex items-center gap-1 whitespace-nowrap rounded-xl bg-[#087A35] px-2.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition hover:bg-[#06632B] sm:hidden"
+              >
+                <ClipboardCheck className="h-3.5 w-3.5" /> {t('header.applyHub')}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => navigatePage('donate')}
                 className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#FF8A00] bg-[#FFF7ED] px-3 py-1.5 text-xs font-extrabold text-[#C2410C] transition hover:bg-[#FF8A00] hover:text-white sm:inline-flex"
               >
-                <Heart className="h-3.5 w-3.5" /> Donate Now
+                <Heart className="h-3.5 w-3.5" /> {t('header.donateNow')}
               </button>
 
               <button
                 type="button"
                 onClick={() => setMobileNavOpen((v) => !v)}
                 aria-label="Toggle menu"
-                className="inline-flex rounded-xl border border-emerald-200 bg-[#F5F9F6] p-2 text-[#087A35] lg:hidden"
+                className="inline-flex rounded-xl border border-emerald-200 bg-[#F5F9F6] p-2 text-[#087A35] xl:hidden"
               >
                 {mobileNavOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
               </button>
@@ -1319,7 +1442,7 @@ export const NgoSiteTemplate: React.FC<{
             =================================================================== */}
         <div className="relative z-10 bg-gradient-to-r from-[#087A35] via-[#0B8A3D] to-[#087A35] text-white">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-1.5">
-            <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex">
+            <nav ref={navBarRef} aria-label="Primary navigation" className="hidden items-center gap-1 xl:flex">
               {navMenuItems.map((item) => {
                 const isActive = activePage === item.page || (item.id === 'about' && (activePage === 'our-story' || activePage === 'vision-mission' || activePage === 'director-message' || activePage === 'legal-status' || activePage === 'board-members')) || (item.id === 'mission' && (activePage === 'health-mission' || activePage === 'women-empowerment' || activePage === 'child-welfare' || activePage === 'social-welfare' || activePage === 'rural-development')) || (item.id === 'programs' && (activePage === 'skill-development' || activePage === 'health-camps' || activePage === 'food-support' || activePage === 'community-outreach' || activePage === 'emergency-relief')) || (item.id === 'involved' && (activePage === 'become-member' || activePage === 'member-portal' || activePage === 'verify-member' || activePage === 'become-partner' || activePage === 'apply-partnership' || activePage === 'institutional-collaboration' || activePage === 'volunteer' || activePage === 'apply-volunteer' || activePage === 'internship' || activePage === 'apply-job' || activePage === 'crowdfunding' || activePage === 'donate')) || (item.id === 'resources' && (activePage === 'downloads' || activePage === 'policies' || activePage === 'notices'));
                 const isOpen = openNavDropdown === item.id;
@@ -1422,7 +1545,7 @@ export const NgoSiteTemplate: React.FC<{
               })}
             </nav>
 
-            <div className="flex items-center gap-2.5 lg:ml-auto">
+            <div className="flex items-center gap-2.5 xl:ml-auto">
               <button
                 type="button"
                 onClick={() => navigatePage('projects')}
@@ -1466,7 +1589,7 @@ export const NgoSiteTemplate: React.FC<{
           </div>
 
           {mobileNavOpen && (
-            <div className="border-t border-white/15 bg-[#06622A] px-4 py-3 lg:hidden">
+            <div className="border-t border-white/15 bg-[#06622A] px-4 py-3 xl:hidden">
               <div className="space-y-1.5">
                 {navMenuItems.map((item) => {
                   const hasSubs = Boolean(item.subTabs && item.subTabs.length > 0);
@@ -1530,23 +1653,68 @@ export const NgoSiteTemplate: React.FC<{
                 })}
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" onClick={() => navigatePage('apply-hub')} className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">
+                  <ClipboardCheck className="h-3.5 w-3.5" /> {t('header.applyHub')}
+                </button>
+                <button type="button" onClick={() => navigatePage('utility-tools')} className="inline-flex items-center gap-1 rounded-full border border-white/50 bg-white/10 px-3.5 py-1.5 text-xs font-extrabold text-white">
+                  <Wrench className="h-3.5 w-3.5" /> {t('header.utilityTools')}
+                </button>
                 <button type="button" onClick={() => navigatePage('projects')} className="rounded-full border-0 bg-[#FACC15] px-3.5 py-1.5 text-xs font-extrabold text-[#1E3A8A]">
-                  {language === 'hi' ? 'प्रोजेक्ट्स' : 'Projects'}
+                  {t('header.projects')}
                 </button>
                 <button type="button" onClick={() => navigatePage('donate')} className="rounded-full bg-[#FF8A00] px-3.5 py-1.5 text-xs font-extrabold text-white">
-                  Donate Now
+                  {t('header.donateNow')}
                 </button>
-                <button type="button" onClick={() => navigatePage('student-login')} className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">Student Login</button>
-                <button type="button" onClick={() => navigatePage('volunteer-portal')} className="rounded-full border border-white/40 px-3.5 py-1.5 text-xs font-bold text-white">Volunteer Login</button>
+                <button type="button" onClick={() => navigatePage('student-login')} className="rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#087A35]">{t('header.studentLogin')}</button>
+                <button type="button" onClick={() => navigatePage('volunteer-portal')} className="rounded-full border border-white/40 px-3.5 py-1.5 text-xs font-bold text-white">{t('header.volunteerLogin')}</button>
               </div>
             </div>
           )}
         </div>
       </header>
 
+      {routeFallbackNotice && (
+        <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+              {t('common.routeNotFound')}
+            </span>
+            <button
+              type="button"
+              onClick={() => setRouteFallbackNotice(false)}
+              aria-label={t('common.close')}
+              className="rounded-md p-1 text-amber-800 hover:bg-amber-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {searchFeedback && (
+        <div role="status" className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-[#102B55]">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <Search className="h-4 w-4 shrink-0 text-[#087A35]" />
+              {searchFeedback}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSearchFeedback(null)}
+              aria-label={t('common.close')}
+              className="rounded-md p-1 text-slate-600 hover:bg-emerald-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Body */}
       {activePage !== 'home' ? (
         <div className="mx-auto max-w-7xl px-4 py-6 sm:py-8">
+          <Suspense fallback={<div className="py-12 text-center text-sm font-bold text-[#087A35]">{t('common.loading')}</div>}>
           <NgoSubPages
             page={activePage}
             data={data}
@@ -1583,6 +1751,7 @@ export const NgoSiteTemplate: React.FC<{
             onOpenLightbox={setLightboxIndex}
             onOpenDirectApply={setDirectApplyTarget}
           />
+          </Suspense>
         </div>
       ) : (
         <main className="space-y-8 pb-6">
@@ -1591,6 +1760,10 @@ export const NgoSiteTemplate: React.FC<{
               ================================================================= */}
           <section
             aria-label="Homepage image slider"
+            onMouseEnter={() => setHeroPaused(true)}
+            onMouseLeave={() => setHeroPaused(false)}
+            onFocus={() => setHeroPaused(true)}
+            onBlur={() => setHeroPaused(false)}
             className="relative w-full overflow-hidden bg-white"
           >
             <div className="relative aspect-[1600/533] w-full">
@@ -1609,10 +1782,10 @@ export const NgoSiteTemplate: React.FC<{
               {/* 4 Right-Side Floating Category Tabs (Desktop/Tablet) */}
               <div className="absolute right-16 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 sm:flex lg:right-20">
                 {[
-                  { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
-                  { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
-                  { label: 'Women Empowerment', icon: Sparkles, bg: 'bg-[#DB2777]', page: 'projects' as NgoPageId },
-                  { label: 'Social Welfare', icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
+                  { label: t('hero.eduForAll'), icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
+                  { label: t('hero.skillDev'), icon: Users, bg: 'bg-[#7C3AED]', page: 'skill-development' as NgoPageId },
+                  { label: t('hero.womenEmp'), icon: Sparkles, bg: 'bg-[#DB2777]', page: 'women-empowerment' as NgoPageId },
+                  { label: t('hero.socialWelfare'), icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
                 ].map((pill) => {
                   const PillIcon = pill.icon;
                   return (
@@ -1663,6 +1836,15 @@ export const NgoSiteTemplate: React.FC<{
                         />
                       );
                     })}
+                    <button
+                      type="button"
+                      aria-label={heroPaused ? t('hero.playSlider') : t('hero.pauseSlider')}
+                      aria-pressed={heroPaused}
+                      onClick={() => setHeroPaused((p) => !p)}
+                      className="ml-1 grid h-5 w-5 place-items-center rounded-full bg-white/20 text-white transition hover:bg-white/40"
+                    >
+                      {heroPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                    </button>
                   </div>
                 </>
               )}
@@ -1671,10 +1853,10 @@ export const NgoSiteTemplate: React.FC<{
             {/* Compact 2x2 Category Tabs on Mobile */}
             <div className="grid grid-cols-2 gap-2 bg-[#0B2545] px-3 py-2.5 sm:hidden">
               {[
-                { label: 'Education for All', icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
-                { label: 'Skill Development', icon: Users, bg: 'bg-[#7C3AED]', page: 'projects' as NgoPageId },
-                { label: 'Women Empowerment', icon: Sparkles, bg: 'bg-[#DB2777]', page: 'projects' as NgoPageId },
-                { label: 'Social Welfare', icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
+                { label: t('hero.eduForAll'), icon: GraduationCap, bg: 'bg-[#FF8A00]', page: 'free-education' as NgoPageId },
+                { label: t('hero.skillDev'), icon: Users, bg: 'bg-[#7C3AED]', page: 'skill-development' as NgoPageId },
+                { label: t('hero.womenEmp'), icon: Sparkles, bg: 'bg-[#DB2777]', page: 'women-empowerment' as NgoPageId },
+                { label: t('hero.socialWelfare'), icon: HeartHandshake, bg: 'bg-[#087A35]', page: 'impact' as NgoPageId },
               ].map((pill) => {
                 const PillIcon = pill.icon;
                 return (
@@ -1704,18 +1886,33 @@ export const NgoSiteTemplate: React.FC<{
                 <div className="col-span-2 flex items-center gap-2.5 border-b border-slate-100 pb-3 sm:col-span-3 lg:col-span-1 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
                   <BarChart3 className="h-7 w-7 shrink-0 text-[#FF8A00]" />
                   <div>
-                    <p className="text-sm font-black leading-tight text-[#102B55]">Our Impact</p>
-                    <p className="text-xs font-extrabold text-[#087A35]">at a Glance</p>
+                    <p className="text-sm font-black leading-tight text-[#102B55]">{t('impact.title1')}</p>
+                    <p className="text-xs font-extrabold text-[#087A35]">{t('impact.title2')}</p>
+                    <p className="text-[10px] font-semibold text-slate-500">
+                      {language === 'hi' ? 'कुल उपलब्धियाँ' : 'Cumulative Milestones'}
+                    </p>
                   </div>
                 </div>
-                {[
-                  { value: '1,25,000+', label: 'Students Supported', icon: GraduationCap, color: 'text-[#087A35]' },
-                  { value: '8,500+', label: 'Beneficiaries', icon: Users, color: 'text-[#0284C7]' },
-                  { value: '120+', label: 'Districts Covered', icon: MapPin, color: 'text-[#16A34A]' },
-                  { value: '50+', label: 'Active Programs', icon: HeartHandshake, color: 'text-[#EA580C]' },
-                  { value: '1,000+', label: 'Volunteers', icon: Users, color: 'text-[#21B34B]' },
-                  { value: '25+', label: 'Success Stories', icon: Trophy, color: 'text-[#F59E0B]' },
-                ].map((stat) => {
+                {(impactMetrics.length >= 6
+                  ? impactMetrics.slice(0, 6).map((m, idx) => {
+                      const fallbackIcons = [GraduationCap, Users, MapPin, HeartHandshake, Users, Trophy];
+                      const fallbackColors = ['text-[#087A35]', 'text-[#0284C7]', 'text-[#16A34A]', 'text-[#EA580C]', 'text-[#21B34B]', 'text-[#F59E0B]'];
+                      return {
+                        value: m.value,
+                        label: m.label,
+                        icon: fallbackIcons[idx % fallbackIcons.length],
+                        color: fallbackColors[idx % fallbackColors.length],
+                      };
+                    })
+                  : [
+                      { value: '1,25,000+', label: 'Students Supported', icon: GraduationCap, color: 'text-[#087A35]' },
+                      { value: '8,500+', label: 'Beneficiaries', icon: Users, color: 'text-[#0284C7]' },
+                      { value: '120+', label: 'Districts Covered', icon: MapPin, color: 'text-[#16A34A]' },
+                      { value: '50+', label: 'Active Programs', icon: HeartHandshake, color: 'text-[#EA580C]' },
+                      { value: '1,000+', label: 'Volunteers', icon: Users, color: 'text-[#21B34B]' },
+                      { value: '25+', label: 'Success Stories', icon: Trophy, color: 'text-[#F59E0B]' },
+                    ]
+                ).map((stat) => {
                   const StatIcon = stat.icon;
                   return (
                     <div key={stat.label} className="flex items-center gap-2.5">
@@ -2238,26 +2435,31 @@ export const NgoSiteTemplate: React.FC<{
             {/* Live Website Counter Strip */}
             <section className="overflow-hidden rounded-2xl border border-emerald-100 bg-white shadow-xs">
               <div className="flex flex-col items-stretch sm:flex-row">
-                <div className="flex shrink-0 items-center gap-2.5 bg-[#004B35] px-5 py-4 text-white sm:w-52">
-                  <BarChart3 className="h-5 w-5 text-amber-300" />
-                  <span className="text-base font-extrabold">Website Counter</span>
+                <div className="flex shrink-0 items-center gap-2.5 bg-[#004B35] px-5 py-4 text-white sm:w-56">
+                  <BarChart3 className="h-5 w-5 shrink-0 text-amber-300" />
+                  <div>
+                    <span className="block text-sm font-extrabold leading-tight">{t('impact.liveCounter')}</span>
+                    <span className="block text-[10px] font-medium text-emerald-200">
+                      {language === 'hi' ? 'डेटाबेस से लाइव आँकड़े' : 'Live Database Records'}
+                    </span>
+                  </div>
                 </div>
                 <div className="grid flex-1 grid-cols-2 divide-x divide-slate-100 sm:grid-cols-4">
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
                     <FileText className="h-5 w-5 text-[#087A35]" />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Active Forms</p><p className="text-lg font-black text-[#102B55]">{table1Rows.length}</p></div>
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">{t('impact.activeForms')}</p><p className="text-lg font-black text-[#102B55]">{table1Rows.length}</p></div>
                   </div>
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
                     <Users className="h-5 w-5 text-[#FF8A00]" />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Verified Volunteers</p><p className="text-lg font-black text-[#102B55]">{verifiedStats?.verifiedVolunteers ?? 0}</p></div>
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">{t('impact.verifiedVolunteers')}</p><p className="text-lg font-black text-[#102B55]">{verifiedStats?.verifiedVolunteers ?? 0}</p></div>
                   </div>
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
                     <BookOpen className="h-5 w-5 text-[#0284C7]" />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Projects</p><p className="text-lg font-black text-[#102B55]">{projects.length}</p></div>
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">{t('impact.projects')}</p><p className="text-lg font-black text-[#102B55]">{projects.length}</p></div>
                   </div>
                   <div className="flex items-center gap-2.5 px-4 py-3.5">
                     <Eye className="h-5 w-5 text-[#087A35]" />
-                    <div><p className="text-[10px] font-bold uppercase text-slate-500">Published Notices</p><p className="text-lg font-black text-[#102B55]">{verifiedStats?.publishedNotices ?? data.notices.length}</p></div>
+                    <div><p className="text-[10px] font-bold uppercase text-slate-500">{t('impact.publishedNotices')}</p><p className="text-lg font-black text-[#102B55]">{verifiedStats?.publishedNotices ?? data.notices.length}</p></div>
                   </div>
                 </div>
               </div>
@@ -2319,10 +2521,10 @@ export const NgoSiteTemplate: React.FC<{
 
               <div className="text-center lg:col-span-4 lg:text-left">
                 <h2 className="text-2xl font-black text-[#102B55] sm:text-3xl">
-                  Support a Child&apos;s Education Today!
+                  {t('section.donateHeadline')}
                 </h2>
                 <p className="mt-1.5 text-sm font-medium text-slate-600">
-                  Your small contribution can create a big change in someone&apos;s life.
+                  {t('section.donateSubtitle')}
                 </p>
               </div>
 
@@ -2332,7 +2534,7 @@ export const NgoSiteTemplate: React.FC<{
                   onClick={() => navigatePage('donate', '1000')}
                   className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#FF8A00] to-[#F97316] px-6 py-3 text-sm font-black text-white shadow-md transition hover:brightness-110"
                 >
-                  <Heart className="h-4 w-4" /> Donate Now
+                  <Heart className="h-4 w-4" /> {t('header.donateNow')}
                 </button>
                 <div className="flex items-center divide-x divide-slate-200 rounded-xl border border-slate-200 bg-white px-2 py-2 text-xs font-extrabold text-[#102B55] shadow-2xs">
                   <button
@@ -2340,14 +2542,14 @@ export const NgoSiteTemplate: React.FC<{
                     onClick={() => navigatePage('donate', '2500')}
                     className="inline-flex items-center gap-1.5 px-3 py-1 hover:text-[#087A35]"
                   >
-                    <GraduationCap className="h-4 w-4 text-[#087A35]" /> Sponsor a Student
+                    <GraduationCap className="h-4 w-4 text-[#087A35]" /> {t('section.sponsorStudent')}
                   </button>
                   <button
                     type="button"
                     onClick={() => navigatePage('contact')}
                     className="px-3 py-1 hover:text-[#FF8A00]"
                   >
-                    Partner With Us
+                    {t('section.partnerWithUs')}
                   </button>
                 </div>
               </div>
@@ -2376,7 +2578,7 @@ export const NgoSiteTemplate: React.FC<{
             </div>
             <div className="border-l-2 border-emerald-400/50 pl-3">
               <p className="text-sm font-bold leading-snug text-white">
-                Building an Educated, Skilled and Compassionate India
+                {t('footer.tagline')}
               </p>
               <div className="mt-2 h-1.5 w-36 rounded-full bg-gradient-to-r from-[#FF8A00] via-white to-[#21B34B]" />
             </div>
@@ -2384,31 +2586,31 @@ export const NgoSiteTemplate: React.FC<{
 
           {/* Col 2: Quick Links */}
           <div className="text-xs lg:col-span-2">
-            <h3 className="text-sm font-extrabold text-white">Quick Links</h3>
+            <h3 className="text-sm font-extrabold text-white">{t('footer.quickLinks')}</h3>
             <ul className="mt-3 space-y-2 text-emerald-100/90">
-              <li><button type="button" onClick={() => navigatePage('home')} className="hover:text-[#FF8A00]">› Home</button></li>
-              <li><button type="button" onClick={() => navigatePage('about')} className="hover:text-[#FF8A00]">› About Us</button></li>
-              <li><button type="button" onClick={() => navigatePage('projects')} className="hover:text-[#FF8A00]">› Programs</button></li>
-              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› Scholarships</button></li>
-              <li><button type="button" onClick={() => navigatePage('privacy')} className="hover:text-[#FF8A00]">› Privacy Policy</button></li>
+              <li><button type="button" onClick={() => navigatePage('home')} className="hover:text-[#FF8A00]">› {t('footer.home')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('about')} className="hover:text-[#FF8A00]">› {t('footer.about')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('projects')} className="hover:text-[#FF8A00]">› {t('footer.programs')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› {t('footer.scholarships')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('privacy')} className="hover:text-[#FF8A00]">› {t('footer.privacy')}</button></li>
             </ul>
           </div>
 
           {/* Col 3: For Beneficiaries */}
           <div className="text-xs lg:col-span-3">
-            <h3 className="text-sm font-extrabold text-white">For Beneficiaries</h3>
+            <h3 className="text-sm font-extrabold text-white">{t('footer.forBeneficiaries')}</h3>
             <ul className="mt-3 space-y-2 text-emerald-100/90">
-              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› Apply for Scholarship</button></li>
-              <li><button type="button" onClick={() => navigatePage('apply-job')} className="hover:text-[#FF8A00]">› Job Opportunities</button></li>
-              <li><button type="button" onClick={() => navigatePage('apply-volunteer')} className="hover:text-[#FF8A00]">› Volunteer Registration</button></li>
-              <li><button type="button" onClick={() => navigatePage('student-login')} className="hover:text-[#FF8A00]">› Student Login &amp; Download Forms</button></li>
-              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#FF8A00]">› Verify Certificate</button></li>
+              <li><button type="button" onClick={() => navigatePage('scholarship')} className="hover:text-[#FF8A00]">› {t('footer.applyScholarship')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('apply-job')} className="hover:text-[#FF8A00]">› {t('footer.jobOpportunities')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('apply-volunteer')} className="hover:text-[#FF8A00]">› {t('footer.volunteerReg')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('student-login')} className="hover:text-[#FF8A00]">› {t('footer.studentLoginForms')}</button></li>
+              <li><button type="button" onClick={() => navigatePage('terms')} className="hover:text-[#FF8A00]">› {t('footer.verifyCert')}</button></li>
             </ul>
           </div>
 
           {/* Col 4: Connect With Us + Social Media Icons + Section 16 WhatsApp Chat Button */}
           <div className="space-y-3 text-xs lg:col-span-3">
-            <h3 className="text-sm font-extrabold text-white">Connect With Us</h3>
+            <h3 className="text-sm font-extrabold text-white">{t('footer.connectWithUs')}</h3>
             <ul className="space-y-2 text-emerald-100/95">
               <li className="flex items-center gap-2">
                 <Mail className="h-4 w-4 shrink-0 text-[#FF8A00]" />
@@ -2424,52 +2626,43 @@ export const NgoSiteTemplate: React.FC<{
               </li>
             </ul>
 
-            {/* Social Media Links with Icons */}
-            <div className="pt-1">
-              <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-200">Follow Us</p>
-              <div className="flex flex-wrap items-center gap-2">
-                {([
-                  { id: 'youtube', label: 'YouTube', hoverBg: 'hover:bg-[#FF0000]' },
-                  { id: 'facebook', label: 'Facebook', hoverBg: 'hover:bg-[#1877F2]' },
-                  { id: 'instagram', label: 'Instagram', hoverBg: 'hover:bg-[#E1306C]' },
-                  { id: 'linkedin', label: 'LinkedIn', hoverBg: 'hover:bg-[#0A66C2]' },
-                  { id: 'x', label: 'X', hoverBg: 'hover:bg-black' },
-                ] as const).map((social) => {
-                  const rawUrl = (data.site.socialLinks?.[social.id] || '').trim();
-                  const externalHref = /^https?:\/\//i.test(rawUrl) ? rawUrl : '';
-                  const cls = `inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition ${social.hoverBg}`;
-                  if (externalHref) {
-                    return (
+            {/* Social Media Links with Icons — only render verified external URLs (BUG-006) */}
+            {(() => {
+              const configuredSocials = ([
+                { id: 'youtube', label: 'YouTube', hoverBg: 'hover:bg-[#FF0000]' },
+                { id: 'facebook', label: 'Facebook', hoverBg: 'hover:bg-[#1877F2]' },
+                { id: 'instagram', label: 'Instagram', hoverBg: 'hover:bg-[#E1306C]' },
+                { id: 'linkedin', label: 'LinkedIn', hoverBg: 'hover:bg-[#0A66C2]' },
+                { id: 'x', label: 'X', hoverBg: 'hover:bg-black' },
+              ] as const)
+                .map((social) => ({
+                  ...social,
+                  externalHref: (data.site.socialLinks?.[social.id] || '').trim(),
+                }))
+                .filter((social) => /^https?:\/\//i.test(social.externalHref));
+              if (configuredSocials.length === 0) return null;
+              return (
+                <div className="pt-1">
+                  <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-200">{t('footer.followUs')}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {configuredSocials.map((social) => (
                       <a
                         key={social.id}
-                        href={externalHref}
+                        href={social.externalHref}
                         target="_blank"
                         rel="noopener noreferrer"
                         aria-label={social.label}
                         title={social.label}
-                        className={cls}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-[11px] font-bold text-white transition ${social.hoverBg}`}
                       >
                         <SocialPlatformIcon id={social.id} className="h-3.5 w-3.5 shrink-0" />
                         <span>{social.label}</span>
                       </a>
-                    );
-                  }
-                  return (
-                    <button
-                      key={social.id}
-                      type="button"
-                      onClick={() => navigatePage('contact')}
-                      aria-label={social.label}
-                      title={social.label}
-                      className={cls}
-                    >
-                      <SocialPlatformIcon id={social.id} className="h-3.5 w-3.5 shrink-0" />
-                      <span>{social.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
 
           </div>
@@ -2537,7 +2730,7 @@ export const NgoSiteTemplate: React.FC<{
             <div className="flex flex-col items-center p-6 text-center">
               <div className="rounded-full border-[3px] border-[#FF8A00] p-1 ring-2 ring-[#087A35] ring-offset-2">
                 {selectedTeamMember.photoUrl ? (
-                  <img src={selectedTeamMember.photoUrl} alt={selectedTeamMember.fullName} className="h-28 w-28 rounded-full object-cover" />
+                  <img loading="lazy" src={selectedTeamMember.photoUrl} alt={selectedTeamMember.fullName} className="h-28 w-28 rounded-full object-cover" />
                 ) : (
                   <div className="grid h-28 w-28 place-items-center rounded-full bg-gradient-to-br from-[#EAF6EE] to-[#FFF4E5] text-2xl font-black text-[#102B55]">
                     {initials(selectedTeamMember.fullName)}
@@ -2558,10 +2751,10 @@ export const NgoSiteTemplate: React.FC<{
 
       {/* Story Modal */}
       {storyModal && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={() => setStoryModal(null)}>
+        <div role="dialog" aria-modal="true" aria-label={storyModal.title} className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={() => setStoryModal(null)}>
           <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="relative">
-              <img src={storyModal.imageUrl || '/assets/mission-students.jpg'} alt={storyModal.title} className="h-56 w-full object-cover" />
+              <img loading="lazy" src={storyModal.imageUrl || '/assets/mission-students.jpg'} alt={storyModal.title} className="h-56 w-full object-cover" />
               <button type="button" onClick={() => setStoryModal(null)} aria-label="Close story" className="absolute right-3 top-3 rounded-full bg-black/60 p-1.5 text-white">
                 <X className="h-5 w-5" />
               </button>
@@ -2587,27 +2780,29 @@ export const NgoSiteTemplate: React.FC<{
         </div>
       )}
 
-      <PublicDirectApplyModal
-        target={directApplyTarget}
-        siteSlug={siteSlug}
-        preview={preview}
-        organizationName={name}
-        organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
-        organizationTagline={tagline}
-        organizationAddress={address}
-        organizationRegCode={data.institute?.registrationNumber}
-        brandingRemoved={brandingRemoved}
-        paymentGateway={paymentGateway}
-        studentLoginHref={studentLoginHref}
-        onOpenStudentLogin={() => {
-          setDirectApplyTarget(null);
-          navigatePage('student-login');
-        }}
-        onClose={() => setDirectApplyTarget(null)}
-      />
+      <Suspense fallback={null}>
+        <PublicDirectApplyModal
+          target={directApplyTarget}
+          siteSlug={siteSlug}
+          preview={preview}
+          organizationName={name}
+          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+          organizationTagline={tagline}
+          organizationAddress={address}
+          organizationRegCode={data.institute?.registrationNumber}
+          brandingRemoved={brandingRemoved}
+          paymentGateway={paymentGateway}
+          studentLoginHref={studentLoginHref}
+          onOpenStudentLogin={() => {
+            setDirectApplyTarget(null);
+            navigatePage('student-login');
+          }}
+          onClose={() => setDirectApplyTarget(null)}
+        />
+      </Suspense>
 
       {lightboxIndex !== null && galleryPhotos[lightboxIndex] && (
-        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={() => setLightboxIndex(null)}>
+        <div role="dialog" aria-modal="true" aria-label={galleryPhotos[lightboxIndex].caption} className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-black/90 p-4" onClick={() => setLightboxIndex(null)}>
           <button type="button" onClick={() => setLightboxIndex(null)} aria-label="Close" className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white"><X className="h-5 w-5" /></button>
           {galleryPhotos.length > 1 && (
             <>
@@ -2615,10 +2810,11 @@ export const NgoSiteTemplate: React.FC<{
               <button type="button" onClick={(e) => { e.stopPropagation(); setLightboxIndex((lightboxIndex + 1) % galleryPhotos.length); }} aria-label="Next" className="absolute right-4 rounded-full bg-white/15 p-2.5 text-white"><ChevronRight className="h-6 w-6" /></button>
             </>
           )}
-          <img src={galleryPhotos[lightboxIndex].src} alt={galleryPhotos[lightboxIndex].caption} className="max-h-[80vh] max-w-[90vw] rounded-2xl object-contain" onClick={(e) => e.stopPropagation()} />
+          <img loading="lazy" src={galleryPhotos[lightboxIndex].src} alt={galleryPhotos[lightboxIndex].caption} className="max-h-[80vh] max-w-[90vw] rounded-2xl object-contain" onClick={(e) => e.stopPropagation()} />
           <p className="rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold text-white">{galleryPhotos[lightboxIndex].caption}</p>
         </div>
       )}
     </div>
+    </NgoLangContext.Provider>
   );
 };

@@ -806,12 +806,20 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
 
       {/* Helpdesk Modal */}
       {showHelpdesk && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exam-helpdesk-modal-title"
+          tabIndex={-1}
+          onKeyDown={(e) => { if (e.key === 'Escape') setShowHelpdesk(false); }}
+          onClick={() => setShowHelpdesk(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-base font-extrabold text-[#201A3B]">
+              <h3 id="exam-helpdesk-modal-title" className="flex items-center gap-2 text-base font-extrabold text-[#201A3B]">
                 <LifeBuoy className="h-5 w-5 text-[#5126A5]" /> Candidate Helpdesk
-              </div>
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowHelpdesk(false)}
@@ -834,12 +842,20 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
 
       {/* FAQs Modal */}
       {showFaqs && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-2xl">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exam-faqs-modal-title"
+          tabIndex={-1}
+          onKeyDown={(e) => { if (e.key === 'Escape') setShowFaqs(false); }}
+          onClick={() => setShowFaqs(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-xs"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-base font-extrabold text-[#201A3B]">
+              <h3 id="exam-faqs-modal-title" className="flex items-center gap-2 text-base font-extrabold text-[#201A3B]">
                 <HelpCircle className="h-5 w-5 text-[#5126A5]" /> Frequently Asked Questions
-              </div>
+              </h3>
               <button
                 type="button"
                 onClick={() => setShowFaqs(false)}
@@ -862,9 +878,17 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
 
       {/* Leave Confirmation Modal */}
       {showLeaveConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-2xl">
-            <h3 className="text-base font-extrabold text-[#201A3B]">Leave Incomplete Application?</h3>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exam-leave-confirm-title"
+          tabIndex={-1}
+          onKeyDown={(e) => { if (e.key === 'Escape') setShowLeaveConfirm(false); }}
+          onClick={() => setShowLeaveConfirm(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+        >
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border border-[#E4E1EF] bg-white p-6 shadow-2xl">
+            <h3 id="exam-leave-confirm-title" className="text-base font-extrabold text-[#201A3B]">Leave Incomplete Application?</h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
               You have unsaved changes in your examination application. Save your draft first so you can resume right where you left off.
             </p>

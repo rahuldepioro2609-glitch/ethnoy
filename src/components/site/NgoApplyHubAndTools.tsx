@@ -28,7 +28,7 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import type { SiteData } from '../../utils/site';
+import type { SiteData } from './InstituteSite';
 import { evaluateFormLimitStatus, resolvePortalControls } from '../../utils/websiteBuilder';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import type { NgoPageId, NgoVerifiedStats } from './NgoSubPages';
@@ -75,7 +75,7 @@ export const NgoApplyHubPage: React.FC<NgoApplyHubPageProps> = ({
   const freeEduOpen = portalControls.forms.freeEducation !== false && freeEduLimit.open;
   const jobOpen = portalControls.forms.job !== false && jobLimit.open;
   const volunteerOpen = portalControls.forms.volunteer !== false;
-  const memberOpen = portalControls.forms.member !== false;
+  const memberOpen = portalControls.forms.membership !== false;
 
   // Unified chart metrics across all NGO form types
   const chartBars = useMemo(() => {
@@ -703,7 +703,7 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
     const pagesHtml = pdfImages
       .map(
         (img) =>
-          `<div class="page"><img src="${img.dataUrl}" alt="" /></div>`,
+          `<div class="page"><img loading="lazy" src="${img.dataUrl}" alt="" /></div>`,
       )
       .join('');
     win.document.open();
@@ -858,8 +858,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
 
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600">Width (px)</label>
-                <input
+                <label className="block text-[11px] font-bold text-slate-600" htmlFor="ngo-ngoapplyhubandtools-1">Width (px)</label>
+                <input id="ngo-ngoapplyhubandtools-1"
                   type="number"
                   min={40}
                   max={2400}
@@ -873,8 +873,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600">Height (px)</label>
-                <input
+                <label className="block text-[11px] font-bold text-slate-600" htmlFor="ngo-ngoapplyhubandtools-2">Height (px)</label>
+                <input id="ngo-ngoapplyhubandtools-2"
                   type="number"
                   min={40}
                   max={2400}
@@ -888,8 +888,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600">Quality ({quality}%)</label>
-                <input
+                <label className="block text-[11px] font-bold text-slate-600" htmlFor="ngo-ngoapplyhubandtools-3">Quality ({quality}%)</label>
+                <input id="ngo-ngoapplyhubandtools-3"
                   type="range"
                   min={25}
                   max={95}
@@ -980,7 +980,7 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
-                  <img src={img.dataUrl} alt={img.name} className="h-32 w-full rounded-lg object-cover" />
+                  <img loading="lazy" src={img.dataUrl} alt={img.name} className="h-32 w-full rounded-lg object-cover" />
                   <p className="mt-1 truncate text-[10px] font-semibold text-slate-600">{img.name}</p>
                 </div>
               ))}
@@ -998,8 +998,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
           </p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-slate-700">Date of Birth</label>
-              <input
+              <label className="block text-xs font-bold text-slate-700" htmlFor="ngo-ngoapplyhubandtools-4">Date of Birth</label>
+              <input id="ngo-ngoapplyhubandtools-4"
                 type="date"
                 value={dob}
                 onChange={(e) => setDob(e.target.value)}
@@ -1007,8 +1007,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700">Age As On (Cutoff Date)</label>
-              <input
+              <label className="block text-xs font-bold text-slate-700" htmlFor="ngo-ngoapplyhubandtools-5">Age As On (Cutoff Date)</label>
+              <input id="ngo-ngoapplyhubandtools-5"
                 type="date"
                 value={asOfDate}
                 onChange={(e) => setAsOfDate(e.target.value)}
@@ -1049,8 +1049,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
             <h2 className="text-sm font-black text-[#102B55]">Marks → Percentage Calculator</h2>
             <div className="mt-3 grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600">Marks Obtained</label>
-                <input
+                <label className="block text-[11px] font-bold text-slate-600" htmlFor="ngo-ngoapplyhubandtools-6">Marks Obtained</label>
+                <input id="ngo-ngoapplyhubandtools-6"
                   type="number"
                   value={obtainedMarks}
                   onChange={(e) => setObtainedMarks(e.target.value)}
@@ -1058,8 +1058,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600">Total Marks</label>
-                <input
+                <label className="block text-[11px] font-bold text-slate-600" htmlFor="ngo-ngoapplyhubandtools-7">Total Marks</label>
+                <input id="ngo-ngoapplyhubandtools-7"
                   type="number"
                   value={totalMarks}
                   onChange={(e) => setTotalMarks(e.target.value)}
@@ -1078,8 +1078,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
           <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4">
             <h2 className="text-sm font-black text-[#102B55]">CGPA (10-Point) → Percentage</h2>
             <div className="mt-3">
-              <label className="block text-[11px] font-bold text-slate-600">Enter CGPA (0.0 – 10.0)</label>
-              <input
+              <label className="block text-[11px] font-bold text-slate-600" htmlFor="ngo-ngoapplyhubandtools-8">Enter CGPA (0.0 – 10.0)</label>
+              <input id="ngo-ngoapplyhubandtools-8"
                 type="number"
                 step="0.1"
                 min="0"
@@ -1116,8 +1116,8 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
           </p>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-xs font-bold text-slate-700">Donation Amount (₹)</label>
-              <input
+              <label className="block text-xs font-bold text-slate-700" htmlFor="ngo-ngoapplyhubandtools-9">Donation Amount (₹)</label>
+              <input id="ngo-ngoapplyhubandtools-9"
                 type="number"
                 min="100"
                 step="500"

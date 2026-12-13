@@ -794,8 +794,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4 mb-4">
           <div className="md:col-span-3">
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Custom Instructions for AI Mentor (Optional)</label>
-            <input
+            <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-1">Custom Instructions for AI Mentor (Optional)</label>
+            <input id="ngo-ngofinanceanalyticsdashboard-1"
               type="text"
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
@@ -804,8 +804,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Report Language</label>
-            <select
+            <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-2">Report Language</label>
+            <select id="ngo-ngofinanceanalyticsdashboard-2"
               value={aiLanguage}
               onChange={(e) => setAiLanguage(e.target.value as 'English' | 'Hindi' | 'Hinglish')}
               className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold focus:border-purple-500 focus:outline-none"
@@ -1188,8 +1188,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Date</label>
-              <input
+              <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-3">Date</label>
+              <input id="ngo-ngofinanceanalyticsdashboard-3"
                 type="date"
                 value={entryDate}
                 onChange={(e) => setEntryDate(e.target.value)}
@@ -1198,8 +1198,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (₹)</label>
-              <input
+              <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-4">Amount (₹)</label>
+              <input id="ngo-ngofinanceanalyticsdashboard-4"
                 type="number"
                 min="1"
                 placeholder="e.g. 15000"
@@ -1212,8 +1212,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Category</label>
-            <select
+            <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-5">Category</label>
+            <select id="ngo-ngofinanceanalyticsdashboard-5"
               value={entryCategory}
               onChange={(e) => setEntryCategory(e.target.value)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
@@ -1230,8 +1230,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Payment Mode</label>
-            <select
+            <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-6">Payment Mode</label>
+            <select id="ngo-ngofinanceanalyticsdashboard-6"
               value={entryMode}
               onChange={(e) => setEntryMode(e.target.value as FinanceEntry['mode'])}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
@@ -1244,8 +1244,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">Description / Voucher Note</label>
-            <input
+            <label className="block text-xs font-semibold text-slate-600 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-7">Description / Voucher Note</label>
+            <input id="ngo-ngofinanceanalyticsdashboard-7"
               type="text"
               placeholder="e.g. Blood Camp Refreshments / CSR Tranche 2"
               value={entryTitle}
@@ -1344,8 +1344,8 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 
             <form onSubmit={handleConfirmReportPayment} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">NGO / Payer Name</label>
-                <input
+                <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngofinanceanalyticsdashboard-8">NGO / Payer Name</label>
+                <input id="ngo-ngofinanceanalyticsdashboard-8"
                   type="text"
                   value={payerName}
                   onChange={(e) => setPayerName(e.target.value)}

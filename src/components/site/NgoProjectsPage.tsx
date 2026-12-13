@@ -1031,6 +1031,11 @@ export const NgoProjectsPage: React.FC<NgoProjectsPageProps> = ({
       {/* PROJECT DETAILS MODAL */}
       {activeModalProject && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeModalProject.title || 'Project Details'}
+          tabIndex={-1}
+          onKeyDown={(e) => { if (e.key === 'Escape') setActiveModalProject(null); }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
           onClick={() => setActiveModalProject(null)}
         >

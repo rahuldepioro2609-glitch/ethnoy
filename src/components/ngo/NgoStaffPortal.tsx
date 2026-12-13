@@ -596,8 +596,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
 
                   {!initialSiteSlug && (
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">NGO Site Slug *</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-1">NGO Site Slug *</label>
+                      <input id="ngo-ngostaffportal-1"
                         type="text"
                         value={siteSlug}
                         onChange={(e) => setSiteSlug(e.target.value)}
@@ -610,8 +610,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-2">Full Name *</label>
+                      <input id="ngo-ngostaffportal-2"
                         type="text"
                         value={regForm.fullName}
                         onChange={(e) => setRegForm((p) => ({ ...p, fullName: e.target.value }))}
@@ -621,8 +621,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Username *</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-3">Username *</label>
+                      <input id="ngo-ngostaffportal-3"
                         type="text"
                         value={regForm.username}
                         onChange={(e) => setRegForm((p) => ({ ...p, username: e.target.value }))}
@@ -632,8 +632,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Email *</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-4">Email *</label>
+                      <input id="ngo-ngostaffportal-4"
                         type="email"
                         value={regForm.email}
                         onChange={(e) => setRegForm((p) => ({ ...p, email: e.target.value }))}
@@ -643,8 +643,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile *</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-5">Mobile *</label>
+                      <input id="ngo-ngostaffportal-5"
                         type="tel"
                         value={regForm.mobile}
                         onChange={(e) => setRegForm((p) => ({ ...p, mobile: e.target.value }))}
@@ -654,8 +654,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Designation</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-6">Designation</label>
+                      <input id="ngo-ngostaffportal-6"
                         type="text"
                         value={regForm.designation}
                         onChange={(e) => setRegForm((p) => ({ ...p, designation: e.target.value }))}
@@ -664,8 +664,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-7">Department</label>
+                      <input id="ngo-ngostaffportal-7"
                         type="text"
                         value={regForm.department}
                         onChange={(e) => setRegForm((p) => ({ ...p, department: e.target.value }))}
@@ -674,8 +674,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Role</label>
-                      <select
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-8">Role</label>
+                      <select id="ngo-ngostaffportal-8"
                         value={regForm.roleLabel}
                         onChange={(e) => setRegForm((p) => ({ ...p, roleLabel: e.target.value as typeof regForm.roleLabel }))}
                         className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
@@ -687,8 +687,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Work Location</label>
-                      <input
+                      <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-9">Work Location</label>
+                      <input id="ngo-ngostaffportal-9"
                         type="text"
                         value={regForm.location}
                         onChange={(e) => setRegForm((p) => ({ ...p, location: e.target.value }))}
@@ -1003,8 +1003,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Report Title *</label>
-                    <input
+                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-10">Report Title *</label>
+                    <input id="ngo-ngostaffportal-10"
                       type="text"
                       value={reportForm.title}
                       onChange={(e) => setReportForm((p) => ({ ...p, title: e.target.value }))}
@@ -1014,8 +1014,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Category</label>
-                    <select
+                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-11">Category</label>
+                    <select id="ngo-ngostaffportal-11"
                       value={reportForm.category}
                       onChange={(e) => setReportForm((p) => ({ ...p, category: e.target.value as typeof reportForm.category }))}
                       className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm bg-white"
@@ -1026,8 +1026,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Location</label>
-                    <input
+                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-12">Location</label>
+                    <input id="ngo-ngostaffportal-12"
                       type="text"
                       value={reportForm.location}
                       onChange={(e) => setReportForm((p) => ({ ...p, location: e.target.value }))}
@@ -1036,8 +1036,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Beneficiaries Reached</label>
-                    <input
+                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-13">Beneficiaries Reached</label>
+                    <input id="ngo-ngostaffportal-13"
                       type="number"
                       min={0}
                       value={reportForm.beneficiariesCount}
@@ -1046,8 +1046,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Detailed Work Summary *</label>
-                    <textarea
+                    <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-14">Detailed Work Summary *</label>
+                    <textarea id="ngo-ngostaffportal-14"
                       rows={3}
                       value={reportForm.summary}
                       onChange={(e) => setReportForm((p) => ({ ...p, summary: e.target.value }))}
@@ -1346,8 +1346,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
-                  <input
+                  <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-15">Full Name</label>
+                  <input id="ngo-ngostaffportal-15"
                     type="text"
                     value={profileForm.fullName}
                     onChange={(e) => setProfileForm((p) => ({ ...p, fullName: e.target.value }))}
@@ -1356,8 +1356,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile</label>
-                  <input
+                  <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-16">Mobile</label>
+                  <input id="ngo-ngostaffportal-16"
                     type="tel"
                     value={profileForm.mobile}
                     onChange={(e) => setProfileForm((p) => ({ ...p, mobile: e.target.value }))}
@@ -1366,8 +1366,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Designation</label>
-                  <input
+                  <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-17">Designation</label>
+                  <input id="ngo-ngostaffportal-17"
                     type="text"
                     value={profileForm.designation}
                     onChange={(e) => setProfileForm((p) => ({ ...p, designation: e.target.value }))}
@@ -1375,8 +1375,8 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
-                  <input
+                  <label className="block text-xs font-semibold text-slate-700 mb-1" htmlFor="ngo-ngostaffportal-18">Department</label>
+                  <input id="ngo-ngostaffportal-18"
                     type="text"
                     value={profileForm.department}
                     onChange={(e) => setProfileForm((p) => ({ ...p, department: e.target.value }))}

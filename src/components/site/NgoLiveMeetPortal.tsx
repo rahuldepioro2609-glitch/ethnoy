@@ -381,6 +381,15 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   const [organizerPdfOpen, setOrganizerPdfOpen] = useState(true);
   const [organizerPdfZoom, setOrganizerPdfZoom] = useState(100);
   const [viewerPdfFullscreen, setViewerPdfFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!viewerPdfFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setViewerPdfFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [viewerPdfFullscreen]);
   const [viewerPdfZoom, setViewerPdfZoom] = useState(100);
   const [pdfUploadError, setPdfUploadError] = useState('');
 
@@ -2210,13 +2219,21 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
         {/* Interactive Polls Modal */}
         {pollModalOpen && (
-          <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-            <div className="bg-white text-[#0B2545] rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ngo-live-polls-modal-title"
+            tabIndex={-1}
+            onKeyDown={(e) => { if (e.key === 'Escape') setPollModalOpen(false); }}
+            onClick={() => setPollModalOpen(false)}
+            className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          >
+            <div onClick={(e) => e.stopPropagation()} className="bg-white text-[#0B2545] rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl max-h-[88vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h4 className="text-base font-black flex items-center gap-2">
+                <h4 id="ngo-live-polls-modal-title" className="text-base font-black flex items-center gap-2">
                   <BarChart3 className="w-5 h-5 text-[#087A35]" /> Live Polls
                 </h4>
-                <button type="button" onClick={() => setPollModalOpen(false)}>
+                <button type="button" aria-label="Close live polls" onClick={() => setPollModalOpen(false)}>
                   <X className="w-4 h-4 text-slate-500" />
                 </button>
               </div>

@@ -284,7 +284,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
               <div className="px-5 py-2.5 flex items-center justify-center gap-5">
                 <div className="w-28 h-32 rounded-2xl bg-slate-100 overflow-hidden shadow-sm flex items-center justify-center shrink-0 border-[3px] border-[#15803D]">
                   {volunteer.photoDataUrl ? (
-                    <img src={volunteer.photoDataUrl} alt={volunteer.fullName} className="w-full h-full object-cover" />
+                    <img loading="lazy" src={volunteer.photoDataUrl} alt={volunteer.fullName} className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full bg-gradient-to-br from-[#064E23] to-[#16A34A] text-white flex flex-col items-center justify-center">
                       <span className="text-3xl font-black">{initials}</span>
@@ -573,7 +573,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                   <div className="col-span-2 flex flex-col items-center">
                     <div className="w-24 h-28 rounded-xl bg-slate-100 overflow-hidden shadow-md border-[3px] border-[#15803D] flex items-center justify-center">
                       {volunteer.photoDataUrl ? (
-                        <img src={volunteer.photoDataUrl} alt={volunteer.fullName} className="w-full h-full object-cover" />
+                        <img loading="lazy" src={volunteer.photoDataUrl} alt={volunteer.fullName} className="w-full h-full object-cover" />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-[#064E23] to-[#16A34A] text-white flex flex-col items-center justify-center">
                           <span className="text-2xl font-black">{initials}</span>

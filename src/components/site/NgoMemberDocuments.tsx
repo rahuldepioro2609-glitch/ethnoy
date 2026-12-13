@@ -304,7 +304,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                       style={{ border: `3px solid ${theme.photoBorder}` }}
                     >
                       {member.photoDataUrl ? (
-                        <img src={member.photoDataUrl} alt={member.applicantName} className="w-full h-full object-cover" />
+                        <img loading="lazy" src={member.photoDataUrl} alt={member.applicantName} className="w-full h-full object-cover" />
                       ) : (
                         <div
                           className="w-full h-full flex flex-col items-center justify-center"
@@ -579,7 +579,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   style={{ border: `3.5px solid ${theme.photoBorder}` }}
                 >
                   {member.photoDataUrl ? (
-                    <img src={member.photoDataUrl} alt={member.applicantName} className="w-full h-full object-cover" />
+                    <img loading="lazy" src={member.photoDataUrl} alt={member.applicantName} className="w-full h-full object-cover" />
                   ) : (
                     <div
                       className="w-full h-full text-white flex flex-col items-center justify-center"

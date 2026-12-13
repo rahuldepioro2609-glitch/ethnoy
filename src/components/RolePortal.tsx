@@ -84,7 +84,7 @@ import { savePortalHintInBrowser } from '../utils/portalHint';
 import { ErrorState, LoadingState } from './ui';
 import { currentDateInTimeZone, DEFAULT_EXAM_TIME_ZONE, getDateOnlyParts, isRegistrationOpen } from '../utils/examSchedule';
 import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
-import { MARKETING_CHANNELS, type MarketingChannelId } from './ngo/NgoMarketingServicesSection';
+import { MARKETING_CHANNELS, type MarketingChannelId } from './ngo/marketingChannels';
 import { NgoSidebarPromoBox } from './ngo/NgoSidebarPromoBox';
 
 const OnlineExamRunner = lazy(() => import('./OnlineExamRunner').then((m) => ({ default: m.OnlineExamRunner })));

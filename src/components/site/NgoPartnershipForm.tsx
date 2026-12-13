@@ -36,6 +36,8 @@ import {
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, isValidUtr } from '../../utils/subscription';
+import { validateUploadFile } from '../../utils/ngoUploadValidation';
+import { useNgoLang } from '../../utils/ngoI18n';
 
 const PARTNERSHIP_FORM_FEE_INR = 5000;
 const PARTNERSHIP_FORM_FEE_PAISE = PARTNERSHIP_FORM_FEE_INR * 100;
@@ -124,8 +126,10 @@ export const NgoPartnershipForm: React.FC<{
     declared: false,
   });
 
+  const lang = useNgoLang();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
   const [utrInput, setUtrInput] = useState('');
   const [razorpayBusy, setRazorpayBusy] = useState(false);
@@ -679,10 +683,10 @@ export const NgoPartnershipForm: React.FC<{
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {([
-                  { key: 'regCertFile' as const, label: 'Registration Certificate', req: true, icon: FileText, accept: 'image/*,.pdf' },
-                  { key: 'panFile' as const, label: 'PAN Card (If Any)', req: false, icon: CreditCard, accept: 'image/*,.pdf' },
-                  { key: 'authLetterFile' as const, label: 'Authorization Letter / MoU / Resolution', req: true, icon: BookOpen, accept: 'image/*,.pdf' },
-                  { key: 'orgLogoFile' as const, label: 'Organization Logo', req: true, icon: ImageIcon, accept: 'image/*' },
+                  { key: 'regCertFile' as const, label: 'Registration Certificate', req: true, icon: FileText, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'panFile' as const, label: 'PAN Card (If Any)', req: false, icon: CreditCard, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'authLetterFile' as const, label: 'Authorization Letter / MoU / Resolution', req: true, icon: BookOpen, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'orgLogoFile' as const, label: 'Organization Logo', req: true, icon: ImageIcon, accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp', imageOnly: true },
                 ]).map((doc) => {
                   const DIcon = doc.icon;
                   return (
@@ -706,14 +710,35 @@ export const NgoPartnershipForm: React.FC<{
                         accept={doc.accept}
                         className="hidden"
                         onChange={(e) => {
-                          const fileName = e.target.files?.[0]?.name ?? '';
-                          setForm((f) => ({ ...f, [doc.key]: fileName }));
+                          const file = e.target.files?.[0];
+                          if (!file) {
+                            setForm((f) => ({ ...f, [doc.key]: '' }));
+                            return;
+                          }
+                          const check = validateUploadFile(file, {
+                            lang,
+                            allowedMimeTypes: doc.imageOnly ? ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'] : undefined,
+                            allowedExtensions: doc.imageOnly ? ['.jpg', '.jpeg', '.png', '.webp'] : undefined,
+                          });
+                          if (!check.valid) {
+                            setUploadError(check.error || 'Invalid file selected.');
+                            setForm((f) => ({ ...f, [doc.key]: '' }));
+                            e.target.value = '';
+                            return;
+                          }
+                          setUploadError(null);
+                          setForm((f) => ({ ...f, [doc.key]: file.name }));
                         }}
                       />
                     </label>
                   );
                 })}
               </div>
+              {uploadError && (
+                <p role="alert" className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700">
+                  {uploadError}
+                </p>
+              )}
             </section>
 
             {/* 6. Partnership Form Fee Payment */}

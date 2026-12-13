@@ -37,6 +37,8 @@ import {
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
+import { validateUploadFile } from '../../utils/ngoUploadValidation';
+import { useNgoLang } from '../../utils/ngoI18n';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Delhi', 'Goa', 'Gujarat',
@@ -222,9 +224,11 @@ export const NgoDonationForm: React.FC<{
   const [form, setForm] = useState(makeInitialState);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedVerifyLink, setCopiedVerifyLink] = useState(false);
+  const lang = useNgoLang();
   const [busy, setBusy] = useState(false);
   const [razorpayBusy, setRazorpayBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<DonationReceiptData | null>(null);
 
@@ -1354,15 +1358,40 @@ export const NgoDonationForm: React.FC<{
                     <label key={doc.key} className="flex cursor-pointer flex-col items-center rounded-xl border-2 border-dashed border-purple-300 bg-purple-50/30 p-3 text-center hover:border-purple-500">
                       <FileText className="h-5 w-5 text-[#581C87]" />
                       <span className="mt-1.5 text-xs font-black text-[#0B2545]">{doc.label}</span>
-                      <span className="text-[10px] text-slate-500">(optional)</span>
+                      <span className="text-[10px] text-slate-500">(optional · PDF/JPG/PNG, Max 5 MB)</span>
                       <span className="mt-2 inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1 text-[11px] font-extrabold text-[#581C87] shadow-2xs">
                         <Upload className="h-3 w-3" /> Choose File
                       </span>
                       {form[doc.key] && <p className="mt-1 max-w-full truncate text-[10px] font-bold text-[#087A35]">✓ {form[doc.key]}</p>}
-                      <input type="file" accept="image/*,.pdf" className="hidden" onChange={(e) => setForm((f) => ({ ...f, [doc.key]: e.target.files?.[0]?.name ?? '' }))} />
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) {
+                            setForm((f) => ({ ...f, [doc.key]: '' }));
+                            return;
+                          }
+                          const check = validateUploadFile(file, { lang });
+                          if (!check.valid) {
+                            setUploadError(check.error || 'Invalid file selected.');
+                            setForm((f) => ({ ...f, [doc.key]: '' }));
+                            e.target.value = '';
+                            return;
+                          }
+                          setUploadError(null);
+                          setForm((f) => ({ ...f, [doc.key]: file.name }));
+                        }}
+                      />
                     </label>
                   ))}
                 </div>
+                {uploadError && (
+                  <p role="alert" className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+                    {uploadError}
+                  </p>
+                )}
               </section>
 
               <section className="rounded-2xl border border-sky-200 bg-sky-50/40 p-4 shadow-2xs md:col-span-6">
