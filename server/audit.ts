@@ -223,6 +223,11 @@ export const AUDIT_CONTRACTS = Object.freeze({
   // 9-Step CSR Funding Application Portal
   'csr_funding.application_saved': { category: 'application', resourceType: 'csr_funding_application', retention: 'governance', metadata: { reference_code: 'string', status: 'string', csr_requested_inr: 'integer' }, required: ['reference_code', 'status'] },
   'csr_funding.status_updated': { category: 'review', resourceType: 'csr_funding_application', retention: 'governance', metadata: { reference_code: 'string', status: 'string', note: 'string' }, required: ['reference_code', 'status'] },
+  // Launch Scholarship & Job Recruitment Portal
+  'launch_portal.item_saved': { category: 'application', resourceType: 'launch_portal_item', retention: 'governance', metadata: { reference_code: 'string', kind: 'string', status: 'string', title: 'string' }, required: ['reference_code', 'kind', 'status'] },
+  'launch_portal.test_columns_updated': { category: 'exam', resourceType: 'launch_portal_item', retention: 'governance', metadata: { reference_code: 'string', columns_count: 'integer' }, required: ['reference_code', 'columns_count'] },
+  'launch_portal.pdf_unlocked': { category: 'payment', resourceType: 'launch_portal_item', retention: 'financial', metadata: { reference_code: 'string', method: 'string', amount_inr: 'integer' }, required: ['reference_code', 'method'] },
+  'launch_portal.decision_recorded': { category: 'review', resourceType: 'launch_portal_item', retention: 'governance', metadata: { reference_code: 'string', kind: 'string', status: 'string', remarks: 'string' }, required: ['reference_code', 'status'] },
   // NGO Funding Engine (Proof-of-Impact Ledger, Peer-to-Peer Fundraisers, CSR Pitch PDF)
   'ngo_funding.ledger_created': { category: 'finance', resourceType: 'ngo_impact_ledger', retention: 'financial', metadata: { proof_code: 'string', category: 'string', amount_paise: 'integer' }, required: ['proof_code', 'amount_paise'] },
   'ngo_funding.ledger_updated': { category: 'finance', resourceType: 'ngo_impact_ledger', retention: 'financial', metadata: { proof_code: 'string', is_published: 'boolean', removed: 'boolean' }, required: ['proof_code'] },

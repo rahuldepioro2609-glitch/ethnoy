@@ -50,6 +50,7 @@ COPY --from=build /app/src/utils/workspaceExams.ts ./src/utils/workspaceExams.ts
 COPY --from=build /app/src/utils/workspaceQuestions.ts ./src/utils/workspaceQuestions.ts
 COPY --from=build /app/src/utils/docUtility.ts ./src/utils/docUtility.ts
 COPY --from=build /app/src/utils/csrFunding.ts ./src/utils/csrFunding.ts
+COPY --from=build /app/src/utils/launchPortal.ts ./src/utils/launchPortal.ts
 COPY --from=build /app/src/utils/ngoFundingEngine.ts ./src/utils/ngoFundingEngine.ts
 COPY --from=build /app/src/utils/ngoSocialManager.ts ./src/utils/ngoSocialManager.ts
 COPY --from=build /app/src/utils/ngoETest.ts ./src/utils/ngoETest.ts

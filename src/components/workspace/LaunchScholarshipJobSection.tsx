@@ -1,0 +1,1495 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Briefcase,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  Download,
+  ExternalLink,
+  FileCheck2,
+  FileText,
+  GraduationCap,
+  IndianRupee,
+  Lock,
+  Plus,
+  RefreshCw,
+  Save,
+  Send,
+  Sparkles,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
+import { apiRequest } from '../../api';
+import {
+  DEFAULT_AI_PDF_FEE_INR,
+  JOB_CATEGORY_OPTIONS,
+  JOB_DEPARTMENT_OPTIONS,
+  SCHOLARSHIP_EXAM_PRESETS,
+  createEmptyLaunchForm,
+  createSampleJobForm,
+  createSampleScholarshipForm,
+  resolveDepartmentLabel,
+  resolveLaunchTitle,
+  type ApplicantFieldType,
+  type ApplicantFormField,
+  type JobPostItem,
+  type LaunchKind,
+  type LaunchPortalFormData,
+  type LaunchPortalRecord,
+  type LaunchPortalSettings,
+  type LaunchStatus,
+  type TestColumnItem,
+} from '../../utils/launchPortal';
+
+interface LaunchScholarshipJobSectionProps {
+  instituteName: string;
+}
+
+interface CenterLaunchListResponse {
+  items: LaunchPortalRecord[];
+  orgName: string;
+  websiteUrl: string;
+  settings: LaunchPortalSettings;
+}
+
+interface SaveLaunchResponse {
+  item: LaunchPortalRecord;
+  items: LaunchPortalRecord[];
+}
+
+interface PdfGenerateResponse {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  websiteUrl: string;
+  base64: string;
+}
+
+const STATUS_META: Record<LaunchStatus, { label: string; badgeCls: string }> = {
+  draft: { label: 'Draft', badgeCls: 'bg-slate-100 text-slate-700 border-slate-200' },
+  pending_approval: { label: 'Pending Super Admin Approval', badgeCls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  approved: { label: 'Approved & Live', badgeCls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  changes_requested: { label: 'Changes Requested', badgeCls: 'bg-orange-50 text-orange-800 border-orange-200' },
+  rejected: { label: 'Rejected', badgeCls: 'bg-rose-50 text-rose-800 border-rose-200' },
+};
+
+const FIELD_TYPES: Array<{ value: ApplicantFieldType; label: string }> = [
+  { value: 'text', label: 'Short Text' },
+  { value: 'number', label: 'Number' },
+  { value: 'date', label: 'Date' },
+  { value: 'phone', label: 'Phone / WhatsApp' },
+  { value: 'email', label: 'Email' },
+  { value: 'select', label: 'Dropdown Select' },
+  { value: 'textarea', label: 'Long Address / Paragraph' },
+  { value: 'file', label: 'Document Upload' },
+];
+
+const TEST_MODES: TestColumnItem['mode'][] = [
+  'Online CBT',
+  'OMR Offline',
+  'Interview / Practical',
+  'Document Verification',
+];
+
+function triggerBase64PdfDownload(base64: string, fileName: string, mimeType = 'application/pdf'): void {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName || 'Official-Notification.pdf';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionProps> = ({
+  instituteName,
+}) => {
+  const [items, setItems] = useState<LaunchPortalRecord[]>([]);
+  const [orgName, setOrgName] = useState<string>(instituteName || 'Organisation');
+  const [websiteUrl, setWebsiteUrl] = useState<string>('');
+  const [settings, setSettings] = useState<LaunchPortalSettings>({
+    aiPdfFeeInr: DEFAULT_AI_PDF_FEE_INR,
+    upiId: '',
+    upiPayeeName: '',
+    razorpayConfigured: false,
+    razorpayKeyId: '',
+  });
+  const [loading, setLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<LaunchPortalFormData>(() => createEmptyLaunchForm('scholarship'));
+  const [listFilter, setListFilter] = useState<'all' | LaunchKind>('all');
+
+  // Custom field builder state
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldType, setNewFieldType] = useState<ApplicantFieldType>('text');
+  const [newFieldOptions, setNewFieldOptions] = useState('');
+  const [newFieldRequired, setNewFieldRequired] = useState(true);
+
+  // Action states
+  const [saving, setSaving] = useState(false);
+  const [savingColumns, setSavingColumns] = useState(false);
+  const [unlockingPdf, setUnlockingPdf] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [utrInput, setUtrInput] = useState('');
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await apiRequest<CenterLaunchListResponse>('/api/center/launch-portal/items');
+      setItems(Array.isArray(res.items) ? res.items : []);
+      if (res.orgName) setOrgName(res.orgName);
+      if (res.websiteUrl) setWebsiteUrl(res.websiteUrl);
+      if (res.settings) setSettings(res.settings);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load Launch Portal data.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  const activeRecord = useMemo(
+    () => (editingId ? items.find((item) => item.id === editingId) ?? null : null),
+    [editingId, items],
+  );
+
+  const filteredItems = useMemo(() => {
+    if (listFilter === 'all') return items;
+    return items.filter((item) => item.kind === listFilter);
+  }, [items, listFilter]);
+
+  const totalTestMarks = useMemo(
+    () => form.testColumns.reduce((sum, c) => sum + (Number(c.maxMarks) || 0), 0),
+    [form.testColumns],
+  );
+
+  const totalTestDuration = useMemo(
+    () => form.testColumns.reduce((sum, c) => sum + (Number(c.durationMinutes) || 0), 0),
+    [form.testColumns],
+  );
+
+  const switchKind = (kind: LaunchKind) => {
+    if (form.kind === kind && !editingId) return;
+    setEditingId(null);
+    setForm(createEmptyLaunchForm(kind));
+    setUtrInput('');
+    setFeedback(null);
+  };
+
+  const loadSample = (kind: LaunchKind) => {
+    setEditingId(null);
+    const sample =
+      kind === 'scholarship'
+        ? createSampleScholarshipForm(orgName || instituteName)
+        : createSampleJobForm(orgName || instituteName);
+    setForm(sample);
+    setUtrInput('');
+    setFeedback({
+      tone: 'success',
+      text:
+        kind === 'scholarship'
+          ? 'Scholarship Exam sample loaded. Review details and save or submit for Super Admin approval.'
+          : 'Health & Sanitary Department Job sample loaded. Review posts and submit for Super Admin approval.',
+    });
+  };
+
+  const openRecordForEdit = (record: LaunchPortalRecord) => {
+    setEditingId(record.id);
+    setForm({
+      ...record.data,
+      posts: record.data.posts ? record.data.posts.map((p) => ({ ...p })) : [],
+      applicantFields: record.data.applicantFields ? record.data.applicantFields.map((f) => ({ ...f })) : [],
+      testColumns: record.data.testColumns ? record.data.testColumns.map((c) => ({ ...c })) : [],
+    });
+    setUtrInput(record.pdfPayment?.utrNumber || '');
+    setFeedback(null);
+  };
+
+  const updateField = <K extends keyof LaunchPortalFormData>(key: K, value: LaunchPortalFormData[K]) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  // Job Post helpers
+  const addJobPost = () => {
+    const nextPost: JobPostItem = {
+      id: `post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      postName: '',
+      vacancies: 1,
+      salaryOrStipend: '',
+      location: '',
+      qualification: '',
+    };
+    setForm((prev) => ({ ...prev, posts: [...prev.posts, nextPost] }));
+  };
+
+  const updateJobPost = (postId: string, patch: Partial<JobPostItem>) => {
+    setForm((prev) => ({
+      ...prev,
+      posts: prev.posts.map((p) => (p.id === postId ? { ...p, ...patch } : p)),
+    }));
+  };
+
+  const removeJobPost = (postId: string) => {
+    setForm((prev) => ({
+      ...prev,
+      posts: prev.posts.length > 1 ? prev.posts.filter((p) => p.id !== postId) : prev.posts,
+    }));
+  };
+
+  // Applicant Form Field helpers
+  const updateApplicantField = (fieldId: string, patch: Partial<ApplicantFormField>) => {
+    setForm((prev) => ({
+      ...prev,
+      applicantFields: prev.applicantFields.map((f) => (f.id === fieldId ? { ...f, ...patch } : f)),
+    }));
+  };
+
+  const addCustomApplicantField = () => {
+    const label = newFieldLabel.trim();
+    if (!label) {
+      setFeedback({ tone: 'error', text: 'Please enter a field label before adding a custom field.' });
+      return;
+    }
+    const field: ApplicantFormField = {
+      id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      type: newFieldType,
+      required: newFieldRequired,
+      enabled: true,
+      isCustom: true,
+      options: newFieldType === 'select' ? newFieldOptions.trim() : undefined,
+    };
+    setForm((prev) => ({ ...prev, applicantFields: [...prev.applicantFields, field] }));
+    setNewFieldLabel('');
+    setNewFieldOptions('');
+    setFeedback(null);
+  };
+
+  const removeApplicantField = (fieldId: string) => {
+    setForm((prev) => ({
+      ...prev,
+      applicantFields: prev.applicantFields.filter((f) => f.id !== fieldId),
+    }));
+  };
+
+  // Test / Selection Column helpers
+  const addTestColumn = () => {
+    const col: TestColumnItem = {
+      id: `tc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sectionName: '',
+      questionsCount: 25,
+      maxMarks: 25,
+      durationMinutes: 20,
+      passingMarks: 10,
+      negativeMarking: 'None',
+      mode: 'Online CBT',
+    };
+    setForm((prev) => ({ ...prev, testColumns: [...prev.testColumns, col] }));
+  };
+
+  const updateTestColumn = (colId: string, patch: Partial<TestColumnItem>) => {
+    setForm((prev) => ({
+      ...prev,
+      testColumns: prev.testColumns.map((c) => (c.id === colId ? { ...c, ...patch } : c)),
+    }));
+  };
+
+  const removeTestColumn = (colId: string) => {
+    setForm((prev) => ({
+      ...prev,
+      testColumns: prev.testColumns.filter((c) => c.id !== colId),
+    }));
+  };
+
+  const handleSave = async (submit: boolean) => {
+    if (form.kind === 'scholarship' && !form.examName.trim()) {
+      setFeedback({ tone: 'error', text: 'Please enter the Scholarship Exam Name.' });
+      return;
+    }
+    if (form.kind === 'job') {
+      const validPosts = form.posts.filter((p) => p.postName.trim().length > 0);
+      if (validPosts.length === 0) {
+        setFeedback({ tone: 'error', text: 'Please add at least one Post Name for this Job Recruitment.' });
+        return;
+      }
+      if (form.department === 'Custom Department' && !form.customDepartment.trim()) {
+        setFeedback({ tone: 'error', text: 'Please specify the Custom Department name.' });
+        return;
+      }
+    }
+
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<SaveLaunchResponse>('/api/center/launch-portal/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: editingId ?? undefined,
+          submit,
+          data: form,
+        }),
+      });
+      setItems(Array.isArray(res.items) ? res.items : []);
+      if (res.item) {
+        setEditingId(res.item.id);
+      }
+      setFeedback({
+        tone: 'success',
+        text: submit
+          ? `Submitted for Super Admin approval (${res.item.referenceCode}). You can now unlock & download the AI Official Notification PDF on the right.`
+          : `Draft saved (${res.item.referenceCode}).`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not save launch form.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveTestColumns = async () => {
+    if (!activeRecord || activeRecord.status !== 'approved') return;
+    setSavingColumns(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<SaveLaunchResponse>(
+        `/api/center/launch-portal/items/${encodeURIComponent(activeRecord.id)}/test-columns`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ testColumns: form.testColumns }),
+        },
+      );
+      setItems(Array.isArray(res.items) ? res.items : []);
+      setFeedback({ tone: 'success', text: 'Test / Selection Columns saved successfully.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not update test columns.',
+      });
+    } finally {
+      setSavingColumns(false);
+    }
+  };
+
+  const handleUnlockPdf = async () => {
+    if (!activeRecord) return;
+    const feeInr = settings.aiPdfFeeInr;
+    if (feeInr > 0 && utrInput.trim().length < 6) {
+      setFeedback({ tone: 'error', text: 'Enter a valid 6+ character UPI UTR / Transaction Reference to unlock.' });
+      return;
+    }
+    setUnlockingPdf(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<SaveLaunchResponse>(
+        `/api/center/launch-portal/items/${encodeURIComponent(activeRecord.id)}/pdf/unlock`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ utrNumber: utrInput.trim() }),
+        },
+      );
+      setItems(Array.isArray(res.items) ? res.items : []);
+      setFeedback({
+        tone: 'success',
+        text: 'AI Official Notification PDF unlocked! Click Download PDF to save your A4 notification.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not unlock AI PDF.',
+      });
+    } finally {
+      setUnlockingPdf(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!activeRecord) return;
+    setDownloadingPdf(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<PdfGenerateResponse>(
+        `/api/center/launch-portal/items/${encodeURIComponent(activeRecord.id)}/pdf`,
+        {
+          method: 'POST',
+          body: JSON.stringify({}),
+        },
+      );
+      triggerBase64PdfDownload(res.base64, res.fileName, res.mimeType);
+      setFeedback({
+        tone: 'success',
+        text: `Downloaded ${res.fileName} with live website link (${res.websiteUrl}).`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not generate AI Notification PDF.',
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const isPdfUnlocked = Boolean(
+    activeRecord && (activeRecord.pdfPayment?.unlocked || settings.aiPdfFeeInr === 0),
+  );
+  const isApproved = activeRecord?.status === 'approved';
+
+  return (
+    <section id="institute-launch-portal" className="scroll-mt-28 space-y-5">
+      {/* Header Banner */}
+      <div
+        className="overflow-hidden rounded-3xl p-5 text-white shadow-lg sm:p-6"
+        style={{ background: 'linear-gradient(125deg, #0b2545 0%, #1d4ed8 55%, #0284c7 100%)' }}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/15 px-3 py-1 text-[11px] font-black uppercase tracking-wider">
+              <Sparkles className="h-3.5 w-3.5" />
+              Launch Scholarship &amp; Recruitment Studio
+            </span>
+            <h2 className="mt-2.5 text-xl font-black tracking-tight sm:text-2xl">
+              Launch Scholarship Exam or Job Recruitment
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-blue-100 sm:text-sm">
+              Create your complete Scholarship or Department Recruitment form, configure fees &amp; applicant fields, submit for Super Admin approval, unlock post-approval test columns, and download your AI-generated official notification PDF with your live website link.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => loadSample('scholarship')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25"
+            >
+              <GraduationCap className="h-4 w-4" />
+              Sample Scholarship
+            </button>
+            <button
+              type="button"
+              onClick={() => loadSample('job')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/15 px-3 py-2 text-xs font-extrabold text-white backdrop-blur-xs transition hover:bg-white/25"
+            >
+              <Briefcase className="h-4 w-4" />
+              Sample Job (Health &amp; Sanitary)
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadData()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {/* Kind Switcher */}
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/15 pt-4">
+          <button
+            type="button"
+            onClick={() => switchKind('scholarship')}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-black transition ${
+              form.kind === 'scholarship'
+                ? 'bg-white text-[#0b2545] shadow-sm'
+                : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <GraduationCap className="h-4 w-4" />
+            Launch Scholarship Exam
+          </button>
+          <button
+            type="button"
+            onClick={() => switchKind('job')}
+            className={`inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-xs font-black transition ${
+              form.kind === 'job'
+                ? 'bg-white text-[#0b2545] shadow-sm'
+                : 'bg-white/10 text-white hover:bg-white/20'
+            }`}
+          >
+            <Briefcase className="h-4 w-4" />
+            Launch Job / Recruitment
+          </button>
+          {editingId && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingId(null);
+                setForm(createEmptyLaunchForm(form.kind));
+                setUtrInput('');
+                setFeedback(null);
+              }}
+              className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Create New Launch
+            </button>
+          )}
+        </div>
+      </div>
+
+      {loadError && (
+        <div role="alert" className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-800">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          {loadError}
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          role="status"
+          className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+            feedback.tone === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : 'border-rose-200 bg-rose-50 text-rose-800'
+          }`}
+        >
+          {feedback.tone === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Main 2-Column Layout: Form Builder Left + Paid AI PDF & Submitted Launches Right */}
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(330px,1fr)]">
+        {/* LEFT COLUMN: Complete Form Builder */}
+        <div className="space-y-5">
+          {/* Step 1: Exam or Job Core Setup */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-[#0b2545]">
+                  1. {form.kind === 'scholarship' ? 'Scholarship Examination Details' : 'Department & Post Details'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {activeRecord
+                    ? `Editing ${activeRecord.referenceCode}`
+                    : 'Configure exam/department details that will appear on the form and AI Notification PDF.'}
+                </p>
+              </div>
+              {activeRecord && (
+                <span className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${STATUS_META[activeRecord.status].badgeCls}`}>
+                  {STATUS_META[activeRecord.status].label}
+                </span>
+              )}
+            </div>
+
+            {activeRecord?.adminRemarks && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                <span className="font-black">Super Admin Remarks: </span>
+                {activeRecord.adminRemarks}
+              </div>
+            )}
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {form.kind === 'scholarship' ? (
+                <>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Examination Preset Option
+                    <select
+                      value={form.examPreset}
+                      onChange={(e) => {
+                        const preset = e.target.value;
+                        setForm((prev) => ({
+                          ...prev,
+                          examPreset: preset,
+                          examName: preset === 'Custom Exam Name' ? prev.examName : preset,
+                        }));
+                      }}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    >
+                      {SCHOLARSHIP_EXAM_PRESETS.map((preset) => (
+                        <option key={preset} value={preset}>
+                          {preset}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Exact Examination Name *
+                    <input
+                      type="text"
+                      value={form.examName}
+                      onChange={(e) => updateField('examName', e.target.value)}
+                      placeholder="e.g. State Pratibha Khoj Scholarship Test 2027"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Sub-Section / Group Name
+                    <input
+                      type="text"
+                      value={form.subSectionName}
+                      onChange={(e) => updateField('subSectionName', e.target.value)}
+                      placeholder="e.g. Junior (Class 8-10) & Senior (Class 11-12)"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Target Class / Academic Level
+                    <input
+                      type="text"
+                      value={form.classOrLevel}
+                      onChange={(e) => updateField('classOrLevel', e.target.value)}
+                      placeholder="e.g. Class 8th to 12th / UG"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Scholarship Benefit / Prize
+                    <input
+                      type="text"
+                      value={form.scholarshipBenefit}
+                      onChange={(e) => updateField('scholarshipBenefit', e.target.value)}
+                      placeholder="e.g. Up to ₹25,000 + Merit Certificate"
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Total Scholarships / Seats
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.totalSeats}
+                      onChange={(e) => updateField('totalSeats', Math.max(0, Number(e.target.value) || 0))}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Department *
+                    <select
+                      value={form.department}
+                      onChange={(e) => updateField('department', e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    >
+                      {JOB_DEPARTMENT_OPTIONS.map((dept) => (
+                        <option key={dept} value={dept}>
+                          {dept}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Job Category *
+                    <select
+                      value={form.jobCategory}
+                      onChange={(e) => updateField('jobCategory', e.target.value)}
+                      className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                    >
+                      {JOB_CATEGORY_OPTIONS.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {form.department === 'Custom Department' && (
+                    <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                      Custom Department Name *
+                      <input
+                        type="text"
+                        value={form.customDepartment}
+                        onChange={(e) => updateField('customDepartment', e.target.value)}
+                        placeholder="Enter department name"
+                        className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                      />
+                    </label>
+                  )}
+                </>
+              )}
+
+              <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                Official Notification Title
+                <input
+                  type="text"
+                  value={form.notificationTitle}
+                  onChange={(e) => updateField('notificationTitle', e.target.value)}
+                  placeholder="Leave blank to auto-generate from Exam / Department name"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+              </label>
+
+              <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                Short Overview / Description
+                <textarea
+                  rows={2}
+                  value={form.shortDescription}
+                  onChange={(e) => updateField('shortDescription', e.target.value)}
+                  placeholder="Brief summary of the exam or recruitment drive for candidates..."
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {/* Dynamic Posts Builder for Job Recruitment */}
+            {form.kind === 'job' && (
+              <div className="mt-5 border-t border-slate-100 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-black uppercase tracking-wide text-[#0b2545]">
+                      Post Names &amp; Vacancy Breakdown *
+                    </h4>
+                    <p className="text-[11px] text-slate-500">
+                      Add one or more posts under {resolveDepartmentLabel(form)}.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addJobPost}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-extrabold text-blue-700 hover:bg-blue-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Post
+                  </button>
+                </div>
+
+                <div className="mt-3 space-y-3">
+                  {form.posts.map((post, idx) => (
+                    <div key={post.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-[11px] font-black text-slate-600">Post #{idx + 1}</span>
+                        {form.posts.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => removeJobPost(post.id)}
+                            className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        <input
+                          type="text"
+                          value={post.postName}
+                          onChange={(e) => updateJobPost(post.id, { postName: e.target.value })}
+                          placeholder="Post Name (e.g. Sanitary Supervisor)"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={post.vacancies}
+                          onChange={(e) => updateJobPost(post.id, { vacancies: Math.max(1, Number(e.target.value) || 1) })}
+                          placeholder="Vacancies"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={post.salaryOrStipend}
+                          onChange={(e) => updateJobPost(post.id, { salaryOrStipend: e.target.value })}
+                          placeholder="Salary / Stipend (e.g. ₹18,000/mo)"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={post.location}
+                          onChange={(e) => updateJobPost(post.id, { location: e.target.value })}
+                          placeholder="Posting Location / District"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
+                        />
+                        <input
+                          type="text"
+                          value={post.qualification}
+                          onChange={(e) => updateJobPost(post.id, { qualification: e.target.value })}
+                          placeholder="Required Qualification"
+                          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Step 2: Dates, Eligibility & Application Fee */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <h3 className="border-b border-slate-100 pb-3 text-sm font-black text-[#0b2545]">
+              2. Important Dates, Eligibility &amp; Application Fee
+            </h3>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="block text-xs font-bold text-slate-700">
+                Registration Start
+                <input
+                  type="date"
+                  value={form.registrationStartDate}
+                  onChange={(e) => updateField('registrationStartDate', e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Last Date to Apply
+                <input
+                  type="date"
+                  value={form.registrationEndDate}
+                  onChange={(e) => updateField('registrationEndDate', e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                {form.kind === 'scholarship' ? 'Examination Date' : 'Exam / Interview Date'}
+                <input
+                  type="date"
+                  value={form.examOrInterviewDate}
+                  onChange={(e) => updateField('examOrInterviewDate', e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Result Date
+                <input
+                  type="date"
+                  value={form.resultDate}
+                  onChange={(e) => updateField('resultDate', e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div>
+                <span className="block text-xs font-bold text-slate-700">Application Fee Type</span>
+                <div className="mt-1.5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, feeType: 'paid' }))}
+                    className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-xs font-extrabold ${
+                      form.feeType === 'paid'
+                        ? 'border-blue-600 bg-blue-50 text-blue-800'
+                        : 'border-slate-300 bg-white text-slate-600'
+                    }`}
+                  >
+                    Paid (₹)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, feeType: 'free', applicationFeeInr: 0 }))}
+                    className={`flex-1 cursor-pointer rounded-xl border px-3 py-2 text-xs font-extrabold ${
+                      form.feeType === 'free'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+                        : 'border-slate-300 bg-white text-slate-600'
+                    }`}
+                  >
+                    Free (₹0)
+                  </button>
+                </div>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">
+                Application Fee (₹)
+                <input
+                  type="number"
+                  min={0}
+                  disabled={form.feeType === 'free'}
+                  value={form.feeType === 'free' ? 0 : form.applicationFeeInr}
+                  onChange={(e) => updateField('applicationFeeInr', Math.max(0, Number(e.target.value) || 0))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-900 disabled:bg-slate-100"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Category-wise Fee Note
+                <input
+                  type="text"
+                  value={form.categoryFeeNote}
+                  onChange={(e) => updateField('categoryFeeNote', e.target.value)}
+                  placeholder="e.g. SC/ST/Girls: 50% concession"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <label className="block text-xs font-bold text-slate-700">
+                Minimum Age (Years)
+                <input
+                  type="number"
+                  min={5}
+                  max={80}
+                  value={form.minAge}
+                  onChange={(e) => updateField('minAge', Math.max(5, Number(e.target.value) || 12))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Maximum Age (Years)
+                <input
+                  type="number"
+                  min={5}
+                  max={80}
+                  value={form.maxAge}
+                  onChange={(e) => updateField('maxAge', Math.max(5, Number(e.target.value) || 35))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Age Relaxation Note
+                <input
+                  type="text"
+                  value={form.ageRelaxationNote}
+                  onChange={(e) => updateField('ageRelaxationNote', e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                Eligibility Criteria
+                <textarea
+                  rows={2}
+                  value={form.eligibilityCriteria}
+                  onChange={(e) => updateField('eligibilityCriteria', e.target.value)}
+                  placeholder="Educational qualification, minimum marks, domicile requirements..."
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Helpline Phone
+                <input
+                  type="text"
+                  value={form.helplinePhone}
+                  onChange={(e) => updateField('helplinePhone', e.target.value)}
+                  placeholder="+91 98XXXXXXXX"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Helpline Email
+                <input
+                  type="email"
+                  value={form.helplineEmail}
+                  onChange={(e) => updateField('helplineEmail', e.target.value)}
+                  placeholder="helpdesk@organisation.org"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
+                />
+              </label>
+              <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                Candidate Instructions (Printed on Official Notification PDF)
+                <textarea
+                  rows={3}
+                  value={form.instructions}
+                  onChange={(e) => updateField('instructions', e.target.value)}
+                  placeholder="Important rules, admit card release info, document verification instructions..."
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Step 3: Applicant Form Fields Builder */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-[#0b2545]">
+                  3. Applicant Form Fields (What Details You Want From Candidates)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Enable/disable fields, mark mandatory fields, or add custom questions &amp; document uploads.
+                </p>
+              </div>
+              <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700">
+                {form.applicantFields.filter((f) => f.enabled).length} Active Fields
+              </span>
+            </div>
+
+            <div className="mt-3 divide-y divide-slate-100">
+              {form.applicantFields.map((field) => (
+                <div key={field.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={field.enabled}
+                      onChange={(e) => updateApplicantField(field.id, { enabled: e.target.checked })}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                    />
+                    <div className="min-w-0">
+                      <p className={`truncate text-xs font-bold ${field.enabled ? 'text-slate-900' : 'text-slate-400 line-through'}`}>
+                        {field.label}
+                      </p>
+                      <p className="text-[10px] text-slate-500">
+                        Type: {field.type}
+                        {field.options ? ` · Options: ${field.options}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-slate-600">
+                      <input
+                        type="checkbox"
+                        disabled={!field.enabled}
+                        checked={field.required}
+                        onChange={(e) => updateApplicantField(field.id, { required: e.target.checked })}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-rose-600"
+                      />
+                      Mandatory
+                    </label>
+                    {field.isCustom && (
+                      <button
+                        type="button"
+                        onClick={() => removeApplicantField(field.id)}
+                        className="cursor-pointer rounded-md p-1 text-rose-600 hover:bg-rose-50"
+                        title="Remove custom field"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Add Custom Field Bar */}
+            <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3.5">
+              <p className="text-xs font-black text-slate-700">Add Custom Field</p>
+              <div className="mt-2 grid gap-2.5 sm:grid-cols-4">
+                <input
+                  type="text"
+                  value={newFieldLabel}
+                  onChange={(e) => setNewFieldLabel(e.target.value)}
+                  placeholder="Field label (e.g. Caste Certificate)"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 sm:col-span-2"
+                />
+                <select
+                  value={newFieldType}
+                  onChange={(e) => setNewFieldType(e.target.value as ApplicantFieldType)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
+                >
+                  {FIELD_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={addCustomApplicantField}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-[#0b2545] px-3 py-1.5 text-xs font-extrabold text-white hover:bg-[#163a6b]"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Field
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                {newFieldType === 'select' && (
+                  <input
+                    type="text"
+                    value={newFieldOptions}
+                    onChange={(e) => setNewFieldOptions(e.target.value)}
+                    placeholder="Comma-separated options (e.g. Option A, Option B)"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900"
+                  />
+                )}
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={newFieldRequired}
+                    onChange={(e) => setNewFieldRequired(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                  />
+                  Mark as Mandatory
+                </label>
+              </div>
+            </div>
+
+            {/* Save / Submit Actions */}
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(false)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <Save className="h-4 w-4" />
+                {saving ? 'Saving…' : 'Save Draft'}
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSave(true)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
+                style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 100%)' }}
+              >
+                <Send className="h-4 w-4" />
+                {saving ? 'Submitting…' : 'Submit for Super Admin Approval'}
+              </button>
+            </div>
+          </div>
+
+          {/* Step 4: Post-Approval Test / Selection Columns */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
+                  {isApproved ? (
+                    <Unlock className="h-4 w-4 text-emerald-600" />
+                  ) : (
+                    <Lock className="h-4 w-4 text-amber-600" />
+                  )}
+                  4. {form.kind === 'scholarship' ? 'Post-Approval Exam Test Columns' : 'Post-Approval Selection & Test Stages'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {isApproved
+                    ? 'Your launch is approved! Configure subject/stage columns, marks, duration, and save.'
+                    : 'Unlocks automatically once Super Admin approves your launch request.'}
+                </p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-700">
+                Total: {totalTestMarks} Marks · {totalTestDuration} Min
+              </span>
+            </div>
+
+            {!isApproved ? (
+              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
+                <p className="font-extrabold">Locked until Super Admin Approval</p>
+                <p className="mt-1 text-[11px] leading-relaxed">
+                  Submit this {form.kind === 'scholarship' ? 'Scholarship Exam' : 'Job Recruitment'} for approval first. As soon as Super Admin approves it, you can edit all subject/stage test columns here and they will also reflect in your official notification PDF.
+                </p>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-3">
+                {form.testColumns.map((col, idx) => (
+                  <div key={col.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[11px] font-black text-slate-600">
+                        {form.kind === 'scholarship' ? `Section #${idx + 1}` : `Stage #${idx + 1}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeTestColumn(col.id)}
+                        className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-rose-600 hover:underline"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Remove
+                      </button>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+                      <input
+                        type="text"
+                        value={col.sectionName}
+                        onChange={(e) => updateTestColumn(col.id, { sectionName: e.target.value })}
+                        placeholder="Subject / Stage Name"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
+                      />
+                      <select
+                        value={col.mode}
+                        onChange={(e) => updateTestColumn(col.id, { mode: e.target.value as TestColumnItem['mode'] })}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900"
+                      >
+                        {TEST_MODES.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={1}
+                        value={col.questionsCount}
+                        onChange={(e) => updateTestColumn(col.id, { questionsCount: Math.max(1, Number(e.target.value) || 1) })}
+                        placeholder="Questions"
+                        title="Number of Questions"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={col.maxMarks}
+                        onChange={(e) => updateTestColumn(col.id, { maxMarks: Math.max(1, Number(e.target.value) || 1) })}
+                        placeholder="Max Marks"
+                        title="Maximum Marks"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        value={col.durationMinutes}
+                        onChange={(e) => updateTestColumn(col.id, { durationMinutes: Math.max(1, Number(e.target.value) || 1) })}
+                        placeholder="Minutes"
+                        title="Duration (Minutes)"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        value={col.passingMarks}
+                        onChange={(e) => updateTestColumn(col.id, { passingMarks: Math.max(0, Number(e.target.value) || 0) })}
+                        placeholder="Passing Marks"
+                        title="Passing Marks"
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
+                      />
+                      <input
+                        type="text"
+                        value={col.negativeMarking}
+                        onChange={(e) => updateTestColumn(col.id, { negativeMarking: e.target.value })}
+                        placeholder="Negative Marking (e.g. None or 0.25)"
+                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900 sm:col-span-4"
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={addTestColumn}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Test Column
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingColumns}
+                    onClick={() => void handleSaveTestColumns()}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {savingColumns ? 'Saving Columns…' : 'Save Test Columns'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* RIGHT COLUMN: Side-by-Side Paid AI Notification PDF Card + Submitted Launches */}
+        <div className="space-y-5">
+          {/* Card A: Paid AI-Generated Official Notification PDF */}
+          <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white shadow-sm">
+            <div
+              className="px-4 py-3.5 text-white"
+              style={{ background: 'linear-gradient(135deg, #4338ca 0%, #7c3aed 100%)' }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wider">
+                  <Sparkles className="h-4 w-4" />
+                  AI Official Notification PDF
+                </span>
+                <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-black">
+                  {settings.aiPdfFeeInr > 0 ? `₹${settings.aiPdfFeeInr}` : 'FREE'}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-indigo-100">
+                Ready-to-publish A4 Official Notification PDF with your organisation&apos;s live website link embedded automatically.
+              </p>
+            </div>
+
+            <div className="space-y-3.5 p-4 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                <p className="text-[10px] font-extrabold uppercase tracking-wide text-slate-500">
+                  Auto-Embedded Official Website Link
+                </p>
+                {websiteUrl ? (
+                  <a
+                    href={websiteUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 inline-flex items-center gap-1 break-all font-bold text-blue-700 hover:underline"
+                  >
+                    {websiteUrl}
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                ) : (
+                  <p className="mt-1 font-semibold text-slate-600">Loading organisation website URL…</p>
+                )}
+              </div>
+
+              {!activeRecord ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 text-center text-slate-600">
+                  <FileText className="mx-auto h-6 w-6 text-slate-400" />
+                  <p className="mt-1.5 font-bold text-slate-800">Save or Submit Form First</p>
+                  <p className="mt-0.5 text-[11px]">
+                    Click <strong>Save Draft</strong> or <strong>Submit for Super Admin Approval</strong> on the left to generate your AI Notification PDF.
+                  </p>
+                </div>
+              ) : isPdfUnlocked ? (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-emerald-800">
+                    <FileCheck2 className="h-4 w-4 shrink-0" />
+                    <div>
+                      <p className="font-extrabold">AI Notification PDF Unlocked</p>
+                      {activeRecord.pdfPayment?.utrNumber && (
+                        <p className="text-[10px] font-semibold">UTR: {activeRecord.pdfPayment.utrNumber}</p>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={downloadingPdf}
+                    onClick={() => void handleDownloadPdf()}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
+                    style={{ background: 'linear-gradient(135deg, #16a34a 0%, #059669 100%)' }}
+                  >
+                    <Download className="h-4 w-4" />
+                    {downloadingPdf ? 'Generating A4 PDF…' : 'Download AI Notification PDF'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                    <p className="flex items-center gap-1.5 font-black">
+                      <IndianRupee className="h-3.5 w-3.5" />
+                      Unlock Fee: ₹{settings.aiPdfFeeInr}
+                    </p>
+                    {settings.upiId ? (
+                      <p className="mt-1 text-[11px]">
+                        Pay via UPI to <strong className="font-mono">{settings.upiId}</strong>
+                        {settings.upiPayeeName ? ` (${settings.upiPayeeName})` : ''} and enter your UTR below to unlock instant download.
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[11px]">
+                        Complete payment via official ELTNOY UPI and enter your UTR / Transaction Reference below to unlock instant download.
+                      </p>
+                    )}
+                  </div>
+
+                  <label className="block text-[11px] font-bold text-slate-700">
+                    UPI UTR / Transaction Reference *
+                    <input
+                      type="text"
+                      value={utrInput}
+                      onChange={(e) => setUtrInput(e.target.value)}
+                      placeholder="Enter 12-digit UTR or Transaction Ref"
+                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={unlockingPdf}
+                    onClick={() => void handleUnlockPdf()}
+                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
+                    style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' }}
+                  >
+                    <Unlock className="h-4 w-4" />
+                    {unlockingPdf ? 'Verifying & Unlocking…' : `Unlock AI PDF (₹${settings.aiPdfFeeInr})`}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card B: Saved & Submitted Launches List */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <h3 className="flex items-center gap-1.5 text-sm font-black text-[#0b2545]">
+                <ClipboardList className="h-4 w-4 text-blue-700" />
+                Your Launches ({items.length})
+              </h3>
+              <div className="flex gap-1">
+                {(['all', 'scholarship', 'job'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setListFilter(f)}
+                    className={`cursor-pointer rounded-lg px-2 py-1 text-[10px] font-extrabold capitalize ${
+                      listFilter === f
+                        ? 'bg-[#0b2545] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {loading ? (
+              <p className="py-6 text-center text-xs text-slate-500">Loading launches…</p>
+            ) : filteredItems.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No launches created yet. Use the form or load a sample to begin.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2.5">
+                {filteredItems.map((record) => {
+                  const isSelected = record.id === editingId;
+                  const meta = STATUS_META[record.status];
+                  return (
+                    <div
+                      key={record.id}
+                      className={`rounded-xl border p-3 transition ${
+                        isSelected
+                          ? 'border-blue-500 bg-blue-50/40 ring-1 ring-blue-200'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                              {record.referenceCode}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                                record.kind === 'scholarship'
+                                  ? 'bg-violet-50 text-violet-700'
+                                  : 'bg-sky-50 text-sky-700'
+                              }`}
+                            >
+                              {record.kind === 'scholarship' ? 'Scholarship' : 'Job'}
+                            </span>
+                          </div>
+                          <p className="mt-1 truncate text-xs font-extrabold text-slate-900">
+                            {resolveLaunchTitle(record.data)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openRecordForEdit(record)}
+                          className="shrink-0 cursor-pointer rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-extrabold text-slate-800 hover:bg-blue-600 hover:text-white"
+                        >
+                          {isSelected ? 'Editing' : 'Open'}
+                        </button>
+                      </div>
+
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${meta.badgeCls}`}>
+                          <Clock className="h-3 w-3" />
+                          {meta.label}
+                        </span>
+                        <span className="text-[10px] font-bold text-slate-500">
+                          {record.pdfPayment?.unlocked ? 'PDF Unlocked' : 'PDF Locked'}
+                        </span>
+                      </div>
+
+                      {record.adminRemarks && (
+                        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[10px] font-semibold text-amber-900">
+                          Admin: {record.adminRemarks}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

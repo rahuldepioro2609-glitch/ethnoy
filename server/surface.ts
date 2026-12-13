@@ -803,6 +803,11 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/center/csr-funding/applications'),
   institution('POST', '/api/center/csr-funding/applications'),
   institution('POST', '/api/center/csr-funding/applications/:id/pdf'),
+  institution('GET', '/api/center/launch-portal/items'),
+  institution('POST', '/api/center/launch-portal/items'),
+  institution('PATCH', '/api/center/launch-portal/items/:id/test-columns'),
+  institution('POST', '/api/center/launch-portal/items/:id/pdf/unlock'),
+  institution('POST', '/api/center/launch-portal/items/:id/pdf'),
 
   // Unified School (ET-001) & Academy (ET-005) ERP + LMS + Live E-Class persistence (server/erpLms.ts).
   institution('GET', '/api/center/erp-lms/records'),
@@ -968,6 +973,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('PUT', '/api/admin/global-marquee'),
   superAdmin('GET', '/api/admin/csr-funding/applications'),
   superAdmin('POST', '/api/admin/csr-funding/:instituteId/:appId/status'),
+  superAdmin('GET', '/api/admin/launch-portal/items'),
+  superAdmin('POST', '/api/admin/launch-portal/:instituteId/:itemId/decision'),
+  superAdmin('PUT', '/api/admin/launch-portal/settings'),
   superAdmin('POST', '/api/admin/institutes/:id/credits'),
   superAdmin('PATCH', '/api/admin/institute-withdrawals/:id'),
   superAdmin('GET', '/api/admin/feedback'),

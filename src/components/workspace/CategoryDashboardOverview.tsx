@@ -285,7 +285,7 @@ const NGO_ERP_MODULES: Array<{
 }> = [
   { label: 'Member Management', sectionId: 'institute-ngo-portal', icon: Users, color: '#0284c7', bg: '#e0f2fe' },
   { label: 'Volunteer Management', sectionId: 'institute-ngo-portal', icon: HandHeart, color: '#ea580c', bg: '#ffedd5' },
-  { label: 'Scholarship Management', sectionId: 'institute-ngo-portal', icon: GraduationCap, color: '#7c3aed', bg: '#ede9fe' },
+  { label: 'Scholarship Management', sectionId: 'institute-launch-portal', icon: GraduationCap, color: '#7c3aed', bg: '#ede9fe' },
   { label: 'Project Management', sectionId: 'institute-ngo-portal', icon: Settings, color: '#16a34a', bg: '#dcfce7' },
   { label: 'Donation Management', sectionId: 'institute-wallet', icon: Wallet, color: '#d97706', bg: '#fef3c7' },
   { label: 'CSR Partnership', sectionId: 'institute-csr-funding', icon: HeartHandshake, color: '#2563eb', bg: '#dbeafe' },
@@ -295,7 +295,7 @@ const NGO_ERP_MODULES: Array<{
   { label: 'Sanitary Pad Distribution', sectionId: 'institute-ngo-portal', icon: Droplets, color: '#db2777', bg: '#fce7f3' },
   { label: 'Food Support & Relief', sectionId: 'institute-ngo-portal', icon: Utensils, color: '#ea580c', bg: '#ffedd5' },
   { label: 'Emergency Relief', sectionId: 'institute-ngo-portal', icon: AlertTriangle, color: '#dc2626', bg: '#fee2e2' },
-  { label: 'Recruitment & Internship', sectionId: 'institute-ngo-portal', icon: Briefcase, color: '#4f46e5', bg: '#e0e7ff' },
+  { label: 'Recruitment & Internship', sectionId: 'institute-launch-portal', icon: Briefcase, color: '#4f46e5', bg: '#e0e7ff' },
   { label: 'Certificate & ID Card', sectionId: 'institute-ngo-portal', icon: Award, color: '#ca8a04', bg: '#fef9c3' },
   { label: 'Live Meet (Virtual Events)', sectionId: 'institute-ngo-portal', icon: Video, color: '#7c3aed', bg: '#ede9fe' },
   { label: 'Live Training & Courses', sectionId: 'institute-training', icon: BookOpen, color: '#0284c7', bg: '#e0f2fe' },
@@ -527,7 +527,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
 
     const quickActionTiles = [
       { label: 'Register Member', gradient: 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)', icon: UserPlus, onClick: () => onNavigateSection('institute-ngo-portal') },
-      { label: 'Apply Scholarship', gradient: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)', icon: GraduationCap, onClick: () => onNavigateSection('institute-ngo-portal') },
+      { label: 'Launch Scholarship', gradient: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)', icon: GraduationCap, onClick: () => onNavigateSection('institute-launch-portal') },
       { label: 'Add Project', gradient: 'linear-gradient(135deg, #f59e0b 0%, #ea580c 100%)', icon: PlusCircle, onClick: () => onNavigateSection('institute-ngo-portal') },
       { label: 'Record Donation', gradient: 'linear-gradient(135deg, #9333ea 0%, #6d28d9 100%)', icon: Heart, onClick: onOpenWallet },
       { label: 'Create Event', gradient: 'linear-gradient(135deg, #ec4899 0%, #e11d48 100%)', icon: Calendar, onClick: () => onNavigateSection('institute-ngo-portal') },

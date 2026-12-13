@@ -1,0 +1,628 @@
+// ELTNOY Launch Scholarship & Job Recruitment Portal Backend
+// - Persists org launch items in `website_content.draft_json -> 'launchPortals'`
+// - Persists Super Admin configurable AI PDF fee in `ngo_sidebar_promo_ads` sentinel row
+//   `__launch_portal_settings__` (is_active = false, so it never appears in promo ads)
+// - Works immediately on least-privilege PostgreSQL grants (zero CREATE TABLE).
+import { randomUUID } from 'node:crypto';
+import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
+import { z } from 'zod';
+import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
+import { auditActor, recordAuditEvent, runAuditedTransaction } from './audit.js';
+import { pool } from './db.js';
+import { buildPdfFromBlocks } from './docUtility.js';
+import {
+  DEFAULT_AI_PDF_FEE_INR,
+  buildAiNotificationPdfBlocks,
+  resolveLaunchTitle,
+  type LaunchPortalFormData,
+  type LaunchPortalRecord,
+  type LaunchStatus,
+} from '../src/utils/launchPortal.js';
+
+type Row = Record<string, unknown>;
+interface QueryClient {
+  query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }>;
+}
+export interface LaunchPortalPool extends QueryClient {
+  connect(): Promise<QueryClient & { release(): void }>;
+}
+
+const CENTER = [requireAuth, requireRoles('center')] as const;
+const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
+const SETTINGS_SENTINEL_ID = '__launch_portal_settings__';
+
+const applicantFieldSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  label: z.string().trim().min(1).max(160),
+  type: z.enum(['text', 'number', 'date', 'phone', 'email', 'select', 'textarea', 'file']),
+  required: z.boolean(),
+  enabled: z.boolean(),
+  isCustom: z.boolean().optional(),
+  options: z.string().trim().max(400).optional(),
+  placeholder: z.string().trim().max(200).optional(),
+});
+
+const jobPostSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  postName: z.string().trim().max(180),
+  vacancies: z.coerce.number().int().min(0).max(100_000),
+  salaryOrStipend: z.string().trim().max(140),
+  location: z.string().trim().max(180),
+  qualification: z.string().trim().max(240),
+});
+
+const testColumnSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  sectionName: z.string().trim().min(1).max(180),
+  questionsCount: z.coerce.number().int().min(0).max(5000),
+  maxMarks: z.coerce.number().min(0).max(10_000),
+  durationMinutes: z.coerce.number().int().min(0).max(1440),
+  passingMarks: z.coerce.number().min(0).max(10_000),
+  negativeMarking: z.string().trim().max(80),
+  mode: z.enum(['Online CBT', 'OMR Offline', 'Interview / Practical', 'Document Verification']),
+});
+
+const formDataSchema = z.object({
+  kind: z.enum(['scholarship', 'job']),
+  examPreset: z.string().trim().max(180).default(''),
+  examName: z.string().trim().max(220).default(''),
+  subSectionName: z.string().trim().max(220).default(''),
+  classOrLevel: z.string().trim().max(180).default(''),
+  scholarshipBenefit: z.string().trim().max(300).default(''),
+  totalSeats: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  department: z.string().trim().max(160).default('Health & Sanitary Department'),
+  customDepartment: z.string().trim().max(160).default(''),
+  jobCategory: z.string().trim().max(120).default('Full-Time'),
+  posts: z.array(jobPostSchema).max(30).default([]),
+  notificationTitle: z.string().trim().max(240).default(''),
+  shortDescription: z.string().trim().max(2500).default(''),
+  eligibilityCriteria: z.string().trim().max(2500).default(''),
+  minAge: z.coerce.number().int().min(0).max(100).default(18),
+  maxAge: z.coerce.number().int().min(0).max(100).default(40),
+  ageRelaxationNote: z.string().trim().max(400).default(''),
+  feeType: z.enum(['free', 'paid']).default('paid'),
+  applicationFeeInr: z.coerce.number().min(0).max(100_000).default(0),
+  categoryFeeNote: z.string().trim().max(300).default(''),
+  registrationStartDate: z.string().trim().max(24).default(''),
+  registrationEndDate: z.string().trim().max(24).default(''),
+  examOrInterviewDate: z.string().trim().max(24).default(''),
+  resultDate: z.string().trim().max(24).default(''),
+  helplinePhone: z.string().trim().max(40).default(''),
+  helplineEmail: z.string().trim().max(160).default(''),
+  instructions: z.string().trim().max(4000).default(''),
+  applicantFields: z.array(applicantFieldSchema).max(50).default([]),
+  testColumns: z.array(testColumnSchema).max(25).default([]),
+});
+
+const saveItemSchema = z.object({
+  id: z.string().trim().max(80).optional(),
+  submit: z.boolean().default(false),
+  data: formDataSchema,
+}).strict();
+
+const updateTestColumnsSchema = z.object({
+  testColumns: z.array(testColumnSchema).min(1).max(25),
+}).strict();
+
+const unlockPdfSchema = z.object({
+  utrNumber: z.string().trim().min(6, 'Enter a valid UPI / Bank UTR (minimum 6 characters).').max(80),
+}).strict();
+
+const adminDecisionSchema = z.object({
+  status: z.enum(['approved', 'changes_requested', 'rejected']),
+  remarks: z.string().trim().max(600).default(''),
+}).strict();
+
+const adminSettingsSchema = z.object({
+  aiPdfFeeInr: z.coerce.number().int().min(0).max(50_000),
+}).strict();
+
+function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
+  return (request, response, next: NextFunction) => {
+    void handler(request, response).catch(next);
+  };
+}
+
+async function readAiPdfFeeInr(db: QueryClient): Promise<number> {
+  try {
+    const { rows } = await db.query(
+      `SELECT monthly_rate_inr FROM ngo_sidebar_promo_ads WHERE id = $1 LIMIT 1`,
+      [SETTINGS_SENTINEL_ID],
+    );
+    if (rows[0] && rows[0].monthly_rate_inr !== null && rows[0].monthly_rate_inr !== undefined) {
+      const val = Number(rows[0].monthly_rate_inr);
+      if (Number.isFinite(val) && val >= 0) return Math.round(val);
+    }
+  } catch {
+    // fallback to default
+  }
+  return DEFAULT_AI_PDF_FEE_INR;
+}
+
+async function readPlatformUpiConfig(db: QueryClient): Promise<{ upiId: string; upiPayeeName: string }> {
+  try {
+    const { rows } = await db.query(
+      `SELECT upi_id, upi_payee_name FROM subscription_settings WHERE id = 'default' LIMIT 1`,
+    );
+    if (rows[0]) {
+      return {
+        upiId: String(rows[0].upi_id || '').trim(),
+        upiPayeeName: String(rows[0].upi_payee_name || 'ELTNOY').trim(),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { upiId: '', upiPayeeName: 'ELTNOY' };
+}
+
+async function writeAiPdfFeeInr(db: QueryClient, feeInr: number, actorId: string): Promise<number> {
+  const cleanFee = Math.max(0, Math.min(50_000, Math.round(feeInr)));
+  await db.query(
+    `INSERT INTO ngo_sidebar_promo_ads (
+       id, badge, tag, title, subtitle, cta_label, target_section_id,
+       monthly_rate_inr, display_order, is_active, created_by, updated_by, updated_at
+     )
+     VALUES ($1, 'CONFIG', 'NEW LAUNCH', 'Launch Portal Settings', 'AI_PDF_FEE_INR', 'CONFIG', 'institute-launch-portal',
+             $2, 9998, FALSE, $3, $3, NOW())
+     ON CONFLICT (id) DO UPDATE SET
+       monthly_rate_inr = EXCLUDED.monthly_rate_inr,
+       is_active = FALSE,
+       updated_by = EXCLUDED.updated_by,
+       updated_at = NOW()`,
+    [SETTINGS_SENTINEL_ID, cleanFee, actorId],
+  );
+  return cleanFee;
+}
+
+function buildOrgWebsiteUrl(
+  customDomainRaw: unknown,
+  customDomainStatusRaw: unknown,
+  slugRaw: unknown,
+  fallbackHost: string,
+): string {
+  const customDomain = customDomainRaw && String(customDomainStatusRaw || '') === 'active'
+    ? String(customDomainRaw).trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '')
+    : '';
+  if (customDomain) return `https://${customDomain}`;
+  const slug = slugRaw ? String(slugRaw).trim() : '';
+  const host = fallbackHost || 'eltnoy.com';
+  return slug ? `https://${host}/i/${slug}` : `https://${host}`;
+}
+
+async function resolveOrgPublicWebsite(
+  db: QueryClient,
+  instituteId: string,
+  fallbackHost: string,
+): Promise<{ orgName: string; websiteUrl: string }> {
+  try {
+    const { rows } = await db.query(
+      `SELECT u.display_name, w.slug, w.custom_domain, w.custom_domain_status
+         FROM users u
+         LEFT JOIN institute_websites w ON w.institute_id = u.id
+        WHERE u.id = $1
+        LIMIT 1`,
+      [instituteId],
+    );
+    const row = rows[0] ?? {};
+    const orgName = String(row.display_name || 'ELTNOY Partner Organisation').trim();
+    const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, fallbackHost);
+    return { orgName, websiteUrl };
+  } catch {
+    return { orgName: 'ELTNOY Partner Organisation', websiteUrl: `https://${fallbackHost || 'eltnoy.com'}` };
+  }
+}
+
+async function loadInstituteLaunches(db: QueryClient, instituteId: string): Promise<{
+  draftJson: Record<string, unknown>;
+  items: LaunchPortalRecord[];
+}> {
+  const { rows } = await db.query(
+    `SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
+    [instituteId],
+  );
+  const draftJson = rows[0]?.draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
+    ? { ...(rows[0].draft_json as Record<string, unknown>) }
+    : {};
+  const rawList = Array.isArray(draftJson.launchPortals) ? draftJson.launchPortals : [];
+  const items = rawList.filter((item): item is LaunchPortalRecord =>
+    Boolean(item && typeof item === 'object' && typeof (item as LaunchPortalRecord).id === 'string'),
+  );
+  return { draftJson, items };
+}
+
+async function saveInstituteLaunches(
+  db: QueryClient,
+  instituteId: string,
+  draftJson: Record<string, unknown>,
+  items: LaunchPortalRecord[],
+): Promise<void> {
+  const merged = { ...draftJson, launchPortals: items.slice(0, 60) };
+  await db.query(
+    `INSERT INTO website_content (institute_id, draft_json, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (institute_id) DO UPDATE SET
+       draft_json = EXCLUDED.draft_json,
+       updated_at = NOW()`,
+    [instituteId, JSON.stringify(merged)],
+  );
+}
+
+export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Router {
+  const router = express.Router();
+
+  // 1. Organisation fetches its launches + resolved public website + AI PDF fee settings
+  router.get('/center/launch-portal/items', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const [{ items }, orgInfo, aiPdfFeeInr, upiCfg] = await Promise.all([
+      loadInstituteLaunches(database, user.id),
+      resolveOrgPublicWebsite(database, user.id, host),
+      readAiPdfFeeInr(database),
+      readPlatformUpiConfig(database),
+    ]);
+    response.set('Cache-Control', 'no-store').json({
+      items,
+      orgName: orgInfo.orgName,
+      websiteUrl: orgInfo.websiteUrl,
+      settings: {
+        aiPdfFeeInr,
+        upiId: upiCfg.upiId,
+        upiPayeeName: upiCfg.upiPayeeName,
+        razorpayConfigured: false,
+        razorpayKeyId: '',
+      },
+    });
+  }));
+
+  // 2. Organisation saves a draft or submits a Scholarship / Job launch for Super Admin approval
+  router.post('/center/launch-portal/items', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const parsed = saveItemSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid launch form payload.' });
+      return;
+    }
+
+    const { id, submit, data } = parsed.data;
+    if (submit) {
+      if (data.kind === 'scholarship' && !data.examName.trim()) {
+        response.status(400).json({ error: 'Please enter the Scholarship Exam Name before submitting.' });
+        return;
+      }
+      if (data.kind === 'job') {
+        const validPosts = data.posts.filter((p) => p.postName.trim().length > 0);
+        if (validPosts.length === 0) {
+          response.status(400).json({ error: 'Please add at least one Post Name before submitting.' });
+          return;
+        }
+      }
+      const enabledFields = data.applicantFields.filter((f) => f.enabled);
+      if (enabledFields.length === 0) {
+        response.status(400).json({ error: 'Enable at least one applicant form field before submitting.' });
+        return;
+      }
+    }
+
+    const [{ draftJson, items }, aiPdfFeeInr] = await Promise.all([
+      loadInstituteLaunches(database, user.id),
+      readAiPdfFeeInr(database),
+    ]);
+
+    const nowIso = new Date().toISOString();
+    const existingIdx = id ? items.findIndex((x) => x.id === id) : -1;
+    const existing = existingIdx >= 0 ? items[existingIdx] : null;
+    const itemId = existing?.id ?? randomUUID();
+    const year = new Date().getUTCFullYear();
+    const prefix = data.kind === 'scholarship' ? 'SCH' : 'JOB';
+    const refCode = existing?.referenceCode || `${prefix}-${year}-${itemId.slice(0, 6).toUpperCase()}`;
+
+    let nextStatus: LaunchStatus;
+    if (submit) {
+      nextStatus = 'pending_approval';
+    } else if (existing?.status === 'approved') {
+      nextStatus = 'approved';
+    } else if (existing?.status === 'changes_requested') {
+      nextStatus = 'changes_requested';
+    } else {
+      nextStatus = 'draft';
+    }
+
+    const record: LaunchPortalRecord = {
+      id: itemId,
+      referenceCode: refCode,
+      kind: data.kind,
+      status: nextStatus,
+      data: data as LaunchPortalFormData,
+      adminRemarks: submit ? '' : (existing?.adminRemarks ?? ''),
+      reviewedBy: existing?.reviewedBy ?? null,
+      reviewedAt: existing?.reviewedAt ?? null,
+      pdfPayment: existing?.pdfPayment ?? {
+        unlocked: aiPdfFeeInr === 0,
+        amountInr: aiPdfFeeInr,
+        method: aiPdfFeeInr === 0 ? 'free_override' : 'none',
+        orderId: '',
+        paymentId: '',
+        utrNumber: '',
+        paidAt: aiPdfFeeInr === 0 ? nowIso : null,
+      },
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+      submittedAt: submit ? nowIso : (existing?.submittedAt ?? null),
+    };
+
+    const nextList = existingIdx >= 0
+      ? items.map((x, idx) => (idx === existingIdx ? record : x))
+      : [record, ...items];
+
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.item_saved',
+        actor: auditActor(request),
+        organizationId: user.id,
+        resourceId: itemId,
+        metadata: {
+          reference_code: refCode,
+          kind: data.kind,
+          status: nextStatus,
+          title: resolveLaunchTitle(data as LaunchPortalFormData),
+        },
+      });
+    });
+
+    response.status(existing ? 200 : 201).json({ item: record, items: nextList });
+  }));
+
+  // 3. Organisation saves Post-Approval Test / Selection Columns (only when Super Admin approved)
+  router.patch('/center/launch-portal/items/:id/test-columns', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const itemId = String(request.params.id || '').trim();
+    const parsed = updateTestColumnsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid test columns.' });
+      return;
+    }
+
+    const { draftJson, items } = await loadInstituteLaunches(database, user.id);
+    const idx = items.findIndex((x) => x.id === itemId);
+    if (idx < 0) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    if (items[idx].status !== 'approved') {
+      response.status(403).json({ error: 'Test / Selection columns unlock only after Super Admin approval.' });
+      return;
+    }
+
+    const updated: LaunchPortalRecord = {
+      ...items[idx],
+      data: {
+        ...items[idx].data,
+        testColumns: parsed.data.testColumns,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    const nextList = items.map((x, i) => (i === idx ? updated : x));
+
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.test_columns_updated',
+        actor: auditActor(request),
+        organizationId: user.id,
+        resourceId: itemId,
+        metadata: {
+          reference_code: updated.referenceCode,
+          columns_count: parsed.data.testColumns.length,
+        },
+      });
+    });
+
+    response.status(200).json({ item: updated, items: nextList });
+  }));
+
+  // 4. Verify UPI UTR to unlock Paid AI Notification PDF
+  router.post('/center/launch-portal/items/:id/pdf/unlock', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const itemId = String(request.params.id || '').trim();
+    const parsed = unlockPdfSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid UTR payload.' });
+      return;
+    }
+
+    const [{ draftJson, items }, aiPdfFeeInr] = await Promise.all([
+      loadInstituteLaunches(database, user.id),
+      readAiPdfFeeInr(database),
+    ]);
+    const idx = items.findIndex((x) => x.id === itemId);
+    if (idx < 0) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: LaunchPortalRecord = {
+      ...items[idx],
+      pdfPayment: {
+        unlocked: true,
+        amountInr: aiPdfFeeInr,
+        method: 'upi_utr',
+        orderId: '',
+        paymentId: '',
+        utrNumber: parsed.data.utrNumber,
+        paidAt: nowIso,
+      },
+      updatedAt: nowIso,
+    };
+    const nextList = items.map((x, i) => (i === idx ? updated : x));
+
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.pdf_unlocked',
+        actor: auditActor(request),
+        organizationId: user.id,
+        resourceId: itemId,
+        metadata: {
+          reference_code: updated.referenceCode,
+          method: 'upi_utr',
+          amount_inr: aiPdfFeeInr,
+        },
+      });
+    });
+
+    response.status(200).json({ item: updated, items: nextList });
+  }));
+
+  // 5. Generate & download AI-Formatted Official Notification PDF (with auto Website Link)
+  router.post('/center/launch-portal/items/:id/pdf', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const itemId = String(request.params.id || '').trim();
+    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const [{ items }, orgInfo, aiPdfFeeInr] = await Promise.all([
+      loadInstituteLaunches(database, user.id),
+      resolveOrgPublicWebsite(database, user.id, host),
+      readAiPdfFeeInr(database),
+    ]);
+    const record = items.find((x) => x.id === itemId);
+    if (!record) {
+      response.status(404).json({ error: 'Save your form first before generating the AI Notification PDF.' });
+      return;
+    }
+    if (!record.pdfPayment?.unlocked && aiPdfFeeInr > 0) {
+      response.status(402).json({
+        error: `Please complete the Rs. ${aiPdfFeeInr} payment to unlock and download the AI-Generated Official Notification PDF.`,
+        amountInr: aiPdfFeeInr,
+      });
+      return;
+    }
+
+    const blocks = buildAiNotificationPdfBlocks(record, orgInfo.orgName, orgInfo.websiteUrl);
+    const pdfTitle = `${orgInfo.orgName} - ${resolveLaunchTitle(record.data)}`;
+    const pdfBuffer = buildPdfFromBlocks(blocks, pdfTitle);
+    const kindTag = record.kind === 'scholarship' ? 'Scholarship-Notification' : 'Recruitment-Notification';
+
+    response.status(200).json({
+      fileName: `${record.referenceCode}-${kindTag}.pdf`,
+      mimeType: 'application/pdf',
+      sizeBytes: pdfBuffer.length,
+      websiteUrl: orgInfo.websiteUrl,
+      base64: pdfBuffer.toString('base64'),
+    });
+  }));
+
+  // 6. Super Admin lists all Scholarship & Job Launch requests across all organisations
+  router.get('/admin/launch-portal/items', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const [res, aiPdfFeeInr] = await Promise.all([
+      database.query(
+        `SELECT u.id AS institute_id, u.display_name, u.contact_email,
+                w.slug, w.custom_domain, w.custom_domain_status,
+                wc.draft_json->'launchPortals' AS launches
+           FROM users u
+           LEFT JOIN institute_websites w ON w.institute_id = u.id
+           LEFT JOIN website_content wc ON wc.institute_id = u.id
+          WHERE u.role = 'center'
+            AND wc.draft_json ? 'launchPortals'
+          ORDER BY wc.updated_at DESC NULLS LAST
+          LIMIT 250`,
+      ),
+      readAiPdfFeeInr(database),
+    ]);
+
+    const items: Array<{
+      instituteId: string;
+      instituteName: string;
+      email: string;
+      websiteUrl: string;
+      item: LaunchPortalRecord;
+    }> = [];
+
+    for (const row of res.rows) {
+      const list = Array.isArray(row.launches) ? (row.launches as LaunchPortalRecord[]) : [];
+      const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, host);
+
+      for (const launch of list) {
+        if (launch && typeof launch.id === 'string') {
+          items.push({
+            instituteId: String(row.institute_id),
+            instituteName: String(row.display_name || ''),
+            email: String(row.contact_email || ''),
+            websiteUrl,
+            item: launch,
+          });
+        }
+      }
+    }
+
+    response.set('Cache-Control', 'no-store').json({
+      items,
+      settings: { aiPdfFeeInr },
+    });
+  }));
+
+  // 7. Super Admin approves / requests changes / rejects a launch
+  router.post('/admin/launch-portal/:instituteId/:itemId/decision', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const instituteId = String(request.params.instituteId || '').trim();
+    const itemId = String(request.params.itemId || '').trim();
+    const parsed = adminDecisionSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid decision payload.' });
+      return;
+    }
+
+    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
+    const idx = items.findIndex((x) => x.id === itemId);
+    if (idx < 0) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: LaunchPortalRecord = {
+      ...items[idx],
+      status: parsed.data.status,
+      adminRemarks: parsed.data.remarks,
+      reviewedBy: authUser.loginId || authUser.id,
+      reviewedAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const nextList = items.map((x, i) => (i === idx ? updated : x));
+
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, instituteId, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.decision_recorded',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: itemId,
+        metadata: {
+          reference_code: updated.referenceCode,
+          kind: updated.kind,
+          status: updated.status,
+          remarks: parsed.data.remarks,
+        },
+      });
+    });
+
+    response.status(200).json({ item: updated });
+  }));
+
+  // 8. Super Admin updates AI PDF Fee (Rs. 0 to Rs. 50,000)
+  router.put('/admin/launch-portal/settings', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const parsed = adminSettingsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid settings payload.' });
+      return;
+    }
+
+    const aiPdfFeeInr = await writeAiPdfFeeInr(database, parsed.data.aiPdfFeeInr, authUser.loginId || authUser.id);
+    response.status(200).json({ settings: { aiPdfFeeInr } });
+  }));
+
+  return router;
+}

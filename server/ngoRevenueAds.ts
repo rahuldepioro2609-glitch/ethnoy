@@ -108,7 +108,7 @@ export function createNgoRevenueAdsRouter(): Router {
                   gradient, accent_cls, sponsor_name, monthly_rate_inr, display_order, is_active, clicks_count,
                   starts_at, ends_at, created_at, updated_at
              FROM ngo_sidebar_promo_ads
-            WHERE id <> '__global_marquee__'
+            WHERE id NOT IN ('__global_marquee__', '__launch_portal_settings__')
               AND is_active = TRUE
               AND (starts_at IS NULL OR starts_at <= NOW())
               AND (ends_at IS NULL OR ends_at >= NOW())
@@ -229,7 +229,7 @@ export function createNgoRevenueAdsRouter(): Router {
                   gradient, accent_cls, sponsor_name, monthly_rate_inr, display_order, is_active, clicks_count,
                   starts_at, ends_at, created_at, updated_at
              FROM ngo_sidebar_promo_ads
-            WHERE id <> '__global_marquee__'
+            WHERE id NOT IN ('__global_marquee__', '__launch_portal_settings__')
             ORDER BY display_order ASC, created_at DESC`,
         ),
         pool.query(

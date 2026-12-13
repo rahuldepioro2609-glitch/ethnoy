@@ -97,6 +97,7 @@ import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
 import { createErpLmsRouter } from './erpLms.js';
 import { createDocUtilityRouter } from './docUtility.js';
 import { createCsrFundingRouter } from './csrFunding.js';
+import { createLaunchPortalRouter } from './launchPortal.js';
 import { createNgoFundingEngineRouter } from './ngoFundingEngine.js';
 import { createNgoSocialManagerRouter } from './ngoSocialManager.js';
 import { createNgoETestRouter } from './ngoETest.js';
@@ -160,6 +161,7 @@ const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/ngo\/member\/profile\/?$/i,
   /^\/api\/ngo\/volunteer\/profile\/?$/i,
   /^\/api\/admin\/revenue-ads\/ads(?:\/[^/]+)?\/?$/i,
+  /^\/api\/center\/launch-portal\/items(?:\/[^/]+(?:\/test-columns)?)?\/?$/i,
 ];
 app.use((request, response, next) => {
   if (
@@ -4131,6 +4133,7 @@ app.use('/api', createMarketingEnquiriesRouter());
 app.use('/api', createErpLmsRouter());
 app.use('/api', createDocUtilityRouter());
 app.use('/api', createCsrFundingRouter());
+app.use('/api', createLaunchPortalRouter());
 app.use('/api', createNgoFundingEngineRouter());
 app.use('/api', createNgoSocialManagerRouter());
 app.use('/api', createNgoETestRouter());
