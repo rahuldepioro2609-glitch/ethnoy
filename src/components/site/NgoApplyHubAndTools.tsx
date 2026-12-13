@@ -703,7 +703,7 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
     const pagesHtml = pdfImages
       .map(
         (img) =>
-          `<div class="page"><img loading="lazy" src="${img.dataUrl}" alt="" /></div>`,
+          `<div class="page"><img src="${img.dataUrl}" alt="" /></div>`,
       )
       .join('');
     win.document.open();
@@ -715,12 +715,15 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
       @media print { .page { padding: 0; } }
     </style></head><body>${pagesHtml}</body></html>`);
     win.document.close();
-    win.onload = () => {
-      window.setTimeout(() => {
+    win.focus();
+    window.setTimeout(() => {
+      try {
         win.focus();
         win.print();
-      }, 300);
-    };
+      } catch {
+        // Ignore print cancellation
+      }
+    }, 400);
   };
 
   // Age calculation

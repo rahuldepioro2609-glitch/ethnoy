@@ -5223,8 +5223,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ],
       issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
     };
-    const memberReceiptPdf = generateReceiptPdf(memberReceiptPayload);
-    const emailResult = await sendReceiptEmail(memberReceiptPayload, memberReceiptPdf).catch(() => ({ status: 'failed' as const }));
+    let emailResult: { status: string } = { status: 'skipped' };
+    try {
+      const memberReceiptPdf = generateReceiptPdf(memberReceiptPayload);
+      emailResult = await sendReceiptEmail(memberReceiptPayload, memberReceiptPdf).catch(() => ({ status: 'failed' as const }));
+    } catch (pdfErr) {
+      console.warn('[membership] receipt PDF/email generation skipped:', pdfErr instanceof Error ? pdfErr.message : pdfErr);
+    }
     const whatsappReceiptUrl = buildWhatsAppReceiptUrl(
       String(insertedRow.mobile || ''),
       `Welcome ${String(insertedRow.applicant_name)}! Your ${orgMeta.name} Membership is registered.\nMembership No: ${String(insertedRow.membership_code)}\nCategory: ${validity.category.label}\nFee: ${memberFeeLabel}`,

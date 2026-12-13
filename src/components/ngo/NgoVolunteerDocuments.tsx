@@ -81,11 +81,17 @@ function addOneYear(iso: string | null | undefined): string {
 }
 
 function buildPrintHtml(title: string, bodyHtml: string, landscape: boolean): string {
+  const parentStyles = typeof document !== 'undefined'
+    ? Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+        .map((node) => node.outerHTML)
+        .join('\n')
+    : '';
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <title>${escapeHtml(title)}</title>
+  ${parentStyles}
   <style>
     @page { size: ${landscape ? 'A4 landscape' : 'A4 portrait'}; margin: 10mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -93,7 +99,6 @@ function buildPrintHtml(title: string, bodyHtml: string, landscape: boolean): st
     .print-wrap { width: 100%; max-width: ${landscape ? '1060px' : '840px'}; }
     @media print { body { background: #fff; padding: 0; } }
   </style>
-  <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body>
   <div class="print-wrap">${bodyHtml}</div>
@@ -140,16 +145,22 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
     if (!el || typeof window === 'undefined') return;
     const html = buildPrintHtml(title, el.outerHTML, landscape);
     const popup = window.open('', '_blank', 'width=1120,height=780');
-    if (!popup) return;
+    if (!popup) {
+      window.print();
+      return;
+    }
     popup.document.open();
     popup.document.write(html);
     popup.document.close();
-    popup.onload = () => {
-      window.setTimeout(() => {
+    popup.focus();
+    window.setTimeout(() => {
+      try {
         popup.focus();
         popup.print();
-      }, 450);
-    };
+      } catch {
+        // Ignore print cancellation
+      }
+    }, 450);
   };
 
   const downloadHtml = (el: HTMLDivElement | null, filename: string, title: string, landscape: boolean) => {
