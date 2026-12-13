@@ -119,6 +119,10 @@ interface AdminDonation {
   donor_name: string;
   donor_mobile: string;
   donor_email: string;
+  donor_pan?: string | null;
+  donor_address?: string | null;
+  donor_type?: string | null;
+  want_80g?: boolean;
   purpose: string;
   amount_paise: number;
   utr_number: string;
@@ -1131,9 +1135,9 @@ export const NgoAdminPortal: React.FC = () => {
                 <thead className="border-b border-slate-200 bg-slate-50 uppercase text-slate-500">
                   <tr>
                     <th className="p-3">Reference</th>
-                    <th className="p-3">Donor</th>
+                    <th className="p-3">Donor &amp; 80G</th>
                     <th className="p-3">Cause</th>
-                    <th className="p-3">Gateway / UTR</th>
+                    <th className="p-3">Gateway / Payment ID</th>
                     <th className="p-3">Amount</th>
                     <th className="p-3">Status</th>
                   </tr>
@@ -1144,7 +1148,17 @@ export const NgoAdminPortal: React.FC = () => {
                       <td className="p-3 font-mono font-bold text-[#102B55]">{d.donation_code}</td>
                       <td className="p-3">
                         <p className="font-bold text-slate-900">{d.donor_name}</p>
-                        <p className="text-[11px] text-slate-500">{d.donor_mobile || d.donor_email || '—'}</p>
+                        <p className="text-[11px] text-slate-500">{[d.donor_mobile, d.donor_email].filter(Boolean).join(' · ') || '—'}</p>
+                        {(d.donor_pan || d.donor_type) && (
+                          <p className="mt-0.5 text-[10px] font-semibold text-emerald-700">
+                            {d.donor_pan ? `PAN: ${d.donor_pan}` : ''}{d.donor_pan && d.donor_type ? ' · ' : ''}{d.donor_type || ''}
+                          </p>
+                        )}
+                        {d.donor_address && (
+                          <p className="mt-0.5 max-w-[240px] truncate text-[10px] text-slate-400" title={d.donor_address}>
+                            {d.donor_address}
+                          </p>
+                        )}
                       </td>
                       <td className="p-3 text-slate-700">{d.purpose}</td>
                       <td className="p-3 font-mono text-[11px] text-slate-600">

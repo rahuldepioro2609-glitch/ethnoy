@@ -3315,8 +3315,18 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   router.get('/ngo/admin/overview', ...adminGuard, asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const [students, volunteers, memberships, apps, enquiries, donations, team, stories, updates] = await Promise.all([
-      database.query("SELECT COUNT(*)::int AS total FROM student_profiles WHERE institute_id = $1 AND verification_status = 'verified'", [instituteId]),
-      database.query("SELECT COUNT(*)::int AS total FROM volunteer_profiles WHERE institute_id = $1 AND verification_status = 'verified'", [instituteId]),
+      database.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE verification_status = 'pending')::int AS pending
+         FROM student_profiles WHERE institute_id = $1`,
+        [instituteId],
+      ),
+      database.query(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE verification_status = 'pending')::int AS pending
+         FROM volunteer_profiles WHERE institute_id = $1`,
+        [instituteId],
+      ),
       database.query('SELECT COUNT(*)::int AS total FROM ngo_memberships WHERE institute_id = $1', [instituteId]),
       database.query(
         `SELECT program_type, status, COUNT(*)::int AS total
@@ -3334,7 +3344,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT COUNT(*) FILTER (WHERE status = 'verified')::int AS verified_count,
                 COALESCE(SUM(amount_paise) FILTER (WHERE status = 'verified'), 0)::bigint AS verified_paise,
                 COUNT(*)::int AS total_count
-         FROM ngo_donations WHERE institute_id = $1`,
+         FROM ngo_donations
+         WHERE institute_id = $1
+           AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')`,
         [instituteId],
       ),
       database.query(
@@ -3361,6 +3373,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       if (r.program_type === 'job') jobApplications += count;
       if (r.status === 'submitted' || r.status === 'under_review') pendingApprovals += count;
     }
+    pendingApprovals += Number(students.rows[0]?.pending ?? 0) + Number(volunteers.rows[0]?.pending ?? 0);
     const contactEnquiries = enquiries.rows.reduce((sum, r) => sum + Number(r.total || 0), 0);
     response.set('Cache-Control', 'no-store').json({
       overview: {
@@ -4094,11 +4107,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   router.get('/ngo/admin/donations', ...adminGuard, asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const { rows } = await database.query(
-      `SELECT id, donation_code, donor_name, donor_mobile, donor_email, purpose, amount_paise,
+      `SELECT id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
+              donor_type, want_80g, purpose, amount_paise,
               utr_number, payment_gateway, razorpay_order_id, razorpay_payment_id,
               status, review_notes, verified_at, created_at
        FROM ngo_donations
        WHERE institute_id = $1
+         AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
        ORDER BY created_at DESC
        LIMIT 200`,
       [instituteId],

@@ -58,7 +58,7 @@ async function settlePendingNgoDonationInTx(
   reviewNotes: string,
 ): Promise<DonationSettlementResult> {
   const locked = await client.query(
-    `SELECT id, donation_code, institute_id, donor_name, donor_mobile, purpose, amount_paise, utr_number, status
+    `SELECT id, donation_code, institute_id, donor_name, donor_mobile, purpose, amount_paise, utr_number, payment_gateway, status
        FROM ngo_donations
       WHERE id = $1
       FOR UPDATE`,
@@ -68,7 +68,10 @@ async function settlePendingNgoDonationInTx(
   if (!donation) {
     return { settled: false, status: null, walletCredited: false };
   }
-  if (String(donation.status) !== 'pending_verification') {
+  if (
+    String(donation.status) !== 'pending_verification' ||
+    (decision === 'verify' && String(donation.payment_gateway || '').toLowerCase() === 'razorpay')
+  ) {
     return {
       settled: false,
       status: String(donation.status),
@@ -227,8 +230,8 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       safeQuery(
         database,
         `SELECT institute_id,
-                COUNT(*) FILTER (WHERE status = 'pending_verification')::int AS pending_donations_count,
-                COALESCE(SUM(CASE WHEN status = 'pending_verification' THEN amount_paise ELSE 0 END), 0)::bigint AS pending_donations_paise
+                COUNT(*) FILTER (WHERE status = 'pending_verification' AND COALESCE(payment_gateway, 'upi_qr') <> 'razorpay')::int AS pending_donations_count,
+                COALESCE(SUM(CASE WHEN status = 'pending_verification' AND COALESCE(payment_gateway, 'upi_qr') <> 'razorpay' THEN amount_paise ELSE 0 END), 0)::bigint AS pending_donations_paise
            FROM ngo_donations
           GROUP BY institute_id`,
       ),
@@ -534,10 +537,12 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       ),
       safeQuery(
         database,
-        `SELECT id, donation_code, donor_name, donor_mobile, donor_email, purpose, amount_paise,
-                utr_number, status, wallet_entry_id, verified_at, review_notes, created_at
+        `SELECT id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_type, want_80g,
+                purpose, amount_paise, utr_number, payment_gateway, razorpay_payment_id,
+                status, wallet_entry_id, verified_at, review_notes, created_at
            FROM ngo_donations
           WHERE institute_id = $1
+            AND NOT (COALESCE(payment_gateway, 'upi_qr') = 'razorpay' AND status = 'pending_verification')
           ORDER BY CASE WHEN status = 'pending_verification' THEN 0 ELSE 1 END, created_at DESC
           LIMIT 200`,
         [instituteId],
@@ -1067,7 +1072,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     try {
       await client.query('BEGIN');
       const locked = await client.query(
-        `SELECT id, donation_code, institute_id, donor_name, donor_mobile, purpose, amount_paise, utr_number, status
+        `SELECT id, donation_code, institute_id, donor_name, donor_mobile, purpose, amount_paise, utr_number, payment_gateway, status
            FROM ngo_donations
           WHERE id = $1
           FOR UPDATE`,
@@ -1082,6 +1087,11 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       if (String(donation.status) !== 'pending_verification') {
         await client.query('ROLLBACK');
         response.status(409).json({ error: `This donation is already ${String(donation.status).replace(/_/g, ' ')}.` });
+        return;
+      }
+      if (decision === 'verify' && String(donation.payment_gateway || '').toLowerCase() === 'razorpay') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Unpaid Razorpay checkout orders cannot be manually verified; they settle automatically via Razorpay signature/webhook.' });
         return;
       }
 
@@ -1989,7 +1999,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       safeQuery(database, `SELECT id, display_name, account_status FROM users WHERE role = 'institute'`),
       safeQuery(database, `SELECT institute_id, status, requested_slug FROM institute_websites`),
       safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE lifecycle_status = 'pending_approval')::int AS pending FROM institute_exams GROUP BY institute_id`),
-      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending_verification')::int AS pending FROM ngo_donations GROUP BY institute_id`),
+      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending_verification' AND COALESCE(payment_gateway, 'upi_qr') <> 'razorpay')::int AS pending FROM ngo_donations GROUP BY institute_id`),
       safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending')::int AS pending FROM institute_wallet_withdrawals GROUP BY institute_id`),
     ]);
 
