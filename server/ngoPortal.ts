@@ -2790,6 +2790,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   // 3. VOLUNTEER APIs (separate `volunteer` role on `users` + `auth_sessions`)
   // =========================================================================
 
+  // Fallback in-memory OTP store only when an institute_id cannot be resolved for DB persistence.
   const volunteerEmailOtps = new Map<string, { otpHash: string; expiresAt: number; attempts: number; verified: boolean }>();
 
   router.post('/ngo/volunteer/send-otp', volunteerAuthLimiter, asyncRoute(async (request, response) => {
@@ -2801,22 +2802,40 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const { email, fullName, instituteUsername } = parsed.data;
     const emailLower = email.toLowerCase();
     let organizationName = 'Grow India Education and Social Welfare Foundation';
+    let instituteId: string | null = null;
     if (instituteUsername) {
       const inst = await resolveLiveInstituteBySlug(database, instituteUsername);
       if (inst?.instituteName) organizationName = inst.instituteName;
+      if (inst?.instituteId) instituteId = inst.instituteId;
+    }
+    if (!instituteId) {
+      const fallbackInst = await database.query(
+        `SELECT u.id, u.display_name FROM users u WHERE u.role = 'center' ORDER BY u.created_at ASC LIMIT 1`,
+      );
+      if (fallbackInst.rows[0]?.id) instituteId = String(fallbackInst.rows[0].id);
     }
     const now = Date.now();
-    for (const [key, rec] of volunteerEmailOtps.entries()) {
-      if (rec.expiresAt <= now) volunteerEmailOtps.delete(key);
-    }
     const otpCode = String(randomInt(100000, 1_000_000));
     const otpHash = createHash('sha256').update(`${emailLower}:${otpCode}`).digest('hex');
-    volunteerEmailOtps.set(emailLower, {
-      otpHash,
-      expiresAt: now + 10 * 60 * 1000,
-      attempts: 0,
-      verified: false,
-    });
+    const expiresAt = new Date(now + 10 * 60 * 1000);
+
+    if (instituteId) {
+      await database.query(
+        `INSERT INTO ngo_scholarship_email_otps (id, institute_id, email, otp_hash, payload_json, expires_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+        [randomUUID(), instituteId, emailLower, otpHash, JSON.stringify({ purpose: 'volunteer_registration' }), expiresAt],
+      );
+    } else {
+      for (const [key, rec] of volunteerEmailOtps.entries()) {
+        if (rec.expiresAt <= now) volunteerEmailOtps.delete(key);
+      }
+      volunteerEmailOtps.set(emailLower, {
+        otpHash,
+        expiresAt: expiresAt.getTime(),
+        attempts: 0,
+        verified: false,
+      });
+    }
 
     const emailResult = await sendVolunteerOtpEmail({
       email: emailLower,
@@ -2843,6 +2862,44 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const emailLower = parsed.data.email.toLowerCase();
+    const expectedHash = createHash('sha256').update(`${emailLower}:${parsed.data.otpCode}`).digest('hex');
+
+    const dbOtp = await database.query(
+      `SELECT id, otp_hash, attempts, expires_at, verified_at
+       FROM ngo_scholarship_email_otps
+       WHERE lower(email) = $1 AND payload_json->>'purpose' = 'volunteer_registration'
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [emailLower],
+    );
+    const row = dbOtp.rows[0] as { id: string; otp_hash: string; attempts: number; expires_at: string; verified_at: string | null } | undefined;
+    if (row) {
+      if (row.verified_at) {
+        response.json({ verified: true, email: emailLower, message: 'Email OTP verified successfully.' });
+        return;
+      }
+      if (new Date(row.expires_at).getTime() <= Date.now()) {
+        response.status(410).json({ error: 'This OTP has expired. Please click Resend OTP.' });
+        return;
+      }
+      if (Number(row.attempts) >= 5) {
+        response.status(429).json({ error: 'Too many incorrect attempts. Please request a new OTP.' });
+        return;
+      }
+      if (row.otp_hash !== expectedHash) {
+        await database.query('UPDATE ngo_scholarship_email_otps SET attempts = attempts + 1 WHERE id = $1', [row.id]);
+        response.status(400).json({ error: 'Incorrect 6-digit OTP. Please check your email and try again.' });
+        return;
+      }
+      await database.query('UPDATE ngo_scholarship_email_otps SET verified_at = now() WHERE id = $1', [row.id]);
+      response.json({
+        verified: true,
+        email: emailLower,
+        message: 'Email OTP verified successfully.',
+      });
+      return;
+    }
+
     const rec = volunteerEmailOtps.get(emailLower);
     if (!rec) {
       response.status(404).json({ error: 'No active OTP found for this email. Please click Send OTP first.' });
@@ -2858,7 +2915,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(429).json({ error: 'Too many incorrect attempts. Please request a new OTP.' });
       return;
     }
-    const expectedHash = createHash('sha256').update(`${emailLower}:${parsed.data.otpCode}`).digest('hex');
     if (rec.otpHash !== expectedHash) {
       rec.attempts += 1;
       response.status(400).json({ error: 'Incorrect 6-digit OTP. Please check your email and try again.' });
@@ -6567,10 +6623,12 @@ export async function runMembershipExpiryRenewalSweep(database: NgoDbPool = pool
     const expiredIso = new Date(String(r.expires_at)).toISOString();
     const expiredAtText = new Date(expiredIso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
     const customDomain = r.custom_domain && String(r.custom_domain_status || '') === 'active' ? String(r.custom_domain) : '';
-    const slug = r.site_slug ? String(r.site_slug) : 'growindia';
+    const slug = r.site_slug ? String(r.site_slug).trim() : '';
     const renewUrl = customDomain
       ? `https://${customDomain}/?page=member-portal&renew=1`
-      : `${baseOrigin}/i/${encodeURIComponent(slug)}?page=member-portal&renew=1`;
+      : slug
+        ? `${baseOrigin}/i/${encodeURIComponent(slug)}?page=member-portal&renew=1`
+        : `${baseOrigin}/?page=member-portal&renew=1`;
     const result = await sendMembershipRenewalReminderEmail({
       to: String(r.email),
       memberName: String(r.applicant_name || 'Member'),

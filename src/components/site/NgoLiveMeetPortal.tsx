@@ -293,6 +293,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
   // Real backend meetings list (fetched from PostgreSQL)
   const [publicMeetings, setPublicMeetings] = useState<BackendLiveMeeting[]>([]);
   const [meetingsLoading, setMeetingsLoading] = useState(true);
+  const [meetingsError, setMeetingsError] = useState('');
   const [gatewayNotice, setGatewayNotice] = useState('');
 
   // Ticker state
@@ -444,19 +445,22 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug)}/live-meets`, {
         cache: 'no-store',
       });
-      if (res.ok) {
-        const data = (await res.json()) as { meetings?: BackendLiveMeeting[] };
-        const list = Array.isArray(data.meetings) ? data.meetings : [];
-        setPublicMeetings(list);
-        // Auto-select first LIVE meeting if user hasn't typed a room code
-        setSelectedRoomCode((prev) => {
-          if (prev.trim()) return prev;
-          const firstLive = list.find((m) => m.status === 'live');
-          return firstLive ? firstLive.roomCode : '';
-        });
+      if (!res.ok) {
+        setMeetingsError('Could not load live meetings right now. Tap Refresh to try again.');
+        return;
       }
+      setMeetingsError('');
+      const data = (await res.json()) as { meetings?: BackendLiveMeeting[] };
+      const list = Array.isArray(data.meetings) ? data.meetings : [];
+      setPublicMeetings(list);
+      // Auto-select first LIVE meeting if user hasn't typed a room code
+      setSelectedRoomCode((prev) => {
+        if (prev.trim()) return prev;
+        const firstLive = list.find((m) => m.status === 'live');
+        return firstLive ? firstLive.roomCode : '';
+      });
     } catch {
-      // Keep existing list if temporary network blip
+      setMeetingsError('Network error while checking live meetings. Please check your connection and retry.');
     } finally {
       setMeetingsLoading(false);
     }
@@ -2801,6 +2805,24 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
           </div>
         </div>
       </div>
+
+      {/* Meetings Fetch Error Banner */}
+      {meetingsError && (
+        <div className="max-w-7xl mx-auto px-4 pt-3">
+          <div role="alert" className="rounded-2xl bg-rose-50 border border-rose-200 px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-rose-800 font-bold">
+            <span className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" /> {meetingsError}
+            </span>
+            <button
+              type="button"
+              onClick={() => void fetchPublicMeetings()}
+              className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-rose-700"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Host-Ended / System Notice Banner */}
       {gatewayNotice && (

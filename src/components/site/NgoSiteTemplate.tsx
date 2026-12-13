@@ -1000,8 +1000,8 @@ export const NgoSiteTemplate: React.FC<{
                 <Megaphone className="h-3.5 w-3.5 text-amber-300" />
                 <span>{language === 'hi' ? 'ताज़ा अपडेट' : 'Latest Updates'}</span>
               </span>
-              <div className="min-w-0 flex-1 overflow-hidden">
-                <div className="portal-news-track flex w-max items-center gap-6 whitespace-nowrap">
+              <div className="min-w-0 flex-1 overflow-hidden pl-2 [mask-image:linear-gradient(to_right,transparent_0%,black_3%,black_97%,transparent_100%)]">
+                <div className="portal-news-track flex w-max items-center gap-6 pr-6 whitespace-nowrap">
                   {[...displayUpdates, ...displayUpdates].map((item, idx) => {
                     const hasExternal = Boolean(item.linkUrl && /^https?:\/\//i.test(item.linkUrl));
                     const inner = (

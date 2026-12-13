@@ -253,7 +253,11 @@ export const NgoVolunteerPortal: React.FC<{
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Inline ELTNOY UPI QR Payment state (inside Volunteer Registration Form)
+  // Inline Payment state (Razorpay when enabled for site, else ELTNOY UPI QR)
+  const [resolvedRazorpayConfig, setResolvedRazorpayConfig] = useState<NgoRazorpayConfig | undefined>(razorpayConfig);
+  useEffect(() => {
+    if (razorpayConfig) setResolvedRazorpayConfig(razorpayConfig);
+  }, [razorpayConfig]);
   const [upiId, setUpiId] = useState(propUpiId || '8816876007@jio');
   const [upiPayeeName, setUpiPayeeName] = useState(propUpiPayeeName || 'ELTNOY');
   const [submittedVolunteer, setSubmittedVolunteer] = useState<PendingVolunteerPayment | null>(null);
@@ -320,7 +324,7 @@ export const NgoVolunteerPortal: React.FC<{
     availability: '',
   });
 
-  // Load live ELTNOY UPI payment settings for this NGO site
+  // Load live payment settings (Razorpay + UPI fallback) for this NGO site
   useEffect(() => {
     let active = true;
     fetch(`/api/ngo/${encodeURIComponent(initialSite)}/statistics`)
@@ -331,8 +335,17 @@ export const NgoVolunteerPortal: React.FC<{
         if (data.paymentGateway.upiPayeeName) setUpiPayeeName(data.paymentGateway.upiPayeeName);
       })
       .catch(() => { /* fallback defaults already set */ });
+    if (!razorpayConfig) {
+      fetch(`/api/ngo/${encodeURIComponent(initialSite)}/homepage-feed`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { razorpay?: NgoRazorpayConfig } | null) => {
+          if (!active || !data?.razorpay) return;
+          setResolvedRazorpayConfig(data.razorpay);
+        })
+        .catch(() => { /* fallback to UPI if unavailable */ });
+    }
     return () => { active = false; };
-  }, [initialSite]);
+  }, [initialSite, razorpayConfig]);
 
   const paymentUpiUri = useMemo(() => {
     return buildUpiUri({
@@ -565,7 +578,7 @@ export const NgoVolunteerPortal: React.FC<{
       return;
     }
     const cleanedUtr = utrInput.trim();
-    if (razorpayConfig?.enabled && effectiveFeeInr > 0) {
+    if (resolvedRazorpayConfig?.enabled && effectiveFeeInr > 0) {
       if (!razorpayPaymentRef || !cleanedUtr) {
         setError(`Please complete the ₹${effectiveFeeInr} payment via Razorpay above before submitting.`);
         return;
@@ -644,7 +657,9 @@ export const NgoVolunteerPortal: React.FC<{
         status: finalPaymentReceipt.status,
       });
       setNotice(
-        `Volunteer registration (${res.volunteer.volunteerCode}) & ₹${effectiveFeeInr} payment UTR submitted! Confirmation details emailed to ${res.volunteer.email}.`,
+        finalPaymentReceipt.status === 'verified'
+          ? `Volunteer registration (${res.volunteer.volunteerCode}) & ₹${effectiveFeeInr} Razorpay payment verified! Confirmation details emailed to ${res.volunteer.email}.`
+          : `Volunteer registration (${res.volunteer.volunteerCode}) & ₹${effectiveFeeInr} payment UTR submitted! Confirmation details emailed to ${res.volunteer.email}.`,
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (caught) {
@@ -736,7 +751,7 @@ export const NgoVolunteerPortal: React.FC<{
             <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Volunteer Registration &amp; Payment Submitted!</h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
               Volunteer ID: <strong className="font-mono text-[#581C87]">{submittedVolunteer.volunteerCode}</strong> · Payment Ref:{' '}
-              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · UTR:{' '}
+              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · {paymentReceipt.status === 'verified' ? 'Payment ID' : 'UTR'}:{' '}
               <strong className="font-mono text-[#0B2545]">{paymentReceipt.utrNumber}</strong>
             </p>
             <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
@@ -1237,11 +1252,11 @@ export const NgoVolunteerPortal: React.FC<{
                 {/* SECTION 5: Volunteer Form Fee Payment */}
                 <section className="relative rounded-2xl border-2 border-emerald-200 bg-emerald-50/30 px-4 pb-5 pt-7 shadow-2xs sm:px-5">
                   <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
-                    {razorpayConfig?.enabled ? <Wallet className="h-4 w-4" /> : <QrCode className="h-4 w-4" />}
-                    <span>Volunteer Form Fee Payment (₹{effectiveFeeInr}{razorpayConfig?.enabled ? ' · Online Payment' : ' · UPI'})</span>
+                    {resolvedRazorpayConfig?.enabled ? <Wallet className="h-4 w-4" /> : <QrCode className="h-4 w-4" />}
+                    <span>Volunteer Form Fee Payment (₹{effectiveFeeInr}{resolvedRazorpayConfig?.enabled ? ' · Online Payment' : ' · UPI'})</span>
                   </div>
 
-                  {razorpayConfig?.enabled && effectiveFeeInr > 0 ? (
+                  {resolvedRazorpayConfig?.enabled && effectiveFeeInr > 0 ? (
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border-2 border-[#087A35] bg-white p-4 shadow-2xs">
                       <div className="space-y-1 text-xs">
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-2.5 py-0.5 text-[10px] font-black uppercase text-white">
