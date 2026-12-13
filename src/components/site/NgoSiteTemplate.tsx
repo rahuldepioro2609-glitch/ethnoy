@@ -419,9 +419,9 @@ export const NgoSiteTemplate: React.FC<{
   const missionText = cms?.mission?.trim() || aboutText || 'Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development across India.';
   const visionText = cms?.vision?.trim() || 'Building an Educated, Skilled and Compassionate India where every deserving student and family thrives with dignity.';
   const contactEmail = cms?.contactEmail?.trim() || data.institute?.email || 'growindia.ngo@gmail.com';
-  const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone || '+91-80862180615';
+  const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone || '+91-6265388460';
   const websiteDisplay = data.institute?.website?.trim() || 'www.growindiango.org';
-  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '9180862180615').replace(/[^0-9]/g, '');
+  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '916265388460').replace(/[^0-9]/g, '');
   const address = cms?.address?.trim() || [
     data.institute?.address,
     data.institute?.district,
@@ -836,7 +836,7 @@ export const NgoSiteTemplate: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxIndex, galleryPhotos.length]);
 
-  const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '9180862180615'}`;
+  const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '916265388460'}`;
 
   return (
     <div id="ngo-top" style={themeVars} className="min-h-screen bg-[#F5F9F6] text-[#102B55] antialiased">
