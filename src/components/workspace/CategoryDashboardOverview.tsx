@@ -21,6 +21,7 @@ import {
   Heart,
   HeartHandshake,
   HeartPulse,
+  Image as ImageIcon,
   Landmark,
   LayoutDashboard,
   Megaphone,
@@ -29,6 +30,8 @@ import {
   ShieldCheck,
   Sparkles,
   Store,
+  Trash2,
+  Upload,
   UserPlus,
   UserRound,
   Users,
@@ -322,6 +325,79 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   const theme = CATEGORY_THEMES[orgTypeCode] ?? CATEGORY_THEMES['ET-001'];
   const HeroIcon = theme.icon;
 
+  // Custom client-uploadable dashboard hero banner (persisted per organisation)
+  const [customBannerUrl, setCustomBannerUrl] = useState<string | null>(null);
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{ bannerUrl?: string | null }>('/api/center/dashboard-banner')
+      .then((res) => {
+        if (active && typeof res?.bannerUrl === 'string' && res.bannerUrl.trim()) {
+          setCustomBannerUrl(res.bannerUrl.trim());
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const handleBannerUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setBannerError('Please select a JPG, PNG, or WebP banner image.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      setBannerError('Banner file must be under 2 MB (recommended size: 1200 × 220 px).');
+      return;
+    }
+    setBannerError(null);
+    setBannerBusy(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) {
+        setBannerBusy(false);
+        return;
+      }
+      try {
+        const res = await apiRequest<{ bannerUrl?: string | null }>('/api/center/dashboard-banner', {
+          method: 'PUT',
+          body: JSON.stringify({ bannerUrl: dataUrl }),
+        });
+        setCustomBannerUrl(res?.bannerUrl ?? dataUrl);
+      } catch (err) {
+        setBannerError(err instanceof Error ? err.message : 'Could not save banner image.');
+      } finally {
+        setBannerBusy(false);
+      }
+    };
+    reader.onerror = () => {
+      setBannerError('Could not read the selected image file.');
+      setBannerBusy(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveBanner = async () => {
+    setBannerBusy(true);
+    setBannerError(null);
+    try {
+      await apiRequest('/api/center/dashboard-banner', {
+        method: 'PUT',
+        body: JSON.stringify({ bannerUrl: null }),
+      });
+      setCustomBannerUrl(null);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : 'Could not remove custom banner.');
+    } finally {
+      setBannerBusy(false);
+    }
+  };
+
   // Live NGO telemetry when logged in as ET-002 (NGO)
   const [ngoOverview, setNgoOverview] = useState<NgoOverviewSnapshot | null>(null);
   const [ngoCampaigns, setNgoCampaigns] = useState<NgoCampaignSnapshot[]>([]);
@@ -492,73 +568,120 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
 
     return (
       <section id="institute-overview" className="scroll-mt-28 space-y-4">
-        {/* 1. Organisation Identity Hero Banner (matching reference layout) */}
-        <div
-          className="relative overflow-hidden rounded-2xl border border-[#bae6fd] px-5 py-4 shadow-sm sm:px-6 sm:py-5"
-          style={{
-            background: 'linear-gradient(105deg, #f0f9ff 0%, #ffffff 48%, #dcfce7 100%)',
-          }}
-        >
-          {/* Decorative soft botanical / sunlight accents */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full opacity-30"
-            style={{ background: 'radial-gradient(circle, #22c55e 0%, transparent 70%)' }}
-          />
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4 min-w-0">
-              {logoUrl ? (
-                <img
-                  src={logoUrl}
-                  alt={instituteName}
-                  className="h-14 w-14 shrink-0 rounded-2xl border border-[#e2e8f0] bg-white object-contain p-1.5 shadow-xs sm:h-16 sm:w-16"
-                />
-              ) : (
-                <div
-                  className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white shadow-sm sm:h-16 sm:w-16"
-                  style={{ background: 'linear-gradient(135deg, #16a34a 0%, #0284c7 100%)' }}
-                >
-                  <HeartHandshake className="h-8 w-8" />
-                </div>
-              )}
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate text-xl font-black tracking-tight text-[#0b2545] sm:text-2xl">
-                    {instituteName}
-                  </h2>
-                  {instituteCode && (
-                    <span className="rounded-full bg-[#e0f2fe] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#0369a1]">
-                      {instituteCode}
-                    </span>
+        {/* 1. Client-Uploadable Organisation Hero Banner (shows custom uploaded banner or default) */}
+        <div className="overflow-hidden rounded-2xl border border-[#bae6fd] bg-white shadow-sm">
+          {customBannerUrl ? (
+            <div className="relative w-full bg-slate-100">
+              <img
+                src={customBannerUrl}
+                alt={`${instituteName} Dashboard Banner`}
+                className="block w-full aspect-[1200/220] max-h-[220px] object-cover"
+              />
+            </div>
+          ) : (
+            <div
+              className="relative overflow-hidden px-5 py-4 sm:px-6 sm:py-5"
+              style={{
+                background: 'linear-gradient(105deg, #f0f9ff 0%, #ffffff 48%, #dcfce7 100%)',
+              }}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full opacity-30"
+                style={{ background: 'radial-gradient(circle, #22c55e 0%, transparent 70%)' }}
+              />
+              <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4 min-w-0">
+                  {logoUrl ? (
+                    <img
+                      src={logoUrl}
+                      alt={instituteName}
+                      className="h-14 w-14 shrink-0 rounded-2xl border border-[#e2e8f0] bg-white object-contain p-1.5 shadow-xs sm:h-16 sm:w-16"
+                    />
+                  ) : (
+                    <div
+                      className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white shadow-sm sm:h-16 sm:w-16"
+                      style={{ background: 'linear-gradient(135deg, #16a34a 0%, #0284c7 100%)' }}
+                    >
+                      <HeartHandshake className="h-8 w-8" />
+                    </div>
                   )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="truncate text-xl font-black tracking-tight text-[#0b2545] sm:text-2xl">
+                        {instituteName}
+                      </h2>
+                      {instituteCode && (
+                        <span className="rounded-full bg-[#e0f2fe] px-2.5 py-0.5 font-mono text-[11px] font-extrabold text-[#0369a1]">
+                          {instituteCode}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs font-bold text-[#1e3a8a] sm:text-[13px]">
+                      Education &nbsp;|&nbsp; Health &nbsp;|&nbsp; Women Empowerment &nbsp;|&nbsp; Child Welfare &nbsp;|&nbsp; Rural Development &nbsp;|&nbsp; Social Welfare
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-1 text-xs font-bold text-[#1e3a8a] sm:text-[13px]">
-                  Education &nbsp;|&nbsp; Health &nbsp;|&nbsp; Women Empowerment &nbsp;|&nbsp; Child Welfare &nbsp;|&nbsp; Rural Development &nbsp;|&nbsp; Social Welfare
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection('institute-ngo-portal')}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black text-white shadow-sm transition hover:brightness-110"
+                    style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 100%)' }}
+                  >
+                    <HeartHandshake className="h-4 w-4" />
+                    Open NGO Portal
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => (onOpenPublicWebsite ? onOpenPublicWebsite() : onNavigateSection('institute-website'))}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0b3d91]/25 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0b3d91] shadow-xs transition hover:bg-[#f0f9ff]"
+                  >
+                    <Globe className="h-4 w-4" />
+                    Public Website
+                  </button>
+                </div>
               </div>
             </div>
+          )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onNavigateSection('institute-ngo-portal')}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-black text-white shadow-sm transition hover:brightness-110"
+          {/* Banner Size Guide & Upload Bar directly below the banner */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/90 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-slate-600">
+              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[#0284c7]" />
+              <span className="font-bold text-slate-800">Dashboard Banner Size:</span>
+              <span className="rounded-md bg-[#e0f2fe] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#0369a1]">1200 × 220 px</span>
+              <span className="text-[11px] text-slate-500">(PNG / JPG / WebP · Max 2 MB)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <label
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-extrabold text-white shadow-2xs transition hover:brightness-110 ${bannerBusy ? 'opacity-60 pointer-events-none' : ''}`}
                 style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 100%)' }}
               >
-                <HeartHandshake className="h-4 w-4" />
-                Open NGO Portal
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => (onOpenPublicWebsite ? onOpenPublicWebsite() : onNavigateSection('institute-website'))}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#0b3d91]/25 bg-white px-3.5 py-2 text-xs font-extrabold text-[#0b3d91] shadow-xs transition hover:bg-[#f0f9ff]"
-              >
-                <Globe className="h-4 w-4" />
-                Public Website
-              </button>
+                <Upload className="h-3.5 w-3.5" />
+                {bannerBusy ? 'Uploading…' : customBannerUrl ? 'Change Banner' : 'Upload Custom Banner'}
+                <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleBannerUpload} className="hidden" />
+              </label>
+              {customBannerUrl && (
+                <button
+                  type="button"
+                  disabled={bannerBusy}
+                  onClick={() => void handleRemoveBanner()}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Remove
+                </button>
+              )}
             </div>
           </div>
+          {bannerError && (
+            <p role="alert" className="border-t border-rose-200 bg-rose-50 px-4 py-1.5 text-[11px] font-semibold text-rose-700">
+              {bannerError}
+            </p>
+          )}
         </div>
 
         {/* 2. 6 Vibrant Gradient Stat KPI Cards */}
