@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Globe,
   LogOut,
+  Mail,
   Megaphone,
   Menu,
   UserRound,
@@ -58,7 +59,6 @@ const SunburstIcon: React.FC = () => (
 );
 
 function renderStyledMarqueeText(text: string): React.ReactNode {
-  // Highlight stars in red and 4-digit years (e.g. 2027) in crimson matching the festive banner
   const parts = text.split(/(★|\b20\d{2}\b)/g);
   return parts.map((part, idx) => {
     if (part === '★') {
@@ -149,7 +149,7 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
     .join('');
 
   return (
-    <div className="sticky top-0 z-40 w-full shadow-md">
+    <div className="w-full shadow-md">
       {/* 1. TOP GOLDEN ANNOUNCEMENT MARQUEE STRIP (Super Admin controlled for all organisations) */}
       {marquee.isActive && (
         <div
@@ -160,7 +160,7 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
             borderBottom: '2.5px solid #facc15',
           }}
         >
-          <div className="mx-auto flex max-w-[1680px] items-center gap-2.5 px-3 py-1.5 sm:gap-4 sm:px-5">
+          <div className="flex w-full items-center gap-2.5 px-3 py-1.5 sm:gap-4 sm:px-5">
             {/* Left: News & Updates (no ELTNOY logo/text here per user requirement) */}
             <div
               className="flex shrink-0 items-center gap-1.5 pr-2.5 sm:pr-4"
@@ -219,7 +219,7 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
                   {instituteName.slice(0, 2).toUpperCase()}
                 </span>
               )}
-              <div className="max-w-[230px] leading-tight">
+              <div className="max-w-[240px] leading-tight">
                 <p className="truncate text-[11px] font-black text-white">
                   <span style={{ color: '#facc15' }}>ORG: </span>
                   {instituteName}
@@ -230,17 +230,84 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
         </div>
       )}
 
-      {/* 2. MAIN BRANDED TRICOLOUR WAVE HEADER BAR */}
-      <header className="relative w-full overflow-visible bg-white border-b border-slate-200">
-        <div className="relative mx-auto flex max-w-[1680px] items-stretch justify-between">
-          {/* Left Curved Dark-Purple ELTNOY Brand Block (Logo BEFORE ELTNOY® Technology — NO Pvt Ltd) */}
-          <div
-            className="relative z-10 flex shrink-0 items-center gap-2.5 px-3 py-2.5 text-white sm:px-5"
-            style={{
-              background: 'linear-gradient(135deg, #2d0a7a 0%, #17084a 100%)',
-              borderBottomRightRadius: '28px',
-            }}
-          >
+      {/* 2. MAIN FULL-BLEED BRANDED TRICOLOUR WAVE HEADER (Exact Reference Layout) */}
+      <header className="relative w-full overflow-visible bg-white border-b border-slate-200/90">
+        {/* Desktop Full-Bleed Unified Wave Artwork Background */}
+        <svg
+          viewBox="0 0 1600 94"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 hidden h-full w-full lg:block"
+        >
+          <defs>
+            <linearGradient id="hdr-purple-left" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#6b11b8" />
+              <stop offset="48%" stopColor="#260c7a" />
+              <stop offset="100%" stopColor="#0d063d" />
+            </linearGradient>
+            <linearGradient id="hdr-saffron" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#ff9933" />
+              <stop offset="100%" stopColor="#f97316" />
+            </linearGradient>
+            <linearGradient id="hdr-green" x1="0%" y1="100%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#16a34a" />
+              <stop offset="100%" stopColor="#138808" />
+            </linearGradient>
+            <linearGradient id="hdr-blue-right" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#0b46a3" />
+              <stop offset="52%" stopColor="#0e52ba" />
+              <stop offset="100%" stopColor="#062969" />
+            </linearGradient>
+            <linearGradient id="hdr-blue-sheen" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#1d4ed8" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+
+          {/* Clean white canvas */}
+          <rect width="1600" height="94" fill="#ffffff" />
+
+          {/* Left Royal-Purple Curved Brand Block */}
+          <path
+            d="M 0 0 L 296 0 C 298 54, 290 88, 256 94 L 0 94 Z"
+            fill="url(#hdr-purple-left)"
+          />
+
+          {/* Sweeping Saffron Ribbon */}
+          <path
+            d="M 595 94 C 745 88, 840 24, 985 0 L 1045 0 C 905 28, 808 88, 655 94 Z"
+            fill="url(#hdr-saffron)"
+          />
+
+          {/* Sweeping White Middle Ribbon */}
+          <path
+            d="M 655 94 C 808 88, 905 28, 1045 0 L 1098 0 C 960 32, 862 89, 718 94 Z"
+            fill="#ffffff"
+          />
+
+          {/* Sweeping India Green Ribbon */}
+          <path
+            d="M 718 94 C 862 89, 960 32, 1098 0 L 1148 0 C 1012 38, 916 91, 775 94 Z"
+            fill="url(#hdr-green)"
+          />
+
+          {/* Right Deep Royal-Blue Wave + Bottom-Right Curved White Cutout for User Profile */}
+          <path
+            d="M 775 94 C 920 91, 1018 18, 1148 0 L 1600 0 L 1600 47 L 1392 47 C 1352 47, 1336 58, 1314 76 C 1296 90, 1276 94, 1244 94 Z"
+            fill="url(#hdr-blue-right)"
+          />
+
+          {/* Subtle glossy cyan highlight along top curve of blue wave */}
+          <path
+            d="M 775 94 C 920 91, 1018 18, 1148 0 L 1190 0 C 1060 22, 956 91, 815 94 Z"
+            fill="url(#hdr-blue-sheen)"
+          />
+        </svg>
+
+        {/* Foreground Interactive Header Row */}
+        <div className="relative z-10 flex min-h-[76px] w-full items-stretch justify-between lg:h-[90px]">
+          {/* LEFT: ELTNOY Logo (BEFORE text) + ELTNOY® Technology (NO Pvt Ltd) */}
+          <div className="flex shrink-0 items-center gap-2.5 rounded-br-[26px] bg-[linear-gradient(135deg,#5e0fa8_0%,#1d0a6b_65%,#0d063d_100%)] px-3 py-2 text-white lg:w-[276px] lg:rounded-none lg:bg-none lg:px-5">
             <button
               ref={mobileMenuButtonRef}
               type="button"
@@ -248,7 +315,7 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
               aria-controls="institute-section-menu"
               aria-expanded={isMobileMenuOpen}
               onClick={onToggleMobileMenu}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/10 text-white hover:bg-white/20 lg:hidden"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white/15 text-white hover:bg-white/25 lg:hidden"
             >
               {isMobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
@@ -256,223 +323,237 @@ export const InstituteDashboardHeader: React.FC<InstituteDashboardHeaderProps> =
             <img
               src="/assets/eltnoy-logo.png"
               alt="ELTNOY Logo"
-              className="h-9 w-9 shrink-0 rounded-xl bg-white/10 object-contain p-0.5 sm:h-11 sm:w-11"
+              className="h-10 w-10 shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)] sm:h-12 sm:w-12"
             />
             <div className="leading-none">
-              <p className="text-lg font-black tracking-tight text-white sm:text-2xl">
-                ELTNOY<span className="align-top text-[10px] font-bold text-[#38bdf8]">®</span>
+              <p className="text-xl font-black tracking-tight text-white sm:text-[26px]">
+                ELTNOY<span className="align-top text-[11px] font-bold text-[#38bdf8]">®</span>
               </p>
-              <p className="mt-0.5 text-[11px] font-bold tracking-wider text-white/90 sm:text-xs">
+              <p className="mt-0.5 text-[11px] font-bold tracking-wider text-white/95 sm:text-[13px]">
                 Technology
               </p>
             </div>
           </div>
 
-          {/* Center-Left: NGO ERP (NO LMS!) + Tricolour Ashoka Chakra & People Silhouette Graphic */}
-          <div className="relative flex min-w-0 flex-1 items-center justify-between overflow-hidden px-3 py-2 sm:px-5">
-            <div className="relative z-10 min-w-0">
+          {/* CENTER-LEFT: NGO ERP (NO LMS!) + Crisp Non-Stretched People Silhouette, Ashoka Chakra & Leafy Sprig */}
+          <div className="relative flex min-w-0 flex-1 items-center justify-between px-3 py-2 lg:pl-7 lg:pr-2">
+            <div className="relative z-10 min-w-0 shrink-0">
               <h1
-                className="truncate text-lg font-black tracking-tight sm:text-2xl"
-                style={{ color: '#0c1d52' }}
+                className="truncate text-lg font-black tracking-tight sm:text-2xl lg:text-[27px] lg:leading-tight"
+                style={{ color: '#0c194a' }}
               >
                 {erpTitle}
               </h1>
-              <p className="truncate text-[11px] font-semibold text-slate-600 sm:text-xs">
+              <p className="truncate text-[11px] font-bold text-slate-700 sm:text-[12.5px]">
                 {erpSubtitle}
               </p>
             </div>
 
-            {/* Decorative Tricolour Wave + Ashoka Chakra + People Silhouette (visible on xl screens) */}
+            {/* Crisp Non-Stretched Center Artwork: 5 Blue Celebrating Silhouettes + 24-Spoke Ashoka Chakra + Leafy Sprig */}
             <svg
-              viewBox="0 0 420 76"
-              className="pointer-events-none hidden h-[64px] w-[340px] shrink-0 xl:block 2xl:w-[400px]"
+              viewBox="0 0 360 92"
+              className="pointer-events-none hidden h-[88px] w-[320px] shrink-0 self-end lg:block xl:w-[360px]"
               aria-hidden="true"
             >
-              {/* People silhouette */}
-              <g fill="#10489e" opacity="0.92">
-                <circle cx="32" cy="36" r="5" />
-                <path d="M24 44 h16 l-2 22 h-4 v-11 h-4 v11 h-4 z" />
-                <circle cx="64" cy="28" r="5.5" />
-                <path d="M51 22 l6 14 h14 l6-14 l4 2 l-7 18 l-2 24 h-5 v-13 h-6 v13 h-5 l-2-24 l-7-18 z" />
-                <circle cx="96" cy="26" r="6" />
-                <path d="M82 18 l7 16 h14 l7-16 l4 2 l-8 20 l-2 26 h-5 v-14 h-6 v14 h-5 l-2-26 l-8-20 z" />
-                <circle cx="128" cy="32" r="5" />
-                <path d="M119 40 h18 l-3 26 h-4 v-13 h-4 v13 h-4 z" />
+              {/* 5 Celebrating People / Children Silhouettes (matching reference) */}
+              <g fill="#0e4aa3">
+                {/* Person 1 (left child) */}
+                <circle cx="24" cy="48" r="5" />
+                <path d="M16 55 h16 l-2 37 h-5 v-16 h-2 v16 h-5 z" />
+                {/* Person 2 (small child) */}
+                <circle cx="48" cy="58" r="4.2" />
+                <path d="M41 64 h14 l-2 28 h-4 v-12 h-2 v12 h-4 z" />
+                {/* Person 3 (raised arms left) */}
+                <circle cx="76" cy="40" r="5.5" />
+                <path d="M62 24 l7 18 h14 l7-18 l4 2 l-7 22 l-2 44 h-5 v-18 h-4 v18 h-5 l-2-44 l-7-22 z" />
+                {/* Person 4 (center taller raised arms) */}
+                <circle cx="110" cy="36" r="6.2" />
+                <path d="M93 18 l9 20 h16 l9-20 l4 2 l-9 24 l-2 48 h-6 v-20 h-4 v20 h-6 l-2-48 l-9-24 z" />
+                {/* Person 5 (raised arms right) */}
+                <circle cx="144" cy="41" r="5.5" />
+                <path d="M130 25 l7 18 h14 l7-18 l4 2 l-7 22 l-2 43 h-5 v-18 h-4 v18 h-5 l-2-43 l-7-22 z" />
+                {/* Person 6 (right child) */}
+                <circle cx="170" cy="50" r="4.8" />
+                <path d="M162 57 h16 l-2 35 h-5 v-15 h-2 v15 h-5 z" />
               </g>
-              {/* Saffron wave */}
-              <path
-                d="M115 74 C195 62, 235 16, 330 2 L355 2 C258 24, 218 66, 138 74 Z"
-                fill="#f97316"
-              />
-              {/* Green wave */}
-              <path
-                d="M150 74 C235 66, 285 38, 390 10 L420 10 L420 26 C315 50, 260 72, 175 74 Z"
-                fill="#15803d"
-              />
-              {/* Ashoka Chakra */}
-              <g transform="translate(274, 38)">
-                <circle r="19" fill="#ffffff" stroke="#1e3a8a" strokeWidth="2.2" />
-                <circle r="15.5" fill="none" stroke="#1e3a8a" strokeWidth="0.9" />
-                <circle r="3" fill="#1e3a8a" />
+
+              {/* 24-Spoke Navy Ashoka Chakra */}
+              <g transform="translate(248, 45)">
+                <circle r="24" fill="#ffffff" stroke="#1e3a8a" strokeWidth="2.4" />
+                <circle r="20.2" fill="none" stroke="#1e3a8a" strokeWidth="1" />
+                <circle r="3.4" fill="#1e3a8a" />
                 {Array.from({ length: 12 }).map((_, i) => (
                   <line
                     key={i}
                     x1="0"
-                    y1="-15.5"
+                    y1="-20.2"
                     x2="0"
-                    y2="15.5"
+                    y2="20.2"
                     stroke="#1e3a8a"
-                    strokeWidth="0.9"
+                    strokeWidth="1"
                     transform={`rotate(${i * 15})`}
                   />
                 ))}
               </g>
-              {/* Green leafy sprig */}
-              <g fill="#16a34a" transform="translate(310, 12)">
-                <path d="M0 44 Q18 24 38 4" fill="none" stroke="#15803d" strokeWidth="2.2" />
-                <ellipse cx="14" cy="26" rx="7" ry="3.5" transform="rotate(-35 14 26)" />
-                <ellipse cx="26" cy="14" rx="7" ry="3.5" transform="rotate(-35 26 14)" />
-                <ellipse cx="22" cy="30" rx="7" ry="3.5" transform="rotate(20 22 30)" />
-                <ellipse cx="33" cy="18" rx="6.5" ry="3.2" transform="rotate(20 33 18)" />
+
+              {/* Fresh Green Leafy Sprig beside Chakra */}
+              <g fill="#22a83a" transform="translate(282, 16)">
+                <path d="M2 54 Q20 30 46 6" fill="none" stroke="#15803d" strokeWidth="2.4" strokeLinecap="round" />
+                <ellipse cx="14" cy="34" rx="8.5" ry="4" transform="rotate(-48 14 34)" />
+                <ellipse cx="26" cy="20" rx="8.5" ry="4" transform="rotate(-48 26 20)" />
+                <ellipse cx="38" cy="10" rx="8" ry="3.6" transform="rotate(-36 38 10)" />
+                <ellipse cx="22" cy="40" rx="8.5" ry="4" transform="rotate(14 22 40)" />
+                <ellipse cx="34" cy="27" rx="8.5" ry="4" transform="rotate(14 34 27)" />
+                <ellipse cx="44" cy="16" rx="7.5" ry="3.5" transform="rotate(10 44 16)" />
               </g>
             </svg>
           </div>
 
-          {/* Right Curved Deep Royal-Blue Wave with Org Name, Actions & User Profile */}
-          <div className="relative z-10 flex shrink-0 items-center">
+          {/* CENTER-RIGHT (Inside Deep Blue Wave): Centered Org Name + (NGO Dashboard) */}
+          <div className="hidden shrink-0 flex-col items-center justify-center px-3 text-center text-white lg:flex lg:w-[250px] xl:w-[290px]">
+            <p className="line-clamp-2 text-[13px] font-extrabold leading-tight text-white drop-shadow-xs xl:text-[14.5px]">
+              {instituteName}
+            </p>
+            <p className="mt-0.5 text-[11.5px] font-bold text-white/90">
+              {dashboardSubtitle}
+            </p>
+          </div>
+
+          {/* FAR-RIGHT DUAL-TIER CORNER: Top Blue Action Icons + Bottom White Curved User Profile */}
+          <div className="relative flex shrink-0 flex-col justify-between lg:w-[255px]">
+            {/* Top-Right Tier (Inside Deep Blue Wave): Public Website, Bell, Wallet/Mail, Menu */}
             <div
-              className="flex h-full items-center gap-2.5 px-3 py-2 text-white sm:gap-3.5 sm:px-5"
+              className="flex h-[46px] items-center justify-end gap-2 px-3 sm:px-4"
               style={{
-                background: 'linear-gradient(135deg, #0b3d91 0%, #1250b5 60%, #0a347d 100%)',
-                borderBottomLeftRadius: '32px',
+                background: 'linear-gradient(90deg, transparent 0%, transparent 100%)',
               }}
             >
-              {/* Org Name + (NGO Dashboard) */}
-              <div className="hidden max-w-[230px] text-right leading-tight md:block">
-                <p className="truncate text-xs font-extrabold text-white sm:text-sm">
-                  {instituteName}
-                </p>
-                <p className="truncate text-[11px] font-semibold text-white/85">
-                  {dashboardSubtitle}
-                </p>
+              <button
+                type="button"
+                onClick={onOpenPublicWebsite}
+                title={publicWebsiteLabel ? `Open ${publicWebsiteLabel}` : 'Open Organisation Public Website'}
+                aria-label="Open Organisation Public Website"
+                className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#0b3d91] shadow-sm transition hover:scale-105 hover:bg-[#f0f9ff]"
+              >
+                <Globe className="h-4 w-4" />
+              </button>
+
+              <div className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#0b3d91] shadow-sm">
+                <NotificationBell
+                  onOpenSection={(section) =>
+                    onOpenSection(
+                      section === 'institute-subscription'
+                        ? 'institute-subscription'
+                        : section === 'institute-website-publish'
+                          ? 'institute-website-publish'
+                          : section === 'institute-website'
+                            ? 'institute-website'
+                            : 'institute-profile',
+                    )
+                  }
+                />
               </div>
 
-              {/* Action Buttons */}
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenPublicWebsite}
-                  title={publicWebsiteLabel ? `Open ${publicWebsiteLabel}` : 'Open Organisation Public Website'}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-2.5 text-xs font-bold text-white transition hover:bg-white/25"
+              <button
+                type="button"
+                onClick={onOpenWallet}
+                title="Wallet & Messages"
+                aria-label="Wallet & Payments"
+                className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#0b3d91] shadow-sm transition hover:scale-105 hover:bg-[#f0f9ff]"
+              >
+                <Mail className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((open) => !open)}
+                title="Quick Account Menu"
+                aria-label="Quick Account Menu"
+                className="hidden h-8 w-8 place-items-center rounded-lg text-white transition hover:bg-white/15 lg:grid"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Bottom-Right Tier (White Curved Cutout): User Avatar + Name + Director + Dropdown */}
+            <div ref={profileMenuRef} className="relative flex h-[44px] items-center justify-end px-3 pb-1 sm:px-4">
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((open) => !open)}
+                className="flex cursor-pointer items-center gap-2 rounded-full bg-white/95 py-0.5 pl-1 pr-1.5 text-left transition hover:bg-slate-50"
+              >
+                <span
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 border-[#bae6fd] text-xs font-black text-white shadow-xs"
+                  style={{ background: 'linear-gradient(135deg, #0ea5e9, #1d4ed8)' }}
                 >
-                  <Globe className="h-4 w-4 shrink-0 text-[#fde047]" />
-                  <span className="hidden xl:inline">Public Website</span>
-                </button>
+                  {initials}
+                </span>
+                <span className="hidden max-w-[130px] leading-tight sm:block">
+                  <span className="block truncate text-xs font-extrabold text-[#0c194a]">
+                    {userName}
+                  </span>
+                  <span className="block truncate text-[10px] font-semibold text-slate-500">
+                    Director
+                  </span>
+                </span>
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-slate-200 bg-slate-50 text-slate-600">
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </span>
+              </button>
 
-                <div className="rounded-full bg-white text-slate-800 shadow-xs">
-                  <NotificationBell
-                    onOpenSection={(section) =>
-                      onOpenSection(
-                        section === 'institute-subscription'
-                          ? 'institute-subscription'
-                          : section === 'institute-website-publish'
-                            ? 'institute-website-publish'
-                            : section === 'institute-website'
-                              ? 'institute-website'
-                              : 'institute-profile',
-                      )
-                    }
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onOpenWallet}
-                  title="Wallet & Donations"
-                  className="grid h-9 w-9 place-items-center rounded-full bg-white text-[#0b3d91] shadow-xs transition hover:bg-slate-100"
-                >
-                  <Wallet className="h-4 w-4" />
-                </button>
-
-                {/* User Profile Pill + Dropdown */}
-                <div ref={profileMenuRef} className="relative">
+              {profileMenuOpen && (
+                <div className="absolute right-3 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl">
+                  <div className="border-b border-slate-100 px-3.5 py-2.5">
+                    <p className="truncate text-xs font-extrabold text-slate-900">{userName}</p>
+                    <p className="truncate font-mono text-[10px] text-slate-500">{userId}</p>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setProfileMenuOpen((open) => !open)}
-                    className="flex items-center gap-2 rounded-full bg-white py-1 pl-1 pr-2.5 text-left text-slate-900 shadow-sm transition hover:bg-slate-50"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onOpenProfile();
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
                   >
-                    <span
-                      className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-black text-white"
-                      style={{ background: 'linear-gradient(135deg, #0ea5e9, #1d4ed8)' }}
-                    >
-                      {initials}
-                    </span>
-                    <span className="hidden max-w-[120px] leading-tight sm:block">
-                      <span className="block truncate text-xs font-extrabold text-slate-900">
-                        {userName}
-                      </span>
-                      <span className="block truncate text-[10px] font-semibold text-slate-500">
-                        Director
-                      </span>
-                    </span>
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                    <UserRound className="h-4 w-4 text-[#0b3d91]" />
+                    Organisation Profile
                   </button>
-
-                  {profileMenuOpen && (
-                    <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl">
-                      <div className="border-b border-slate-100 px-3.5 py-2.5">
-                        <p className="truncate text-xs font-extrabold text-slate-900">{userName}</p>
-                        <p className="truncate font-mono text-[10px] text-slate-500">{userId}</p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          onOpenProfile();
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <UserRound className="h-4 w-4 text-[#0b3d91]" />
-                        Organisation Profile
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          onOpenPublicWebsite();
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Globe className="h-4 w-4 text-[#16a34a]" />
-                        Open Own Public Website
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          onOpenWallet();
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      >
-                        <Wallet className="h-4 w-4 text-[#f97316]" />
-                        Wallet &amp; Payments
-                      </button>
-                      <div className="my-1 border-t border-slate-100" />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          onLogout();
-                        }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-bold text-rose-700 hover:bg-rose-50"
-                      >
-                        <LogOut className="h-4 w-4" />
-                        Sign out
-                      </button>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onOpenPublicWebsite();
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Globe className="h-4 w-4 text-[#16a34a]" />
+                    Open Own Public Website
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onOpenWallet();
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Wallet className="h-4 w-4 text-[#f97316]" />
+                    Wallet &amp; Payments
+                  </button>
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      onLogout();
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    Sign out
+                  </button>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>
