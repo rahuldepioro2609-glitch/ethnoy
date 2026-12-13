@@ -1034,7 +1034,12 @@ export const NgoDonationForm: React.FC<{
                     })}
                     <button
                       type="button"
-                      onClick={() => setForm((f) => ({ ...f, isOtherAmount: true }))}
+                      onClick={() => {
+                        setForm((f) => ({ ...f, amountInr: '', isOtherAmount: true }));
+                        window.setTimeout(() => {
+                          document.getElementById('ngo-custom-donation-amount')?.focus();
+                        }, 0);
+                      }}
                       className={`cursor-pointer rounded-full border px-3.5 py-1.5 text-xs font-black transition ${
                         form.isOtherAmount
                           ? 'border-[#087A35] bg-[#087A35] text-white shadow-xs'
@@ -1049,6 +1054,7 @@ export const NgoDonationForm: React.FC<{
                 <label className="text-xs font-extrabold text-[#0B2545] md:col-span-4">
                   Custom Amount (₹) <span className="text-rose-600">*</span>
                   <input
+                    id="ngo-custom-donation-amount"
                     required
                     type="number"
                     min={10}
@@ -1059,7 +1065,7 @@ export const NgoDonationForm: React.FC<{
                       amountInr: e.target.value,
                       isOtherAmount: !PRESET_AMOUNTS.includes(Number(e.target.value)),
                     }))}
-                    placeholder="₹ Enter amount"
+                    placeholder="₹ Enter amount (min ₹10)"
                     className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold focus:border-[#087A35] focus:outline-hidden"
                   />
                 </label>

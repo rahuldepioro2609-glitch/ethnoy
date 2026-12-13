@@ -6415,6 +6415,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
        FROM ngo_donations
        WHERE institute_id = $1
          AND (upper(donation_code) = $2 OR upper(utr_number) = $2)
+         AND (status = 'verified' OR payment_gateway <> 'razorpay')
        LIMIT 1`,
       [institute.instituteId, rawCode],
     );
@@ -6463,7 +6464,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       database.query(
         `SELECT donation_code, donor_name, donor_type, purpose, amount_paise, status, created_at
          FROM ngo_donations
-         WHERE institute_id = $1 AND status IN ('verified', 'pending_verification')
+         WHERE institute_id = $1
+           AND (status = 'verified' OR (status = 'pending_verification' AND payment_gateway <> 'razorpay'))
          ORDER BY created_at DESC
          LIMIT 16`,
         [institute.instituteId],
@@ -6475,7 +6477,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
            COUNT(*) FILTER (WHERE status = 'verified')::int AS verified_count,
            COALESCE(SUM(amount_paise) FILTER (WHERE status = 'verified'), 0)::bigint AS verified_paise
          FROM ngo_donations
-         WHERE institute_id = $1 AND status IN ('verified', 'pending_verification')`,
+         WHERE institute_id = $1
+           AND (status = 'verified' OR (status = 'pending_verification' AND payment_gateway <> 'razorpay'))`,
         [institute.instituteId],
       ),
     ]);
