@@ -90,15 +90,21 @@ export interface LaunchPortalFormData {
   billing?: LaunchServiceBilling;
 }
 
-export const LOCKED_PER_FORM_FEE_INR = 100;
+export const ONLINE_FORM_ONLY_FEE_INR = 10;
+export const ONLINE_FORM_AND_EXAM_FEE_INR = 85;
+export const ONLINE_FORM_AND_INTERVIEW_FEE_INR = 10;
+export const LOCKED_PER_FORM_FEE_INR = ONLINE_FORM_ONLY_FEE_INR;
 
-export type ServiceBillingMode = 'online_form_only' | 'online_form_and_exam' | 'offline_exam';
+export type ServiceBillingMode =
+  | 'online_form_only'
+  | 'online_form_and_exam'
+  | 'online_form_and_interview';
 
 export interface LaunchServiceBilling {
   serviceMode: ServiceBillingMode;
   formQuantity: number;
-  offlineQuestionsCount: number;
-  offlinePagesPerPaper: number;
+  offlineQuestionsCount?: number;
+  offlinePagesPerPaper?: number;
   orderPaymentUtr?: string;
 }
 
@@ -123,32 +129,28 @@ export interface LaunchServiceEstimate {
 export const DEFAULT_LAUNCH_BILLING: LaunchServiceBilling = {
   serviceMode: 'online_form_only',
   formQuantity: 1000,
-  offlineQuestionsCount: 200,
-  offlinePagesPerPaper: 12,
   orderPaymentUtr: '',
 };
 
 export function calculateLaunchServiceEstimate(billing?: Partial<LaunchServiceBilling> | null): LaunchServiceEstimate {
-  const mode: ServiceBillingMode = billing?.serviceMode === 'online_form_and_exam' || billing?.serviceMode === 'offline_exam'
-    ? billing.serviceMode
-    : 'online_form_only';
+  const mode: ServiceBillingMode =
+    billing?.serviceMode === 'online_form_and_exam' || billing?.serviceMode === 'online_form_and_interview'
+      ? billing.serviceMode
+      : 'online_form_only';
   const qty = Math.max(0, Math.round(Number(billing?.formQuantity ?? DEFAULT_LAUNCH_BILLING.formQuantity) || 0));
-  const offlinePages = Math.max(0, Math.round(Number(billing?.offlinePagesPerPaper ?? DEFAULT_LAUNCH_BILLING.offlinePagesPerPaper) || 0));
-  const offlineQuestions = Math.max(0, Math.round(Number(billing?.offlineQuestionsCount ?? DEFAULT_LAUNCH_BILLING.offlineQuestionsCount) || 0));
 
   let modeLabel = 'Online Form + Admit Card + Result';
-  let rateSummary = `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked · + 18% GST extra)`;
-  let perCandidateInr = LOCKED_PER_FORM_FEE_INR;
+  let perCandidateInr = ONLINE_FORM_ONLY_FEE_INR;
 
   if (mode === 'online_form_and_exam') {
-    modeLabel = 'Online Form + Online Exam (CBT) + Admit Card + Result';
-    rateSummary = `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked · + 18% GST extra)`;
-    perCandidateInr = LOCKED_PER_FORM_FEE_INR;
-  } else if (mode === 'offline_exam') {
-    modeLabel = `Offline Exam (${offlineQuestions} Qs · ${offlinePages} Pages/Paper)`;
-    perCandidateInr = offlinePages * 3;
-    rateSummary = `₹3 / page × ${offlinePages} pages = ₹${perCandidateInr} / candidate (+ 18% GST extra)`;
+    modeLabel = 'Online Form + Online Exam + Admit Card + Result';
+    perCandidateInr = ONLINE_FORM_AND_EXAM_FEE_INR;
+  } else if (mode === 'online_form_and_interview') {
+    modeLabel = 'Online Form + Online Interview';
+    perCandidateInr = ONLINE_FORM_AND_INTERVIEW_FEE_INR;
   }
+
+  const rateSummary = `₹${perCandidateInr} / form (+ 18% GST extra)`;
 
   const subtotalInr = Math.round(qty * perCandidateInr);
   const gstRatePercent = 18;

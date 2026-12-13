@@ -28,7 +28,9 @@ import {
   DEFAULT_AI_PDF_FEE_INR,
   DEFAULT_LAUNCH_BILLING,
   EXTRA_APPLICANT_FIELD_PRESETS,
-  LOCKED_PER_FORM_FEE_INR,
+  ONLINE_FORM_ONLY_FEE_INR,
+  ONLINE_FORM_AND_EXAM_FEE_INR,
+  ONLINE_FORM_AND_INTERVIEW_FEE_INR,
   JOB_CATEGORY_OPTIONS,
   JOB_DEPARTMENT_OPTIONS,
   SCHOLARSHIP_EXAM_PRESETS,
@@ -239,12 +241,13 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
     setRequestingQuota(true);
     setFeedback(null);
     try {
+      const perFormRate = calculateLaunchServiceEstimate(activeRecord.data?.billing).perCandidateInr;
       const res = await apiRequest<SaveLaunchResponse>(`/api/center/launch-portal/items/${encodeURIComponent(activeRecord.id)}/request-quota`, {
         method: 'POST',
         body: JSON.stringify({
           requestedExtraForms: extraQuotaInput,
           utrNumber: quotaUtrInput.trim(),
-          note: `Requesting +${extraQuotaInput} extra forms (₹${LOCKED_PER_FORM_FEE_INR}/form + 18% GST)`,
+          note: `Requesting +${extraQuotaInput} extra forms (₹${perFormRate}/form + 18% GST)`,
         }),
       });
       setItems(Array.isArray(res.items) ? res.items : []);
@@ -294,12 +297,21 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
 
   const openRecordForEdit = (record: LaunchPortalRecord) => {
     setEditingId(record.id);
+    const rawMode = record.data.billing?.serviceMode;
+    const normalizedMode: ServiceBillingMode =
+      rawMode === 'online_form_and_exam' || rawMode === 'online_form_and_interview'
+        ? rawMode
+        : 'online_form_only';
     setForm({
       ...record.data,
       posts: record.data.posts ? record.data.posts.map((p) => ({ ...p })) : [],
       applicantFields: record.data.applicantFields ? record.data.applicantFields.map((f) => ({ ...f })) : [],
       testColumns: record.data.testColumns ? record.data.testColumns.map((c) => ({ ...c })) : [],
-      billing: { ...DEFAULT_LAUNCH_BILLING, ...(record.data.billing ?? {}) },
+      billing: {
+        ...DEFAULT_LAUNCH_BILLING,
+        ...(record.data.billing ?? {}),
+        serviceMode: normalizedMode,
+      },
     });
     setUtrInput(record.pdfPayment?.utrNumber || '');
     setFeedback(null);
@@ -435,10 +447,6 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
     }
     if (!billing.formQuantity || billing.formQuantity < 1) {
       setFeedback({ tone: 'error', text: 'Please enter a valid Form Quantity (minimum 1) in Step 5 before submitting.' });
-      return;
-    }
-    if (billing.serviceMode === 'offline_exam' && (!billing.offlinePagesPerPaper || billing.offlinePagesPerPaper < 1)) {
-      setFeedback({ tone: 'error', text: 'Please enter Number of Pages per Exam Paper (minimum 1) for Offline Exam cost calculation.' });
       return;
     }
 
@@ -1389,7 +1397,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   5. Exam Mode, Form Quantity &amp; Service Cost (GST 18% Extra)
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Submit karne se pehle Online / Offline mode aur form quantity select karein — instant cost calculation ke saath.
+                  Submit karne se pehle Online service mode aur form quantity select karein — instant cost calculation ke saath.
                 </p>
               </div>
               <span className="rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-black text-indigo-800">
@@ -1401,7 +1409,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[11px] text-amber-950">
               <p className="flex items-center gap-1.5 font-extrabold">
                 <Lock className="h-3.5 w-3.5 text-amber-700" />
-                Per-Form Fee Locked at ₹{LOCKED_PER_FORM_FEE_INR} / Form (+ 18% GST Extra)
+                Per-Form Fee Locked at ₹{serviceEstimate.perCandidateInr} / Form (+ 18% GST Extra)
               </p>
               <p className="font-semibold">
                 Ordered quantity ({billing.formQuantity}) par form automatically LOCK ho jayega — aage ke liye Super Admin permission zaroori hogi.
@@ -1414,20 +1422,20 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                 {
                   id: 'online_form_only' as ServiceBillingMode,
                   title: 'Online Form + Admit Card + Result',
-                  rate: `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked)`,
-                  sub: `Fixed ₹${LOCKED_PER_FORM_FEE_INR}/form × quantity (+ 18% GST extra). Auto-locks at limit.`,
+                  rate: `₹${ONLINE_FORM_ONLY_FEE_INR} / form`,
+                  sub: `Fixed ₹${ONLINE_FORM_ONLY_FEE_INR}/form × quantity (+ 18% GST extra). Auto-locks at limit.`,
                 },
                 {
                   id: 'online_form_and_exam' as ServiceBillingMode,
-                  title: 'Online Form + Online Exam (CBT)',
-                  rate: `₹${LOCKED_PER_FORM_FEE_INR} / form (Locked)`,
+                  title: 'Online Form + Online Exam + Admit Card + Result',
+                  rate: `₹${ONLINE_FORM_AND_EXAM_FEE_INR} / form`,
                   sub: `Online form + Online CBT Exam + Admit Card & Result (+ 18% GST extra).`,
                 },
                 {
-                  id: 'offline_exam' as ServiceBillingMode,
-                  title: 'Offline Exam (Per Page)',
-                  rate: '₹3 / page',
-                  sub: 'Printed exam paper cost by number of pages (+ 18% GST extra)',
+                  id: 'online_form_and_interview' as ServiceBillingMode,
+                  title: 'Online Form + Online Interview',
+                  rate: `₹${ONLINE_FORM_AND_INTERVIEW_FEE_INR} / form`,
+                  sub: `Online form + Online Interview schedule & result (+ 18% GST extra).`,
                 },
               ]).map((opt) => {
                 const active = billing.serviceMode === opt.id;
@@ -1456,7 +1464,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               })}
             </div>
 
-            {/* Dynamic Quantity & Offline Paper Inputs */}
+            {/* Form Quantity Input */}
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <label className="block text-xs font-bold text-slate-700">
                 Quantity of Forms / Candidates * {isApproved && <span className="text-[10px] font-extrabold text-amber-700">(Locked)</span>}
@@ -1475,42 +1483,6 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   </span>
                 )}
               </label>
-
-              {billing.serviceMode === 'offline_exam' && (
-                <>
-                  <label className="block text-xs font-bold text-slate-700">
-                    No. of Questions in Exam *
-                    <input
-                      type="number"
-                      min={1}
-                      value={billing.offlineQuestionsCount}
-                      onChange={(e) => updateBilling({ offlineQuestionsCount: Math.max(0, Number(e.target.value) || 0) })}
-                      placeholder="e.g. 200"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
-                    />
-                    {billing.offlineQuestionsCount >= 200 && (
-                      <span className="mt-1 block text-[10px] font-bold text-amber-700">
-                        200+ questions detected — enter exact exam paper pages next.
-                      </span>
-                    )}
-                  </label>
-
-                  <label className="block text-xs font-bold text-slate-700">
-                    No. of Pages per Exam Paper (₹3/page) *
-                    <input
-                      type="number"
-                      min={1}
-                      value={billing.offlinePagesPerPaper}
-                      onChange={(e) => updateBilling({ offlinePagesPerPaper: Math.max(0, Number(e.target.value) || 0) })}
-                      placeholder="e.g. 16"
-                      className="mt-1 w-full rounded-xl border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
-                    />
-                    <span className="mt-1 block text-[10px] font-semibold text-slate-500">
-                      Per paper: {billing.offlinePagesPerPaper} pages × ₹3 = ₹{billing.offlinePagesPerPaper * 3}
-                    </span>
-                  </label>
-                </>
-              )}
             </div>
 
             {/* Live Cost Breakdown Summary */}
@@ -1661,10 +1633,15 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                           </p>
                         ) : (
                           <div className="mt-2 space-y-1.5">
-                            <p className="text-[10px] font-bold text-slate-600">
-                              Extra Quota Cost: +{extraQuotaInput} forms × ₹{LOCKED_PER_FORM_FEE_INR} + 18% GST ={' '}
-                              <strong className="text-slate-900">₹{Math.round(extraQuotaInput * LOCKED_PER_FORM_FEE_INR * 1.18).toLocaleString('en-IN')}</strong>
-                            </p>
+                            {(() => {
+                              const activePerForm = calculateLaunchServiceEstimate(activeRecord.data?.billing).perCandidateInr;
+                              return (
+                                <p className="text-[10px] font-bold text-slate-600">
+                                  Extra Quota Cost: +{extraQuotaInput} forms × ₹{activePerForm} + 18% GST ={' '}
+                                  <strong className="text-slate-900">₹{Math.round(extraQuotaInput * activePerForm * 1.18).toLocaleString('en-IN')}</strong>
+                                </p>
+                              );
+                            })()}
                             <div className="flex flex-wrap items-center gap-1.5">
                               <input
                                 type="number"
