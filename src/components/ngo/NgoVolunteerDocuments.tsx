@@ -119,8 +119,9 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 
   const verifyUrl = useMemo(() => {
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://eltnoy.com';
-    const slugPart = org.siteSlug ? `/i/${encodeURIComponent(org.siteSlug)}` : '';
-    return `${origin}${slugPart}?page=volunteer&vid=${encodeURIComponent(volunteer.volunteerCode)}`;
+    const pathname = typeof window !== 'undefined' ? (window.location?.pathname || '/') : '/';
+    const slugPart = pathname.startsWith('/i/') && org.siteSlug ? `/i/${encodeURIComponent(org.siteSlug)}` : '';
+    return `${origin}${slugPart || '/'}?page=volunteer&vid=${encodeURIComponent(volunteer.volunteerCode)}`;
   }, [org.siteSlug, volunteer.volunteerCode]);
 
   const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 110), [verifyUrl]);

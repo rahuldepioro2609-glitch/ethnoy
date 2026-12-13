@@ -399,7 +399,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       return;
     }
     if (!razorpayConfig?.enabled) {
-      setDonateError('Razorpay gateway is not configured on this server yet. Please use UPI QR donation.');
+      setDonateError('Razorpay gateway is not configured on this server yet. Please try again later.');
       return;
     }
     if (donationAmountPaise < 1000) {
@@ -414,7 +414,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     try {
       const loaded = await loadRazorpayCheckoutScript();
       if (!loaded || !window.Razorpay) {
-        throw new Error('Could not load Razorpay Checkout SDK. Please check your network or use UPI QR.');
+        throw new Error('Could not load Razorpay Checkout SDK. Please check your internet connection and try again.');
       }
       const orderRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/razorpay/order`, {
         method: 'POST',

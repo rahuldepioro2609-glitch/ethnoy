@@ -88,7 +88,7 @@ export async function openNgoRazorpayCheckout(
 
   const loaded = await loadRazorpayCheckoutScript();
   if (!loaded || !window.Razorpay) {
-    throw new Error('Could not load Razorpay Checkout SDK. Please check your internet connection or use UPI QR.');
+    throw new Error('Could not load Razorpay Checkout SDK. Please check your internet connection and try again.');
   }
 
   const orderRes = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/razorpay/order`, {

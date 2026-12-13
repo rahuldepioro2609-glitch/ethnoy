@@ -292,7 +292,10 @@ export function buildMemberVerifyUrl(
     return `${origin}/?page=verify-member&id=${code}`;
   }
   const baseOrigin = (originOverride || 'https://eltnoy.com').replace(/\/+$/, '');
-  const cleanSlug = encodeURIComponent(siteSlug || 'growindia');
+  const cleanSlug = encodeURIComponent(siteSlug || 'growindiango');
+  if (/growindiango\.org$/i.test(baseOrigin)) {
+    return `${baseOrigin}/?page=verify-member&id=${code}`;
+  }
   return `${baseOrigin}/i/${cleanSlug}?page=verify-member&id=${code}`;
 }
 

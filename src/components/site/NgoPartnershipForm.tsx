@@ -327,7 +327,7 @@ export const NgoPartnershipForm: React.FC<{
             <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Partnership Application &amp; Payment Submitted!</h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
               Application Ref: <strong className="font-mono text-[#1D4ED8]">{applicationRef}</strong> · Payment Ref:{' '}
-              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · UTR:{' '}
+              <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · {paymentReceipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UTR'}:{' '}
               <strong className="font-mono text-[#0B2545]">{paymentReceipt.utrNumber}</strong>
             </p>
             <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">

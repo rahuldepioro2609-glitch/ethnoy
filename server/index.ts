@@ -137,17 +137,35 @@ app.use(helmet({
     },
   },
 }));
-const defaultJsonParser = express.json({ limit: '32kb' });
-const otrRegistrationJsonParser = express.json({ limit: '5mb' });
-const OTR_REGISTER_PATH_RE = /^\/api\/public\/sites\/[a-z0-9-]+\/otr-register\/?$/i;
-const DOC_UTILITY_CONVERT_PATH_RE = /^\/api\/center\/doc-utility\/convert\/?$/i;
-const REVENUE_ADS_ADMIN_PATH_RE = /^\/api\/admin\/revenue-ads\/ads(?:\/[^/]+)?\/?$/i;
+const defaultJsonParser = express.json({
+  limit: '32kb',
+  verify: (request, _response, buf) => {
+    if (request.url?.startsWith('/api/ngo/webhooks/razorpay')) {
+      (request as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+    }
+  },
+});
+const largeUploadJsonParser = express.json({ limit: '5mb' });
+const LARGE_JSON_POST_PATH_RES = [
+  /^\/api\/public\/(?:sites\/[a-z0-9-]+\/)?otr-register\/?$/i,
+  /^\/api\/public\/sites\/[a-z0-9-]+\/scholarship-apply\/?$/i,
+  /^\/api\/ngo\/[a-z0-9-]+\/memberships\/?$/i,
+  /^\/api\/ngo\/[a-z0-9-]+\/live-meets\/host-create\/?$/i,
+  /^\/api\/ngo\/volunteer\/register\/?$/i,
+  /^\/api\/ngo\/student\/documents\/?$/i,
+  /^\/api\/center\/doc-utility\/convert\/?$/i,
+];
+const LARGE_JSON_MUTATION_PATH_RES = [
+  /^\/api\/ngo\/member\/profile\/?$/i,
+  /^\/api\/ngo\/volunteer\/profile\/?$/i,
+  /^\/api\/admin\/revenue-ads\/ads(?:\/[^/]+)?\/?$/i,
+];
 app.use((request, response, next) => {
   if (
-    (request.method === 'POST' && (OTR_REGISTER_PATH_RE.test(request.path) || DOC_UTILITY_CONVERT_PATH_RE.test(request.path)))
-    || ((request.method === 'POST' || request.method === 'PATCH') && REVENUE_ADS_ADMIN_PATH_RE.test(request.path))
+    (request.method === 'POST' && LARGE_JSON_POST_PATH_RES.some((re) => re.test(request.path)))
+    || ((request.method === 'POST' || request.method === 'PATCH' || request.method === 'PUT') && LARGE_JSON_MUTATION_PATH_RES.some((re) => re.test(request.path)))
   ) {
-    otrRegistrationJsonParser(request, response, next);
+    largeUploadJsonParser(request, response, next);
     return;
   }
   defaultJsonParser(request, response, next);

@@ -3988,7 +3988,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const sig = String(request.headers['x-razorpay-signature'] || '');
-    const rawBody = typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? {});
+    const capturedRaw = (request as Request & { rawBody?: string }).rawBody;
+    const rawBody = typeof capturedRaw === 'string' && capturedRaw.length > 0
+      ? capturedRaw
+      : (typeof request.body === 'string' ? request.body : JSON.stringify(request.body ?? {}));
     if (!verifyRazorpayWebhookSignature(rawBody, sig, webhookSecret)) {
       response.status(400).json({ error: 'Invalid Razorpay webhook signature.' });
       return;

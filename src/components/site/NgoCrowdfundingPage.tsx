@@ -316,7 +316,9 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
   const getCampaignShareUrl = (campaign: CrowdfundingCampaign) => {
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://eltnoy.com';
-    return `${origin}/i/${encodeURIComponent(siteSlug || 'growindia')}?page=crowdfunding&campaign=${encodeURIComponent(campaign.id)}`;
+    const pathname = typeof window !== 'undefined' ? (window.location?.pathname || '/') : '/';
+    const basePath = pathname.startsWith('/i/') ? `/i/${encodeURIComponent(siteSlug || 'growindiango')}` : '/';
+    return `${origin}${basePath}?page=crowdfunding&campaign=${encodeURIComponent(campaign.id)}`;
   };
 
   const handleCopyCampaignLink = (campaign: CrowdfundingCampaign) => {
@@ -433,7 +435,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
     setSubmitting(true);
     const refId = `GI-CF-${Date.now().toString().slice(-6)}`;
     try {
-      const response = await fetch(`/api/ngo/${encodeURIComponent(siteSlug || 'growindia')}/contact`, {
+      const response = await fetch(`/api/ngo/${encodeURIComponent(siteSlug || 'growindiango')}/contact`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -752,7 +754,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                   <Heart className="w-5 h-5 text-rose-500" /> Verified Supporters &amp; Donor Wall
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Recent UTR-verified contributions eligible for instant 80G tax-exemption receipts.
+                  Recent verified contributions eligible for instant 80G tax-exemption receipts.
                 </p>
               </div>
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-extrabold text-emerald-800">

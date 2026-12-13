@@ -399,7 +399,7 @@ export const NgoDonationForm: React.FC<{
       <div class="meta">
         <div><strong>Receipt No:</strong> ${receipt.referenceNumber}</div>
         <div><strong>Date:</strong> ${formatReceiptDate(receipt.createdAt)}</div>
-        <div><strong>UTR / Ref:</strong> ${receipt.utrNumber}</div>
+        <div><strong>${receipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UTR / Ref'}:</strong> ${receipt.utrNumber}</div>
       </div>
       <div class="grid">
         <div><div class="lbl">Received With Thanks From</div><div class="val">${escapedDonor}</div></div>
@@ -707,7 +707,7 @@ export const NgoDonationForm: React.FC<{
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-300 pb-3 text-xs font-bold text-slate-700">
                   <span>Receipt No: <strong className="font-mono text-[#1D4ED8]">{receipt.referenceNumber}</strong></span>
                   <span>Date: <strong className="text-[#0B2545]">{formatReceiptDate(receipt.createdAt)}</strong></span>
-                  <span>UPI UTR: <strong className="font-mono text-[#0B2545]">{receipt.utrNumber}</strong></span>
+                  <span>{receipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UPI UTR'}: <strong className="font-mono text-[#0B2545]">{receipt.utrNumber}</strong></span>
                 </div>
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -1359,9 +1359,9 @@ export const NgoDonationForm: React.FC<{
                   <span>Important Note</span>
                 </div>
                 <ul className="mt-3.5 space-y-2 text-xs font-semibold text-slate-700">
-                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />80G receipt is generated instantly with QR verification and confirmed upon UTR audit.</li>
+                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />{razorpayConfig?.enabled ? '80G receipt is generated and verified automatically via Razorpay upon payment.' : '80G receipt is generated instantly with QR verification and confirmed upon UTR audit.'}</li>
                   <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />Please ensure PAN, Name and Email/Mobile are entered correctly.</li>
-                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />You can re-verify and print your 80G PDF anytime using your Receipt Code or UTR above.</li>
+                  <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />{razorpayConfig?.enabled ? 'You can re-verify and print your 80G PDF anytime using your Receipt Code or Payment ID above.' : 'You can re-verify and print your 80G PDF anytime using your Receipt Code or UTR above.'}</li>
                   <li className="flex items-start gap-2"><span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[#1D4ED8]" />Fields marked <span className="text-rose-600">*</span> are mandatory.</li>
                 </ul>
               </section>
