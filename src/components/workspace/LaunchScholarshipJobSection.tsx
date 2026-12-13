@@ -7,6 +7,7 @@ import {
   Clock,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
   GraduationCap,
@@ -17,9 +18,12 @@ import {
   RefreshCw,
   Save,
   Send,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Unlock,
+  Upload,
+  X,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
@@ -46,7 +50,9 @@ import {
   resolveLaunchTitle,
   type ApplicantFieldType,
   type ApplicantFormField,
+  type DocumentCheckStatus,
   type JobPostItem,
+  type LaunchApplicationRecord,
   type LaunchKind,
   type LaunchPortalFormData,
   type LaunchPortalRecord,
@@ -125,6 +131,55 @@ function triggerBase64PdfDownload(base64: string, fileName: string, mimeType = '
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+async function readReceiptFileAsDataUrl(file: File): Promise<{ name: string; dataUrl: string }> {
+  if (file.size > 4 * 1024 * 1024) {
+    throw new Error('File size 4 MB se kam honi chahiye.');
+  }
+  if (file.type.startsWith('image/') && file.size > 350 * 1024) {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Image read failed.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Invalid image file.'));
+        img.onload = () => {
+          const maxDim = 1200;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(String(reader.result || ''));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.78));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+    return { name: file.name, dataUrl };
+  }
+  if (!file.type.startsWith('image/') && file.size > 1.2 * 1024 * 1024) {
+    throw new Error('PDF receipt size 1.2 MB se kam rakhein.');
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('File read failed.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+  return { name: file.name, dataUrl };
+}
+
+const DOC_CHECK_BADGE: Record<DocumentCheckStatus, { label: string; cls: string }> = {
+  pending: { label: 'Pending Check', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  verified: { label: 'Verified (Cross-Checked)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  reupload_required: { label: 'Re-upload Required', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
+};
+
 export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionProps> = ({
   instituteName,
 }) => {
@@ -153,6 +208,19 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   const [newFieldOptions, setNewFieldOptions] = useState('');
   const [newFieldRequired, setNewFieldRequired] = useState(true);
 
+  // Step 5 quick document upload requirement state
+  const [newDocLabel, setNewDocLabel] = useState('');
+  const [newDocRequired, setNewDocRequired] = useState(true);
+
+  // Upload Check (Cross-Check Applications) modal state
+  const [uploadCheckItem, setUploadCheckItem] = useState<LaunchPortalRecord | null>(null);
+  const [uploadCheckApps, setUploadCheckApps] = useState<LaunchApplicationRecord[]>([]);
+  const [uploadCheckLoading, setUploadCheckLoading] = useState(false);
+  const [uploadCheckError, setUploadCheckError] = useState<string | null>(null);
+  const [uploadCheckSavingId, setUploadCheckSavingId] = useState<string | null>(null);
+  const [uploadCheckRemarks, setUploadCheckRemarks] = useState<Record<string, string>>({});
+  const [previewDoc, setPreviewDoc] = useState<{ label: string; name: string; dataUrl: string } | null>(null);
+
   // Action states
   const [saving, setSaving] = useState(false);
   const [savingColumns, setSavingColumns] = useState(false);
@@ -163,6 +231,89 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   const [quotaUtrInput, setQuotaUtrInput] = useState('');
   const [requestingQuota, setRequestingQuota] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+
+  const addQuickDocumentField = () => {
+    const label = newDocLabel.trim();
+    if (!label) {
+      setFeedback({ tone: 'error', text: 'Document ka naam enter karein (e.g. Caste Certificate / Income Certificate).' });
+      return;
+    }
+    const field: ApplicantFormField = {
+      id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      type: 'file',
+      required: newDocRequired,
+      enabled: true,
+      isCustom: true,
+    };
+    setForm((prev) => ({ ...prev, applicantFields: [...prev.applicantFields, field] }));
+    setNewDocLabel('');
+    setFeedback(null);
+  };
+
+  const handlePaymentReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { name, dataUrl } = await readReceiptFileAsDataUrl(file);
+      setForm((prev) => ({
+        ...prev,
+        billing: {
+          ...(prev.billing ?? DEFAULT_LAUNCH_BILLING),
+          orderPaymentReceiptName: name,
+          orderPaymentReceiptDataUrl: dataUrl,
+        },
+      }));
+      setFeedback({ tone: 'success', text: `Payment screenshot uploaded: ${name}` });
+    } catch (err) {
+      setFeedback({ tone: 'error', text: err instanceof Error ? err.message : 'Receipt upload failed.' });
+    }
+  };
+
+  const openUploadCheckModal = async (record: LaunchPortalRecord) => {
+    setUploadCheckItem(record);
+    setUploadCheckApps([]);
+    setUploadCheckError(null);
+    setUploadCheckLoading(true);
+    try {
+      const res = await apiRequest<{ item: LaunchPortalRecord; applications: LaunchApplicationRecord[] }>(
+        `/api/center/launch-portal/items/${encodeURIComponent(record.id)}/applications`,
+      );
+      const apps = Array.isArray(res.applications) ? res.applications : [];
+      setUploadCheckApps(apps);
+      const nextRemarks: Record<string, string> = {};
+      apps.forEach((a) => {
+        nextRemarks[a.id] = a.documentCheckRemarks || '';
+      });
+      setUploadCheckRemarks(nextRemarks);
+    } catch (err) {
+      setUploadCheckError(err instanceof Error ? err.message : 'Could not load submitted applications.');
+    } finally {
+      setUploadCheckLoading(false);
+    }
+  };
+
+  const handleSaveUploadCheck = async (appId: string, status: DocumentCheckStatus) => {
+    if (!uploadCheckItem) return;
+    setUploadCheckSavingId(appId);
+    setUploadCheckError(null);
+    try {
+      const remarks = (uploadCheckRemarks[appId] || '').trim();
+      const res = await apiRequest<{ application: LaunchApplicationRecord }>(
+        `/api/center/launch-portal/items/${encodeURIComponent(uploadCheckItem.id)}/applications/${encodeURIComponent(appId)}/upload-check`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status, remarks }),
+        },
+      );
+      setUploadCheckApps((prev) => prev.map((a) => (a.id === appId ? res.application : a)));
+    } catch (err) {
+      setUploadCheckError(err instanceof Error ? err.message : 'Could not save upload check status.');
+    } finally {
+      setUploadCheckSavingId(null);
+    }
+  };
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -1595,6 +1746,120 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               </div>
             </div>
 
+            {/* Document Upload Required Checklist (Synced with Applicant Fields) */}
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs font-black text-[#0b2545]">
+                    <Upload className="h-4 w-4 text-emerald-700" />
+                    Document Upload Required (Candidate Documents)
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    Select karein candidates ko form bharte waqt kaunse documents upload karne honge — form banne ke baad Upload Check se cross-check kar sakte hain.
+                  </p>
+                </div>
+                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black text-white">
+                  {form.applicantFields.filter((f) => f.type === 'file' && f.enabled).length} Active Uploads
+                </span>
+              </div>
+
+              <div className="mt-3 space-y-2">
+                {form.applicantFields
+                  .filter((f) => f.type === 'file')
+                  .map((docField) => (
+                    <div
+                      key={docField.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-white px-3 py-2 text-xs"
+                    >
+                      <label className="flex cursor-pointer items-center gap-2 font-bold text-slate-800">
+                        <input
+                          type="checkbox"
+                          checked={docField.enabled}
+                          onChange={(e) => updateApplicantField(docField.id, { enabled: e.target.checked })}
+                          className="h-4 w-4 rounded border-slate-300 text-emerald-600"
+                        />
+                        <span className={docField.enabled ? '' : 'text-slate-400 line-through'}>
+                          {docField.label}
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-slate-600">
+                          <input
+                            type="checkbox"
+                            disabled={!docField.enabled}
+                            checked={docField.required}
+                            onChange={(e) => updateApplicantField(docField.id, { required: e.target.checked })}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-rose-600"
+                          />
+                          Required
+                        </label>
+                        {docField.isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => removeApplicantField(docField.id)}
+                            className="cursor-pointer rounded p-1 text-rose-600 hover:bg-rose-50"
+                            title="Remove document"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+
+              {/* 1-Click Document Presets */}
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-extrabold text-slate-600">Quick Add:</span>
+                {EXTRA_APPLICANT_FIELD_PRESETS.filter((p) => p.type === 'file').map((preset) => {
+                  const exists = form.applicantFields.some((f) => f.id === preset.id);
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => toggleExtraPresetField(preset)}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                        exists
+                          ? 'border-emerald-600 bg-emerald-600 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-400'
+                      }`}
+                    >
+                      {exists ? <CheckCircle2 className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Add Custom Document Upload Requirement */}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={newDocLabel}
+                  onChange={(e) => setNewDocLabel(e.target.value)}
+                  placeholder="Custom Document (e.g. Caste / Domicile / 10th Marksheet)"
+                  className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-900"
+                />
+                <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={newDocRequired}
+                    onChange={(e) => setNewDocRequired(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-rose-600"
+                  />
+                  Mandatory
+                </label>
+                <button
+                  type="button"
+                  onClick={addQuickDocumentField}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Document
+                </button>
+              </div>
+            </div>
+
             {/* Online Payment UPI QR Scanner */}
             <div className="mt-4 grid gap-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4 sm:grid-cols-[170px_1fr] items-center">
               <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white p-2.5 shadow-xs">
@@ -1610,7 +1875,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                 )}
                 <span className="mt-1 text-[10px] font-black text-slate-700">Scan &amp; Pay via UPI</span>
               </div>
-              <div className="space-y-2 text-xs">
+              <div className="space-y-2.5 text-xs">
                 <p className="flex items-center gap-1.5 font-black text-[#0b2545]">
                   <QrCode className="h-4 w-4 text-blue-600" />
                   Online Payment Scanner (PhonePe / GPay / Paytm / BHIM)
@@ -1635,6 +1900,54 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     placeholder="Enter UPI UTR / Ref No. after scanning"
                     className="min-w-[220px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900"
                   />
+                </div>
+
+                {/* Payment Screenshot / Receipt Upload for Cross-Check */}
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200/80 bg-white/90 px-3 py-2">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-800 hover:bg-blue-100">
+                    <Upload className="h-3.5 w-3.5" />
+                    {billing.orderPaymentReceiptDataUrl ? 'Change Payment Screenshot' : 'Upload Payment Screenshot'}
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => void handlePaymentReceiptUpload(e)}
+                      className="hidden"
+                    />
+                  </label>
+                  {billing.orderPaymentReceiptDataUrl ? (
+                    <>
+                      <span className="truncate max-w-[180px] text-[11px] font-bold text-emerald-700">
+                        {billing.orderPaymentReceiptName || 'Receipt Uploaded'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewDoc({
+                            label: 'Payment Screenshot / Receipt',
+                            name: billing.orderPaymentReceiptName || 'payment-receipt',
+                            dataUrl: billing.orderPaymentReceiptDataUrl || '',
+                          })
+                        }
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-200"
+                      >
+                        <Eye className="h-3 w-3" />
+                        View
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateBilling({ orderPaymentReceiptName: '', orderPaymentReceiptDataUrl: '' })
+                        }
+                        className="cursor-pointer text-[10px] font-bold text-rose-600 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[10px] font-medium text-slate-500">
+                      Optional: Payment screenshot upload karein cross-check ke liye
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -1793,6 +2106,14 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                           Open Live Form
                           <ExternalLink className="h-3 w-3" />
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => void openUploadCheckModal(activeRecord)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-indigo-700"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Upload Check ({applicationCounts[activeRecord.id] || 0})
+                        </button>
                       </div>
                     </>
                   )}
@@ -1988,9 +2309,19 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                           <Clock className="h-3 w-3" />
                           {meta.label}
                         </span>
-                        <span className="text-[10px] font-bold text-slate-500">
-                          {record.pdfPayment?.unlocked ? 'PDF Unlocked' : 'PDF Locked'}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void openUploadCheckModal(record)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <ShieldCheck className="h-3 w-3" />
+                            Upload Check ({applicationCounts[record.id] || 0})
+                          </button>
+                          <span className="text-[10px] font-bold text-slate-500">
+                            {record.pdfPayment?.unlocked ? 'PDF Unlocked' : 'PDF Locked'}
+                          </span>
+                        </div>
                       </div>
 
                       {record.adminRemarks && (
@@ -2006,6 +2337,267 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
           </div>
         </div>
       </div>
+
+      {/* Upload Check / Cross-Check Modal */}
+      {uploadCheckItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Upload Check and Cross-Check Documents"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div
+              className="flex items-center justify-between gap-3 px-5 py-4 text-white"
+              style={{ background: 'linear-gradient(125deg, #0b2545 0%, #1d4ed8 100%)' }}
+            >
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-blue-200">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Upload Check / Document Cross-Check
+                </span>
+                <h3 className="truncate text-sm font-black sm:text-base">
+                  {resolveLaunchTitle(uploadCheckItem.data)} ({uploadCheckItem.referenceCode})
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void openUploadCheckModal(uploadCheckItem)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${uploadCheckLoading ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadCheckItem(null)}
+                  className="cursor-pointer rounded-lg bg-white/15 p-1.5 text-white hover:bg-white/25"
+                  aria-label="Close Upload Check"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Summary Bar */}
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] font-bold">
+              <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-slate-800">
+                Total Applications: {uploadCheckApps.length}
+              </span>
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">
+                Verified: {uploadCheckApps.filter((a) => a.documentCheckStatus === 'verified').length}
+              </span>
+              <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-800">
+                Re-upload Required: {uploadCheckApps.filter((a) => a.documentCheckStatus === 'reupload_required').length}
+              </span>
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-800">
+                Pending: {uploadCheckApps.filter((a) => !a.documentCheckStatus || a.documentCheckStatus === 'pending').length}
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {uploadCheckError && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {uploadCheckError}
+                </div>
+              )}
+
+              {uploadCheckLoading ? (
+                <p className="py-10 text-center text-xs font-semibold text-slate-500">
+                  Loading submitted applications &amp; documents…
+                </p>
+              ) : uploadCheckApps.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+                  <FileCheck2 className="mx-auto h-8 w-8 text-slate-400" />
+                  <p className="mt-2 text-xs font-black text-slate-700">Abhi koi application submit nahi hui hai</p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Jaise hi candidates form aur documents upload karenge, aap yahan se har document preview aur cross-check (Verify / Re-upload) kar sakenge.
+                  </p>
+                </div>
+              ) : (
+                uploadCheckApps.map((app) => {
+                  const statusKey: DocumentCheckStatus = app.documentCheckStatus || 'pending';
+                  const statusBadge = DOC_CHECK_BADGE[statusKey] || DOC_CHECK_BADGE.pending;
+                  const fileFields = (uploadCheckItem.data.applicantFields || []).filter(
+                    (f) => f.enabled && f.type === 'file',
+                  );
+                  const isSavingThis = uploadCheckSavingId === app.id;
+
+                  return (
+                    <div key={app.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] font-black text-blue-700">{app.id}</span>
+                            {app.otrRegistrationNumber && (
+                              <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                                OTR: {app.otrRegistrationNumber}
+                              </span>
+                            )}
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${statusBadge.cls}`}>
+                              {statusBadge.label}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-black text-slate-900">
+                            {app.candidateName || 'Candidate'}{' '}
+                            <span className="font-semibold text-slate-500">
+                              {app.mobile ? `· ${app.mobile}` : ''} {app.email ? `· ${app.email}` : ''}
+                            </span>
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {app.submittedAt ? new Date(app.submittedAt).toLocaleString('en-IN') : ''}
+                        </span>
+                      </div>
+
+                      {/* Uploaded Documents Grid */}
+                      <div>
+                        <p className="text-[11px] font-black uppercase tracking-wide text-slate-500">
+                          Uploaded Documents ({fileFields.length} Configured)
+                        </p>
+                        {fileFields.length === 0 ? (
+                          <p className="mt-1 text-[11px] text-slate-500">No document upload fields configured for this form.</p>
+                        ) : (
+                          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                            {fileFields.map((field) => {
+                              const rawVal = app.answers?.[field.id] || '';
+                              const fileName = app.answers?.[`${field.id}__name`] || field.label;
+                              const isDataUrl = rawVal.startsWith('data:');
+                              return (
+                                <div
+                                  key={field.id}
+                                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="truncate font-bold text-slate-800">
+                                      {field.label} {field.required ? <span className="text-rose-600">*</span> : null}
+                                    </p>
+                                    <p className="truncate text-[10px] text-slate-500">
+                                      {rawVal ? (isDataUrl ? fileName : rawVal) : 'Not Uploaded'}
+                                    </p>
+                                  </div>
+                                  {isDataUrl ? (
+                                    <div className="flex shrink-0 items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewDoc({ label: field.label, name: fileName, dataUrl: rawVal })}
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-extrabold text-white hover:bg-blue-700"
+                                      >
+                                        <Eye className="h-3 w-3" />
+                                        Check
+                                      </button>
+                                      <a
+                                        href={rawVal}
+                                        download={fileName}
+                                        className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100"
+                                        title="Download"
+                                      >
+                                        <Download className="h-3 w-3" />
+                                      </a>
+                                    </div>
+                                  ) : (
+                                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${rawVal ? 'bg-blue-50 text-blue-700' : 'bg-rose-50 text-rose-700'}`}>
+                                      {rawVal ? 'Text Ref' : 'Missing'}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Cross-Check Remarks & Action Buttons */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={uploadCheckRemarks[app.id] ?? ''}
+                          onChange={(e) =>
+                            setUploadCheckRemarks((prev) => ({ ...prev, [app.id]: e.target.value }))
+                          }
+                          placeholder="Cross-check remarks (e.g. All documents OK / Photo blurry)"
+                          className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => void handleSaveUploadCheck(app.id, 'verified')}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Verify (OK)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => void handleSaveUploadCheck(app.id, 'reupload_required')}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          <AlertCircle className="h-3.5 w-3.5" />
+                          Re-upload Required
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Document Preview Lightbox */}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewDoc.label}
+        >
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-black text-slate-900">{previewDoc.label}</p>
+                <p className="truncate text-[11px] text-slate-500">{previewDoc.name}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewDoc.dataUrl}
+                  download={previewDoc.name}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="cursor-pointer rounded-lg bg-slate-100 p-1.5 text-slate-700 hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center">
+              {previewDoc.dataUrl.startsWith('data:image/') ? (
+                <img
+                  src={previewDoc.dataUrl}
+                  alt={previewDoc.label}
+                  className="max-h-[72vh] max-w-full rounded-lg object-contain shadow-sm"
+                />
+              ) : (
+                <iframe
+                  src={previewDoc.dataUrl}
+                  title={previewDoc.label}
+                  className="h-[72vh] w-full rounded-lg border border-slate-200 bg-white"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 };

@@ -101,6 +101,8 @@ const formDataSchema = z.object({
     includePdfNotification: z.boolean().optional().default(false),
     includeGuidanceAssistant: z.boolean().optional().default(false),
     orderPaymentUtr: z.string().trim().max(80).optional().default(''),
+    orderPaymentReceiptName: z.string().trim().max(180).optional().default(''),
+    orderPaymentReceiptDataUrl: z.string().max(1_600_000).optional().default(''),
   }).optional(),
 });
 
@@ -362,6 +364,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
             includePdfNotification: data.billing?.includePdfNotification ?? existing.data?.billing?.includePdfNotification ?? false,
             includeGuidanceAssistant: data.billing?.includeGuidanceAssistant ?? existing.data?.billing?.includeGuidanceAssistant ?? false,
             orderPaymentUtr: data.billing?.orderPaymentUtr ?? existing.data?.billing?.orderPaymentUtr ?? '',
+            orderPaymentReceiptName: data.billing?.orderPaymentReceiptName ?? existing.data?.billing?.orderPaymentReceiptName ?? '',
+            orderPaymentReceiptDataUrl: data.billing?.orderPaymentReceiptDataUrl ?? existing.data?.billing?.orderPaymentReceiptDataUrl ?? '',
           }
         : data.billing,
     };
@@ -757,7 +761,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     mobile: z.string().trim().min(8, 'Enter valid mobile number.').max(25),
     email: z.string().trim().max(160).optional().default(''),
     selectedPost: z.string().trim().max(180).optional().default(''),
-    answers: z.record(z.string().max(120), z.string().max(2000)).default({}),
+    answers: z.record(z.string().max(120), z.string().max(1_600_000)).default({}),
   }).strict();
 
   router.post('/public/sites/:username/launch-portal/:itemId/apply', asyncRoute(async (request, response) => {
@@ -850,6 +854,10 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       email: parsed.data.email,
       selectedPost: parsed.data.selectedPost,
       answers: parsed.data.answers,
+      documentCheckStatus: 'pending',
+      documentCheckRemarks: '',
+      documentCheckedAt: null,
+      documentCheckedBy: null,
       submittedAt: nowIso,
     };
 
@@ -969,6 +977,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           includePdfNotification: cur.data.billing?.includePdfNotification ?? false,
           includeGuidanceAssistant: cur.data.billing?.includeGuidanceAssistant ?? false,
           orderPaymentUtr: cur.data.billing?.orderPaymentUtr ?? '',
+          orderPaymentReceiptName: cur.data.billing?.orderPaymentReceiptName ?? '',
+          orderPaymentReceiptDataUrl: cur.data.billing?.orderPaymentReceiptDataUrl ?? '',
         },
       },
       quotaRequest: null,
@@ -994,6 +1004,148 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       });
     });
     response.status(200).json({ item: updated, newFormQuotaLimit: nextQty });
+  }));
+
+  const uploadCheckSchema = z.object({
+    status: z.enum(['pending', 'verified', 'reupload_required']),
+    remarks: z.string().trim().max(400).optional().default(''),
+  }).strict();
+
+  // 13. Organisation fetches submitted applications & uploaded documents for Upload Check / Cross-Check
+  router.get('/center/launch-portal/items/:id/applications', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const itemId = String(request.params.id || '').trim();
+    const { draftJson, items } = await loadInstituteLaunches(database, user.id);
+    const target = items.find((x) => x.id === itemId);
+    if (!target) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const applications = rawApps.filter(
+      (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
+    );
+    response.set('Cache-Control', 'no-store').json({
+      item: target,
+      applications,
+    });
+  }));
+
+  // 14. Organisation records Upload Check (Verified / Re-upload Required) for an application
+  router.patch('/center/launch-portal/items/:id/applications/:appId/upload-check', ...CENTER, asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const itemId = String(request.params.id || '').trim();
+    const appId = String(request.params.appId || '').trim();
+    const parsed = uploadCheckSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid upload check payload.' });
+      return;
+    }
+    const { draftJson } = await loadInstituteLaunches(database, user.id);
+    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    let updatedApp: Record<string, unknown> | null = null;
+    const nowIso = new Date().toISOString();
+    const nextApps = rawApps.map((app) => {
+      if (
+        app &&
+        typeof app === 'object' &&
+        (app as { id?: unknown }).id === appId &&
+        (app as { itemId?: unknown }).itemId === itemId
+      ) {
+        updatedApp = {
+          ...(app as Record<string, unknown>),
+          documentCheckStatus: parsed.data.status,
+          documentCheckRemarks: parsed.data.remarks,
+          documentCheckedAt: nowIso,
+          documentCheckedBy: user.loginId || user.id,
+        };
+        return updatedApp;
+      }
+      return app;
+    });
+    if (!updatedApp) {
+      response.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    const merged = { ...draftJson, launchPortalApplications: nextApps };
+    await database.query(
+      `INSERT INTO website_content (institute_id, draft_json, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (institute_id) DO UPDATE SET
+         draft_json = EXCLUDED.draft_json,
+         updated_at = NOW()`,
+      [user.id, JSON.stringify(merged)],
+    );
+    response.status(200).json({ application: updatedApp });
+  }));
+
+  // 15. Super Admin fetches submitted applications & uploaded documents for Cross-Check
+  router.get('/admin/launch-portal/:instituteId/:itemId/applications', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const instituteId = String(request.params.instituteId || '').trim();
+    const itemId = String(request.params.itemId || '').trim();
+    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
+    const target = items.find((x) => x.id === itemId);
+    if (!target) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const applications = rawApps.filter(
+      (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
+    );
+    response.set('Cache-Control', 'no-store').json({
+      item: target,
+      applications,
+    });
+  }));
+
+  // 16. Super Admin records Upload Check (Verified / Re-upload Required) for an application
+  router.patch('/admin/launch-portal/:instituteId/:itemId/applications/:appId/upload-check', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const instituteId = String(request.params.instituteId || '').trim();
+    const itemId = String(request.params.itemId || '').trim();
+    const appId = String(request.params.appId || '').trim();
+    const parsed = uploadCheckSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid upload check payload.' });
+      return;
+    }
+    const { draftJson } = await loadInstituteLaunches(database, instituteId);
+    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    let updatedApp: Record<string, unknown> | null = null;
+    const nowIso = new Date().toISOString();
+    const nextApps = rawApps.map((app) => {
+      if (
+        app &&
+        typeof app === 'object' &&
+        (app as { id?: unknown }).id === appId &&
+        (app as { itemId?: unknown }).itemId === itemId
+      ) {
+        updatedApp = {
+          ...(app as Record<string, unknown>),
+          documentCheckStatus: parsed.data.status,
+          documentCheckRemarks: parsed.data.remarks,
+          documentCheckedAt: nowIso,
+          documentCheckedBy: authUser.loginId || authUser.id,
+        };
+        return updatedApp;
+      }
+      return app;
+    });
+    if (!updatedApp) {
+      response.status(404).json({ error: 'Application not found.' });
+      return;
+    }
+    const merged = { ...draftJson, launchPortalApplications: nextApps };
+    await database.query(
+      `INSERT INTO website_content (institute_id, draft_json, updated_at)
+       VALUES ($1, $2::jsonb, NOW())
+       ON CONFLICT (institute_id) DO UPDATE SET
+         draft_json = EXCLUDED.draft_json,
+         updated_at = NOW()`,
+      [instituteId, JSON.stringify(merged)],
+    );
+    response.status(200).json({ application: updatedApp });
   }));
 
   return router;

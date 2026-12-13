@@ -111,6 +111,31 @@ export interface LaunchServiceBilling {
   includePdfNotification?: boolean;
   includeGuidanceAssistant?: boolean;
   orderPaymentUtr?: string;
+  orderPaymentReceiptName?: string;
+  orderPaymentReceiptDataUrl?: string;
+}
+
+export type DocumentCheckStatus = 'pending' | 'verified' | 'reupload_required';
+
+export interface LaunchApplicationRecord {
+  id: string;
+  applicationCode: string;
+  otrRegistrationNumber?: string;
+  candidateUserId?: string;
+  itemId: string;
+  referenceCode: string;
+  kind: LaunchKind;
+  title: string;
+  applicantName: string;
+  mobile: string;
+  email: string;
+  selectedPost: string;
+  answers: Record<string, string>;
+  documentCheckStatus?: DocumentCheckStatus;
+  documentCheckRemarks?: string;
+  documentCheckedAt?: string | null;
+  documentCheckedBy?: string | null;
+  submittedAt: string;
 }
 
 export interface LaunchQuotaExtensionRequest {

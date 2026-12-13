@@ -13,6 +13,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Upload,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -139,6 +140,42 @@ function buildPrefilledAnswers(candidate: OtrCandidateProfile): Record<string, s
   if (candidate.schoolName) prefill.school_college = candidate.schoolName;
   if (candidate.currentClass) prefill.class_qualification = candidate.currentClass;
   return prefill;
+}
+
+function readUploadFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (file.size > 1_200_000 && !file.type.startsWith('image/')) {
+      reject(new Error('PDF / document file must be under 1.2 MB.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected file.'));
+    reader.onload = () => {
+      const raw = typeof reader.result === 'string' ? reader.result : '';
+      if (!file.type.startsWith('image/') || file.size <= 350_000) {
+        resolve(raw);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(raw);
+      img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(raw);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps> = ({
@@ -1157,14 +1194,63 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                               ))}
                             </select>
                           ) : field.type === 'file' ? (
-                            <input
-                              type="text"
-                              required={field.required}
-                              value={val}
-                              onChange={(e) => setVal(e.target.value)}
-                              placeholder="Document Drive/Cloud link or Document Number / Ref"
-                              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
-                            />
+                            <div className="space-y-1.5 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-2.5">
+                              <label className="flex cursor-pointer items-center justify-between gap-2 text-[11px] font-bold text-blue-700 hover:text-blue-900">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <Upload className="h-3.5 w-3.5" />
+                                  {val ? 'Change Uploaded Document' : `Upload ${field.label} (JPG / PNG / PDF)`}
+                                </span>
+                                <span className="rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                  Choose File
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    if (!file) return;
+                                    setErrorMsg(null);
+                                    void readUploadFileAsDataUrl(file)
+                                      .then((dataUrl) => {
+                                        setVal(dataUrl);
+                                        setAnswers((prev) => ({
+                                          ...prev,
+                                          [`${field.id}__name`]: file.name,
+                                        }));
+                                      })
+                                      .catch((err) => {
+                                        setErrorMsg(err instanceof Error ? err.message : 'File upload failed.');
+                                      });
+                                  }}
+                                />
+                              </label>
+                              {val ? (
+                                <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] text-emerald-900">
+                                  <span className="truncate font-bold">
+                                    ✓ {answers[`${field.id}__name`] || 'Document Uploaded'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setVal('');
+                                      setAnswers((prev) => {
+                                        const copy = { ...prev };
+                                        delete copy[`${field.id}__name`];
+                                        return copy;
+                                      });
+                                    }}
+                                    className="cursor-pointer text-[10px] font-black text-rose-600 hover:underline"
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ) : (
+                                <p className="text-[10px] text-slate-500">
+                                  {field.required ? 'Mandatory upload' : 'Optional upload'} · Max 1.2 MB (JPG, PNG, PDF)
+                                </p>
+                              )}
+                            </div>
                           ) : (
                             <input
                               type={field.type === 'phone' ? 'tel' : field.type}

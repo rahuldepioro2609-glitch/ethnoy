@@ -151,6 +151,7 @@ const largeUploadJsonParser = express.json({ limit: '5mb' });
 const LARGE_JSON_POST_PATH_RES = [
   /^\/api\/public\/(?:sites\/[a-z0-9-]+\/)?otr-register\/?$/i,
   /^\/api\/public\/sites\/[a-z0-9-]+\/scholarship-apply\/?$/i,
+  /^\/api\/public\/sites\/[a-z0-9-]+\/launch-portal\/[^/]+\/apply\/?$/i,
   /^\/api\/ngo\/[a-z0-9-]+\/memberships\/?$/i,
   /^\/api\/ngo\/[a-z0-9-]+\/live-meets\/host-create\/?$/i,
   /^\/api\/ngo\/volunteer\/register\/?$/i,

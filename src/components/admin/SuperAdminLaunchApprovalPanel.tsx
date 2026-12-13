@@ -5,13 +5,18 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
   ExternalLink,
+  Eye,
+  FileCheck2,
   GraduationCap,
   IndianRupee,
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   Sparkles,
+  X,
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
@@ -20,6 +25,8 @@ import {
   calculateLaunchServiceEstimate,
   resolveDepartmentLabel,
   resolveLaunchTitle,
+  type DocumentCheckStatus,
+  type LaunchApplicationRecord,
   type LaunchPortalRecord,
   type LaunchStatus,
 } from '../../utils/launchPortal';
@@ -48,6 +55,12 @@ const STATUS_BADGE: Record<LaunchStatus, { label: string; cls: string }> = {
   rejected: { label: 'Rejected', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
 };
 
+const DOC_CHECK_BADGE: Record<DocumentCheckStatus, { label: string; cls: string }> = {
+  pending: { label: 'Pending Check', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  verified: { label: 'Verified (Cross-Checked)', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  reupload_required: { label: 'Re-upload Required', cls: 'bg-rose-50 text-rose-800 border-rose-200' },
+};
+
 export const SuperAdminLaunchApprovalPanel: React.FC = () => {
   const [rows, setRows] = useState<AdminLaunchRow[]>([]);
   const [feeInput, setFeeInput] = useState<number>(DEFAULT_AI_PDF_FEE_INR);
@@ -59,6 +72,13 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [remarksByKey, setRemarksByKey] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [uploadCheckRow, setUploadCheckRow] = useState<AdminLaunchRow | null>(null);
+  const [uploadCheckApps, setUploadCheckApps] = useState<LaunchApplicationRecord[]>([]);
+  const [uploadCheckLoading, setUploadCheckLoading] = useState<boolean>(false);
+  const [uploadCheckError, setUploadCheckError] = useState<string | null>(null);
+  const [uploadCheckSavingId, setUploadCheckSavingId] = useState<string | null>(null);
+  const [uploadCheckRemarks, setUploadCheckRemarks] = useState<Record<string, string>>({});
+  const [previewDoc, setPreviewDoc] = useState<{ label: string; name: string; dataUrl: string } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -149,11 +169,55 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
         body: JSON.stringify({ addForms }),
       });
       setFeedback({ tone: 'success', text: `Granted +${addForms} extra form quota for ${row.item.referenceCode}.` });
-      await loadData();
+      await loadAll();
     } catch (err) {
       setFeedback({ tone: 'error', text: err instanceof Error ? err.message : 'Failed to extend quota.' });
     } finally {
       setBusyKey(null);
+    }
+  };
+
+  const openUploadCheckModal = async (row: AdminLaunchRow) => {
+    setUploadCheckRow(row);
+    setUploadCheckApps([]);
+    setUploadCheckError(null);
+    setUploadCheckLoading(true);
+    try {
+      const res = await apiRequest<{ item: LaunchPortalRecord; applications: LaunchApplicationRecord[] }>(
+        `/api/admin/launch-portal/${encodeURIComponent(row.instituteId)}/${encodeURIComponent(row.item.id)}/applications`,
+      );
+      const apps = Array.isArray(res.applications) ? res.applications : [];
+      setUploadCheckApps(apps);
+      const nextRemarks: Record<string, string> = {};
+      apps.forEach((a) => {
+        nextRemarks[a.id] = a.documentCheckRemarks || '';
+      });
+      setUploadCheckRemarks(nextRemarks);
+    } catch (err) {
+      setUploadCheckError(err instanceof Error ? err.message : 'Could not load applications.');
+    } finally {
+      setUploadCheckLoading(false);
+    }
+  };
+
+  const handleSaveUploadCheck = async (appId: string, status: DocumentCheckStatus) => {
+    if (!uploadCheckRow) return;
+    setUploadCheckSavingId(appId);
+    setUploadCheckError(null);
+    try {
+      const remarks = (uploadCheckRemarks[appId] || '').trim();
+      const res = await apiRequest<{ application: LaunchApplicationRecord }>(
+        `/api/admin/launch-portal/${encodeURIComponent(uploadCheckRow.instituteId)}/${encodeURIComponent(uploadCheckRow.item.id)}/applications/${encodeURIComponent(appId)}/upload-check`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ status, remarks }),
+        },
+      );
+      setUploadCheckApps((prev) => prev.map((a) => (a.id === appId ? res.application : a)));
+    } catch (err) {
+      setUploadCheckError(err instanceof Error ? err.message : 'Could not save upload check status.');
+    } finally {
+      setUploadCheckSavingId(null);
     }
   };
 
@@ -481,6 +545,47 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                       </div>
                     )}
 
+                    {/* Payment Receipt & Upload Check Controls */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3">
+                      <div className="space-y-1">
+                        <p className="font-black text-[#0b2545]">
+                          Payment Proof &amp; Candidate Upload Cross-Check
+                        </p>
+                        <p className="text-[11px] text-slate-600">
+                          UTR: <strong className="font-mono text-slate-900">{d.billing?.orderPaymentUtr || 'Not Provided'}</strong>
+                          {' · '}
+                          Required Document Uploads:{' '}
+                          <strong>{d.applicantFields.filter((f) => f.enabled && f.type === 'file').length}</strong>
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {d.billing?.orderPaymentReceiptDataUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewDoc({
+                                label: `Payment Receipt — ${row.instituteName}`,
+                                name: d.billing?.orderPaymentReceiptName || 'payment-receipt',
+                                dataUrl: d.billing?.orderPaymentReceiptDataUrl || '',
+                              })
+                            }
+                            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-300 bg-white px-3 py-1.5 text-xs font-extrabold text-blue-700 hover:bg-blue-50"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View Payment Screenshot
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void openUploadCheckModal(row)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-black text-white hover:bg-indigo-700"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                          Upload Check ({row.applicationsCount || 0})
+                        </button>
+                      </div>
+                    </div>
+
                     <div className="rounded-xl border border-slate-200 bg-white p-3">
                       <p className="font-black text-[#0b2545]">
                         Enabled Applicant Fields ({d.applicantFields.filter((f) => f.enabled).length})
@@ -491,8 +596,13 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                           .map((f) => (
                             <span
                               key={f.id}
-                              className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700"
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                                f.type === 'file'
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700'
+                              }`}
                             >
+                              {f.type === 'file' ? '📎 ' : ''}
                               {f.label}
                               {f.required ? ' *' : ''}
                             </span>
@@ -565,6 +675,247 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Super Admin Upload Check Modal */}
+      {uploadCheckRow && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Super Admin Upload Check"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div
+              className="flex items-center justify-between gap-3 px-5 py-4 text-white"
+              style={{ background: 'linear-gradient(125deg, #0b2545 0%, #1d4ed8 100%)' }}
+            >
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-blue-200">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Super Admin Upload Check / Cross-Check
+                </span>
+                <h3 className="truncate text-sm font-black sm:text-base">
+                  {resolveLaunchTitle(uploadCheckRow.item.data)} — {uploadCheckRow.instituteName}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void openUploadCheckModal(uploadCheckRow)}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${uploadCheckLoading ? 'animate-spin' : ''}`} />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadCheckRow(null)}
+                  className="cursor-pointer rounded-lg bg-white/15 p-1.5 text-white hover:bg-white/25"
+                  aria-label="Close Upload Check"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-5 py-2.5 text-[11px] font-bold">
+              <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-slate-800">
+                Total Applications: {uploadCheckApps.length}
+              </span>
+              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">
+                Verified: {uploadCheckApps.filter((a) => a.documentCheckStatus === 'verified').length}
+              </span>
+              <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-800">
+                Re-upload Required: {uploadCheckApps.filter((a) => a.documentCheckStatus === 'reupload_required').length}
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {uploadCheckError && (
+                <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800">
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                  {uploadCheckError}
+                </div>
+              )}
+
+              {uploadCheckLoading ? (
+                <p className="py-10 text-center text-xs font-semibold text-slate-500">Loading applications…</p>
+              ) : uploadCheckApps.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
+                  <FileCheck2 className="mx-auto h-8 w-8 text-slate-400" />
+                  <p className="mt-2 text-xs font-black text-slate-700">No applications submitted yet</p>
+                </div>
+              ) : (
+                uploadCheckApps.map((app) => {
+                  const statusKey: DocumentCheckStatus = app.documentCheckStatus || 'pending';
+                  const statusBadge = DOC_CHECK_BADGE[statusKey] || DOC_CHECK_BADGE.pending;
+                  const fileFields = (uploadCheckRow.item.data.applicantFields || []).filter(
+                    (f) => f.enabled && f.type === 'file',
+                  );
+                  const isSavingThis = uploadCheckSavingId === app.id;
+
+                  return (
+                    <div key={app.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-[11px] font-black text-blue-700">{app.id}</span>
+                            {app.otrRegistrationNumber && (
+                              <span className="rounded-md bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                                OTR: {app.otrRegistrationNumber}
+                              </span>
+                            )}
+                            <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${statusBadge.cls}`}>
+                              {statusBadge.label}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs font-black text-slate-900">
+                            {app.candidateName || 'Candidate'}{' '}
+                            <span className="font-semibold text-slate-500">
+                              {app.mobile ? `· ${app.mobile}` : ''} {app.email ? `· ${app.email}` : ''}
+                            </span>
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                          {app.submittedAt ? new Date(app.submittedAt).toLocaleString('en-IN') : ''}
+                        </span>
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {fileFields.map((field) => {
+                          const rawVal = app.answers?.[field.id] || '';
+                          const fileName = app.answers?.[`${field.id}__name`] || field.label;
+                          const isDataUrl = rawVal.startsWith('data:');
+                          return (
+                            <div
+                              key={field.id}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-bold text-slate-800">
+                                  {field.label} {field.required ? <span className="text-rose-600">*</span> : null}
+                                </p>
+                                <p className="truncate text-[10px] text-slate-500">
+                                  {rawVal ? (isDataUrl ? fileName : rawVal) : 'Not Uploaded'}
+                                </p>
+                              </div>
+                              {isDataUrl ? (
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewDoc({ label: field.label, name: fileName, dataUrl: rawVal })}
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-blue-600 px-2 py-1 text-[10px] font-extrabold text-white hover:bg-blue-700"
+                                  >
+                                    <Eye className="h-3 w-3" />
+                                    Check
+                                  </button>
+                                  <a
+                                    href={rawVal}
+                                    download={fileName}
+                                    className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-1 text-slate-700 hover:bg-slate-100"
+                                    title="Download"
+                                  >
+                                    <Download className="h-3 w-3" />
+                                  </a>
+                                </div>
+                              ) : (
+                                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${rawVal ? 'bg-blue-50 text-blue-700' : 'bg-rose-50 text-rose-700'}`}>
+                                  {rawVal ? 'Text Ref' : 'Missing'}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={uploadCheckRemarks[app.id] ?? ''}
+                          onChange={(e) =>
+                            setUploadCheckRemarks((prev) => ({ ...prev, [app.id]: e.target.value }))
+                          }
+                          placeholder="Super Admin cross-check remarks..."
+                          className="min-w-[220px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs text-slate-900"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => void handleSaveUploadCheck(app.id, 'verified')}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Verify (OK)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => void handleSaveUploadCheck(app.id, 'reupload_required')}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-black text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          <AlertCircle className="h-3.5 w-3.5" />
+                          Re-upload Required
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Document Preview Lightbox */}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewDoc.label}
+        >
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-black text-slate-900">{previewDoc.label}</p>
+                <p className="truncate text-[11px] text-slate-500">{previewDoc.name}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewDoc.dataUrl}
+                  download={previewDoc.name}
+                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-blue-700"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="cursor-pointer rounded-lg bg-slate-100 p-1.5 text-slate-700 hover:bg-slate-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center">
+              {previewDoc.dataUrl.startsWith('data:image/') ? (
+                <img
+                  src={previewDoc.dataUrl}
+                  alt={previewDoc.label}
+                  className="max-h-[72vh] max-w-full rounded-lg object-contain shadow-sm"
+                />
+              ) : (
+                <iframe
+                  src={previewDoc.dataUrl}
+                  title={previewDoc.label}
+                  className="h-[72vh] w-full rounded-lg border border-slate-200 bg-white"
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
