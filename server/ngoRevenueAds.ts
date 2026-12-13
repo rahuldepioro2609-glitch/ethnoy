@@ -108,7 +108,8 @@ export function createNgoRevenueAdsRouter(): Router {
                   gradient, accent_cls, sponsor_name, monthly_rate_inr, display_order, is_active, clicks_count,
                   starts_at, ends_at, created_at, updated_at
              FROM ngo_sidebar_promo_ads
-            WHERE is_active = TRUE
+            WHERE id <> '__global_marquee__'
+              AND is_active = TRUE
               AND (starts_at IS NULL OR starts_at <= NOW())
               AND (ends_at IS NULL OR ends_at >= NOW())
             ORDER BY display_order ASC, created_at DESC
@@ -228,6 +229,7 @@ export function createNgoRevenueAdsRouter(): Router {
                   gradient, accent_cls, sponsor_name, monthly_rate_inr, display_order, is_active, clicks_count,
                   starts_at, ends_at, created_at, updated_at
              FROM ngo_sidebar_promo_ads
+            WHERE id <> '__global_marquee__'
             ORDER BY display_order ASC, created_at DESC`,
         ),
         pool.query(
@@ -452,50 +454,29 @@ export function createNgoRevenueAdsRouter(): Router {
   );
 
   // =========================================================================
-  // GLOBAL ANNOUNCEMENT MARQUEE (Super Admin controls for ALL organisations)
+  // GLOBAL ANNOUNCEMENT MARQUEE (stored in granted ngo_sidebar_promo_ads row)
   // =========================================================================
 
+  const GLOBAL_MARQUEE_ID = '__global_marquee__';
   const DEFAULT_MARQUEE = {
     message: '★ Happy New Year 2027 to All Our Partners! ★',
     badgeLabel: 'News & Updates',
     isActive: true,
   };
 
-  let marqueeTableReady = false;
-  async function ensureGlobalMarqueeTable(): Promise<void> {
-    if (marqueeTableReady) return;
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS platform_global_marquee (
-        id TEXT PRIMARY KEY DEFAULT 'default',
-        message TEXT NOT NULL,
-        badge_label TEXT NOT NULL DEFAULT 'News & Updates',
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        updated_by TEXT,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
-    await pool.query(
-      `INSERT INTO platform_global_marquee (id, message, badge_label, is_active)
-       VALUES ('default', $1, $2, TRUE)
-       ON CONFLICT (id) DO NOTHING`,
-      [DEFAULT_MARQUEE.message, DEFAULT_MARQUEE.badgeLabel],
-    );
-    marqueeTableReady = true;
-  }
-
   async function readGlobalMarquee() {
     try {
-      await ensureGlobalMarqueeTable();
       const { rows } = await pool.query(
-        `SELECT message, badge_label, is_active, updated_by, updated_at
-           FROM platform_global_marquee
-          WHERE id = 'default'
+        `SELECT title, badge, is_active, updated_by, updated_at
+           FROM ngo_sidebar_promo_ads
+          WHERE id = $1
           LIMIT 1`,
+        [GLOBAL_MARQUEE_ID],
       );
       if (rows[0]) {
         return {
-          message: String(rows[0].message ?? DEFAULT_MARQUEE.message),
-          badgeLabel: String(rows[0].badge_label ?? DEFAULT_MARQUEE.badgeLabel),
+          message: String(rows[0].title ?? DEFAULT_MARQUEE.message),
+          badgeLabel: String(rows[0].badge ?? DEFAULT_MARQUEE.badgeLabel),
           isActive: Boolean(rows[0].is_active),
           updatedBy: rows[0].updated_by ? String(rows[0].updated_by) : null,
           updatedAt: rows[0].updated_at ? String(rows[0].updated_at) : null,
@@ -541,25 +522,28 @@ export function createNgoRevenueAdsRouter(): Router {
       }
       const badgeLabel = cleanStr(body.badgeLabel || DEFAULT_MARQUEE.badgeLabel, 48) || DEFAULT_MARQUEE.badgeLabel;
       const isActive = body.isActive !== false;
+      const actor = authUser.loginId || authUser.id;
 
-      await ensureGlobalMarqueeTable();
       const { rows } = await pool.query(
-        `INSERT INTO platform_global_marquee (id, message, badge_label, is_active, updated_by, updated_at)
-         VALUES ('default', $1, $2, $3, $4, NOW())
+        `INSERT INTO ngo_sidebar_promo_ads (
+           id, badge, tag, title, subtitle, cta_label, target_section_id,
+           display_order, is_active, created_by, updated_by, updated_at
+         )
+         VALUES ($1, $2, 'NEW LAUNCH', $3, 'GLOBAL_MARQUEE_CONFIG', 'GLOBAL_MARQUEE', 'institute-overview', 9999, $4, $5, $5, NOW())
          ON CONFLICT (id) DO UPDATE SET
-           message = EXCLUDED.message,
-           badge_label = EXCLUDED.badge_label,
+           badge = EXCLUDED.badge,
+           title = EXCLUDED.title,
            is_active = EXCLUDED.is_active,
            updated_by = EXCLUDED.updated_by,
            updated_at = NOW()
-         RETURNING message, badge_label, is_active, updated_by, updated_at`,
-        [message, badgeLabel, isActive, authUser.loginId || authUser.id],
+         RETURNING title, badge, is_active, updated_by, updated_at`,
+        [GLOBAL_MARQUEE_ID, badgeLabel, message, isActive, actor],
       );
 
       return response.json({
         marquee: {
-          message: String(rows[0].message),
-          badgeLabel: String(rows[0].badge_label),
+          message: String(rows[0].title),
+          badgeLabel: String(rows[0].badge),
           isActive: Boolean(rows[0].is_active),
           updatedBy: rows[0].updated_by ? String(rows[0].updated_by) : null,
           updatedAt: rows[0].updated_at ? String(rows[0].updated_at) : null,
@@ -568,35 +552,27 @@ export function createNgoRevenueAdsRouter(): Router {
     }),
   );
 
-  // ── Per-Organisation Custom Dashboard Hero Banner (Client Uploadable) ──
-  let dashboardBannerReady = false;
-  async function ensureDashboardBannerTable() {
-    if (dashboardBannerReady) return;
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS institute_dashboard_banners (
-        institute_user_id TEXT PRIMARY KEY,
-        banner_url TEXT,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      )
-    `);
-    dashboardBannerReady = true;
-  }
-
+  // ── Per-Organisation Custom Dashboard Hero Banner (stored in granted website_content.draft_json) ──
   router.get(
     '/center/dashboard-banner',
     ...CENTER,
     asyncRoute(async (request, response) => {
       const authUser = (request as AuthenticatedRequest).user!;
       try {
-        await ensureDashboardBannerTable();
         const { rows } = await pool.query(
-          `SELECT banner_url, updated_at FROM institute_dashboard_banners WHERE institute_user_id = $1 LIMIT 1`,
+          `SELECT draft_json, updated_at FROM website_content WHERE institute_id = $1 LIMIT 1`,
           [authUser.id],
         );
-        return response.json({
-          bannerUrl: rows[0]?.banner_url ? String(rows[0].banner_url) : null,
-          updatedAt: rows[0]?.updated_at ? String(rows[0].updated_at) : null,
-        });
+        const draft = rows[0]?.draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
+          ? (rows[0].draft_json as Record<string, unknown>)
+          : {};
+        const bannerUrl = typeof draft.dashboardBannerUrl === 'string' && draft.dashboardBannerUrl.trim()
+          ? draft.dashboardBannerUrl.trim()
+          : null;
+        const updatedAt = typeof draft.dashboardBannerUpdatedAt === 'string'
+          ? draft.dashboardBannerUpdatedAt
+          : (rows[0]?.updated_at ? String(rows[0].updated_at) : null);
+        return response.json({ bannerUrl, updatedAt });
       } catch {
         return response.json({ bannerUrl: null, updatedAt: null });
       }
@@ -622,21 +598,33 @@ export function createNgoRevenueAdsRouter(): Router {
         }
       }
 
-      await ensureDashboardBannerTable();
+      const existing = await pool.query(
+        `SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
+        [authUser.id],
+      );
+      const currentDraft = existing.rows[0]?.draft_json && typeof existing.rows[0].draft_json === 'object' && !Array.isArray(existing.rows[0].draft_json)
+        ? { ...(existing.rows[0].draft_json as Record<string, unknown>) }
+        : {};
+      const updatedAt = new Date().toISOString();
       const nextValue = rawUrl || null;
-      const { rows } = await pool.query(
-        `INSERT INTO institute_dashboard_banners (institute_user_id, banner_url, updated_at)
-         VALUES ($1, $2, NOW())
-         ON CONFLICT (institute_user_id) DO UPDATE SET
-           banner_url = EXCLUDED.banner_url,
-           updated_at = NOW()
-         RETURNING banner_url, updated_at`,
-        [authUser.id, nextValue],
+      const merged = {
+        ...currentDraft,
+        dashboardBannerUrl: nextValue,
+        dashboardBannerUpdatedAt: updatedAt,
+      };
+
+      await pool.query(
+        `INSERT INTO website_content (institute_id, draft_json, updated_at)
+         VALUES ($1, $2::jsonb, NOW())
+         ON CONFLICT (institute_id) DO UPDATE SET
+           draft_json = EXCLUDED.draft_json,
+           updated_at = NOW()`,
+        [authUser.id, JSON.stringify(merged)],
       );
 
       return response.json({
-        bannerUrl: rows[0]?.banner_url ? String(rows[0].banner_url) : null,
-        updatedAt: rows[0]?.updated_at ? String(rows[0].updated_at) : null,
+        bannerUrl: nextValue,
+        updatedAt,
       });
     }),
   );
