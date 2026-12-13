@@ -391,6 +391,7 @@ const MATRIX: MatrixEntry[] = [
   { method: 'get', path: '/api/admin/institutes-hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub directory' },
   { method: 'get', path: '/api/admin/institutes/:id/hub', policy: 'super_admin', ref: 'Super Admin Institute 360 Hub detail', params: { id: 'center-1' } },
   { method: 'post', path: '/api/admin/ngo-donations/:id/decision', policy: 'super_admin', ref: 'Super Admin verify or reject NGO donation before wallet credit', params: { id: OPAQUE_ID } },
+  { method: 'post', path: '/api/admin/lms-hub/storage/orders/:orderId/decision', policy: 'super_admin', ref: 'Phase 1.2 LMS storage UTR order approval/rejection (Super Admin only)', params: { orderId: OPAQUE_ID } },
   { method: 'get', path: '/api/admin/eltnoy-wallet', policy: 'super_admin', ref: 'Super Admin ELTNOY Platform Commission Wallet ledger' },
   { method: 'post', path: '/api/admin/institutes/:id/credits', policy: 'super_admin', ref: 'A-02', params: { id: 'center-1' } },
   { method: 'patch', path: '/api/admin/institute-withdrawals/:id', policy: 'super_admin', ref: 'A-03', params: { id: 'withdrawal-1' } },
@@ -1269,7 +1270,18 @@ test('answer-key routes reject unauthenticated and non-candidate requests before
 // A-11: audit rows carry the institution from the session, never from the request
 // ---------------------------------------------------------------------------
 
-test('A-11: an Institute action is audited under its own session id, whatever the request body claims', async () => {
+test('A-11: an Institute action rejects cross-institute body overrides fail-closed and audits valid actions under its own session id', async () => {
+  const { outcome: spoofed, db: spoofedDb } = await withDatabase(undefined, async (db) => ({
+    outcome: await invoke('post', '/api/center/withdrawals', {
+      account: 'center',
+      body: { amountPaise: 1000, instituteId: 'another-institute', organizationId: 'another-institute' },
+    }),
+    db,
+  }));
+  assert.equal(spoofed.status, 403);
+  assert.equal(spoofed.body.code, 'CROSS_INSTITUTE_FORBIDDEN');
+  assert.equal(spoofedDb.calls.length, 0);
+
   const { outcome, db } = await withDatabase((text) => {
     if (text.includes('AS balance_paise')) return { rows: [{ balance_paise: '500000', reserved_paise: '0' }], rowCount: 1 };
     if (text.includes('INSERT INTO institute_withdrawals')) {
@@ -1279,7 +1291,7 @@ test('A-11: an Institute action is audited under its own session id, whatever th
   }, async (db) => ({
     outcome: await invoke('post', '/api/center/withdrawals', {
       account: 'center',
-      body: { amountPaise: 1000, instituteId: 'another-institute', organizationId: 'another-institute' },
+      body: { amountPaise: 1000 },
     }),
     db,
   }));

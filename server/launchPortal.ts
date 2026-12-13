@@ -21,6 +21,7 @@ import {
   type LaunchPortalRecord,
   type LaunchStatus,
 } from '../src/utils/launchPortal.js';
+import { requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
@@ -291,7 +292,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   const router = express.Router();
 
   // 1. Organisation fetches its launches + resolved public website + AI PDF fee settings
-  router.get('/center/launch-portal/items', ...CENTER, asyncRoute(async (request, response) => {
+  router.get('/center/launch-portal/items', ...CENTER, requireCenterPermission('launch_portal:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const host = String(request.get('host') || 'eltnoy.com').trim();
     const [{ draftJson, items }, orgInfo, aiPdfFeeInr, upiCfg] = await Promise.all([
@@ -324,7 +325,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   }));
 
   // 2. Organisation saves a draft or submits a Scholarship / Job launch for Super Admin approval
-  router.post('/center/launch-portal/items', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/launch-portal/items', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const parsed = saveItemSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
@@ -484,7 +485,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   }));
 
   // 3. Organisation saves Post-Approval Test / Selection Columns (only when Super Admin approved)
-  router.patch('/center/launch-portal/items/:id/test-columns', ...CENTER, asyncRoute(async (request, response) => {
+  router.patch('/center/launch-portal/items/:id/test-columns', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
     const parsed = updateTestColumnsSchema.safeParse(request.body ?? {});
@@ -528,7 +529,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   }));
 
   // 4. Verify UPI UTR to unlock Paid AI Notification PDF
-  router.post('/center/launch-portal/items/:id/pdf/unlock', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/launch-portal/items/:id/pdf/unlock', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
     const parsed = unlockPdfSchema.safeParse(request.body ?? {});
@@ -588,7 +589,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   }));
 
   // 5. Generate & download AI-Formatted Official Notification PDF (with auto Website Link)
-  router.post('/center/launch-portal/items/:id/pdf', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/launch-portal/items/:id/pdf', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
     const host = String(request.get('host') || 'eltnoy.com').trim();
@@ -1044,7 +1045,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     note: z.string().trim().max(400).optional().default(''),
   }).strict();
 
-  router.post('/center/launch-portal/items/:id/request-quota', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/launch-portal/items/:id/request-quota', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
     const parsed = requestQuotaSchema.safeParse(request.body ?? {});
@@ -1164,7 +1165,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   }).strict();
 
   // 13. Organisation fetches submitted applications & uploaded documents for Upload Check / Cross-Check
-  router.get('/center/launch-portal/items/:id/applications', ...CENTER, asyncRoute(async (request, response) => {
+  router.get('/center/launch-portal/items/:id/applications', ...CENTER, requireCenterPermission('launch_portal:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
     const { draftJson, items } = await loadInstituteLaunches(database, user.id);
@@ -1184,7 +1185,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   }));
 
   // 14. Organisation records Upload Check (Verified / Re-upload Required) for an application
-  router.patch('/center/launch-portal/items/:id/applications/:appId/upload-check', ...CENTER, asyncRoute(async (request, response) => {
+  router.patch('/center/launch-portal/items/:id/applications/:appId/upload-check', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
     const appId = String(request.params.appId || '').trim();

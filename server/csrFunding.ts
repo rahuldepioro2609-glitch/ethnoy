@@ -16,6 +16,7 @@ import {
   type CsrFundingApplicationRecord,
   type CsrFundingFormData,
 } from '../src/utils/csrFunding.js';
+import { requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
@@ -225,14 +226,14 @@ export function createCsrFundingRouter(database: CsrFundingPool = pool): Router 
   const router = express.Router();
 
   // 1. Organisation lists its CSR Funding applications
-  router.get('/center/csr-funding/applications', ...CENTER, asyncRoute(async (request, response) => {
+  router.get('/center/csr-funding/applications', ...CENTER, requireCenterPermission('csr:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const { applications } = await loadInstituteCsrApps(database, user.id);
     response.set('Cache-Control', 'no-store').json({ applications });
   }));
 
   // 2. Organisation saves a draft or submits a 9-step CSR Funding application
-  router.post('/center/csr-funding/applications', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/csr-funding/applications', ...CENTER, requireCenterPermission('csr:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const parsed = saveApplicationSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
@@ -306,7 +307,7 @@ export function createCsrFundingRouter(database: CsrFundingPool = pool): Router 
   }));
 
   // 3. Organisation generates & downloads real A4 CSR File PDF
-  router.post('/center/csr-funding/applications/:id/pdf', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/csr-funding/applications/:id/pdf', ...CENTER, requireCenterPermission('csr:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const appId = String(request.params.id || '').trim();
     const { applications } = await loadInstituteCsrApps(database, user.id);

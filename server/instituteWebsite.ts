@@ -24,6 +24,7 @@ import {
   ORGANIZATION_TYPES, ORG_TYPE_BY_CODE, WEBSITE_TEMPLATES, adminBuilderContentSchema, adminBuilderDecisionSchema, builderDraftSchema,
   defaultBuilderContent, evaluateWebsiteCompletion, type OrgTypeCode, type PublishStatus, type TemplateFamily,
 } from '../src/utils/websiteBuilder.js';
+import { requireCenterOwnerOnly, requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient { query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }> }
@@ -334,7 +335,7 @@ export function createInstituteWebsiteRouter(
   }
 
   // ----- Institute -----
-  router.get('/center/website', ...CENTER, route(async (request, response) => {
+  router.get('/center/website', ...CENTER, requireCenterPermission('website:read'), route(async (request, response) => {
     const id = userOf(request).id;
     const site = await inTransaction(database, (client) => own(client, id));
     const [media, notices, events, profile, exams, listings, programApplicationCounts] = await Promise.all([
@@ -352,7 +353,7 @@ export function createInstituteWebsiteRouter(
     });
   }));
 
-  router.get('/center/website/username-check', ...CENTER, checkLimiter, route(async (request, response) => {
+  router.get('/center/website/username-check', ...CENTER, requireCenterPermission('website:read'), checkLimiter, route(async (request, response) => {
     const raw = typeof request.query.username === 'string' ? request.query.username : '';
     const check = checkUsername(raw);
     if (!check.ok) { response.json({ available: false, reason: check.reason }); return; }
@@ -360,7 +361,7 @@ export function createInstituteWebsiteRouter(
     response.json(rows[0] ? { available: false, username: check.username, reason: 'This username is already taken.' } : { available: true, username: check.username });
   }));
 
-  router.post('/center/website/username', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/username', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const data = body(usernameSchema, request);
     const check = checkUsername(data.username);
     if (!check.ok) throw new HttpError(400, check.reason, 'INVALID_USERNAME');
@@ -384,7 +385,7 @@ export function createInstituteWebsiteRouter(
     response.json({ website: websiteView(site) });
   }));
 
-  router.post('/center/website/activate', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/activate', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     body(empty, request);
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
@@ -401,7 +402,7 @@ export function createInstituteWebsiteRouter(
     response.json({ website: websiteView(site) });
   }));
 
-  router.post('/center/website/unpublish', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/unpublish', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     body(empty, request);
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
@@ -415,7 +416,7 @@ export function createInstituteWebsiteRouter(
     response.json({ website: websiteView(site) });
   }));
 
-  router.put('/center/website/content', ...CENTER, route(async (request, response) => {
+  router.put('/center/website/content', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const data = body(websiteContentSchema, request);
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
@@ -439,7 +440,7 @@ export function createInstituteWebsiteRouter(
     response.json({ website: websiteView(site) });
   }));
 
-  router.post('/center/website/custom-domain', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/custom-domain', ...CENTER, requireCenterOwnerOnly, route(async (request, response) => {
     const data = body(customDomainRequestSchema, request);
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
@@ -453,7 +454,7 @@ export function createInstituteWebsiteRouter(
     response.json({ website: websiteView(site) });
   }));
 
-  router.post('/center/website/branding-removal', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/branding-removal', ...CENTER, requireCenterOwnerOnly, route(async (request, response) => {
     const data = body(brandingRemovalRequestSchema, request);
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
@@ -469,7 +470,7 @@ export function createInstituteWebsiteRouter(
   }));
 
   const imageLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many uploads. Try again later.' } });
-  router.post('/center/website/media', ...CENTER, imageLimiter, route(async (request, response) => {
+  router.post('/center/website/media', ...CENTER, requireCenterPermission('website:write'), imageLimiter, route(async (request, response) => {
     const kind = String(request.query.kind ?? '');
     if (!['logo', 'banner', 'gallery', 'video'].includes(kind)) throw new HttpError(400, 'Choose logo, banner, gallery or video.', 'INVALID_REQUEST');
     if (kind === 'logo') {
@@ -515,7 +516,7 @@ export function createInstituteWebsiteRouter(
     }
   }));
 
-  router.post('/center/website/media/:mediaId/remove', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/media/:mediaId/remove', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const id = uuidParam(request, 'mediaId');
     body(empty, request);
     const user = userOf(request);
@@ -535,14 +536,14 @@ export function createInstituteWebsiteRouter(
     response.json({ ok: true });
   }));
 
-  router.get('/center/website/media/:mediaId/content', ...CENTER, route(async (request, response) => {
+  router.get('/center/website/media/:mediaId/content', ...CENTER, requireCenterPermission('website:read'), route(async (request, response) => {
     const id = uuidParam(request, 'mediaId');
     const { rows } = await database.query(WEBSITE_SQL.ownMedia, [id, userOf(request).id]);
     if (!rows[0]) throw new HttpError(404, 'Media not found.', 'NOT_FOUND');
     await streamSiteMedia(request, response, rows[0], streamObject);
   }));
 
-  router.post('/center/website/notices', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/notices', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const data = body(noticeSchema, request);
     const user = userOf(request);
     const notice = await inTransaction(database, async (client) => {
@@ -554,7 +555,7 @@ export function createInstituteWebsiteRouter(
     response.status(201).json({ notice: noticeView(notice) });
   }));
 
-  router.put('/center/website/notices/:noticeId', ...CENTER, route(async (request, response) => {
+  router.put('/center/website/notices/:noticeId', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const id = uuidParam(request, 'noticeId');
     const data = body(noticeSchema, request);
     const user = userOf(request);
@@ -567,7 +568,7 @@ export function createInstituteWebsiteRouter(
     response.json({ notice: noticeView(notice) });
   }));
 
-  router.post('/center/website/notices/:noticeId/remove', ...CENTER, route(async (request, response) => {
+  router.post('/center/website/notices/:noticeId/remove', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const id = uuidParam(request, 'noticeId');
     body(empty, request);
     const user = userOf(request);
@@ -973,13 +974,13 @@ export function createInstituteWebsiteRouter(
     };
   }
 
-  router.get('/center/website-builder', ...CENTER, route(async (request, response) => {
+  router.get('/center/website-builder', ...CENTER, requireCenterPermission('website:read'), route(async (request, response) => {
     const id = userOf(request).id;
     const snapshot = await inTransaction(database, (client) => loadBuilderSnapshot(client, id));
     response.set('Cache-Control', 'no-store').json(snapshot);
   }));
 
-  router.put('/center/website-builder/draft', ...CENTER, route(async (request, response) => {
+  router.put('/center/website-builder/draft', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const data = body(builderDraftSchema, request);
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
@@ -1067,7 +1068,7 @@ export function createInstituteWebsiteRouter(
     response.json(snapshot);
   }));
 
-  router.post('/center/website-builder/publish-request', ...CENTER, route(async (request, response) => {
+  router.post('/center/website-builder/publish-request', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const data = body(publishRequestBodySchema, request);
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
@@ -1104,7 +1105,7 @@ export function createInstituteWebsiteRouter(
     response.status(201).json(snapshot);
   }));
 
-  router.post('/center/website-builder/rollback/:versionNumber', ...CENTER, route(async (request, response) => {
+  router.post('/center/website-builder/rollback/:versionNumber', ...CENTER, requireCenterPermission('website:write'), route(async (request, response) => {
     const versionNumber = Number(request.params.versionNumber);
     if (!Number.isInteger(versionNumber) || versionNumber < 1) throw new HttpError(400, 'Invalid version number.', 'INVALID_REQUEST');
     const user = userOf(request);

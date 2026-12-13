@@ -97,6 +97,52 @@ interface NgoCampaignSnapshot {
   status: string;
 }
 
+interface InstituteDashboardStatsPayload {
+  totalStudents: number;
+  totalTeachers: number;
+  totalClasses: number;
+  totalCourses: number;
+  activeTests: number;
+  ongoingBatches: number;
+  activeTestsRule: string;
+  enrollmentTrend: {
+    hasData: boolean;
+    months: Array<{ key: string; label: string; count: number }>;
+  };
+  academicProgress: {
+    available: boolean;
+    totalRecords: number;
+    overallPercent: number | null;
+    completedCount: number;
+    inProgressCount: number;
+    notStartedCount: number;
+    completedPercent: number;
+    inProgressPercent: number;
+    notStartedPercent: number;
+    formula: string;
+  };
+  todayActivities: {
+    dateIst: string;
+    liveClassesToday: number;
+    activeTestsToday: number;
+    studyMaterialsToday: number;
+    checkinsToday: number;
+  };
+  recentNotices: Array<{
+    id: string;
+    title: string;
+    audience: string;
+    issueDate: string;
+    priority: string;
+  }>;
+  studentPerformance: {
+    available: boolean;
+    reason: string;
+    classes: Array<{ label: string; averagePercent: number; count?: number }>;
+  };
+  timezone: string;
+}
+
 interface CategoryVisualTheme {
   gradient: string;
   badgeCls: string;
@@ -403,8 +449,11 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   const [ngoOverview, setNgoOverview] = useState<NgoOverviewSnapshot | null>(null);
   const [ngoCampaigns, setNgoCampaigns] = useState<NgoCampaignSnapshot[]>([]);
   const [ngoLiveMeets, setNgoLiveMeets] = useState<NgoLiveMeetSnapshot[]>([]);
-  // Live LMS Hub telemetry when logged in as School / College / Academy
+  // Live LMS Hub & database-backed dashboard stats when logged in as School / College / Academy
   const [lmsHub, setLmsHub] = useState<LmsHubPayload | null>(null);
+  const [dashboardStats, setDashboardStats] = useState<InstituteDashboardStatsPayload | null>(null);
+  const [dashboardStatsLoading, setDashboardStatsLoading] = useState(false);
+  const [dashboardStatsError, setDashboardStatsError] = useState<string | null>(null);
 
   useEffect(() => {
     if (orgTypeCode !== 'ET-002') return;
@@ -425,11 +474,20 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   useEffect(() => {
     if (!['ET-001', 'ET-004', 'ET-005'].includes(orgTypeCode)) return;
     let active = true;
-    void apiRequest<LmsHubPayload>('/api/center/lms-hub')
-      .then((payload) => {
-        if (active && payload) setLmsHub(payload);
-      })
-      .catch(() => undefined);
+    setDashboardStatsLoading(true);
+    setDashboardStatsError(null);
+    void Promise.all([
+      apiRequest<LmsHubPayload>('/api/center/lms-hub').catch(() => null),
+      apiRequest<InstituteDashboardStatsPayload>('/api/center/dashboard-stats').catch((err) => {
+        if (active) setDashboardStatsError(err instanceof Error ? err.message : 'Unable to load dashboard stats.');
+        return null;
+      }),
+    ]).then(([hubPayload, statsPayload]) => {
+      if (!active) return;
+      if (hubPayload) setLmsHub(hubPayload);
+      if (statsPayload) setDashboardStats(statsPayload);
+      setDashboardStatsLoading(false);
+    });
     return () => { active = false; };
   }, [orgTypeCode]);
 
@@ -447,67 +505,80 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   const totalCampaignRaisedInr = ngoCampaigns.reduce((sum, c) => sum + (c.raisedInr || 0), 0);
   const liveMeetingsNow = ngoLiveMeets.filter((m) => m.status === 'live');
 
-  // ── ET-001 (School), ET-004 (College), ET-005 (Academy) Classplus / ELTNOY School LMS Final Dashboard ──
+  // ── ET-001 (School), ET-004 (College), ET-005 (Academy) Database-Backed Dashboard ──
   if (orgTypeCode === 'ET-001' || orgTypeCode === 'ET-004' || orgTypeCode === 'ET-005') {
-    const summaryObj = (summary && typeof summary === 'object' ? summary : {}) as Record<string, unknown>;
-    const totalStudents = Number(summaryObj.totalApplications ?? summaryObj.totalStudents ?? forms.length * 12) || 0;
-    const totalTeachers = Number(summaryObj.totalFaculty ?? summaryObj.staffCount ?? 0) || 0;
-    const totalClasses = (lmsHub?.liveClasses.length ?? 0) + (lmsHub?.recordedVideos.length ?? 0);
-    const totalCourses = Math.max(forms.length, (lmsHub?.pdfMaterials.length ?? 0) + (lmsHub?.recordedVideos.length ?? 0));
-    const activeTests = (lmsHub?.tests.filter((t) => t.status === 'published').length ?? 0) || (lmsHub?.tests.length ?? 0);
-    const ongoingBatches = Math.max(1, forms.filter((f) => String(f.status ?? '').toLowerCase() !== 'closed').length || (lmsHub?.liveClasses.length ?? 0));
+    const totalStudents = dashboardStats?.totalStudents ?? 0;
+    const totalTeachers = dashboardStats?.totalTeachers ?? 0;
+    const totalClasses = dashboardStats?.totalClasses ?? 0;
+    const totalCourses = dashboardStats?.totalCourses ?? 0;
+    const activeTests = dashboardStats?.activeTests ?? 0;
+    const ongoingBatches = dashboardStats?.ongoingBatches ?? 0;
+
+    const enrollmentMonths = dashboardStats?.enrollmentTrend.months ?? [];
+    const enrollmentHasData = Boolean(dashboardStats?.enrollmentTrend.hasData);
+    const enrollmentMax = Math.max(1, ...enrollmentMonths.map((m) => m.count));
+
+    const academicProgress = dashboardStats?.academicProgress;
+    const donutCircumference = 2 * Math.PI * 36;
+    const completedDash = academicProgress?.available ? (academicProgress.completedPercent / 100) * donutCircumference : 0;
+    const inProgressDash = academicProgress?.available ? (academicProgress.inProgressPercent / 100) * donutCircumference : 0;
+    const notStartedDash = academicProgress?.available ? (academicProgress.notStartedPercent / 100) * donutCircumference : 0;
+
+    const todayActivities = dashboardStats?.todayActivities;
+    const recentNotices = dashboardStats?.recentNotices ?? [];
+    const studentPerformance = dashboardStats?.studentPerformance;
 
     const instKpis = [
       {
         label: 'Total Students',
-        value: totalStudents.toLocaleString('en-IN'),
-        trend: '↑ Live Enrolled',
-        trendClass: 'text-emerald-600',
+        value: dashboardStatsLoading && !dashboardStats ? '—' : totalStudents.toLocaleString('en-IN'),
+        trend: totalStudents > 0 ? 'Active ERP roster' : 'No students added yet',
+        trendClass: totalStudents > 0 ? 'text-emerald-600' : 'text-slate-500',
         circleBg: 'bg-sky-100 text-sky-600',
         icon: Users,
-        onClick: () => onNavigateSection('institute-applications'),
+        onClick: () => onNavigateSection('institute-category-portal'),
       },
       {
         label: 'Total Teachers',
-        value: totalTeachers > 0 ? totalTeachers.toLocaleString('en-IN') : 'Manage',
-        trend: 'Faculty & Staff',
-        trendClass: 'text-emerald-600',
+        value: dashboardStatsLoading && !dashboardStats ? '—' : totalTeachers.toLocaleString('en-IN'),
+        trend: totalTeachers > 0 ? 'Active faculty & staff' : 'No teachers added yet',
+        trendClass: totalTeachers > 0 ? 'text-emerald-600' : 'text-slate-500',
         circleBg: 'bg-amber-100 text-amber-700',
         icon: UserRound,
         onClick: () => onNavigateSection('institute-staff'),
       },
       {
         label: 'Total Classes',
-        value: String(totalClasses),
+        value: dashboardStatsLoading && !dashboardStats ? '—' : totalClasses.toLocaleString('en-IN'),
         trend: `${lmsHub?.liveClasses.length ?? 0} live · ${lmsHub?.recordedVideos.length ?? 0} rec`,
         trendClass: 'text-slate-500',
         circleBg: 'bg-purple-100 text-purple-600',
         icon: BookOpen,
-        onClick: () => onNavigateSection('institute-live-eclass'),
+        onClick: () => onNavigateSection('institute-category-portal'),
       },
       {
         label: 'Total Courses',
-        value: String(totalCourses),
-        trend: `${lmsHub?.pdfMaterials.length ?? 0} PDFs · ${forms.length} forms`,
-        trendClass: 'text-emerald-600',
+        value: dashboardStatsLoading && !dashboardStats ? '—' : totalCourses.toLocaleString('en-IN'),
+        trend: totalCourses > 0 ? 'LMS courses active' : 'No courses created yet',
+        trendClass: totalCourses > 0 ? 'text-emerald-600' : 'text-slate-500',
         circleBg: 'bg-violet-100 text-violet-600',
         icon: Video,
         onClick: () => onNavigateSection('institute-live-eclass'),
       },
       {
         label: 'Active Tests',
-        value: String(activeTests),
-        trend: 'Test Portal Maker',
-        trendClass: 'text-emerald-600',
+        value: dashboardStatsLoading && !dashboardStats ? '—' : activeTests.toLocaleString('en-IN'),
+        trend: activeTests > 0 ? 'Published / Approved' : 'No active tests',
+        trendClass: activeTests > 0 ? 'text-emerald-600' : 'text-slate-500',
         circleBg: 'bg-orange-100 text-orange-600',
         icon: ClipboardCheck,
         onClick: () => onNavigateSection('institute-live-eclass'),
       },
       {
         label: 'Ongoing Batches',
-        value: String(ongoingBatches),
-        trend: 'Active Sessions',
-        trendClass: 'text-emerald-600',
+        value: dashboardStatsLoading && !dashboardStats ? '—' : ongoingBatches.toLocaleString('en-IN'),
+        trend: ongoingBatches > 0 ? 'Active batches' : 'No active batches',
+        trendClass: ongoingBatches > 0 ? 'text-emerald-600' : 'text-slate-500',
         circleBg: 'bg-emerald-100 text-emerald-600',
         icon: GraduationCap,
         onClick: () => onNavigateSection('institute-category-portal'),
@@ -515,7 +586,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
     ];
 
     const quickActionTiles = [
-      { label: 'Add Student', bg: 'bg-sky-50 hover:bg-sky-100/80 border-sky-100', iconColor: 'text-sky-600', icon: UserPlus, onClick: () => onNavigateSection('institute-applications') },
+      { label: 'Add Student', bg: 'bg-sky-50 hover:bg-sky-100/80 border-sky-100', iconColor: 'text-sky-600', icon: UserPlus, onClick: () => onNavigateSection('institute-category-portal') },
       { label: 'Add Teacher', bg: 'bg-violet-50 hover:bg-violet-100/80 border-violet-100', iconColor: 'text-violet-600', icon: Users, onClick: () => onNavigateSection('institute-staff') },
       { label: 'Create Class', bg: 'bg-emerald-50 hover:bg-emerald-100/80 border-emerald-100', iconColor: 'text-emerald-600', icon: BookOpen, onClick: () => onNavigateSection('institute-live-eclass') },
       { label: 'Upload Material', bg: 'bg-amber-50 hover:bg-amber-100/80 border-amber-100', iconColor: 'text-amber-600', icon: Upload, onClick: () => onNavigateSection('institute-live-eclass') },
@@ -536,17 +607,6 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
       { label: 'Analytics', icon: Sparkles, iconColor: 'text-pink-600 bg-pink-50', sectionId: 'institute-reports' },
     ];
 
-    const perfBars = [
-      { label: 'Class VI', pct: 76, highlight: false },
-      { label: 'Class VII', pct: 79, highlight: false },
-      { label: 'Class VIII', pct: 82, highlight: false },
-      { label: 'Class IX', pct: 77, highlight: false },
-      { label: 'Class X', pct: 85, highlight: true },
-      { label: 'Class XI', pct: 81, highlight: false },
-      { label: 'Class XII', pct: 83, highlight: false },
-    ];
-
-    const enrollmentPeak = Math.max(totalStudents, 120);
     const storage = lmsHub?.storage;
 
     return (
@@ -599,6 +659,12 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
           </div>
         </div>
 
+        {dashboardStatsError && (
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+            Live dashboard statistics could not be refreshed: {dashboardStatsError}
+          </div>
+        )}
+
         {/* 2. 6 Clean White KPI Cards with Soft Pastel Circular Icon Badges */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
           {instKpis.map((kpi) => {
@@ -645,7 +711,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
               <div className="hidden sm:block w-36 h-2 overflow-hidden rounded-full bg-slate-100">
                 <div
                   className="h-full rounded-full bg-indigo-600"
-                  style={{ width: `${Math.max(3, Math.min(100, storage.usagePercent))}%` }}
+                  style={{ width: `${Math.min(100, Math.max(0, storage.usagePercent))}%` }}
                 />
               </div>
             )}
@@ -673,48 +739,66 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
               </span>
             </div>
             <div className="mt-3">
-              <svg viewBox="0 0 360 150" className="h-36 w-full" role="img" aria-label="Student Enrollment Trend">
-                <defs>
-                  <linearGradient id="eltnoyEnrollArea" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#6366f1" stopOpacity="0.35" />
-                    <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
-                  </linearGradient>
-                </defs>
-                {[30, 60, 90, 120].map((y) => (
-                  <line key={y} x1="18" y1={y} x2="344" y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-                ))}
-                <path
-                  d="M24,108 L88,88 L152,80 L216,74 L280,58 L336,38 L336,125 L24,125 Z"
-                  fill="url(#eltnoyEnrollArea)"
-                />
-                <polyline
-                  fill="none"
-                  stroke="#4f46e5"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points="24,108 88,88 152,80 216,74 280,58 336,38"
-                />
-                {[
-                  [24, 108, 'Jul'],
-                  [88, 88, 'Aug'],
-                  [152, 80, 'Sep'],
-                  [216, 74, 'Oct'],
-                  [280, 58, 'Nov'],
-                  [336, 38, 'Dec'],
-                ].map(([cx, cy, lbl]) => (
-                  <g key={String(lbl)}>
-                    <circle cx={Number(cx)} cy={Number(cy)} r="4" fill="#4f46e5" stroke="#ffffff" strokeWidth="1.5" />
-                    <text x={Number(cx)} y="142" textAnchor="middle" fontSize="10" fontWeight="700" fill="#64748b">
-                      {lbl}
-                    </text>
-                  </g>
-                ))}
-                <rect x="296" y="10" width="52" height="20" rx="6" fill="#4f46e5" />
-                <text x="322" y="24" textAnchor="middle" fontSize="10" fontWeight="800" fill="#ffffff">
-                  {enrollmentPeak.toLocaleString('en-IN')}
-                </text>
-              </svg>
+              {enrollmentHasData && enrollmentMonths.length > 0 ? (
+                <svg viewBox="0 0 360 150" className="h-36 w-full" role="img" aria-label="Student Enrollment Trend">
+                  <defs>
+                    <linearGradient id="eltnoyEnrollArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#6366f1" stopOpacity="0.35" />
+                      <stop offset="100%" stopColor="#6366f1" stopOpacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  {[30, 60, 90, 120].map((y) => (
+                    <line key={y} x1="18" y1={y} x2="344" y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
+                  ))}
+                  {(() => {
+                    const pts = enrollmentMonths.map((m, idx) => {
+                      const x = enrollmentMonths.length === 1 ? 180 : 28 + (idx * (308 / (enrollmentMonths.length - 1)));
+                      const y = 120 - Math.round((m.count / enrollmentMax) * 86);
+                      return { x, y, ...m };
+                    });
+                    const polyPoints = pts.map((p) => `${p.x},${p.y}`).join(' ');
+                    const areaPath = `M${pts[0].x},${pts[0].y} ` + pts.slice(1).map((p) => `L${p.x},${p.y}`).join(' ') + ` L${pts[pts.length - 1].x},124 L${pts[0].x},124 Z`;
+                    return (
+                      <>
+                        <path d={areaPath} fill="url(#eltnoyEnrollArea)" />
+                        <polyline
+                          fill="none"
+                          stroke="#4f46e5"
+                          strokeWidth="3"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={polyPoints}
+                        />
+                        {pts.map((p) => (
+                          <g key={p.key}>
+                            <circle cx={p.x} cy={p.y} r="4" fill="#4f46e5" stroke="#ffffff" strokeWidth="1.5" />
+                            <text x={p.x} y={Math.max(14, p.y - 8)} textAnchor="middle" fontSize="9" fontWeight="800" fill="#334155">
+                              {p.count}
+                            </text>
+                            <text x={p.x} y="142" textAnchor="middle" fontSize="10" fontWeight="700" fill="#64748b">
+                              {p.label}
+                            </text>
+                          </g>
+                        ))}
+                      </>
+                    );
+                  })()}
+                </svg>
+              ) : (
+                <div className="flex h-36 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 text-center">
+                  <p className="text-xs font-extrabold text-slate-700">No student enrollments recorded in the last 6 months</p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Add student admissions in School ERP to populate the monthly enrollment graph.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigateSection('institute-category-portal')}
+                    className="mt-2 cursor-pointer text-[11px] font-extrabold text-blue-600 hover:underline"
+                  >
+                    Add First Student →
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 
@@ -724,51 +808,69 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
               <GraduationCap className="h-4 w-4 text-blue-600" />
               Academic Progress
             </h3>
-            <div className="mt-3 flex items-center justify-center gap-4">
-              <div className="relative h-28 w-28 shrink-0">
-                <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
-                  <circle cx="50" cy="50" r="36" fill="none" stroke="#f1f5f9" strokeWidth="12" />
-                  <circle cx="50" cy="50" r="36" fill="none" stroke="#10b981" strokeWidth="12" strokeDasharray="176 226" strokeDashoffset="0" />
-                  <circle cx="50" cy="50" r="36" fill="none" stroke="#f59e0b" strokeWidth="12" strokeDasharray="34 226" strokeDashoffset="-176" />
-                  <circle cx="50" cy="50" r="36" fill="none" stroke="#ef4444" strokeWidth="12" strokeDasharray="16 226" strokeDashoffset="-210" />
-                </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center">
-                  <span className="text-lg font-black text-[#0f172a]">78%</span>
-                  <span className="text-[10px] font-bold text-slate-500">Overall</span>
+            {academicProgress?.available ? (
+              <div className="mt-3">
+                <div className="flex items-center justify-center gap-4">
+                  <div className="relative h-28 w-28 shrink-0">
+                    <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90">
+                      <circle cx="50" cy="50" r="36" fill="none" stroke="#f1f5f9" strokeWidth="12" />
+                      <circle cx="50" cy="50" r="36" fill="none" stroke="#10b981" strokeWidth="12" strokeDasharray={`${completedDash} ${donutCircumference}`} strokeDashoffset="0" />
+                      <circle cx="50" cy="50" r="36" fill="none" stroke="#f59e0b" strokeWidth="12" strokeDasharray={`${inProgressDash} ${donutCircumference}`} strokeDashoffset={-completedDash} />
+                      <circle cx="50" cy="50" r="36" fill="none" stroke="#ef4444" strokeWidth="12" strokeDasharray={`${notStartedDash} ${donutCircumference}`} strokeDashoffset={-(completedDash + inProgressDash)} />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center">
+                      <span className="text-lg font-black text-[#0f172a]">{academicProgress.overallPercent}%</span>
+                      <span className="text-[10px] font-bold text-slate-500">Overall</span>
+                    </div>
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                      <span className="text-slate-600">Completed</span>
+                      <span className="font-extrabold text-slate-900">{academicProgress.completedPercent}%</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+                      <span className="text-slate-600">In Progress</span>
+                      <span className="font-extrabold text-slate-900">{academicProgress.inProgressPercent}%</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+                      <span className="text-slate-600">Not Started</span>
+                      <span className="font-extrabold text-slate-900">{academicProgress.notStartedPercent}%</span>
+                    </div>
+                  </div>
                 </div>
+                <p className="mt-2 text-[10px] text-slate-500">Based on {academicProgress.totalRecords} LMS course/assignment records.</p>
               </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  <span className="text-slate-600">Completed</span>
-                  <span className="font-extrabold text-slate-900">78%</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-                  <span className="text-slate-600">In Progress</span>
-                  <span className="font-extrabold text-slate-900">15%</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-                  <span className="text-slate-600">Not Started</span>
-                  <span className="font-extrabold text-slate-900">7%</span>
-                </div>
+            ) : (
+              <div className="mt-3 flex h-32 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-3 text-center">
+                <span className="text-lg font-black text-slate-400">0%</span>
+                <p className="mt-1 text-[11px] font-bold text-slate-600">No academic progress records yet</p>
+                <p className="mt-0.5 text-[10px] text-slate-500">Add LMS courses or assignments to calculate completion progress.</p>
               </div>
-            </div>
+            )}
           </section>
 
-          {/* Today's Activities */}
+          {/* Today's Activities (IST-filtered) */}
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs lg:col-span-4">
-            <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
-              <Calendar className="h-4 w-4 text-blue-600" />
-              Today&apos;s Activities
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-black text-[#0f172a]">
+                <Calendar className="h-4 w-4 text-blue-600" />
+                Today&apos;s Activities
+              </h3>
+              {todayActivities?.dateIst && (
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                  {todayActivities.dateIst} IST
+                </span>
+              )}
+            </div>
             <div className="mt-3 space-y-2">
               {[
-                { label: `${lmsHub?.liveClasses.length ?? 0} Live Classes Scheduled`, bg: 'bg-emerald-50/80', dot: 'bg-emerald-500 text-white', icon: Video, sec: 'institute-live-eclass' },
-                { label: `${activeTests} Tests / Exams Active`, bg: 'bg-purple-50/80', dot: 'bg-purple-500 text-white', icon: ClipboardCheck, sec: 'institute-live-eclass' },
-                { label: `${lmsHub?.pdfMaterials.length ?? 0} Study PDFs & Homework`, bg: 'bg-amber-50/80', dot: 'bg-amber-500 text-white', icon: FileText, sec: 'institute-live-eclass' },
-                { label: `${checkins.length} Exam Check-ins Logged`, bg: 'bg-sky-50/80', dot: 'bg-sky-500 text-white', icon: Users, sec: 'institute-checkins' },
+                { label: `${todayActivities?.liveClassesToday ?? 0} Live Classes Scheduled Today`, bg: 'bg-emerald-50/80', dot: 'bg-emerald-500 text-white', icon: Video, sec: 'institute-live-eclass' },
+                { label: `${todayActivities?.activeTestsToday ?? 0} Tests / Exams Created Today`, bg: 'bg-purple-50/80', dot: 'bg-purple-500 text-white', icon: ClipboardCheck, sec: 'institute-live-eclass' },
+                { label: `${todayActivities?.studyMaterialsToday ?? 0} Study PDFs & Homework Today`, bg: 'bg-amber-50/80', dot: 'bg-amber-500 text-white', icon: FileText, sec: 'institute-live-eclass' },
+                { label: `${todayActivities?.checkinsToday ?? 0} Exam Check-ins Logged Today`, bg: 'bg-sky-50/80', dot: 'bg-sky-500 text-white', icon: Users, sec: 'institute-checkins' },
               ].map((act) => {
                 const ActIcon = act.icon;
                 return (
@@ -829,22 +931,25 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
               </button>
             </div>
             <div className="mt-3 space-y-2">
-              {[
-                { text: 'Live Class YouTube / Zoom / OBS Hub is active', date: 'Today', dot: 'bg-purple-500' },
-                { text: '50 GB Free (1 Year) Cloud Storage activated for Videos & PDFs', date: 'Active', dot: 'bg-amber-500' },
-                { text: 'Test Portal MCQ Maker ready — publish batch tests anytime', date: 'Ready', dot: 'bg-emerald-500' },
-              ].map((n) => (
-                <div
-                  key={n.text}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${n.dot}`} />
-                    <p className="truncate text-xs font-bold text-slate-800">{n.text}</p>
+              {recentNotices.length > 0 ? (
+                recentNotices.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`h-2 w-2 shrink-0 rounded-full ${n.priority === 'high' ? 'bg-rose-500' : 'bg-blue-500'}`} />
+                      <p className="truncate text-xs font-bold text-slate-800">{n.title}</p>
+                    </div>
+                    <span className="shrink-0 text-[11px] font-semibold text-slate-500">{n.issueDate || 'Published'}</span>
                   </div>
-                  <span className="shrink-0 text-[11px] font-semibold text-slate-500">{n.date}</span>
+                ))
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center">
+                  <p className="text-xs font-bold text-slate-600">No notices published yet</p>
+                  <p className="mt-1 text-[11px] text-slate-500">Publish circulars or announcements from the School ERP Notice Board.</p>
                 </div>
-              ))}
+              )}
             </div>
           </section>
         </div>
@@ -890,24 +995,29 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
                 View Report →
               </button>
             </div>
-            <div className="mt-4 flex h-40 items-end justify-between gap-2 px-2">
-              {perfBars.map((bar) => (
-                <div key={bar.label} className="flex flex-1 flex-col items-center gap-1">
-                  <span className="text-[10px] font-extrabold text-slate-700">{bar.pct}%</span>
-                  <div className="flex h-28 w-full items-end justify-center">
-                    <div
-                      className={`w-full max-w-[36px] rounded-t-lg transition-all ${
-                        bar.highlight
-                          ? 'bg-gradient-to-t from-emerald-500 to-emerald-400'
-                          : 'bg-gradient-to-t from-blue-600 to-sky-400'
-                      }`}
-                      style={{ height: `${bar.pct}%` }}
-                    />
+            {studentPerformance?.available && studentPerformance.classes.length > 0 ? (
+              <div className="mt-4 flex h-40 items-end justify-between gap-2 px-2">
+                {studentPerformance.classes.map((bar) => (
+                  <div key={bar.label} className="flex flex-1 flex-col items-center gap-1">
+                    <span className="text-[10px] font-extrabold text-slate-700">{bar.averagePercent}%</span>
+                    <div className="flex h-28 w-full items-end justify-center">
+                      <div
+                        className="w-full max-w-[36px] rounded-t-lg bg-gradient-to-t from-blue-600 to-sky-400 transition-all"
+                        style={{ height: `${Math.min(100, Math.max(4, bar.averagePercent))}%` }}
+                      />
+                    </div>
+                    <span className="truncate text-[10px] font-bold text-slate-500">{bar.label}</span>
                   </div>
-                  <span className="truncate text-[10px] font-bold text-slate-500">{bar.label}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-4 flex h-40 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 text-center">
+                <p className="text-xs font-extrabold text-slate-700">Class-wise performance data not yet available</p>
+                <p className="mt-1 max-w-md text-[11px] text-slate-500">
+                  {studentPerformance?.reason || 'Class-wise average marks will appear once students are mapped to classes and graded results are published.'}
+                </p>
+              </div>
+            )}
           </section>
         </div>
       </section>
@@ -1479,45 +1589,8 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
     );
   }
 
-  // Category-specific 4 KPI cards for non-NGO org types
+  // Category-specific 4 KPI cards for non-NGO/non-school/college/academy org types
   const kpiCards = useMemo(() => {
-    if (orgTypeCode === 'ET-005') {
-      return [
-        {
-          label: 'Published Entrance / Mock Exams',
-          value: stats.forms ? String(stats.forms.approved) : '—',
-          note: 'Live on your Academy portal',
-          icon: GraduationCap,
-          tone: 'bg-amber-100 text-amber-800',
-          onClick: () => onNavigateSection('institute-exam-management'),
-        },
-        {
-          label: 'Forms Under Review',
-          value: stats.forms ? String(stats.forms.pending) : '—',
-          note: 'Awaiting approval',
-          icon: FileText,
-          tone: 'bg-blue-100 text-blue-700',
-          onClick: () => onNavigateSection('institute-exam-management'),
-        },
-        {
-          label: 'CBT & Test Check-ins',
-          value: stats.checkins ? String(stats.checkins.total) : '—',
-          note: `Academy ${instituteCode}`,
-          icon: ClipboardCheck,
-          tone: 'bg-emerald-100 text-emerald-700',
-          onClick: () => onNavigateSection('institute-cbt-center'),
-        },
-        {
-          label: 'Academy Fee Wallet',
-          value: availableBalance,
-          note: 'Available for withdrawal',
-          icon: Wallet,
-          tone: 'bg-purple-100 text-purple-700',
-          onClick: onOpenWallet,
-        },
-      ];
-    }
-
     if (orgTypeCode === 'ET-003' || orgTypeCode === 'ET-006') {
       return [
         {
@@ -1594,14 +1667,13 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
     orgTypeCode,
     availableBalance,
     stats,
-    instituteCode,
     orgMeta.shortLabel,
     onNavigateSection,
     onOpenWallet,
     onOpenPublicWebsite,
   ]);
 
-  const showExamTable = orgTypeCode === 'ET-005' || orgTypeCode === 'ET-007' || orgTypeCode === 'ET-008';
+  const showExamTable = orgTypeCode === 'ET-007' || orgTypeCode === 'ET-008';
 
   return (
     <section id="institute-overview" className="scroll-mt-28 space-y-5">
@@ -1680,7 +1752,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
                 <div>
                   <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
                     <ClipboardCheck className="h-5 w-5 text-blue-700" />
-                    {orgTypeCode === 'ET-005' ? 'Recent Academy Exams & Admission Forms' : 'Recent Recruitment & Exam Listings'}
+                    Recent Recruitment & Exam Listings
                   </h3>
                   <p className="mt-0.5 text-xs text-slate-500">Live status of published forms and test series.</p>
                 </div>
@@ -1708,7 +1780,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
                 </div>
               ) : (
                 <p className="p-5 text-xs text-slate-600">
-                  No forms submitted yet. Click <strong>Create Examination</strong> to launch your first {orgTypeCode === 'ET-005' ? 'mock test or admission exam' : 'official notification'}.
+                  No forms submitted yet. Click <strong>Create Examination</strong> to launch your first official notification.
                 </p>
               )}
             </section>

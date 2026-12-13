@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
+import { requireCenterPermission } from './centerRbac.js';
 import { pool } from './db.js';
 import { auditActor, recordAuditEvent, recordRefusedAuditEvent, type AuditAction } from './audit.js';
 import { questionShapeError } from '../src/utils/workspaceQuestions.js';
@@ -1332,7 +1333,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 01: Overview – Command Centre
   // -------------------------------------------------------------------------
-  router.get('/center/overview', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/overview', ...guards, requireCenterPermission('dashboard:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const period = z.enum(['30d', '90d', '6m', '12m', 'all']).catch('6m').parse(request.query.period);
     const academicYear = typeof request.query.academicYear === 'string' && request.query.academicYear.trim()
@@ -1439,7 +1440,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 02: My Institute – Profile, Branches & Compliance
   // -------------------------------------------------------------------------
-  router.get('/center/branches', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/branches', ...guards, requireCenterPermission('settings:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [branchesRes, profileRes, docsRes, staffRes, verifRes] = await Promise.all([
       pool.query('SELECT * FROM institute_branches WHERE institute_id = $1 ORDER BY created_at DESC LIMIT 200', [instituteId]),
@@ -1471,7 +1472,7 @@ export function createInstituteWorkspaceRouter(): Router {
     });
   }));
 
-  router.post('/center/branches', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/branches', ...guards, requireCenterPermission('settings:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       name: z.string().trim().min(2).max(150),
       code: z.string().trim().min(2).max(40).regex(/^[A-Za-z0-9_-]+$/),
@@ -1503,7 +1504,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.patch('/center/branches/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/branches/:id', ...guards, requireCenterPermission('settings:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       status: z.enum(['active', 'pending', 'inactive']).optional(),
       coordinatorName: z.string().trim().min(2).max(120).optional(),
@@ -1535,7 +1536,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 03 & 04: Create Examination & Exam Management
   // -------------------------------------------------------------------------
-  router.get('/center/exams', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/exams', ...guards, requireCenterPermission('exams:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const status = typeof request.query.status === 'string' && request.query.status !== 'all' ? request.query.status : null;
     const mode = typeof request.query.mode === 'string' && request.query.mode !== 'all' ? request.query.mode : null;
@@ -1837,7 +1838,7 @@ export function createInstituteWorkspaceRouter(): Router {
     return null;
   }
 
-  router.post('/center/exams', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/exams', ...guards, requireCenterPermission('exams:write'), asyncRoute(async (request, response) => {
     const parsed = createExamSchema.safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
@@ -1940,7 +1941,7 @@ export function createInstituteWorkspaceRouter(): Router {
          to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS updated_at
        FROM institute_exams WHERE id = $1 AND institute_id = $2`;
 
-  router.get('/center/exams/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/exams/:id', ...guards, requireCenterPermission('exams:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
@@ -1950,7 +1951,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Wizard progress & live server-side validation status per step.
-  router.get('/center/exams/:id/progress', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/exams/:id/progress', ...guards, requireCenterPermission('exams:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
@@ -1999,7 +2000,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // changes. Saving can also submit it for review (D-02: never approval or publication). Compare-and-set on the
   // status and on the version the Institute loaded, so a concurrent edit or Super Admin decision is never
   // overwritten.
-  router.patch('/center/exams/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/exams/:id', ...guards, requireCenterPermission('exams:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
     const parsed = updateExamSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -2136,7 +2137,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Dedicated step-save endpoint: validates and saves a single wizard step and updates DB progress.
-  router.post('/center/exams/:id/steps/:step', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/exams/:id/steps/:step', ...guards, requireCenterPermission('exams:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
     const stepParsed = z.enum(['details', 'form', 'eligibility', 'setup']).safeParse(request.params.step);
     if (!stepParsed.success) {
@@ -2209,7 +2210,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Dedicated final submission endpoint: revalidates all 5 steps on backend before moving to pending_approval.
-  router.post('/center/exams/:id/submit', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/exams/:id/submit', ...guards, requireCenterPermission('exams:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
     const instituteId = instituteIdOf(request);
     const { rows: currentRows } = await pool.query(EXAM_FOR_EDIT_SQL, [request.params.id, instituteId]);
@@ -2279,7 +2280,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Institute permission toggle: decide whether this examination form appears on the institute's personal website.
-  router.patch('/center/exams/:id/website-visibility', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/exams/:id/website-visibility', ...guards, requireCenterPermission('exams:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Examination'); return; }
     const parsed = z.object({ showOnPersonalWebsite: z.boolean() }).strict().safeParse(request.body);
     if (!parsed.success) {
@@ -2310,7 +2311,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ exam: rows[0], showOnPersonalWebsite: parsed.data.showOnPersonalWebsite });
   }));
 
-  router.post('/center/exams/:id/transition', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/exams/:id/transition', ...guards, requireCenterPermission('exams:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       status: z.enum(['draft', 'pending_approval', 'needs_changes', 'approved', 'published', 'registration_open', 'closed', 'cancelled', 'archived']),
       reason: z.string().trim().max(500).default(''),
@@ -2358,7 +2359,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ exam: rows[0] });
   }));
 
-  router.get('/center/exams/:id/broadcasts', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/exams/:id/broadcasts', ...guards, requireCenterPermission('exams:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(
       'SELECT * FROM institute_exam_broadcasts WHERE institute_id = $1 AND exam_id = $2 ORDER BY created_at DESC LIMIT 50',
@@ -2370,7 +2371,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Messages to candidates are refused: nothing delivers them. There is no candidate inbox or notice page
   // for Institute examinations, and no email or SMS is sent from here, so storing one as "recorded" would
   // read as a sent message (review 2026-11-28). The list route stays for records made before.
-  router.post('/center/exams/:id/broadcasts', ...guards, (_request: Request, response: Response) => {
+  router.post('/center/exams/:id/broadcasts', ...guards, requireCenterPermission('exams:write'), (_request: Request, response: Response) => {
     response.status(409).json({
       error: 'Messages to candidates are not available yet: no candidate notice page, email or SMS delivery exists for Institute examinations.',
       code: 'BROADCASTS_NOT_AVAILABLE',
@@ -2380,7 +2381,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 05 & 06: Online Applications & Candidate Verification Queue
   // -------------------------------------------------------------------------
-  router.get('/center/app-forms', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/app-forms', ...guards, requireCenterPermission('forms:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(
       `SELECT f.*, e.title AS exam_title, e.exam_code
@@ -2392,7 +2393,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ forms: rows });
   }));
 
-  router.post('/center/app-forms', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/app-forms', ...guards, requireCenterPermission('forms:write'), asyncRoute(async (request, response) => {
     const fieldSchema = z.object({
       id: z.string().min(1).max(60),
       label: z.string().trim().min(1).max(120),
@@ -2426,7 +2427,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ form: rows[0] });
   }));
 
-  router.patch('/center/app-forms/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/app-forms/:id', ...guards, requireCenterPermission('forms:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ status: z.enum(['draft', 'published', 'archived']) }).safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
@@ -2445,7 +2446,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ form: rows[0] });
   }));
 
-  router.get('/center/applications', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/applications', ...guards, requireCenterPermission('applications:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const reviewStatus = typeof request.query.reviewStatus === 'string' && request.query.reviewStatus !== 'all' ? request.query.reviewStatus : null;
     const search = typeof request.query.search === 'string' && request.query.search.trim() ? `%${request.query.search.trim()}%` : null;
@@ -2479,7 +2480,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ applications: appsRes.rows, summary: funnelRes.rows[0] });
   }));
 
-  router.post('/center/applications', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/applications', ...guards, requireCenterPermission('applications:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       examId: z.string().uuid().optional().nullable(),
       formId: z.string().uuid().optional().nullable(),
@@ -2511,7 +2512,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ application: rows[0] });
   }));
 
-  router.post('/center/applications/:id/review', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/applications/:id/review', ...guards, requireCenterPermission('applications:review'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       action: z.enum(['verified', 'correction_requested', 'flagged', 'rejected']),
       targetField: z.string().trim().max(100).default(''),
@@ -2554,7 +2555,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Applicants & Verification: one page of applications with the counts for the chosen examination. Search,
   // filters and paging run in the database; every query is scoped to the session Institute. Unknown query
   // parameters are refused.
-  router.get('/center/applications/search', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/applications/search', ...guards, requireCenterPermission('applications:read'), asyncRoute(async (request, response) => {
     const parsed = applicationSearchSchema.safeParse(request.query);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
@@ -2581,14 +2582,14 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // One application, for the details panel. Only what the Institute recorded; no document files exist.
-  router.get('/center/applications/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/applications/:id', ...guards, requireCenterPermission('applications:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Application'); return; }
     const { rows } = await pool.query(APPLICATION_SEARCH_SQL.detail, [request.params.id, instituteIdOf(request)]);
     if (!rows[0]) { sendNotFound(response, 'Application'); return; }
     response.json({ application: rows[0] });
   }));
 
-  router.get('/center/applications/:id/logs', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/applications/:id/logs', ...guards, requireCenterPermission('applications:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(
       'SELECT * FROM institute_verification_logs WHERE institute_id = $1 AND application_id = $2 ORDER BY created_at DESC LIMIT 50',
@@ -2600,7 +2601,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 07: Payments & Fees – Financial Operations
   // -------------------------------------------------------------------------
-  router.get('/center/payments', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/payments', ...guards, requireCenterPermission('fees:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [txnsRes, refundsRes, summaryRes] = await Promise.all([
       pool.query(
@@ -2638,7 +2639,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // exists: the wallet ledger (credits added by a Super Admin against a payment reference, debits recorded
   // when a Super Admin pays a withdrawal), withdrawal requests, fee transactions (nothing records them yet:
   // payments F-6 are not connected) and the fee status recorded on applications. Nothing here writes.
-  router.get('/center/finance/overview', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/finance/overview', ...guards, requireCenterPermission('finance:read'), asyncRoute(async (request, response) => {
     const parsed = financeRangeSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const range = financeRange(parsed.data);
@@ -2662,7 +2663,7 @@ export function createInstituteWorkspaceRouter(): Router {
     });
   }));
 
-  router.get('/center/finance/ledger', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/finance/ledger', ...guards, requireCenterPermission('finance:read'), asyncRoute(async (request, response) => {
     const parsed = financeRangeSchema.extend({
       type: z.enum(['all', 'credit', 'debit']).default('all'),
       page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -2680,7 +2681,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ entries: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: parsed.data.pageSize, range });
   }));
 
-  router.get('/center/finance/withdrawals', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/finance/withdrawals', ...guards, requireCenterPermission('finance:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       status: z.enum(['all', 'pending', 'approved', 'paid', 'rejected']).default('all'),
       page: z.coerce.number().int().min(1).max(100_000).default(1),
@@ -2697,7 +2698,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ withdrawals: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: parsed.data.pageSize, counts: counts.rows[0] });
   }));
 
-  router.post('/center/payments/refunds', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/payments/refunds', ...guards, requireCenterPermission('finance:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       transactionId: z.string().uuid(),
       amountPaise: z.coerce.number().int().positive(),
@@ -2729,7 +2730,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ refund: rows[0] });
   }));
 
-  router.patch('/center/payments/refunds/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/payments/refunds/:id', ...guards, requireCenterPermission('finance:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ status: z.enum(['approved', 'rejected', 'processed']) }).strict().safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
@@ -2761,7 +2762,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 08: Admit Cards – Hall Ticket Operations
   // -------------------------------------------------------------------------
-  router.get('/center/admit-cards', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/admit-cards', ...guards, requireCenterPermission('admit_cards:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [templatesRes, ticketsRes, eligibleRes] = await Promise.all([
       pool.query('SELECT * FROM institute_admit_card_templates WHERE institute_id = $1 ORDER BY updated_at DESC LIMIT 20', [instituteId]),
@@ -2784,7 +2785,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Admit Cards (2026-11-29): one examination's applications with their admit cards, counts per workflow state,
   // search and paging in the database, scoped to the session Institute. Read-only; generation stays
   // POST /center/admit-cards/generate and release stays with the Super Admin (D-02 / A-06).
-  router.get('/center/admit-cards/search', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/admit-cards/search', ...guards, requireCenterPermission('admit_cards:read'), asyncRoute(async (request, response) => {
     const parsed = admitCardSearchSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -2805,7 +2806,7 @@ export function createInstituteWorkspaceRouter(): Router {
     });
   }));
 
-  router.post('/center/admit-cards/templates', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/admit-cards/templates', ...guards, requireCenterPermission('admit_cards:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       examId: z.string().uuid().optional().nullable(),
       templateName: z.string().trim().min(2).max(120),
@@ -2829,7 +2830,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ template: rows[0] });
   }));
 
-  router.post('/center/admit-cards/generate', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/admit-cards/generate', ...guards, requireCenterPermission('admit_cards:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       examId: z.string().uuid(),
       centerCode: z.string().trim().min(2).max(40),
@@ -2890,7 +2891,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // D-02 / A-06: releasing or revoking an admit card is an official publication decision. Institutes
   // generate drafts (release_status 'generated'); the Super Admin releases. Kept as a route so the
   // existing route policy stays valid; it always refuses and changes nothing.
-  router.patch('/center/admit-cards/:id/release', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/admit-cards/:id/release', ...guards, requireCenterPermission('admit_cards:write'), asyncRoute(async (request, response) => {
     await auditPublicationRefused(request, 'admit_card', 'released', z.string().uuid().safeParse(request.params.id).success ? request.params.id : null);
     sendPublicationForbidden(response, 'admit card');
   }));
@@ -2898,7 +2899,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 09: Question Bank – Assessment Content Studio
   // -------------------------------------------------------------------------
-  router.get('/center/questions', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/questions', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [qRes, bpRes] = await Promise.all([
       pool.query('SELECT * FROM institute_questions WHERE institute_id = $1 ORDER BY created_at DESC LIMIT 300', [instituteId]),
@@ -2907,7 +2908,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ questions: qRes.rows, blueprints: bpRes.rows });
   }));
 
-  router.post('/center/questions', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/questions', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       subject: z.string().trim().min(2).max(80),
       topic: z.string().trim().max(120).default(''),
@@ -2948,7 +2949,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ question: row });
   }));
 
-  router.patch('/center/questions/:id/moderate', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/questions/:id/moderate', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ status: z.enum(['draft', 'in_review', 'approved', 'rejected', 'archived']) }).strict().safeParse(request.body);
     const id = z.string().uuid().safeParse(request.params.id);
     if (!parsed.success || !id.success) {
@@ -2988,7 +2989,7 @@ export function createInstituteWorkspaceRouter(): Router {
 
   // Question Bank (2026-11-29): server-side search and paging, one question with its history, editing a draft
   // or rejected question, bulk Institute moves, and recent activity. All scoped to the session Institute.
-  router.get('/center/questions/search', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/questions/search', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const parsed = questionSearchSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const q = parsed.data;
@@ -3004,13 +3005,13 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ questions: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: counts.rows[0], subjects: subjects.rows.map((row) => row.subject) });
   }));
 
-  router.get('/center/questions/activity', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/questions/activity', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const { rows } = await pool.query(QUESTION_SQL.activity, [instituteIdOf(request)]);
     response.json({ activity: rows });
   }));
 
   // Institute moves on many questions at once: all or nothing, only from the allowed statuses.
-  router.post('/center/questions/bulk', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/questions/bulk', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ questionIds: z.array(z.string().uuid()).min(1).max(200), action: z.enum(['submit', 'withdraw', 'archive']) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -3034,7 +3035,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Question Bank stage 2. Bulk add sends its rows as CSV, so all three sources share one check and one history.
   // "check" never writes; "save" imports every row or none, and records the attempt either way.
   const importBody = express.raw({ type: [WORKBOOK_MIME_TYPE, 'text/csv'], limit: '5mb' });
-  router.post('/center/questions/import', ...guards, importBody, asyncRoute(async (request, response) => {
+  router.post('/center/questions/import', ...guards, requireCenterPermission('questions:write'), importBody, asyncRoute(async (request, response) => {
     const parsed = questionImportQuerySchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const q = parsed.data;
@@ -3100,7 +3101,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ import: result.record, imported: valid.length, status });
   }));
 
-  router.get('/center/questions/import-template', ...guards, asyncRoute(async (_request, response) => {
+  router.get('/center/questions/import-template', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (_request, response) => {
     const workbook = new ExcelJS.Workbook();
     addWorkbookSheet(workbook, IMPORT_SHEET, [...IMPORT_COLUMNS]);
     addWorkbookSheet(workbook, 'Instructions', ['column', 'what to enter'], IMPORT_COLUMN_HELP.map(([column, text]) => ({ column, 'what to enter': text })));
@@ -3111,7 +3112,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.send(Buffer.from(buffer));
   }));
 
-  router.get('/center/questions/imports', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/questions/imports', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -3123,7 +3124,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ imports: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize });
   }));
 
-  router.get('/center/questions/imports/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/questions/imports/:id', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const id = z.string().uuid().safeParse(request.params.id);
     if (!id.success) { response.status(400).json({ error: 'Invalid import id.' }); return; }
     const { rows } = await pool.query(IMPORT_SQL.detail, [id.data, instituteIdOf(request)]);
@@ -3132,7 +3133,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Question Bank stage 3: question sets. Only questions ELTNOY approved can be added (the database checks too).
-  router.get('/center/question-sets', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/question-sets', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const parsed = questionSetListSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const q = parsed.data;
@@ -3147,7 +3148,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ sets: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize, counts: counts.rows[0] ?? { active: 0, archived: 0 } });
   }));
 
-  router.post('/center/question-sets', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/question-sets', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = questionSetBodySchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     try {
@@ -3163,7 +3164,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.get('/center/question-sets/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/question-sets/:id', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(SET_SQL.one, [request.params.id, instituteId]);
@@ -3172,7 +3173,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ set: rows[0], questions: items.rows });
   }));
 
-  router.patch('/center/question-sets/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/question-sets/:id', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
     const parsed = questionSetBodySchema.extend({ expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3191,7 +3192,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.post('/center/question-sets/:id/status', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/question-sets/:id/status', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
     const parsed = z.object({ status: z.enum(['active', 'archived']), expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3207,7 +3208,7 @@ export function createInstituteWorkspaceRouter(): Router {
 
   // Add questions: every chosen question must be the Institute's and approved by ELTNOY, or nothing is added.
   // Questions already in the set are skipped and reported.
-  router.post('/center/question-sets/:id/questions', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/question-sets/:id/questions', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
     const parsed = z.object({ questionIds: questionIdList }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3236,7 +3237,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(outcome.status).json(outcome.body);
   }));
 
-  router.post('/center/question-sets/:id/questions/remove', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/question-sets/:id/questions/remove', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question set'); return; }
     const parsed = z.object({ questionIds: questionIdList }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3266,7 +3267,7 @@ export function createInstituteWorkspaceRouter(): Router {
     return archived.length ? `Restore these question sets first: ${archived.join(', ')}.` : null;
   };
 
-  router.get('/center/papers', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/papers', ...guards, requireCenterPermission('exams:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ search: z.string().trim().max(100).default(''), status: z.enum(['all', 'draft', 'final']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const q = parsed.data;
@@ -3276,7 +3277,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ papers: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: 10, counts: counts.rows[0] ?? { draft: 0, final: 0 } });
   }));
 
-  router.post('/center/papers', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/papers', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = sectionPaperSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -3292,7 +3293,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ paper: row });
   }));
 
-  router.get('/center/papers/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/papers/:id', ...guards, requireCenterPermission('papers:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Paper'); return; }
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(PAPER_SQL.one, [request.params.id, instituteId]);
@@ -3301,7 +3302,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ paper: rows[0], builds: builds.rows });
   }));
 
-  router.patch('/center/papers/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/papers/:id', ...guards, requireCenterPermission('papers:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Paper'); return; }
     const parsed = sectionPaperSchema.safeExtend({ expectedVersion: z.number().int().min(1) }).safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3319,7 +3320,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ paper: row });
   }));
 
-  router.post('/center/papers/:id/builds', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/papers/:id/builds', ...guards, requireCenterPermission('papers:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Paper'); return; }
     const parsed = paperBuildSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3366,14 +3367,14 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(outcome.status).json(outcome.body);
   }));
 
-  router.get('/center/papers/:id/builds/:buildId', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/papers/:id/builds/:buildId', ...guards, requireCenterPermission('papers:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.buildId).success) { sendNotFound(response, 'Paper build'); return; }
     const { rows } = await pool.query(PAPER_SQL.build, [request.params.buildId, request.params.id, instituteIdOf(request)]);
     if (!rows[0]) { sendNotFound(response, 'Paper build'); return; }
     response.json({ build: rows[0] });
   }));
 
-  router.get('/center/papers/:id/builds/:buildId/answer-key', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/papers/:id/builds/:buildId/answer-key', ...guards, requireCenterPermission('papers:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.buildId).success) { sendNotFound(response, 'Paper build'); return; }
     const key = await withTransaction(async (client) => {
       const { rows } = await client.query(PAPER_SQL.answerKey, [request.params.buildId, request.params.id, instituteIdOf(request)]);
@@ -3387,7 +3388,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Finalize one build: the build and the paper become final together; no more edits or builds. Not a publication.
-  router.post('/center/papers/:id/builds/:buildId/finalize', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/papers/:id/builds/:buildId/finalize', ...guards, requireCenterPermission('papers:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.buildId).success) { sendNotFound(response, 'Paper build'); return; }
     const instituteId = instituteIdOf(request);
     type Outcome = { status: number; body: Record<string, unknown> };
@@ -3425,7 +3426,7 @@ export function createInstituteWorkspaceRouter(): Router {
     return { list: rows[0] };
   };
 
-  router.get('/center/records/summary', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/records/summary', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ recordType: z.union([z.literal('all'), z.enum(RECORD_TYPES)]).default('all') }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -3437,7 +3438,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ summary: summary.rows[0], lists: lists.rows[0], options: options.rows[0] });
   }));
 
-  router.get('/center/records', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/records', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     const parsed = recordSearchSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const q = parsed.data;
@@ -3446,7 +3447,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ records: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize });
   }));
 
-  router.get('/center/records/import-template', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/records/import-template', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ type: z.enum(RECORD_TYPES) }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const workbook = new ExcelJS.Workbook();
@@ -3459,7 +3460,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.send(Buffer.from(buffer));
   }));
 
-  router.get('/center/records/history', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/records/history', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ listId: z.string().uuid().optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -3470,7 +3471,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ events: rows.rows, total: total.rows[0]?.total ?? 0, page: parsed.data.page, pageSize: 20 });
   }));
 
-  router.get('/center/records/reports', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/records/reports', ...guards, requireCenterPermission('reports:read'), asyncRoute(async (request, response) => {
     if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'This report takes no filters.' }); return; }
     const instituteId = instituteIdOf(request);
     const [positive, negative, pending] = positiveArgs();
@@ -3484,7 +3485,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ byType: byType.rows, bySession: bySession.rows, byDepartment: byDepartment.rows, merit: merit.rows[0], lists: lists.rows[0] });
   }));
 
-  router.get('/center/record-lists', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/record-lists', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       recordType: z.union([z.literal('all'), z.enum(RECORD_TYPES)]).default('all'),
       status: z.enum(['all', 'draft', 'submitted', 'returned', 'approved', 'published']).default('all'),
@@ -3499,7 +3500,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ lists: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize });
   }));
 
-  router.post('/center/record-lists', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/record-lists', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     const parsed = recordListBodySchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -3520,7 +3521,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.get('/center/record-lists/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/record-lists/:id', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(RECORD_SQL.list, [request.params.id, instituteId]);
@@ -3529,7 +3530,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ list: rows[0], merits: merits.rows, events: events.rows });
   }));
 
-  router.patch('/center/record-lists/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/record-lists/:id', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     const parsed = recordListBodySchema.omit({ recordType: true }).extend({ expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3554,7 +3555,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.post('/center/record-lists/:id/records', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/record-lists/:id/records', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     const parsed = recordCreateSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3578,7 +3579,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.patch('/center/record-lists/:id/records/:recordId', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/record-lists/:id/records/:recordId', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.recordId).success) { sendNotFound(response, 'Record'); return; }
     const parsed = recordEditSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3604,7 +3605,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.post('/center/record-lists/:id/records/remove', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/record-lists/:id/records/remove', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     const parsed = z.object({ recordIds: z.array(z.string().uuid()).min(1).max(500).refine((ids) => new Set(ids).size === ids.length, 'A record is listed twice.') }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3625,7 +3626,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Bulk import. "check" never writes. "save" imports every row, or, only when validOnly=1 is sent after the
   // Institute confirmed it, just the valid rows; the skipped rows are reported and counted in the history.
   const recordImportBody = express.raw({ type: [WORKBOOK_MIME_TYPE, 'text/csv'], limit: '5mb' });
-  router.post('/center/record-lists/:id/import', ...guards, recordImportBody, asyncRoute(async (request, response) => {
+  router.post('/center/record-lists/:id/import', ...guards, requireCenterPermission('records:write'), recordImportBody, asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     const parsed = z.object({
       mode: z.enum(['check', 'save']), source: z.enum(['csv', 'xlsx']),
@@ -3691,7 +3692,7 @@ export function createInstituteWorkspaceRouter(): Router {
 
   // Merit order: by one criterion the type records; ties stay unresolved groups (ML-1, ML-2 are open). Each
   // generation is an append-only version tied to the list version it was made from.
-  router.post('/center/record-lists/:id/merit', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/record-lists/:id/merit', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     const parsed = z.object({ criterion: z.enum(['marks', 'percentage', 'score', 'selection_priority']), category: z.string().trim().max(40).default(''), expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3719,7 +3720,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(outcome.status).json(outcome.body);
   }));
 
-  router.get('/center/record-lists/:id/merit/:meritId', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/record-lists/:id/merit/:meritId', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success || !z.string().uuid().safeParse(request.params.meritId).success) { sendNotFound(response, 'Merit order'); return; }
     const { rows } = await pool.query(RECORD_SQL.merit, [request.params.meritId, request.params.id, instituteIdOf(request)]);
     if (!rows[0]) { sendNotFound(response, 'Merit order'); return; }
@@ -3728,7 +3729,7 @@ export function createInstituteWorkspaceRouter(): Router {
 
   // The Institute submits a list for ELTNOY review or withdraws it. Approving, returning and publishing are
   // ELTNOY decisions (D-02): asked for here, they are refused and recorded.
-  router.post('/center/record-lists/:id/status', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/record-lists/:id/status', ...guards, requireCenterPermission('records:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ status: z.enum(['submitted', 'draft', 'approved', 'returned', 'published']), expectedVersion: z.number().int().min(1), meritId: z.string().uuid().optional() }).strict().safeParse(request.body);
     const validId = z.string().uuid().safeParse(request.params.id).success;
     if (!parsed.success || !validId) { if (!parsed.success) sendValidationError(response, parsed.error); else sendNotFound(response, 'Record list'); return; }
@@ -3767,7 +3768,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Export of a published list (the Institute's own official records); every export is recorded before data is sent.
-  router.get('/center/record-lists/:id/export', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/record-lists/:id/export', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'The export takes no options.' }); return; }
     const instituteId = instituteIdOf(request);
@@ -3787,7 +3788,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.send(`\uFEFF${outcome.csv}`);
   }));
 
-  router.get('/center/record-lists/:id/records', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/record-lists/:id/records', ...guards, requireCenterPermission('records:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Record list'); return; }
     if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'Use /center/records to search.' }); return; }
     const instituteId = instituteIdOf(request);
@@ -3797,7 +3798,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ list: lists[0], records: rows });
   }));
 
-  router.get('/center/questions/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/questions/:id', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question'); return; }
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(QUESTION_SQL.detail, [request.params.id, instituteId]);
@@ -3814,7 +3815,7 @@ export function createInstituteWorkspaceRouter(): Router {
 
   // Edit a draft or rejected question (a rejected one returns to draft for correction). Tender questions keep
   // the tender's subject, type and marks. Compare-and-set on the version.
-  router.patch('/center/questions/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/questions/:id', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) { sendNotFound(response, 'Question'); return; }
     const parsed = editQuestionSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
@@ -3849,7 +3850,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.post('/center/paper-blueprints', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/paper-blueprints', ...guards, requireCenterPermission('papers:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       examId: z.string().uuid().optional().nullable(),
       title: z.string().trim().min(3).max(160),
@@ -3881,7 +3882,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ blueprint: rows[0] });
   }));
 
-  router.post('/center/paper-blueprints/:id/lock', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/paper-blueprints/:id/lock', ...guards, requireCenterPermission('papers:write'), asyncRoute(async (request, response) => {
     if (!z.string().uuid().safeParse(request.params.id).success) {
       response.status(400).json({ error: 'Invalid blueprint id.' });
       return;
@@ -3925,7 +3926,7 @@ export function createInstituteWorkspaceRouter(): Router {
     return rows[0];
   }
 
-  router.get('/center/tenders', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/tenders', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       examId: z.union([z.literal('all'), z.string().uuid()]).default('all'),
       status: z.enum(['all', ...TENDER_STATUSES]).default('all'),
@@ -3944,7 +3945,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ tenders: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, counts: counts.rows[0] });
   }));
 
-  router.post('/center/tenders', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/tenders', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = createTenderSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -3969,7 +3970,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ tender: created });
   }));
 
-  router.get('/center/tenders/:id', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/tenders/:id', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const tender = await loadTender(request, response);
     if (!tender) return;
     const instituteId = instituteIdOf(request);
@@ -3982,7 +3983,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Edit while the tender is a draft only; compare-and-set on the version loaded.
-  router.patch('/center/tenders/:id', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/tenders/:id', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = updateTenderSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -4013,7 +4014,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ tender: { id: tender.id }, changedFields: changed });
   }));
 
-  router.post('/center/tenders/:id/transition', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/tenders/:id/transition', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ to: z.enum(['open', 'closed', 'cancelled']), reason: z.string().trim().max(500).default('') }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const tender = await loadTender(request, response);
@@ -4039,7 +4040,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ tender: { id: tender.id, status: to } });
   }));
 
-  router.get('/center/tenders/:id/questions', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/tenders/:id/questions', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ status: z.enum(['all', 'in_review', 'approved', 'rejected', 'archived', 'draft']).default('all'), ...pageQuery }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const tender = await loadTender(request, response);
@@ -4054,7 +4055,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // A question entered against an open tender, before its deadline. Subject, type and marks come from the tender.
-  router.post('/center/tenders/:id/questions', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/tenders/:id/questions', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = tenderQuestionSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -4092,13 +4093,13 @@ export function createInstituteWorkspaceRouter(): Router {
 
   // Reviewing tender questions is an ELTNOY decision (Product Owner decision 2026-11-29): they enter the
   // ELTNOY question review queue like any other question. Kept as a route so callers get a clear refusal.
-  router.post('/center/tenders/:id/questions/review', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/tenders/:id/questions/review', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     await auditPublicationRefused(request, 'question', 'approved', z.string().uuid().safeParse(request.params.id).success ? request.params.id : null);
     sendPublicationForbidden(response, 'question approval and');
   }));
 
   // Generate a new immutable paper version from the tender's approved questions.
-  router.post('/center/tenders/:id/papers', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/tenders/:id/papers', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const parsed = paperRulesSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -4130,7 +4131,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(201).json({ paper: outcome.paper });
   }));
 
-  router.get('/center/tenders/:id/papers/:paperId', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/tenders/:id/papers/:paperId', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const tender = await loadTender(request, response);
     if (!tender) return;
     if (!uuidParam.safeParse(request.params.paperId).success) { sendNotFound(response, 'Paper version'); return; }
@@ -4140,7 +4141,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // The answer key is read on its own route, and every reading is recorded (A-11).
-  router.get('/center/tenders/:id/papers/:paperId/answer-key', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/tenders/:id/papers/:paperId/answer-key', ...guards, requireCenterPermission('questions:read'), asyncRoute(async (request, response) => {
     const tender = await loadTender(request, response);
     if (!tender) return;
     if (!uuidParam.safeParse(request.params.paperId).success) { sendNotFound(response, 'Paper version'); return; }
@@ -4157,7 +4158,7 @@ export function createInstituteWorkspaceRouter(): Router {
   }));
 
   // Finalize one version inside the Institute (no further versions). Not a publication: F-5 is open.
-  router.post('/center/tenders/:id/papers/:paperId/finalize', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/tenders/:id/papers/:paperId/finalize', ...guards, requireCenterPermission('questions:write'), asyncRoute(async (request, response) => {
     const tender = await loadTender(request, response);
     if (!tender) return;
     if (!uuidParam.safeParse(request.params.paperId).success) { sendNotFound(response, 'Paper version'); return; }
@@ -4179,7 +4180,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
   }));
 
-  router.get('/center/cbt-sessions', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/cbt-sessions', ...guards, requireCenterPermission('cbt:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [sessionsRes, incidentsRes] = await Promise.all([
       pool.query('SELECT * FROM institute_cbt_sessions WHERE institute_id = $1 ORDER BY updated_at DESC LIMIT 200', [instituteId]),
@@ -4195,7 +4196,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ sessions: sessionsRes.rows, incidents: incidentsRes.rows });
   }));
 
-  router.post('/center/cbt-incidents/:id/review', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/cbt-incidents/:id/review', ...guards, requireCenterPermission('cbt:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       reviewStatus: z.enum(['reviewed', 'escalated', 'dismissed']),
       reviewReason: z.string().trim().min(5).max(500),
@@ -4227,7 +4228,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 11: Results & Merit List – Evaluation & Publishing
   // -------------------------------------------------------------------------
-  router.get('/center/results', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/results', ...guards, requireCenterPermission('results:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [resultsRes, appealsRes] = await Promise.all([
       pool.query(
@@ -4242,7 +4243,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ results: resultsRes.rows, appeals: appealsRes.rows });
   }));
 
-  router.post('/center/results', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/results', ...guards, requireCenterPermission('results:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       examId: z.string().uuid(),
       rollNumber: z.string().trim().min(2).max(60),
@@ -4294,7 +4295,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.status(inserted ? 201 : 200).json({ result, corrected: !inserted });
   }));
 
-  router.patch('/center/results/:id/status', ...guards, asyncRoute(async (request, response) => {
+  router.patch('/center/results/:id/status', ...guards, requireCenterPermission('results:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       evaluationStatus: z.enum(['moderated', 'approved', 'published']),
     }).safeParse(request.body);
@@ -4328,7 +4329,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 12: Reports & Analytics – Business Intelligence
   // -------------------------------------------------------------------------
-  router.get('/center/reports/saved', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/reports/saved', ...guards, requireCenterPermission('reports:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(
       'SELECT * FROM institute_saved_reports WHERE institute_id = $1 ORDER BY created_at DESC LIMIT 50',
@@ -4337,7 +4338,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ reports: rows });
   }));
 
-  router.post('/center/reports/preview', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/reports/preview', ...guards, requireCenterPermission('reports:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ dataset: z.enum(REPORT_DATASETS) }).strict().safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
@@ -4354,7 +4355,7 @@ export function createInstituteWorkspaceRouter(): Router {
       rows: rows.slice(0, REPORT_ROW_LIMIT),
     });
   }));
-  router.post('/center/reports/saved', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/reports/saved', ...guards, requireCenterPermission('reports:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       name: z.string().trim().min(3).max(160),
       dataset: z.enum(REPORT_DATASETS),
@@ -4380,7 +4381,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 14: Exam Attendance Management
   // -------------------------------------------------------------------------
-  router.get('/center/attendance', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/attendance', ...guards, requireCenterPermission('attendance:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const { rows } = await pool.query(
       'SELECT * FROM institute_attendance_logs WHERE institute_id = $1 ORDER BY created_at DESC LIMIT 300',
@@ -4392,7 +4393,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Marks for the Institute's own examinations: always a new, permanent row with a reason. The examination must be
   // the Institute's; when it has admit cards, the roll number must be on one (and the name comes from it); the centre
   // is the main centre or one of the Institute's active branches; re-marking the identical current status is refused.
-  router.post('/center/attendance/mark', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/attendance/mark', ...guards, requireCenterPermission('attendance:write'), asyncRoute(async (request, response) => {
     const parsed = attendanceMarkSchema.safeParse(request.body);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const d = parsed.data;
@@ -4430,7 +4431,7 @@ export function createInstituteWorkspaceRouter(): Router {
     const range = q.academicYear ? academicYearRange(q.academicYear) : null;
     return [instituteId, q.examId ?? null, range?.[0] ?? null, range?.[1] ?? null];
   };
-  router.get('/center/attendance/overview', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/attendance/overview', ...guards, requireCenterPermission('attendance:read'), asyncRoute(async (request, response) => {
     const parsed = attendanceFilterSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -4447,7 +4448,7 @@ export function createInstituteWorkspaceRouter(): Router {
     });
   }));
 
-  router.get('/center/attendance/records', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/attendance/records', ...guards, requireCenterPermission('attendance:read'), asyncRoute(async (request, response) => {
     const parsed = attendanceFilterSchema.extend({
       view: z.enum(['current', 'history']).default('current'), search: z.string().trim().max(100).default(''),
       status: z.union([z.literal('all'), z.enum(ATTENDANCE_STATUSES)]).default('all'), centre: z.string().trim().max(150).optional(), session: z.enum(ATTENDANCE_SESSIONS).optional(),
@@ -4461,7 +4462,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ records: rows.rows, total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize, view: q.view });
   }));
 
-  router.get('/center/attendance/candidate', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/attendance/candidate', ...guards, requireCenterPermission('attendance:read'), asyncRoute(async (request, response) => {
     const parsed = z.object({ examId: z.string().uuid(), rollNumber: attendanceMarkSchema.shape.rollNumber }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -4474,7 +4475,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ examHasAdmitCards: Number(count.rows[0].n) > 0, admitCard: ticket.rows[0] ?? null, current: current.rows[0] ?? null });
   }));
 
-  router.get('/center/attendance/export', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/attendance/export', ...guards, requireCenterPermission('attendance:read'), asyncRoute(async (request, response) => {
     const parsed = attendanceFilterSchema.safeParse(request.query);
     if (!parsed.success) { sendValidationError(response, parsed.error); return; }
     const instituteId = instituteIdOf(request);
@@ -4493,7 +4494,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // -------------------------------------------------------------------------
   // Section 15: Online Interview – Virtual Interview Studio
   // -------------------------------------------------------------------------
-  router.get('/center/interviews', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/interviews', ...guards, requireCenterPermission('interviews:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [interviewsRes, scorecardsRes, changesRes] = await Promise.all([
       pool.query(INTERVIEW_SQL.list, [instituteId]),
@@ -4503,7 +4504,7 @@ export function createInstituteWorkspaceRouter(): Router {
     response.json({ interviews: interviewsRes.rows, scorecards: scorecardsRes.rows, changes: changesRes.rows });
   }));
 
-  router.post('/center/interviews', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/interviews', ...guards, requireCenterPermission('interviews:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       candidateName: z.string().trim().min(2).max(120),
       applicationNumber: z.string().trim().max(60).default(''),
@@ -4544,7 +4545,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
     response.status(201).json({ interview: outcome.interview });
   }));
-  router.post('/center/interviews/:id/scorecards', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/interviews/:id/scorecards', ...guards, requireCenterPermission('interviews:write'), asyncRoute(async (request, response) => {
     const score = z.coerce.number().min(0).max(10);
     const parsed = z.object({
       panelistName: z.string().trim().min(2).max(120),
@@ -4588,7 +4589,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // Cancel or reschedule an interview that is still scheduled and has no scorecard (an interview with a
   // scorecard was held). Each change keeps the earlier details and the reason in institute_interview_changes,
   // in the same transaction. Locks: the interview's own lock (shared with scorecards), then the target day's.
-  router.post('/center/interviews/:id/cancel', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/interviews/:id/cancel', ...guards, requireCenterPermission('interviews:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({ reason: z.string().trim().min(5).max(500) }).strict().safeParse(request.body);
     const id = z.string().uuid().safeParse(request.params.id);
     if (!id.success) { response.status(400).json({ error: 'Invalid interview id.' }); return; }
@@ -4609,7 +4610,7 @@ export function createInstituteWorkspaceRouter(): Router {
     sendInterviewOutcome(response, outcome);
   }));
 
-  router.post('/center/interviews/:id/reschedule', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/interviews/:id/reschedule', ...guards, requireCenterPermission('interviews:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       scheduledDate: z.string().date(),
       startTime: z.string().regex(CLOCK_TIME),
@@ -4671,7 +4672,7 @@ export function createInstituteWorkspaceRouter(): Router {
   // - No progress is accepted: completed modules could only be typed once, at enrolment, and never updated.
   // - ELTNOY hosts no live session; a session is a scheduled date and time.
   // - Certificates are refused: R-13 requires verifiable certificate IDs and nothing can verify them yet.
-  router.get('/center/training', ...guards, asyncRoute(async (request, response) => {
+  router.get('/center/training', ...guards, requireCenterPermission('training:read'), asyncRoute(async (request, response) => {
     const instituteId = instituteIdOf(request);
     const [coursesRes, sessionsRes, enrollmentsRes] = await Promise.all([
       pool.query(TRAINING_SQL.courses, [instituteId]),
@@ -4680,7 +4681,7 @@ export function createInstituteWorkspaceRouter(): Router {
     ]);
     response.json({ courses: coursesRes.rows, sessions: sessionsRes.rows, enrollments: enrollmentsRes.rows });
   }));
-  router.post('/center/training/courses', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/training/courses', ...guards, requireCenterPermission('training:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       title: z.string().trim().min(3).max(160),
       category: z.string().trim().min(2).max(80).default('General'),
@@ -4695,7 +4696,7 @@ export function createInstituteWorkspaceRouter(): Router {
       (row) => ({ action: 'workspace_training.course_created', resourceId: String(row.id), metadata: { module_count: intOrNone(row.module_count) } }));
     response.status(201).json({ course: rows[0] });
   }));
-  router.post('/center/training/sessions', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/training/sessions', ...guards, requireCenterPermission('training:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       courseId: z.string().uuid().optional().nullable(),
       title: z.string().trim().min(3).max(160),
@@ -4716,7 +4717,7 @@ export function createInstituteWorkspaceRouter(): Router {
       (row) => ({ action: 'workspace_training.session_scheduled', resourceId: String(row.id), metadata: { scheduled_date: String(row.session_date) } }));
     response.status(201).json({ session: rows[0] });
   }));
-  router.post('/center/training/enrollments', ...guards, asyncRoute(async (request, response) => {
+  router.post('/center/training/enrollments', ...guards, requireCenterPermission('training:write'), asyncRoute(async (request, response) => {
     const parsed = z.object({
       courseId: z.string().uuid(),
       learnerName: z.string().trim().min(2).max(120),
@@ -4742,7 +4743,7 @@ export function createInstituteWorkspaceRouter(): Router {
     }
     response.status(201).json({ enrollment: rows[0] });
   }));
-  router.post('/center/training/enrollments/:id/certificate', ...guards, (_request: Request, response: Response) => {
+  router.post('/center/training/enrollments/:id/certificate', ...guards, requireCenterPermission('training:write'), (_request: Request, response: Response) => {
     response.status(403).json({
       error: 'Training certificates are not available yet: certificates need IDs that anyone can verify, and verification does not exist.',
       code: 'CERTIFICATES_NOT_AVAILABLE',

@@ -4,7 +4,9 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Copy,
+  CreditCard,
   ExternalLink,
   FileText,
   Film,
@@ -13,6 +15,7 @@ import {
   Play,
   Plus,
   Radio,
+  RefreshCw,
   ShieldCheck,
   ShoppingCart,
   Trash2,
@@ -21,6 +24,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import { loadRazorpayCheckoutScript } from '../../utils/razorpayCheckout';
 
 export interface LmsHubStorageSummary {
   freeQuotaBytes: number;
@@ -118,6 +122,15 @@ export interface LmsHubStoragePlan {
   badge: string;
 }
 
+export type LmsStorageOrderStatus =
+  | 'initiated'
+  | 'pending_payment'
+  | 'payment_verified'
+  | 'fulfilled'
+  | 'failed'
+  | 'refunded'
+  | 'active';
+
 export interface LmsHubStorageOrder {
   id: string;
   planId: string;
@@ -125,10 +138,41 @@ export interface LmsHubStorageOrder {
   addedGb: number;
   addedBytes: number;
   priceInr: number;
-  paymentRef: string;
-  purchasedAt: string;
-  expiresAt: string;
-  status: 'active';
+  currency?: string;
+  gateway?: 'razorpay' | 'super_admin_utr';
+  gatewayOrderId?: string | null;
+  gatewayPaymentId?: string | null;
+  utrNumber?: string | null;
+  payerName?: string | null;
+  failureReason?: string | null;
+  refundReason?: string | null;
+  verifiedAt?: string | null;
+  fulfilledAt?: string | null;
+  createdAt?: string;
+  paymentRef?: string;
+  purchasedAt?: string;
+  expiresAt?: string | null;
+  status: LmsStorageOrderStatus;
+}
+
+interface StoragePurchaseInitiateResponse {
+  order: LmsHubStorageOrder;
+  idempotentReplay: boolean;
+  razorpay: {
+    keyId: string;
+    orderId: string;
+    amountPaise: number;
+    currency: string;
+  } | null;
+  storage: LmsHubStorageSummary;
+  storageOrders: LmsHubStorageOrder[];
+}
+
+interface StoragePurchaseVerifyResponse {
+  order: LmsHubStorageOrder;
+  alreadyFulfilled: boolean;
+  storage: LmsHubStorageSummary;
+  storageOrders: LmsHubStorageOrder[];
 }
 
 export interface LmsHubPayload {
@@ -227,8 +271,12 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
   const [testStatus, setTestStatus] = useState<'draft' | 'published'>('published');
   const [testQuestions, setTestQuestions] = useState<LmsHubTestQuestion[]>([emptyQuestion()]);
 
-  // Storage Purchase form state
-  const [paymentRef, setPaymentRef] = useState('');
+  // Storage Purchase checkout state (server-verified Razorpay + Super Admin UTR)
+  const [checkoutMode, setCheckoutMode] = useState<'razorpay' | 'super_admin_utr'>('razorpay');
+  const [utrNumber, setUtrNumber] = useState('');
+  const [payerName, setPayerName] = useState('');
+  const [activeCheckoutPlanId, setActiveCheckoutPlanId] = useState<string | null>(null);
+  const [checkoutNotice, setCheckoutNotice] = useState<{ tone: 'info' | 'ok' | 'err'; text: string } | null>(null);
 
   const flash = useCallback((tone: 'ok' | 'err', text: string) => {
     setBannerMsg({ tone, text });
@@ -518,23 +566,165 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
     }
   };
 
-  const handlePurchaseStorage = async (plan: LmsHubStoragePlan) => {
+  const generateCheckoutKey = (planId: string, gateway: string) =>
+    `lms-storage-${planId}-${gateway}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const handleRazorpayStorageCheckout = async (plan: LmsHubStoragePlan) => {
     try {
       setBusy(true);
-      await apiRequest('/api/center/lms-hub/storage/purchase', {
+      setActiveCheckoutPlanId(plan.id);
+      setCheckoutNotice({ tone: 'info', text: `Creating verified payment order for ${plan.label}…` });
+
+      const idempotencyKey = generateCheckoutKey(plan.id, 'razorpay');
+      const initiated = await apiRequest<StoragePurchaseInitiateResponse>('/api/center/lms-hub/storage/purchase', {
         method: 'POST',
         body: JSON.stringify({
           planId: plan.id,
-          paymentRef: paymentRef.trim() || `UPI-${Date.now().toString(36).toUpperCase()}`,
+          gateway: 'razorpay',
+          idempotencyKey,
         }),
       });
-      setPaymentRef('');
-      await loadHub();
-      flash('ok', `${plan.label} activated! Your institute server storage quota has been expanded.`);
+
+      if (!initiated.razorpay?.orderId || !initiated.razorpay?.keyId) {
+        setCheckoutNotice({
+          tone: 'err',
+          text: 'Online Razorpay checkout is not configured on this server. Switch to UPI / Bank UTR submission below for Super Admin verification.',
+        });
+        setCheckoutMode('super_admin_utr');
+        return;
+      }
+
+      const loaded = await loadRazorpayCheckoutScript();
+      if (!loaded || !window.Razorpay) {
+        setCheckoutNotice({
+          tone: 'err',
+          text: 'Unable to load Razorpay Checkout SDK. Check your connection or submit a UPI / Bank UTR for Super Admin verification.',
+        });
+        return;
+      }
+
+      setCheckoutNotice({
+        tone: 'info',
+        text: `Order ${initiated.order.id} created (pending payment). Complete checkout in the Razorpay window; storage is credited only after server-side payment verification.`,
+      });
+
+      const rzp = new window.Razorpay({
+        key: initiated.razorpay.keyId,
+        amount: initiated.razorpay.amountPaise,
+        currency: initiated.razorpay.currency || 'INR',
+        name: 'ELTNOY Cloud Storage',
+        description: `${plan.label} · ${instituteName}`,
+        order_id: initiated.razorpay.orderId,
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            setBusy(true);
+            setCheckoutNotice({ tone: 'info', text: 'Verifying payment signature and status with server…' });
+            const verified = await apiRequest<StoragePurchaseVerifyResponse>('/api/center/lms-hub/storage/purchase/verify', {
+              method: 'POST',
+              body: JSON.stringify({
+                orderId: initiated.order.id,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            await loadHub();
+            const msg = verified.alreadyFulfilled
+              ? `${plan.label} was already verified and credited to your storage quota.`
+              : `${plan.label} verified and activated! Your server storage quota has been expanded.`;
+            setCheckoutNotice({ tone: 'ok', text: msg });
+            flash('ok', msg);
+          } catch (verifyErr) {
+            const errMsg =
+              verifyErr instanceof Error
+                ? verifyErr.message
+                : 'Payment verification is still pending or failed. Storage will only be credited once server verification succeeds.';
+            setCheckoutNotice({ tone: 'err', text: errMsg });
+            flash('err', errMsg);
+            await loadHub();
+          } finally {
+            setBusy(false);
+            setActiveCheckoutPlanId(null);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setCheckoutNotice({
+              tone: 'info',
+              text: `Checkout closed before payment completion (Order ${initiated.order.id} remains pending payment; no storage credited).`,
+            });
+            setBusy(false);
+            setActiveCheckoutPlanId(null);
+            void loadHub();
+          },
+        },
+      });
+      rzp.open();
     } catch (err) {
-      flash('err', err instanceof Error ? err.message : 'Could not activate storage add-on.');
+      const rawMsg = err instanceof Error ? err.message : 'Could not initiate storage checkout.';
+      const isGatewayUnavailable =
+        rawMsg.toLowerCase().includes('not configured') || rawMsg.includes('503') || rawMsg.toLowerCase().includes('unavailable');
+      setCheckoutNotice({
+        tone: 'err',
+        text: isGatewayUnavailable
+          ? `${rawMsg} You can use the UPI / Bank UTR option below to submit for Super Admin approval.`
+          : rawMsg,
+      });
+      if (isGatewayUnavailable) {
+        setCheckoutMode('super_admin_utr');
+      }
+      flash('err', rawMsg);
+      setBusy(false);
+      setActiveCheckoutPlanId(null);
+    }
+  };
+
+  const handleUtrStorageSubmit = async (plan: LmsHubStoragePlan) => {
+    const cleanUtr = utrNumber.trim();
+    const cleanPayer = payerName.trim();
+    if (cleanUtr.length < 6) {
+      const msg = 'Please enter a valid UPI / Bank UTR number (at least 6 characters) before submitting.';
+      setCheckoutNotice({ tone: 'err', text: msg });
+      return flash('err', msg);
+    }
+    if (cleanPayer.length < 2) {
+      const msg = 'Please enter the payer / account holder name for Super Admin verification.';
+      setCheckoutNotice({ tone: 'err', text: msg });
+      return flash('err', msg);
+    }
+    try {
+      setBusy(true);
+      setActiveCheckoutPlanId(plan.id);
+      const idempotencyKey = generateCheckoutKey(plan.id, 'utr');
+      const res = await apiRequest<StoragePurchaseInitiateResponse>('/api/center/lms-hub/storage/purchase', {
+        method: 'POST',
+        body: JSON.stringify({
+          planId: plan.id,
+          gateway: 'super_admin_utr',
+          utrNumber: cleanUtr,
+          payerName: cleanPayer,
+          idempotencyKey,
+        }),
+      });
+      setUtrNumber('');
+      setPayerName('');
+      await loadHub();
+      const msg = res.idempotentReplay
+        ? `UTR ${cleanUtr} was already submitted (Order ${res.order.id}). Awaiting Super Admin verification.`
+        : `Storage request submitted (Order ${res.order.id}) with UTR ${cleanUtr}. Status: Pending Super Admin approval — storage will be credited only after verification.`;
+      setCheckoutNotice({ tone: 'ok', text: msg });
+      flash('ok', msg);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not submit UTR storage payment request.';
+      setCheckoutNotice({ tone: 'err', text: msg });
+      flash('err', msg);
     } finally {
       setBusy(false);
+      setActiveCheckoutPlanId(null);
     }
   };
 
@@ -1447,57 +1637,152 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h4 className="text-sm font-black text-[#0b2545]">
-                      Purchase Extra Server Memory (After 50 GB Free Quota)
+                      Purchase Extra Server Memory (Server-Verified Checkout)
                     </h4>
                     <p className="text-xs text-slate-600">
-                      Expand storage anytime for uploaded videos and PDF study materials. YouTube Unlisted videos always use 0 B.
+                      Expand storage for uploaded videos and PDFs. YouTube Unlisted videos always use 0 B. Storage is credited strictly after server-side Razorpay verification or Super Admin UTR approval.
                     </p>
                   </div>
-                  <input
-                    value={paymentRef}
-                    onChange={(e) => setPaymentRef(e.target.value)}
-                    placeholder="Optional UPI / Payment Ref"
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutMode('razorpay')}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        checkoutMode === 'razorpay'
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <CreditCard className="h-3.5 w-3.5" />
+                      Pay Online (Razorpay)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCheckoutMode('super_admin_utr')}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                        checkoutMode === 'super_admin_utr'
+                          ? 'border-indigo-700 bg-indigo-700 text-white'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      Submit UPI / Bank UTR
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-                  {(hub?.storagePlans ?? []).map((plan) => (
-                    <div
-                      key={plan.id}
-                      className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
-                    >
-                      <div>
-                        <span className="inline-block rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-700">
-                          {plan.badge}
-                        </span>
-                        <p className="mt-2 text-lg font-black text-[#0b2545]">+{plan.addedGb} GB</p>
-                        <p className="text-xs font-bold text-slate-600">Valid 1 Year</p>
-                        <p className="mt-2 text-xl font-black text-emerald-700">
-                          ₹{plan.priceInr.toLocaleString('en-IN')}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handlePurchaseStorage(plan)}
-                        className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] px-3 py-2 text-xs font-extrabold text-white hover:bg-[#1d4ed8] disabled:opacity-60"
-                      >
-                        <ShoppingCart className="h-3.5 w-3.5" />
-                        Buy +{plan.addedGb} GB
-                      </button>
+                {checkoutMode === 'super_admin_utr' && (
+                  <div className="grid gap-2.5 rounded-xl border border-indigo-200 bg-white p-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700">UPI / Bank UTR Reference *</label>
+                      <input
+                        value={utrNumber}
+                        onChange={(e) => setUtrNumber(e.target.value)}
+                        placeholder="Enter 12-digit UTR / Bank Ref"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-mono"
+                      />
                     </div>
-                  ))}
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700">Payer / Account Holder Name *</label>
+                      <input
+                        value={payerName}
+                        onChange={(e) => setPayerName(e.target.value)}
+                        placeholder="Name on bank / UPI account"
+                        className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                    <p className="sm:col-span-2 text-[11px] font-medium text-amber-800">
+                      UTR submissions create a pending order for Super Admin verification. Quota increases automatically once approved.
+                    </p>
+                  </div>
+                )}
+
+                {checkoutNotice && (
+                  <div
+                    className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                      checkoutNotice.tone === 'ok'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                        : checkoutNotice.tone === 'err'
+                          ? 'border-rose-200 bg-rose-50 text-rose-900'
+                          : 'border-blue-200 bg-blue-50 text-blue-900'
+                    }`}
+                  >
+                    {checkoutNotice.tone === 'ok' ? (
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                    ) : checkoutNotice.tone === 'err' ? (
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                    ) : (
+                      <RefreshCw className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+                    )}
+                    <span>{checkoutNotice.text}</span>
+                  </div>
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  {(hub?.storagePlans ?? []).map((plan) => {
+                    const isPlanBusy = busy && activeCheckoutPlanId === plan.id;
+                    return (
+                      <div
+                        key={plan.id}
+                        className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
+                      >
+                        <div>
+                          <span className="inline-block rounded-full bg-indigo-50 px-2.5 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                            {plan.badge}
+                          </span>
+                          <p className="mt-2 text-lg font-black text-[#0b2545]">+{plan.addedGb} GB</p>
+                          <p className="text-xs font-bold text-slate-600">Valid 1 Year</p>
+                          <p className="mt-2 text-xl font-black text-emerald-700">
+                            ₹{plan.priceInr.toLocaleString('en-IN')}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void (
+                              checkoutMode === 'razorpay'
+                                ? handleRazorpayStorageCheckout(plan)
+                                : handleUtrStorageSubmit(plan)
+                            )
+                          }
+                          className="mt-3 inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#2563eb] px-3 py-2 text-xs font-extrabold text-white hover:bg-[#1d4ed8] disabled:opacity-60"
+                        >
+                          {isPlanBusy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : checkoutMode === 'razorpay' ? (
+                            <ShoppingCart className="h-3.5 w-3.5" />
+                          ) : (
+                            <Clock className="h-3.5 w-3.5" />
+                          )}
+                          {checkoutMode === 'razorpay'
+                            ? `Pay & Add +${plan.addedGb} GB`
+                            : `Submit UTR (+${plan.addedGb} GB)`}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
               {hub && hub.storageOrders.length > 0 && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <h4 className="text-sm font-black text-[#0b2545]">Storage Purchase History</h4>
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-sm font-black text-[#0b2545]">Storage Orders &amp; Verification Status</h4>
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void loadHub()}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Refresh
+                    </button>
+                  </div>
                   <div className="mt-2.5 overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
@@ -1505,22 +1790,64 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
                           <th className="py-2 pr-3">Plan</th>
                           <th className="py-2 pr-3">Added</th>
                           <th className="py-2 pr-3">Amount</th>
-                          <th className="py-2 pr-3">Payment Ref</th>
+                          <th className="py-2 pr-3">Gateway / Ref</th>
+                          <th className="py-2 pr-3">Status</th>
                           <th className="py-2">Valid Till</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {hub.storageOrders.map((ord) => (
-                          <tr key={ord.id}>
-                            <td className="py-2 pr-3 font-bold text-slate-900">{ord.label}</td>
-                            <td className="py-2 pr-3 font-bold text-indigo-700">+{ord.addedGb} GB</td>
-                            <td className="py-2 pr-3 font-bold text-emerald-700">₹{ord.priceInr.toLocaleString('en-IN')}</td>
-                            <td className="py-2 pr-3 font-mono text-slate-600">{ord.paymentRef}</td>
-                            <td className="py-2 text-slate-600">
-                              {new Date(ord.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                            </td>
-                          </tr>
-                        ))}
+                        {hub.storageOrders.map((ord) => {
+                          const statusTone =
+                            ord.status === 'fulfilled' || ord.status === 'active'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : ord.status === 'pending_payment' || ord.status === 'initiated' || ord.status === 'payment_verified'
+                                ? 'bg-amber-100 text-amber-800'
+                                : ord.status === 'refunded'
+                                  ? 'bg-slate-200 text-slate-700'
+                                  : 'bg-rose-100 text-rose-800';
+                          const statusLabel =
+                            ord.status === 'fulfilled' || ord.status === 'active'
+                              ? 'Fulfilled'
+                              : ord.status === 'payment_verified'
+                                ? 'Verified'
+                                : ord.status === 'pending_payment'
+                                  ? ord.gateway === 'super_admin_utr'
+                                    ? 'Pending Super Admin'
+                                    : 'Pending Payment'
+                                  : ord.status === 'refunded'
+                                    ? 'Refunded'
+                                    : ord.status === 'failed'
+                                      ? 'Failed / Rejected'
+                                      : 'Initiated';
+                          const refDisplay =
+                            ord.gatewayPaymentId || ord.utrNumber || ord.gatewayOrderId || ord.paymentRef || '—';
+                          return (
+                            <tr key={ord.id}>
+                              <td className="py-2 pr-3 font-bold text-slate-900">{ord.label}</td>
+                              <td className="py-2 pr-3 font-bold text-indigo-700">+{ord.addedGb} GB</td>
+                              <td className="py-2 pr-3 font-bold text-emerald-700">₹{ord.priceInr.toLocaleString('en-IN')}</td>
+                              <td className="py-2 pr-3 font-mono text-[11px] text-slate-600">
+                                <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-sans font-bold uppercase text-slate-600">
+                                  {ord.gateway === 'super_admin_utr' ? 'UTR' : 'Razorpay'}
+                                </span>
+                                {refDisplay}
+                              </td>
+                              <td className="py-2 pr-3">
+                                <span className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-extrabold ${statusTone}`}>
+                                  {statusLabel}
+                                </span>
+                                {(ord.failureReason || ord.refundReason) && (
+                                  <p className="mt-0.5 text-[10px] text-rose-700">{ord.failureReason || ord.refundReason}</p>
+                                )}
+                              </td>
+                              <td className="py-2 text-slate-600">
+                                {ord.expiresAt
+                                  ? new Date(ord.expiresAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+                                  : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

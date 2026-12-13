@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import express, { type Request, type Response, type NextFunction, type Router } from 'express';
 import { pool } from './db.js';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
+import { requireCenterPermission } from './centerRbac.js';
 
 const CENTER = [requireAuth, requireRoles('center')] as const;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
@@ -33,6 +34,56 @@ function cleanOptionalUrl(value: unknown): string | null {
   if (!s) return null;
   if (/^https?:\/\//i.test(s)) return s;
   return null;
+}
+
+const NGO_ONLY_PROMO_RE = /\bngo\b|csr\s*funding|csr\s*\/\s*project|80g|12a|fcra|non-profit|institute-ngo-portal|csr-project-file|ngo-mobile-app/i;
+
+export interface SidebarPromoCandidate {
+  id: string;
+  badge?: string | null;
+  title?: string | null;
+  subtitle?: string | null;
+  targetSectionId?: string | null;
+  externalUrl?: string | null;
+  imageUrl?: string | null;
+  sponsorName?: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * Enforces organization-type eligibility server-side:
+ * ET-001 (School) and other non-NGO orgs must never receive NGO-only promos.
+ * ET-002 (NGO) may receive eligible NGO and general institutional promos.
+ */
+export function isSidebarPromoEligibleForOrg(ad: SidebarPromoCandidate, orgTypeCode: string): boolean {
+  const code = String(orgTypeCode || 'ET-001').trim().toUpperCase();
+  if (code === 'ET-002') return true;
+  const corpus = [
+    ad.id,
+    ad.badge,
+    ad.title,
+    ad.subtitle,
+    ad.targetSectionId,
+    ad.imageUrl,
+    ad.sponsorName,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return !NGO_ONLY_PROMO_RE.test(corpus);
+}
+
+export function sanitizeSidebarPromoUrls<T extends SidebarPromoCandidate>(ad: T): T {
+  const rawImg = typeof ad.imageUrl === 'string' ? ad.imageUrl.trim() : '';
+  const validImg = rawImg && (/^\/assets\/[a-z0-9/_.-]+$/i.test(rawImg) || /^https:\/\//i.test(rawImg))
+    ? rawImg
+    : null;
+  const rawExt = typeof ad.externalUrl === 'string' ? ad.externalUrl.trim() : '';
+  const validExt = rawExt && /^https?:\/\//i.test(rawExt) ? rawExt : null;
+  return {
+    ...ad,
+    imageUrl: validImg,
+    externalUrl: validExt,
+  };
 }
 
 function cleanOptionalImage(value: unknown): string | null {
@@ -101,7 +152,19 @@ export function createNgoRevenueAdsRouter(): Router {
   router.get(
     '/ngo/admin/sidebar-promos',
     ...CENTER,
-    asyncRoute(async (_request, response) => {
+    asyncRoute(async (request, response) => {
+      const authUser = (request as AuthenticatedRequest).user!;
+      let orgTypeCode = 'ET-001';
+      try {
+        const [webRes, idRes] = await Promise.all([
+          pool.query('SELECT organization_type_code FROM institute_websites WHERE institute_id = $1 LIMIT 1', [authUser.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+          pool.query('SELECT organization_type_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [authUser.id]).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+        ]);
+        const resolved = String(webRes.rows[0]?.organization_type_code ?? idRes.rows[0]?.organization_type_code ?? '').trim().toUpperCase();
+        if (resolved) orgTypeCode = resolved;
+      } catch {
+        // default ET-001
+      }
       try {
         const result = await pool.query(
           `SELECT id, badge, tag, title, subtitle, cta_label, target_section_id, external_url, image_url,
@@ -113,11 +176,16 @@ export function createNgoRevenueAdsRouter(): Router {
               AND (starts_at IS NULL OR starts_at <= NOW())
               AND (ends_at IS NULL OR ends_at >= NOW())
             ORDER BY display_order ASC, created_at DESC
-            LIMIT 12`,
+            LIMIT 24`,
         );
-        return response.json({ ads: result.rows.map(mapAdRow) });
+        const filtered = result.rows
+          .map(mapAdRow)
+          .filter((ad) => isSidebarPromoEligibleForOrg(ad, orgTypeCode))
+          .map(sanitizeSidebarPromoUrls)
+          .slice(0, 12);
+        return response.json({ ads: filtered, orgTypeCode });
       } catch {
-        return response.json({ ads: [] });
+        return response.json({ ads: [], orgTypeCode });
       }
     }),
   );
@@ -494,7 +562,7 @@ export function createNgoRevenueAdsRouter(): Router {
 
   router.get(
     '/center/global-marquee',
-    ...CENTER,
+    ...CENTER, requireCenterPermission('dashboard:read'),
     asyncRoute(async (_request, response) => {
       const marquee = await readGlobalMarquee();
       return response.json({ marquee });
@@ -555,7 +623,7 @@ export function createNgoRevenueAdsRouter(): Router {
   // ── Per-Organisation Custom Dashboard Hero Banner (stored in granted website_content.draft_json) ──
   router.get(
     '/center/dashboard-banner',
-    ...CENTER,
+    ...CENTER, requireCenterPermission('dashboard:read'),
     asyncRoute(async (request, response) => {
       const authUser = (request as AuthenticatedRequest).user!;
       try {
@@ -581,7 +649,7 @@ export function createNgoRevenueAdsRouter(): Router {
 
   router.put(
     '/center/dashboard-banner',
-    ...CENTER,
+    ...CENTER, requireCenterPermission('website:write'),
     asyncRoute(async (request, response) => {
       const authUser = (request as AuthenticatedRequest).user!;
       const body = (request.body ?? {}) as Record<string, unknown>;

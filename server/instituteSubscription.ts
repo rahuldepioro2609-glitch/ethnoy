@@ -51,6 +51,7 @@ import {
   type SubscriptionSettings,
   type SubscriptionStatus,
 } from '../src/utils/subscription.js';
+import { requireCenterOwnerOnly, requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 export interface SubscriptionQueryClient {
@@ -1034,7 +1035,7 @@ export function createInstituteSubscriptionRouter(
     });
   }));
 
-  router.get('/center/subscription/overview', ...CENTER, route(async (request, response) => {
+  router.get('/center/subscription/overview', ...CENTER, requireCenterPermission('finance:read'), route(async (request, response) => {
     const instituteId = userOf(request).id;
     const [catalog, subRes, domainRes, paymentsRes, websiteRes, identRes, couponRes] = await Promise.all([
       loadCatalog(database),
@@ -1091,7 +1092,7 @@ export function createInstituteSubscriptionRouter(
     couponCode: z.string().trim().min(4).max(40),
   }).strict();
 
-  router.post('/center/subscription/redeem-coupon', ...CENTER, submitLimiter, route(async (request, response) => {
+  router.post('/center/subscription/redeem-coupon', ...CENTER, requireCenterOwnerOnly, submitLimiter, route(async (request, response) => {
     const data = parseBody(redeemSubCouponSchema, request);
     const user = userOf(request);
     const activated = await inTransaction(database, (client) =>
@@ -1109,7 +1110,7 @@ export function createInstituteSubscriptionRouter(
     });
   }));
 
-  router.post('/center/subscription/payments', ...CENTER, submitLimiter, route(async (request, response) => {
+  router.post('/center/subscription/payments', ...CENTER, requireCenterOwnerOnly, submitLimiter, route(async (request, response) => {
     const user = userOf(request);
     const policy = getInstitutionDocumentPolicy();
     const contentType = String(request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
@@ -1350,7 +1351,7 @@ export function createInstituteSubscriptionRouter(
     }
   }));
 
-  router.get('/center/subscription/payments/:paymentId/receipt', ...CENTER, route(async (request, response) => {
+  router.get('/center/subscription/payments/:paymentId/receipt', ...CENTER, requireCenterPermission('finance:read'), route(async (request, response) => {
     const paymentId = uuidParam(request, 'paymentId');
     const instituteId = userOf(request).id;
     const { rows } = await database.query(
@@ -1365,7 +1366,7 @@ export function createInstituteSubscriptionRouter(
     await streamObject(response, String(rows[0].storage_key), String(rows[0].media_type));
   }));
 
-  router.get('/center/subscription/payments/:paymentId/invoice', ...CENTER, route(async (request, response) => {
+  router.get('/center/subscription/payments/:paymentId/invoice', ...CENTER, requireCenterPermission('finance:read'), route(async (request, response) => {
     const paymentId = uuidParam(request, 'paymentId');
     const instituteId = userOf(request).id;
     const { rows } = await database.query(
@@ -1873,7 +1874,7 @@ export function createInstituteSubscriptionRouter(
   // -------------------------------------------------------------------------
   // Verification-Dependent Institute Payment Config (/api/center/payment-config)
   // -------------------------------------------------------------------------
-  router.get('/center/payment-config', ...CENTER, route(async (request, response) => {
+  router.get('/center/payment-config', ...CENTER, requireCenterPermission('finance:read'), route(async (request, response) => {
     const instituteId = userOf(request).id;
     const [instRes, settingsRes] = await Promise.all([
       database.query(
@@ -1970,7 +1971,7 @@ export function createInstituteSubscriptionRouter(
   }));
 
   // Hard RBAC guard: institutes must NEVER modify Super Admin UPI ID or QR configuration.
-  router.put('/center/payment-config', ...CENTER, route(async (request, response) => {
+  router.put('/center/payment-config', ...CENTER, requireCenterOwnerOnly, route(async (request, response) => {
     await recordRefusedAuditEvent(database, {
       action: 'subscription.settings_updated',
       actor: auditActor(request),

@@ -7,6 +7,7 @@ import { pool } from './db.js';
 import { notify } from './instituteProfile.js';
 import { INSTITUTION_DOCUMENT_CATEGORIES } from '../src/utils/institutionDocuments.js';
 import { createSubmissionCycle } from './institutionSubmission.js';
+import { requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 
@@ -1366,7 +1367,7 @@ export function createRegistrationReviewRouter(): express.Router {
   // -------------------------------------------------------------------------
   // INSTITUTE: OWN REGISTRATION, DOCUMENT & PAYMENT VERIFICATION STATUS
   // -------------------------------------------------------------------------
-  router.get('/center/registration-status', ...CENTER, asyncRoute(async (request, response) => {
+  router.get('/center/registration-status', ...CENTER, requireCenterPermission('profile:read'), asyncRoute(async (request, response) => {
     const instituteId = userOf(request).id;
     const [reviewRes, docsRes, payRes] = await Promise.all([
       pool.query(

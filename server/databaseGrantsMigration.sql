@@ -303,6 +303,10 @@ BEGIN
     ('institute_eclass_enrollments',       'SELECT, INSERT',         NULL),
     ('ngo_sidebar_promo_ads',              'SELECT, INSERT',         ARRAY['badge', 'tag', 'title', 'subtitle', 'cta_label', 'target_section_id', 'external_url', 'image_url', 'gradient', 'accent_cls', 'sponsor_name', 'monthly_rate_inr', 'display_order', 'is_active', 'clicks_count', 'starts_at', 'ends_at', 'updated_by', 'updated_at']),
     ('ngo_revenue_orders',                 'SELECT, INSERT',         ARRAY['status', 'admin_notes', 'reviewed_by', 'reviewed_at', 'updated_at']),
+    -- Institute LMS Hub & server-verified storage payment lifecycle (lmsStoragePaymentsMigration.sql, 3 tables).
+    ('institute_lms_hub',                    'SELECT, INSERT',         ARRAY['state_json', 'updated_at']),
+    ('institute_lms_storage_orders',         'SELECT, INSERT',         ARRAY['status', 'gateway_payment_id', 'verification_source', 'failure_reason', 'refund_reason', 'verified_by', 'verified_at', 'fulfilled_at', 'refunded_at', 'expires_at', 'updated_at']),
+    ('institute_lms_storage_webhook_events', 'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

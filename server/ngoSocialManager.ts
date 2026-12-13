@@ -21,7 +21,7 @@ import {
 } from '../src/utils/ngoSocialManager.js';
 
 const CENTER = [requireAuth, requireRoles('center')];
-const SUPER_ADMIN = [requireAuth, requireSuperAdmin];
+const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin];
 
 const asyncRoute =
   (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) =>

@@ -43,6 +43,7 @@ import {
   StaffNotFoundError,
   StaffStoreUnavailableError,
 } from './staffCommon.js';
+import { requireCenterOwnerOnly } from './centerRbac.js';
 
 export const ORG_STAFF_COOKIE = 'elt_org_staff';
 export const ORG_STAFF_API_PATH = '/api/org-staff';
@@ -398,7 +399,7 @@ export function createOrgStaffRouters(options: OrgStaffRouterOptions): { ownerRo
   // --- Organization Owner (center session; organization = the Owner's own account) ---
   const ownerRouter = express.Router();
 
-  ownerRouter.get('/center/staff', ...OWNER_GUARDS, staffRoute(async (request, response) => {
+  ownerRouter.get('/center/staff', ...OWNER_GUARDS, requireCenterOwnerOnly, staffRoute(async (request, response) => {
     response.set('Cache-Control', 'no-store');
     response.json({
       members: await store.listMembers(ownerId(request), now()),
@@ -412,7 +413,7 @@ export function createOrgStaffRouters(options: OrgStaffRouterOptions): { ownerRo
     });
   }));
 
-  ownerRouter.post('/center/staff/invitations', ...OWNER_GUARDS, staffRoute(async (request, response) => {
+  ownerRouter.post('/center/staff/invitations', ...OWNER_GUARDS, requireCenterOwnerOnly, staffRoute(async (request, response) => {
     const parsed = invitationBodySchema.safeParse(request.body);
     if (!parsed.success) {
       sendValidationError(response, parsed.error);
@@ -433,7 +434,7 @@ export function createOrgStaffRouters(options: OrgStaffRouterOptions): { ownerRo
     response.status(201).json({ member, invitationCode: code, delivery: { sent: false, method: 'manual', reason: 'No email or SMS service is approved for staff invitations. Give this code to the staff member yourself.' } });
   }));
 
-  ownerRouter.put('/center/staff/:id/roles', ...OWNER_GUARDS, staffRoute(async (request, response) => {
+  ownerRouter.put('/center/staff/:id/roles', ...OWNER_GUARDS, requireCenterOwnerOnly, staffRoute(async (request, response) => {
     const parsed = z.object({
       roleCodes: z.array(roleCodeSchema).max(ORG_STAFF_ROLE_CODES.length).refine((codes) => new Set(codes).size === codes.length, 'Duplicate role.'),
       customRoleIds: z.array(z.string().uuid()).max(20).refine((ids) => new Set(ids).size === ids.length, 'Duplicate role.').default([]),

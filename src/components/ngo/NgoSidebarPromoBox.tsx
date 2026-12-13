@@ -3,6 +3,7 @@ import { Sparkles, Megaphone, ChevronLeft, ChevronRight, ArrowUpRight, Rocket } 
 
 interface NgoSidebarPromoBoxProps {
   onNavigateSection: (sectionId: string) => void;
+  orgTypeCode?: string;
 }
 
 export interface PromoSlide {
@@ -22,6 +23,7 @@ export interface PromoSlide {
   accentCls: string;
   sponsorName?: string | null;
   isFromDb?: boolean;
+  ngoOnly?: boolean;
 }
 
 export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
@@ -63,6 +65,7 @@ export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
     imageUrl: '/assets/ads/online-survey.jpg',
     gradient: 'from-violet-700 via-purple-700 to-indigo-800',
     accentCls: 'bg-amber-300 text-slate-950',
+    ngoOnly: true,
   },
   {
     id: 'ad-csr-project-file',
@@ -76,13 +79,14 @@ export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
     imageUrl: '/assets/ads/csr-project-file.jpg',
     gradient: 'from-sky-700 via-blue-700 to-indigo-800',
     accentCls: 'bg-amber-300 text-slate-950',
+    ngoOnly: true,
   },
   {
     id: 'ad-exam-tender',
     badge: 'Exam Tender · 1:1',
     tag: 'MONETIZATION AD',
     title: 'Offline / Online Exam Tender',
-    subtitle: 'NGO, स्कूल, कॉलेज व Govt Bodies के लिए EOI/RFP, OMR/CBT परीक्षा और Result Automation।',
+    subtitle: 'स्कूल, कॉलेज, एकेडमी व संस्थानों के लिए OMR/CBT परीक्षा और Result Automation।',
     ctaLabel: 'Exam Tender संपर्क करें',
     targetSectionId: 'institute-exam-management',
     requisitionFormSlug: 'exam-tender',
@@ -102,6 +106,7 @@ export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
     imageUrl: '/assets/ads/live-training-ngo.jpg',
     gradient: 'from-indigo-700 via-violet-700 to-fuchsia-700',
     accentCls: 'bg-amber-300 text-slate-950',
+    ngoOnly: true,
   },
   {
     id: 'ad-ngo-staff-erp',
@@ -115,6 +120,7 @@ export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
     imageUrl: '/assets/ads/ngo-staff-erp.jpg',
     gradient: 'from-emerald-700 via-teal-700 to-blue-800',
     accentCls: 'bg-amber-300 text-slate-950',
+    ngoOnly: true,
   },
   {
     id: 'ad-ngo-mobile-app',
@@ -128,15 +134,16 @@ export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
     imageUrl: '/assets/ads/ngo-mobile-app.jpg',
     gradient: 'from-blue-800 via-indigo-800 to-purple-900',
     accentCls: 'bg-amber-300 text-slate-950',
+    ngoOnly: true,
   },
   {
     id: 'ad-cloud-storage',
     badge: 'Cloud Storage · 1:1',
     tag: 'MONETIZATION AD',
     title: 'ELTNOY Cloud Storage',
-    subtitle: 'संगठन के डॉक्यूमेंट, फोटो, वीडियो व बैकअप के लिए Secure & Encrypted Cloud Space (GB से TB तक)।',
-    ctaLabel: 'Cloud Storage प्राप्त करें',
-    targetSectionId: 'institute-cloud-storage',
+    subtitle: 'संस्थान के डॉक्यूमेंट, PDF, वीडियो व बैकअप के लिए Secure & Encrypted Cloud Space (50 GB Free + Add-ons)।',
+    ctaLabel: 'Cloud Storage देखें',
+    targetSectionId: 'institute-live-eclass',
     requisitionFormSlug: 'cloud-storage',
     imageUrl: '/assets/ads/cloud-storage.jpg',
     gradient: 'from-sky-700 via-blue-700 to-indigo-900',
@@ -154,13 +161,17 @@ export const INSTITUTE_PROMO_BANNERS: PromoSlide[] = [
     imageUrl: '/assets/ads/csr-funding-apply.jpg',
     gradient: 'from-emerald-700 via-blue-800 to-indigo-900',
     accentCls: 'bg-amber-300 text-slate-950',
+    ngoOnly: true,
   },
 ];
 
-export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNavigateSection }) => {
+const NGO_ONLY_CLIENT_RE = /\bngo\b|csr\s*funding|80g|12a|fcra|non-profit|institute-ngo-portal|ngo-mobile-app/i;
+
+export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNavigateSection, orgTypeCode = 'ET-001' }) => {
   const [dbSlides, setDbSlides] = useState<PromoSlide[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const isNgoOrg = String(orgTypeCode).trim().toUpperCase() === 'ET-002';
 
   useEffect(() => {
     let cancelled = false;
@@ -168,39 +179,45 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { ads?: PromoSlide[] } | null) => {
         if (cancelled || !data?.ads?.length) return;
-        const parsed = data.ads.map((ad) => ({
-          id: ad.id,
-          badge: ad.badge || (ad.tag === 'MONETIZATION AD' ? 'Sponsored · 1:1 Ad' : 'New Launch'),
-          tag: ad.tag === 'MONETIZATION AD' ? 'MONETIZATION AD' : 'NEW LAUNCH',
-          title: ad.title,
-          subtitle: ad.subtitle,
-          ctaLabel: ad.ctaLabel || 'Explore Now',
-          targetSectionId: ad.targetSectionId || 'institute-eltnoy-services',
-          requisitionFormUrl: ad.requisitionFormUrl ?? null,
-          externalUrl: ad.externalUrl ?? null,
-          imageUrl: ad.imageUrl ?? null,
-          gradient: ad.gradient || 'from-violet-600 via-indigo-600 to-blue-700',
-          accentCls: ad.accentCls || 'bg-amber-300 text-slate-950',
-          sponsorName: ad.sponsorName ?? null,
-          isFromDb: true,
-        } satisfies PromoSlide));
+        const parsed = data.ads
+          .filter((ad) => isNgoOrg || !NGO_ONLY_CLIENT_RE.test(`${ad.id} ${ad.title} ${ad.subtitle} ${ad.targetSectionId ?? ''} ${ad.imageUrl ?? ''}`))
+          .map((ad) => ({
+            id: ad.id,
+            badge: ad.badge || (ad.tag === 'MONETIZATION AD' ? 'Sponsored · 1:1 Ad' : 'New Launch'),
+            tag: ad.tag === 'MONETIZATION AD' ? 'MONETIZATION AD' : 'NEW LAUNCH',
+            title: ad.title,
+            subtitle: ad.subtitle,
+            ctaLabel: ad.ctaLabel || 'Explore Now',
+            targetSectionId: ad.targetSectionId || (isNgoOrg ? 'institute-eltnoy-services' : 'institute-doc-utility'),
+            requisitionFormUrl: ad.requisitionFormUrl ?? null,
+            externalUrl: ad.externalUrl && /^https?:\/\//i.test(ad.externalUrl) ? ad.externalUrl : null,
+            imageUrl: ad.imageUrl && (/^\/assets\//i.test(ad.imageUrl) || /^https:\/\//i.test(ad.imageUrl)) ? ad.imageUrl : null,
+            gradient: ad.gradient || 'from-violet-600 via-indigo-600 to-blue-700',
+            accentCls: ad.accentCls || 'bg-amber-300 text-slate-950',
+            sponsorName: ad.sponsorName ?? null,
+            isFromDb: true,
+          } satisfies PromoSlide));
         setDbSlides(parsed);
       })
       .catch(() => {
-        // Keep built-in income-source banners silently
+        // Keep eligible built-in banners silently
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isNgoOrg]);
 
-  // Keep the 7 core income-source banners permanently active alongside any Super Admin DB ads
+  const eligibleBuiltIn = useMemo(
+    () => INSTITUTE_PROMO_BANNERS.filter((b) => isNgoOrg || !b.ngoOnly),
+    [isNgoOrg],
+  );
+
   const slides = useMemo(() => {
-    if (dbSlides.length === 0) return INSTITUTE_PROMO_BANNERS;
+    if (dbSlides.length === 0) return eligibleBuiltIn;
     const seen = new Set(dbSlides.map((s) => s.id));
-    const coreRemaining = INSTITUTE_PROMO_BANNERS.filter((s) => !seen.has(s.id));
+    const coreRemaining = eligibleBuiltIn.filter((s) => !seen.has(s.id));
     return [...dbSlides, ...coreRemaining];
-  }, [dbSlides]);
+  }, [dbSlides, eligibleBuiltIn]);
 
   useEffect(() => {
     if (slides.length <= 1) return;
@@ -210,8 +227,16 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
     return () => window.clearInterval(timer);
   }, [slides.length]);
 
+  if (slides.length === 0) {
+    return (
+      <div className="rounded-2xl border border-white/15 bg-white/5 p-3 text-center text-[11px] font-semibold text-slate-300">
+        ELTNOY Workspace Tools Ready
+      </div>
+    );
+  }
+
   const safeIdx = activeIdx % slides.length;
-  const slide = slides[safeIdx] ?? INSTITUTE_PROMO_BANNERS[0];
+  const slide = slides[safeIdx] ?? slides[0];
   const showBannerImage = Boolean(slide.imageUrl && !failedImages[slide.id]);
 
   const handlePrev = (e: React.MouseEvent) => {

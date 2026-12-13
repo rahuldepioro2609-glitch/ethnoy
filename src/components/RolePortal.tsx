@@ -2436,7 +2436,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           >
             <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-[#7dd3fc]">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
             <div className="mb-2">
-              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
+              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
             </div>
             <div className="space-y-1">
               {renderInstituteNavItems('mobile')}
@@ -2603,7 +2603,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
 
             {/* 1:1 Square New Launch / Monetization Ads Box (All Institute Dashboards) */}
-            <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} />
+            <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
 
             {/* Middle Vertically Scrollable Navigation */}
             <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin" aria-label={t('Institute navigation')}>

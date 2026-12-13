@@ -48,11 +48,72 @@ export const InstituteExamOperations: React.FC<{ view: View; onOpenCheckins: () 
       if (view === 'admit-cards') {
         const result = await apiRequest<{ admitCards: AdmitCard[] }>('/api/center/admit-cards'); setCards(result.admitCards);
       } else if (view === 'papers') {
-        const result = await apiRequest<{ papers: Paper[] }>('/api/center/question-papers'); setPapers(result.papers);
+        const result = await apiRequest<{
+          papers?: Array<{
+            id?: string;
+            exam_code?: string | null;
+            exam_title?: string | null;
+            title?: string;
+            duration_minutes?: number | null;
+            status?: string;
+            builds?: number;
+            last_question_count?: number | null;
+            updated_at?: string | null;
+            examCode?: string;
+            examName?: string;
+            examDate?: string;
+            durationMinutes?: number | null;
+            assignedCandidates?: number;
+            questionCount?: number;
+            securePaperReady?: boolean;
+          }>;
+        }>('/api/center/papers');
+        const normalizedPapers: Paper[] = (result.papers ?? []).map((row) => ({
+          examCode: String(row.examCode ?? row.exam_code ?? row.id ?? '—'),
+          examName: String(row.examName ?? row.exam_title ?? row.title ?? 'Untitled Paper'),
+          examDate: String(row.examDate ?? row.updated_at ?? ''),
+          durationMinutes: row.durationMinutes ?? row.duration_minutes ?? null,
+          assignedCandidates: Number(row.assignedCandidates ?? row.builds ?? 0),
+          questionCount: Number(row.questionCount ?? row.last_question_count ?? 0),
+          securePaperReady: typeof row.securePaperReady === 'boolean' ? row.securePaperReady : String(row.status ?? '').toLowerCase() === 'final',
+        }));
+        setPapers(normalizedPapers);
       } else if (view === 'cbt') {
         const result = await apiRequest<{ attempts: Attempt[]; summary: Record<string, number>; serverTime: string }>('/api/center/exam-operations'); setAttempts(result.attempts); setSummary(result.summary); setServerOffsetMs(new Date(result.serverTime).getTime() - Date.now());
       } else if (view === 'reports') {
-        const result = await apiRequest<{ exams: ExamReport[]; securityEvents: { eventType: string; count: number }[] }>('/api/center/exam-reports'); setReports(result.exams); setEventCounts(result.securityEvents);
+        const result = await apiRequest<{
+          exams?: ExamReport[];
+          securityEvents?: { eventType: string; count: number }[];
+          byType?: Array<{ record_type?: string; total?: number; positive?: number; negative?: number; pending?: number }>;
+          bySession?: Array<{ session?: string; total?: number; positive?: number }>;
+        }>('/api/center/records/reports');
+        if (Array.isArray(result.exams)) {
+          setReports(result.exams);
+          setEventCounts(result.securityEvents ?? []);
+        } else {
+          const normalizedReports: ExamReport[] = (result.byType ?? []).map((row) => {
+            const total = Number(row.total ?? 0);
+            const positive = Number(row.positive ?? 0);
+            const pending = Number(row.pending ?? 0);
+            const negative = Number(row.negative ?? 0);
+            return {
+              examCode: String(row.record_type ?? 'RECORD').toUpperCase(),
+              examName: String(row.record_type ?? 'Examination Record').replaceAll('_', ' '),
+              assigned: total,
+              submitted: positive,
+              in_progress: pending,
+              expired: negative,
+              average_score: total > 0 ? Math.round((positive / total) * 100) : 0,
+            };
+          });
+          setReports(normalizedReports);
+          setEventCounts(
+            (result.bySession ?? []).map((s) => ({
+              eventType: `Session ${String(s.session ?? 'N/A')}`,
+              count: Number(s.total ?? 0),
+            })),
+          );
+        }
       } else if (view === 'results') {
         const result = await apiRequest<{ exams: ResultSummary[] }>('/api/center/results'); setResultSummaries(result.exams);
       } else {

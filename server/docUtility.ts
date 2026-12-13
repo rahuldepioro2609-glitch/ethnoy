@@ -25,6 +25,7 @@ import {
   type DocUtilityPendingPurchase,
   type DocUtilityPlanId,
 } from '../src/utils/docUtility.js';
+import { requireCenterOwnerOnly, requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient {
@@ -897,7 +898,7 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
   });
 
   // 1. Organisation checks its ₹300/year Document Utility Pack status
-  router.get('/center/doc-utility/status', ...CENTER, asyncRoute(async (request, response) => {
+  router.get('/center/doc-utility/status', ...CENTER, requireCenterPermission('doc_utility:use'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const { pack } = await loadInstituteDocUtilityPack(database, user.id);
     response.set('Cache-Control', 'no-store').json({
@@ -910,7 +911,7 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
   }));
 
   // 2. Organisation activates 5-file free trial OR submits credit / yearly unlimited UPI purchase (18% GST)
-  router.post('/center/doc-utility/activate-request', ...CENTER, asyncRoute(async (request, response) => {
+  router.post('/center/doc-utility/activate-request', ...CENTER, requireCenterOwnerOnly, asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const parsed = activateRequestSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
@@ -1027,7 +1028,7 @@ export function createDocUtilityRouter(database: DocUtilityPool = pool): Router 
   }));
 
   // 3. Organisation runs a document conversion (Word <-> PDF, Images -> PDF, Merge PDF, Text -> PDF/Word)
-  router.post('/center/doc-utility/convert', ...CENTER, convertLimiter, express.json({ limit: '24mb' }), asyncRoute(async (request, response) => {
+  router.post('/center/doc-utility/convert', ...CENTER, requireCenterPermission('doc_utility:use'), convertLimiter, express.json({ limit: '24mb' }), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const { draftJson, pack } = await loadInstituteDocUtilityPack(database, user.id);
     if (!pack.canConvert) {

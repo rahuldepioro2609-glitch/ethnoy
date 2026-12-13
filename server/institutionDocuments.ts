@@ -11,6 +11,7 @@ import { auditActor, recordAuditEvent } from './audit.js';
 import { ALL_DOCUMENT_CATEGORIES, type AnyDocumentCategory, isDocumentCategory, isIdentityAsset } from '../src/utils/institutionDocuments.js';
 import { allowedDocumentDecisions, istToday } from '../src/utils/instituteSettings.js';
 import { z } from 'zod';
+import { requireCenterPermission } from './centerRbac.js';
 
 export const SUPPORTED_DOCUMENT_MEDIA_TYPES = [
   'application/pdf',
@@ -686,21 +687,21 @@ export function createInstitutionDocumentsRouter(
   // it is blocked pending a separately approved mechanism, and no alternative content path exists.
   const superAdminAccess = [requireAuth, requireRoles('official'), requireSuperAdmin];
 
-  router.get('/center/documents/policy', ...centerAccess, (_request, response) => {
+  router.get('/center/documents/policy', ...centerAccess, requireCenterPermission('documents:read'), (_request, response) => {
     response.set('Cache-Control', 'no-store').json(policyResponse(getInstitutionDocumentPolicy()));
   });
   router.get('/admin/institution-documents/policy', ...officialAccess, (_request, response) => {
     response.set('Cache-Control', 'no-store').json(policyResponse(getInstitutionDocumentPolicy()));
   });
 
-  router.get('/center/documents', ...centerAccess, asyncRoute(async (request, response) => {
+  router.get('/center/documents', ...centerAccess, requireCenterPermission('documents:read'), asyncRoute(async (request, response) => {
     const user = currentUser(request);
     response.set('Cache-Control', 'no-store').json({
       documents: await loadVersions(database, user.id),
     });
   }));
 
-  router.post('/center/documents', ...centerAccess, uploadLimiter, asyncRoute(async (request, response) => {
+  router.post('/center/documents', ...centerAccess, requireCenterPermission('documents:write'), uploadLimiter, asyncRoute(async (request, response) => {
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) {
       throw new DocumentHttpError(503, 'Document uploads are unavailable until storage, file, and category policies are configured.');
@@ -726,7 +727,7 @@ export function createInstitutionDocumentsRouter(
     })(request, response);
   }));
 
-  router.put('/center/documents/:documentId/versions', ...centerAccess, uploadLimiter, asyncRoute(async (request, response) => {
+  router.put('/center/documents/:documentId/versions', ...centerAccess, requireCenterPermission('documents:write'), uploadLimiter, asyncRoute(async (request, response) => {
     const policy = getInstitutionDocumentPolicy();
     if (!policy.uploadEnabled) {
       throw new DocumentHttpError(503, 'Document uploads are unavailable until storage, file, and category policies are configured.');
@@ -754,7 +755,7 @@ export function createInstitutionDocumentsRouter(
     })(request, response);
   }));
 
-  router.get('/center/documents/versions/:versionId/content', ...centerAccess, asyncRoute(async (request, response) => {
+  router.get('/center/documents/versions/:versionId/content', ...centerAccess, requireCenterPermission('documents:read'), asyncRoute(async (request, response) => {
     await sendDocumentContent(request, response, database, currentUser(request).id);
   }));
 

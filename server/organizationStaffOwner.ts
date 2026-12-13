@@ -16,6 +16,7 @@ import { pool } from './db.js';
 import { ORG_STAFF_INVITATION_TTL_MS, ORG_STAFF_ROLE_CODES, hashInvitationCode, staffEmailSchema, staffMobileSchema } from './organizationStaff.js';
 import { toCsv } from '../src/utils/questionImport.js';
 import { PERMISSION_CODES, TEMPLATE_PERMISSIONS, customRolePermissionIssues, maskMobile } from '../src/utils/staffPermissions.js';
+import { requireCenterOwnerOnly } from './centerRbac.js';
 
 const OWNER_GUARDS = [requireAuth, requireRoles('center')] as const;
 const orgOf = (request: Request) => (request as AuthenticatedRequest).user!.id;
@@ -161,7 +162,7 @@ export function createOrgStaffOwnerRouter(): Router {
   const router = express.Router();
   const json = (response: Response, outcome: Outcome) => { response.set('Cache-Control', 'no-store'); response.status(outcome.status).json(outcome.body); };
 
-  router.get('/center/staff/overview', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/overview', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'The overview takes no filters.' }); return; }
     const org = orgOf(request);
     const [stats, invitations, templates, customRoles, departments, activity] = await Promise.all([
@@ -195,7 +196,7 @@ export function createOrgStaffOwnerRouter(): Router {
     page: z.coerce.number().int().min(1).max(10_000).default(1),
     pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), 'Page size must be 10, 25 or 50.').default(10),
   }).strict();
-  router.get('/center/staff/directory', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/directory', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const parsed = directorySchema.safeParse(request.query);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const q = parsed.data;
@@ -208,7 +209,7 @@ export function createOrgStaffOwnerRouter(): Router {
     json(response, { status: 200, body: { members: rows.rows.map((row) => presentMember(row, false)), total: total.rows[0]?.total ?? 0, page: q.page, pageSize: q.pageSize } });
   }));
 
-  router.get('/center/staff/export', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/export', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'The export takes no options.' }); return; }
     const org = orgOf(request);
     const csv = await withTransaction(async (client) => {
@@ -224,7 +225,7 @@ export function createOrgStaffOwnerRouter(): Router {
     response.send(`﻿${csv}`);
   }));
 
-  router.get('/center/staff/members/:id', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/members/:id', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Staff member not found.' }); return; }
     const org = orgOf(request);
     const { rows } = await pool.query(STAFF_OWNER_SQL.member, [request.params.id, org]);
@@ -234,7 +235,7 @@ export function createOrgStaffOwnerRouter(): Router {
   }));
 
   const editSchema = z.object({ email: staffEmailSchema, mobile: staffMobileSchema, departmentId: uuid.nullable(), designation: z.string().trim().max(80), expectedVersion: z.number().int().min(1) }).strict();
-  router.patch('/center/staff/members/:id', ...OWNER_GUARDS, route(async (request, response) => {
+  router.patch('/center/staff/members/:id', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Staff member not found.' }); return; }
     const parsed = editSchema.safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
@@ -253,7 +254,7 @@ export function createOrgStaffOwnerRouter(): Router {
   }));
 
   const statusSchema = z.object({ action: z.enum(['suspend', 'reactivate', 'remove']), reason: z.string().trim().max(300).default(''), expectedVersion: z.number().int().min(1) }).strict();
-  router.post('/center/staff/members/:id/status', ...OWNER_GUARDS, route(async (request, response) => {
+  router.post('/center/staff/members/:id/status', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Staff member not found.' }); return; }
     const parsed = statusSchema.safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
@@ -278,7 +279,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.get('/center/staff/invitations', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/invitations', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const parsed = z.object({ status: z.enum(['all', 'pending', 'expired', 'accepted', 'revoked']).default('all'), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const org = orgOf(request);
@@ -287,7 +288,7 @@ export function createOrgStaffOwnerRouter(): Router {
   }));
 
   // Resend: the open invitation (if any) is revoked and a new single-use code replaces it, shown once.
-  router.post('/center/staff/members/:id/invitation/:action', ...OWNER_GUARDS, route(async (request, response) => {
+  router.post('/center/staff/members/:id/invitation/:action', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const action = z.enum(['resend', 'revoke']).safeParse(request.params.action);
     if (!uuid.safeParse(request.params.id).success || !action.success) { response.status(404).json({ error: 'Not found.' }); return; }
     if (Object.keys(request.body ?? {}).length) { response.status(400).json({ error: 'This action takes no fields.' }); return; }
@@ -309,7 +310,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.get('/center/staff/roles', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/roles', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (Object.keys(request.query ?? {}).length) { response.status(400).json({ error: 'This list takes no filters.' }); return; }
     const org = orgOf(request);
     const [templates, custom] = await Promise.all([pool.query(STAFF_OWNER_SQL.templateCounts, [org]), pool.query(STAFF_OWNER_SQL.customRoles, [org])]);
@@ -322,7 +323,7 @@ export function createOrgStaffOwnerRouter(): Router {
   }));
 
   const roleBodySchema = z.object({ name: z.string().trim().min(3).max(60), description: z.string().trim().max(300).default(''), permissions: z.array(z.string().max(40)).max(40) }).strict();
-  router.post('/center/staff/roles', ...OWNER_GUARDS, route(async (request, response) => {
+  router.post('/center/staff/roles', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const parsed = roleBodySchema.safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const problem = customRolePermissionIssues(parsed.data.permissions);
@@ -336,7 +337,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.patch('/center/staff/roles/:id', ...OWNER_GUARDS, route(async (request, response) => {
+  router.patch('/center/staff/roles/:id', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Role not found.' }); return; }
     const parsed = roleBodySchema.extend({ expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
@@ -355,7 +356,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.post('/center/staff/roles/:id/status', ...OWNER_GUARDS, route(async (request, response) => {
+  router.post('/center/staff/roles/:id/status', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Role not found.' }); return; }
     const parsed = z.object({ status: z.enum(['active', 'archived']), expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
@@ -374,7 +375,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.get('/center/staff/departments', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/departments', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const parsed = z.object({ search: z.string().trim().max(80).default(''), status: z.enum(['all', 'active', 'inactive']).default('all') }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const { rows } = await pool.query(STAFF_OWNER_SQL.departments, [orgOf(request), parsed.data.search ? likePattern(parsed.data.search) : null, parsed.data.status]);
@@ -382,7 +383,7 @@ export function createOrgStaffOwnerRouter(): Router {
   }));
 
   const departmentSchema = z.object({ name: z.string().trim().min(2).max(80), description: z.string().trim().max(300).default(''), headMemberId: uuid.nullable().default(null) }).strict();
-  router.post('/center/staff/departments', ...OWNER_GUARDS, route(async (request, response) => {
+  router.post('/center/staff/departments', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const parsed = departmentSchema.safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const org = orgOf(request);
@@ -394,7 +395,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.patch('/center/staff/departments/:id', ...OWNER_GUARDS, route(async (request, response) => {
+  router.patch('/center/staff/departments/:id', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Department not found.' }); return; }
     const parsed = departmentSchema.extend({ expectedVersion: z.number().int().min(1) }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
@@ -410,7 +411,7 @@ export function createOrgStaffOwnerRouter(): Router {
 
   // Deactivating a department that still has staff needs a reassignment target (another active department, or
   // none); nothing is deleted.
-  router.post('/center/staff/departments/:id/status', ...OWNER_GUARDS, route(async (request, response) => {
+  router.post('/center/staff/departments/:id/status', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     if (!uuid.safeParse(request.params.id).success) { response.status(404).json({ error: 'Department not found.' }); return; }
     const parsed = z.object({ status: z.enum(['active', 'inactive']), expectedVersion: z.number().int().min(1), reassignTo: uuid.nullable().optional() }).strict().safeParse(request.body);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
@@ -437,7 +438,7 @@ export function createOrgStaffOwnerRouter(): Router {
     }));
   }));
 
-  router.get('/center/staff/activity', ...OWNER_GUARDS, route(async (request, response) => {
+  router.get('/center/staff/activity', ...OWNER_GUARDS, requireCenterOwnerOnly, route(async (request, response) => {
     const parsed = z.object({ memberId: uuid.optional(), page: z.coerce.number().int().min(1).max(10_000).default(1) }).strict().safeParse(request.query);
     if (!parsed.success) { sendValidation(response, parsed.error); return; }
     const org = orgOf(request);

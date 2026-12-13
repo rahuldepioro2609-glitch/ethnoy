@@ -17,6 +17,7 @@ import {
   ADMIN_TRANSITIONS, INSTITUTE_TRANSITIONS, OPEN_REQUEST_STATUSES, PROFILE_FIELDS, PROFILE_GROUPS, REQUEST_STATUSES,
   fieldByKey, normaliseValue, requestTitle, validateChanges, type RequestStatus,
 } from '../src/utils/instituteProfile.js';
+import { requireCenterOwnerOnly, requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient { query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }> }
@@ -263,18 +264,18 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
   }
 
   // ----- Institute -----
-  router.get('/center/profile', ...CENTER, route(async (request, response) => {
+  router.get('/center/profile', ...CENTER, requireCenterPermission('profile:read'), route(async (request, response) => {
     const { row, open } = await loadProfile(database, userOf(request).id);
     const policy = getInstitutionDocumentPolicy();
     response.set('Cache-Control', 'no-store').json({ profile: profileView(row, open), uploads: { enabled: policy.uploadEnabled, maxBytes: DOC_MAX_BYTES } });
   }));
 
-  router.get('/center/profile/requests', ...CENTER, route(async (request, response) => {
+  router.get('/center/profile/requests', ...CENTER, requireCenterPermission('profile:read'), route(async (request, response) => {
     const { rows } = await database.query(PROFILE_SQL.ownRequests, [userOf(request).id]);
     response.set('Cache-Control', 'no-store').json({ requests: rows.map(requestView) });
   }));
 
-  router.get('/center/profile/requests/:requestId', ...CENTER, route(async (request, response) => {
+  router.get('/center/profile/requests/:requestId', ...CENTER, requireCenterPermission('profile:read'), route(async (request, response) => {
     const id = uuidParam(request, 'requestId');
     const instituteId = userOf(request).id;
     const { rows } = await database.query(PROFILE_SQL.ownRequest, [id, instituteId]);
@@ -283,7 +284,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
     response.set('Cache-Control', 'no-store').json({ request: requestView(rows[0]), events: events.rows.map(eventView), documents: documents.rows.map(documentView) });
   }));
 
-  router.post('/center/profile/requests', ...CENTER, submitLimiter, route(async (request, response) => {
+  router.post('/center/profile/requests', ...CENTER, requireCenterOwnerOnly, submitLimiter, route(async (request, response) => {
     const data = body(submitSchema, request);
     const user = userOf(request);
     const created = await inTransaction(database, async (client) => {
@@ -306,7 +307,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
     response.status(201).json({ request: { id: String(created.id), requestNumber: String(created.request_number), status: 'pending' } });
   }));
 
-  router.post('/center/profile/requests/:requestId/withdraw', ...CENTER, route(async (request, response) => {
+  router.post('/center/profile/requests/:requestId/withdraw', ...CENTER, requireCenterOwnerOnly, route(async (request, response) => {
     const id = uuidParam(request, 'requestId');
     body(empty, request);
     const user = userOf(request);
@@ -322,7 +323,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
     response.json({ status: 'withdrawn' });
   }));
 
-  router.post('/center/profile/requests/:requestId/respond', ...CENTER, route(async (request, response) => {
+  router.post('/center/profile/requests/:requestId/respond', ...CENTER, requireCenterOwnerOnly, route(async (request, response) => {
     const id = uuidParam(request, 'requestId');
     const data = body(respondSchema, request);
     const user = userOf(request);
@@ -350,7 +351,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
   }));
 
   const uploadLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false, message: { error: 'Too many uploads. Try again later.' } });
-  router.post('/center/profile/requests/:requestId/documents', ...CENTER, uploadLimiter, route(async (request, response) => {
+  router.post('/center/profile/requests/:requestId/documents', ...CENTER, requireCenterOwnerOnly, uploadLimiter, route(async (request, response) => {
     const id = uuidParam(request, 'requestId');
     const user = userOf(request);
     const policy = getInstitutionDocumentPolicy();
@@ -382,7 +383,7 @@ export function createInstituteProfileRouter(database: ProfilePool = pool as unk
     }
   }));
 
-  router.get('/center/profile/documents/:documentId/content', ...CENTER, route(async (request, response) => {
+  router.get('/center/profile/documents/:documentId/content', ...CENTER, requireCenterPermission('profile:read'), route(async (request, response) => {
     const id = uuidParam(request, 'documentId');
     const { rows } = await database.query(PROFILE_SQL.ownDocument, [id, userOf(request).id]);
     if (!rows[0]) throw new HttpError(404, 'Document not found.', 'NOT_FOUND');

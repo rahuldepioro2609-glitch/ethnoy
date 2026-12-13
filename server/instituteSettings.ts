@@ -30,6 +30,7 @@ import {
   overallCompliance, statusAfterInstituteReply, type TicketStatus,
 } from '../src/utils/instituteSettings.js';
 import { IDENTITY_ASSET_CATEGORIES, WORKSPACE_DOCUMENT_CATEGORIES } from '../src/utils/institutionDocuments.js';
+import { requireCenterPermission } from './centerRbac.js';
 
 type Row = Record<string, unknown>;
 interface QueryClient { query(text: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount?: number | null }> }
@@ -372,11 +373,11 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
   const router = express.Router();
 
   // ----- Institute: overview of all five tabs -----
-  router.get('/center/settings/overview', ...CENTER, route(async (request, response) => {
+  router.get('/center/settings/overview', ...CENTER, requireCenterPermission('settings:read'), route(async (request, response) => {
     response.set('Cache-Control', 'no-store').json(await loadSettingsOverview(database, userOf(request).id, now()));
   }));
 
-  router.get('/center/settings/documents/:documentId/history', ...CENTER, route(async (request, response) => {
+  router.get('/center/settings/documents/:documentId/history', ...CENTER, requireCenterPermission('settings:read'), route(async (request, response) => {
     const documentId = uuidParam(request, 'documentId');
     const { rows } = await database.query(SETTINGS_SQL.documentHistory, [documentId, userOf(request).id]);
     if (!rows.length) throw new HttpError(404, 'Document not found.', 'NOT_FOUND');
@@ -393,7 +394,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     });
   }));
 
-  router.get('/center/settings/compliance/:category', ...CENTER, route(async (request, response) => {
+  router.get('/center/settings/compliance/:category', ...CENTER, requireCenterPermission('settings:read'), route(async (request, response) => {
     const category = String(request.params.category);
     if (!(COMPLIANCE_CATEGORY_KEYS as string[]).includes(category)) throw new HttpError(404, 'Unknown compliance category.', 'NOT_FOUND');
     const { rows } = await database.query(SETTINGS_SQL.complianceHistory, [userOf(request).id, category]);
@@ -408,7 +409,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
   }));
 
   // Certificate data for the printable copy. Only a currently valid certificate is offered for download.
-  router.get('/center/settings/certificates/:certificateId', ...CENTER, route(async (request, response) => {
+  router.get('/center/settings/certificates/:certificateId', ...CENTER, requireCenterPermission('settings:read'), route(async (request, response) => {
     const id = uuidParam(request, 'certificateId');
     const { rows } = await database.query(SETTINGS_SQL.certificateForInstitute, [id, userOf(request).id]);
     if (!rows[0]) throw new HttpError(404, 'Certificate not found.', 'NOT_FOUND');
@@ -418,12 +419,12 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
   }));
 
   // ----- Institute: support -----
-  router.get('/center/support/resources', ...CENTER, route(async (_request, response) => {
+  router.get('/center/support/resources', ...CENTER, requireCenterPermission('support:read'), route(async (_request, response) => {
     const { rows } = await database.query(SETTINGS_SQL.supportSettings);
     response.set('Cache-Control', 'no-store').json({ resources: settingsView(rows[0]) });
   }));
 
-  router.get('/center/support/tickets', ...CENTER, route(async (request, response) => {
+  router.get('/center/support/tickets', ...CENTER, requireCenterPermission('support:read'), route(async (request, response) => {
     const filters = ticketFilterSchema.safeParse(request.query);
     if (!filters.success) throw new HttpError(400, 'Invalid filter.', 'INVALID_REQUEST');
     const instituteId = userOf(request).id;
@@ -434,7 +435,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     response.set('Cache-Control', 'no-store').json({ tickets: list.rows.map(ticketView), counts: countsView(counts.rows) });
   }));
 
-  router.post('/center/support/tickets', ...CENTER, ticketLimiter, route(async (request, response) => {
+  router.post('/center/support/tickets', ...CENTER, requireCenterPermission('support:write'), ticketLimiter, route(async (request, response) => {
     const data = body(ticketCreateSchema, request);
     const instituteId = userOf(request).id;
     const ticket = await inTransaction(database, async (client) => {
@@ -445,7 +446,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     response.status(201).json({ ticket: ticketView(ticket) });
   }));
 
-  router.get('/center/support/tickets/:ticketId', ...CENTER, route(async (request, response) => {
+  router.get('/center/support/tickets/:ticketId', ...CENTER, requireCenterPermission('support:read'), route(async (request, response) => {
     const id = uuidParam(request, 'ticketId');
     const instituteId = userOf(request).id;
     const { rows } = await database.query(SETTINGS_SQL.ticketForInstitute, [id, instituteId]);
@@ -456,7 +457,7 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
     response.set('Cache-Control', 'no-store').json({ ticket: ticketView(rows[0]), messages: messages.rows.map(messageView), attachments: attachments.rows.map(attachmentView) });
   }));
 
-  router.post('/center/support/tickets/:ticketId/messages', ...CENTER, route(async (request, response) => {
+  router.post('/center/support/tickets/:ticketId/messages', ...CENTER, requireCenterPermission('support:write'), route(async (request, response) => {
     const id = uuidParam(request, 'ticketId');
     const data = body(replySchema, request);
     const user = userOf(request);
@@ -507,9 +508,9 @@ export function createInstituteSettingsRouter(database: SettingsPool = pool as u
       await cleanupUpload(staged, committed ? undefined : finalPath);
     }
   });
-  router.post('/center/support/tickets/:ticketId/attachments', ...CENTER, ticketLimiter, addAttachment('institute'));
+  router.post('/center/support/tickets/:ticketId/attachments', ...CENTER, requireCenterPermission('support:write'), ticketLimiter, addAttachment('institute'));
 
-  router.get('/center/support/attachments/:attachmentId/content', ...CENTER, route(async (request, response) => {
+  router.get('/center/support/attachments/:attachmentId/content', ...CENTER, requireCenterPermission('support:read'), route(async (request, response) => {
     const id = uuidParam(request, 'attachmentId');
     const { rows } = await database.query(SETTINGS_SQL.attachmentForInstitute, [id, userOf(request).id]);
     if (!rows[0]) throw new HttpError(404, 'Attachment not found.', 'NOT_FOUND');

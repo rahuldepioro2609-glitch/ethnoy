@@ -2,8 +2,21 @@ import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
+import { auditActor } from './audit.js';
+import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
+import { requireCenterPermission } from './centerRbac.js';
 import { pool } from './db.js';
+import {
+  decideStorageOrderBySuperAdmin,
+  ensureLmsStoragePaymentTables,
+  initiateStoragePurchase,
+  listInstituteStorageOrders,
+  LMS_STORAGE_ADDON_PLANS,
+  processRazorpayStorageWebhook,
+  StoragePaymentError,
+  verifyAndFulfillRazorpayStorageOrder,
+  type TransactionalPool,
+} from './lmsStoragePayments.js';
 import { buildWhatsAppReceiptUrl } from './registrationPdf.js';
 
 type Row = Record<string, unknown>;
@@ -291,7 +304,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
 
   // ===================== ERP + LMS RECORDS =====================
 
-  router.get('/center/erp-lms/records', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.get('/center/erp-lms/records', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -325,7 +338,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     });
   }));
 
-  router.post('/center/erp-lms/records', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/erp-lms/records', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -369,7 +382,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.status(201).json({ record: mapRecord(rows[0]) });
   }));
 
-  router.patch('/center/erp-lms/records/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.patch('/center/erp-lms/records/:id', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -431,7 +444,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ record: mapRecord(rows[0]) });
   }));
 
-  router.post('/center/erp-lms/records/:id/remove', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/erp-lms/records/:id/remove', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -468,7 +481,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
 
   // ===================== LIVE E-CLASS (AUTHENTICATED INSTITUTE DASHBOARD) =====================
 
-  router.get('/center/live-eclass', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.get('/center/live-eclass', ...CENTER_ONLY, requireCenterPermission('lms:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -503,7 +516,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     });
   }));
 
-  router.put('/center/live-eclass/settings', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.put('/center/live-eclass/settings', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -541,7 +554,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ settings: mapEClassSettings(rows[0]) });
   }));
 
-  router.post('/center/live-eclass/credits/recharge', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/live-eclass/credits/recharge', ...CENTER_ONLY, requireCenterPermission('storage:purchase'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -585,7 +598,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     });
   }));
 
-  router.post('/center/live-eclass/sessions', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/live-eclass/sessions', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -656,7 +669,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     });
   }));
 
-  router.post('/center/live-eclass/sessions/:id/end', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/live-eclass/sessions/:id/end', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
     if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
@@ -1065,21 +1078,79 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     questions: z.array(lmsTestQuestionSchema).min(1).max(200),
   });
 
-  router.get('/center/lms-hub', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.get('/center/dashboard-stats', ...CENTER_ONLY, requireCenterPermission('dashboard:read'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
-    const { hub } = await loadInstituteLmsHub(instituteId);
+    const academicSession = typeof request.query.session === 'string' && request.query.session.trim()
+      ? request.query.session.trim()
+      : null;
+    const [erpRes, staffRes, examsRes, checkinsTodayRes, lmsHubResult] = await Promise.all([
+      database
+        .query(
+          `SELECT id, module_id, col1, col2, col3, col4, col5, status, created_at
+             FROM institute_erp_lms_records
+            WHERE institute_id = $1
+              AND removed_at IS NULL
+            ORDER BY created_at DESC
+            LIMIT 2000`,
+          [instituteId],
+        )
+        .catch(() => ({ rows: [] as Row[] })),
+      database
+        .query(
+          `SELECT count(*)::int AS cnt FROM org_staff_members WHERE organization_id = $1 AND status = 'active'`,
+          [instituteId],
+        )
+        .catch(() => ({ rows: [{ cnt: 0 }] as Row[] })),
+      database
+        .query(
+          `SELECT count(*) FILTER (WHERE lifecycle_status IN ('published', 'registration_open'))::int AS active_exams
+             FROM institute_exams
+            WHERE institute_id = $1`,
+          [instituteId],
+        )
+        .catch(() => ({ rows: [{ active_exams: 0 }] as Row[] })),
+      database
+        .query(
+          `SELECT count(*)::int AS cnt
+             FROM exam_checkins
+            WHERE center_id = $1
+              AND (created_at AT TIME ZONE 'Asia/Kolkata')::date = (now() AT TIME ZONE 'Asia/Kolkata')::date`,
+          [instituteId],
+        )
+        .catch(() => ({ rows: [{ cnt: 0 }] as Row[] })),
+      loadInstituteLmsHub(instituteId),
+    ]);
+    response.json(
+      computeInstituteDashboardStats({
+        erpRows: erpRes.rows,
+        orgStaffCount: Number(staffRes.rows[0]?.cnt ?? 0) || 0,
+        activeWorkspaceExams: Number(examsRes.rows[0]?.active_exams ?? 0) || 0,
+        checkinsToday: Number(checkinsTodayRes.rows[0]?.cnt ?? 0) || 0,
+        lmsHub: lmsHubResult.hub,
+        academicSession,
+        now: new Date(),
+      }),
+    );
+  }));
+
+  router.get('/center/lms-hub', ...CENTER_ONLY, requireCenterPermission('lms:read'), asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const [{ hub }, dbOrders] = await Promise.all([
+      loadInstituteLmsHub(instituteId),
+      listInstituteStorageOrders(database, instituteId).catch(() => []),
+    ]);
     response.json({
       storage: computeStorageSummary(hub),
       liveClasses: hub.liveClasses,
       recordedVideos: hub.recordedVideos,
       pdfMaterials: hub.pdfMaterials,
       tests: hub.tests,
-      storagePlans: STORAGE_ADDON_PLANS,
-      storageOrders: hub.storageOrders,
+      storagePlans: LMS_STORAGE_ADDON_PLANS,
+      storageOrders: dbOrders.length > 0 ? dbOrders : hub.storageOrders,
     });
   }));
 
-  router.post('/center/lms-hub/live-classes', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/lms-hub/live-classes', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const parsed = lmsLiveClassSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1110,7 +1181,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.status(201).json({ liveClass: item, storage: computeStorageSummary(hub) });
   }));
 
-  router.patch('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.patch('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const status = String((request.body as Record<string, unknown>)?.status || '');
@@ -1129,7 +1200,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ liveClass: hub.liveClasses[idx] });
   }));
 
-  router.delete('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.delete('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const { draft, hub } = await loadInstituteLmsHub(instituteId);
@@ -1138,7 +1209,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ deleted: true });
   }));
 
-  router.post('/center/lms-hub/recorded-videos', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/lms-hub/recorded-videos', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const parsed = lmsRecordedVideoSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1179,7 +1250,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.status(201).json({ recordedVideo: item, storage: computeStorageSummary(hub) });
   }));
 
-  router.delete('/center/lms-hub/recorded-videos/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.delete('/center/lms-hub/recorded-videos/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const { draft, hub } = await loadInstituteLmsHub(instituteId);
@@ -1188,7 +1259,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ deleted: true, storage: computeStorageSummary(hub) });
   }));
 
-  router.post('/center/lms-hub/pdf-materials', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/lms-hub/pdf-materials', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const parsed = lmsPdfMaterialSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1222,7 +1293,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.status(201).json({ pdfMaterial: item, storage: computeStorageSummary(hub) });
   }));
 
-  router.delete('/center/lms-hub/pdf-materials/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.delete('/center/lms-hub/pdf-materials/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const { draft, hub } = await loadInstituteLmsHub(instituteId);
@@ -1231,44 +1302,166 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ deleted: true, storage: computeStorageSummary(hub) });
   }));
 
-  router.post('/center/lms-hub/storage/purchase', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  // Server-controlled storage purchase initiation: NEVER trusts client paymentRef and NEVER grants purchasedBytes here.
+  const lmsStorageInitiateSchema = z.object({
+    planId: z.enum(['add-50gb', 'add-100gb', 'add-250gb', 'add-500gb', 'add-1tb']),
+    gateway: z.enum(['razorpay', 'super_admin_utr']).default('razorpay'),
+    idempotencyKey: z.string().trim().min(4).max(120).optional(),
+    utrNumber: z.string().trim().max(40).optional(),
+    payerName: z.string().trim().max(120).optional(),
+    paymentRef: z.string().optional(),
+  }).strict();
+
+  const lmsStorageVerifySchema = z.object({
+    orderId: z.string().uuid(),
+    razorpayOrderId: z.string().trim().min(4).max(120),
+    razorpayPaymentId: z.string().trim().min(4).max(120),
+    razorpaySignature: z.string().trim().min(16).max(256),
+  }).strict();
+
+  const lmsStorageAdminDecisionSchema = z.object({
+    decision: z.enum(['approve', 'reject', 'refund']),
+    reason: z.string().trim().min(4).max(500),
+  }).strict();
+
+  const txPool = (typeof (database as Partial<TransactionalPool>).connect === 'function'
+    ? (database as TransactionalPool)
+    : pool);
+
+  router.post('/center/lms-hub/storage/purchase', ...CENTER_ONLY, requireCenterPermission('storage:purchase'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
-    const parsed = lmsStoragePurchaseSchema.safeParse(request.body);
+    const rawBody = (request.body ?? {}) as Record<string, unknown>;
+    if (typeof rawBody.paymentRef === 'string' && rawBody.paymentRef.trim().length > 0) {
+      response.status(400).json({
+        error: 'Client-supplied paymentRef is not accepted as proof of payment. Complete server-verified Razorpay checkout or Super Admin UTR verification.',
+        code: 'CLIENT_PAYMENT_REF_UNTRUSTED',
+      });
+      return;
+    }
+    const parsed = lmsStorageInitiateSchema.safeParse(request.body);
     if (!parsed.success) {
-      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid storage plan.' });
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid storage purchase request.' });
       return;
     }
-    const plan = STORAGE_ADDON_PLANS.find((p) => p.id === parsed.data.planId);
-    if (!plan) {
-      response.status(404).json({ error: 'Storage plan not found.' });
-      return;
+    try {
+      await ensureLmsHubTable();
+      await ensureLmsStoragePaymentTables(database);
+      const headerKey = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'].trim() : undefined;
+      const result = await initiateStoragePurchase(txPool, {
+        instituteId,
+        actor: auditActor(request),
+        planId: parsed.data.planId,
+        gateway: parsed.data.gateway,
+        idempotencyKey: parsed.data.idempotencyKey || headerKey,
+        utrNumber: parsed.data.utrNumber,
+        payerName: parsed.data.payerName,
+      });
+      const { hub } = await loadInstituteLmsHub(instituteId);
+      const orders = await listInstituteStorageOrders(database, instituteId);
+      response.status(result.idempotentReplay ? 200 : 201).json({
+        order: result.order,
+        idempotentReplay: result.idempotentReplay,
+        razorpay: result.razorpay ?? null,
+        storage: computeStorageSummary(hub),
+        storageOrders: orders,
+      });
+    } catch (error) {
+      if (error instanceof StoragePaymentError) {
+        response.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      throw error;
     }
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    const now = new Date();
-    const expires = new Date(now.getTime() + plan.validityDays * 24 * 60 * 60 * 1000);
-    const order: LmsHubStorageOrder = {
-      id: randomUUID(),
-      planId: plan.id,
-      label: plan.label,
-      addedGb: plan.addedGb,
-      addedBytes: plan.addedBytes,
-      priceInr: plan.priceInr,
-      paymentRef: parsed.data.paymentRef || `ELT-STR-${Date.now().toString(36).toUpperCase()}`,
-      purchasedAt: now.toISOString(),
-      expiresAt: expires.toISOString(),
-      status: 'active',
-    };
-    hub.purchasedBytes = Math.max(0, Number(hub.purchasedBytes) || 0) + plan.addedBytes;
-    hub.storageOrders = [order, ...hub.storageOrders];
-    await saveInstituteLmsHub(instituteId, draft, hub);
-    response.status(201).json({
-      order,
-      storage: computeStorageSummary(hub),
-      storageOrders: hub.storageOrders,
-    });
   }));
 
-  router.post('/center/lms-hub/tests', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.post('/center/lms-hub/storage/purchase/verify', ...CENTER_ONLY, requireCenterPermission('storage:purchase'), asyncRoute(async (request, response) => {
+    const instituteId = (request as AuthenticatedRequest).user!.id;
+    const parsed = lmsStorageVerifySchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid payment verification payload.' });
+      return;
+    }
+    try {
+      await ensureLmsHubTable();
+      await ensureLmsStoragePaymentTables(database);
+      const result = await verifyAndFulfillRazorpayStorageOrder(txPool, {
+        instituteId,
+        actor: auditActor(request),
+        orderId: parsed.data.orderId,
+        razorpayOrderId: parsed.data.razorpayOrderId,
+        razorpayPaymentId: parsed.data.razorpayPaymentId,
+        razorpaySignature: parsed.data.razorpaySignature,
+      });
+      const { hub } = await loadInstituteLmsHub(instituteId);
+      const orders = await listInstituteStorageOrders(database, instituteId);
+      response.json({
+        order: result.order,
+        alreadyFulfilled: result.alreadyFulfilled,
+        storage: computeStorageSummary(hub),
+        storageOrders: orders,
+      });
+    } catch (error) {
+      if (error instanceof StoragePaymentError) {
+        response.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  }));
+
+  router.post('/public/lms-hub/storage/webhooks/razorpay', asyncRoute(async (request, response) => {
+    const rawBody = (request as Request & { rawBody?: string }).rawBody;
+    const signature = typeof request.headers['x-razorpay-signature'] === 'string' ? request.headers['x-razorpay-signature'].trim() : '';
+    const eventIdHeader = typeof request.headers['x-razorpay-event-id'] === 'string' ? request.headers['x-razorpay-event-id'].trim() : undefined;
+    if (!rawBody || !signature) {
+      response.status(400).json({ error: 'Missing raw webhook body or signature.', code: 'MISSING_WEBHOOK_SIGNATURE' });
+      return;
+    }
+    try {
+      await ensureLmsHubTable();
+      await ensureLmsStoragePaymentTables(database);
+      const outcome = await processRazorpayStorageWebhook(txPool, { rawBody, signature, eventIdHeader });
+      response.json(outcome);
+    } catch (error) {
+      if (error instanceof StoragePaymentError) {
+        response.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  }));
+
+  router.post('/admin/lms-hub/storage/orders/:orderId/decision', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (request, response) => {
+    const orderId = String(request.params.orderId ?? '');
+    if (!UUID_RE.test(orderId)) {
+      response.status(400).json({ error: 'Invalid storage order ID.' });
+      return;
+    }
+    const parsed = lmsStorageAdminDecisionSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid storage order decision.' });
+      return;
+    }
+    try {
+      await ensureLmsHubTable();
+      await ensureLmsStoragePaymentTables(database);
+      const result = await decideStorageOrderBySuperAdmin(txPool, {
+        orderId,
+        decision: parsed.data.decision,
+        reason: parsed.data.reason,
+        actor: auditActor(request),
+      });
+      response.json(result);
+    } catch (error) {
+      if (error instanceof StoragePaymentError) {
+        response.status(error.status).json({ error: error.message, code: error.code });
+        return;
+      }
+      throw error;
+    }
+  }));
+
+  router.post('/center/lms-hub/tests', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const parsed = lmsTestCreateSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -1308,7 +1501,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.status(201).json({ test: item });
   }));
 
-  router.patch('/center/lms-hub/tests/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.patch('/center/lms-hub/tests/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const body = (request.body ?? {}) as Record<string, unknown>;
@@ -1328,7 +1521,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ test: hub.tests[idx] });
   }));
 
-  router.delete('/center/lms-hub/tests/:id', ...CENTER_ONLY, asyncRoute(async (request, response) => {
+  router.delete('/center/lms-hub/tests/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const { draft, hub } = await loadInstituteLmsHub(instituteId);
@@ -1338,4 +1531,214 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   }));
 
   return router;
+}
+
+export interface DashboardStatsInput {
+  erpRows: Row[];
+  orgStaffCount: number;
+  activeWorkspaceExams: number;
+  checkinsToday: number;
+  lmsHub: {
+    liveClasses: Array<{ id: string; status: string; createdAt?: string; scheduleLabel?: string }>;
+    recordedVideos: Array<{ id: string; createdAt?: string }>;
+    pdfMaterials: Array<{ id: string; createdAt?: string }>;
+    tests: Array<{ id: string; status: string; createdAt?: string }>;
+  };
+  academicSession?: string | null;
+  now?: Date;
+}
+
+export interface InstituteDashboardStatsPayload {
+  totalStudents: number;
+  totalTeachers: number;
+  totalClasses: number;
+  totalCourses: number;
+  activeTests: number;
+  ongoingBatches: number;
+  activeTestsRule: string;
+  enrollmentTrend: {
+    hasData: boolean;
+    months: Array<{ key: string; label: string; count: number }>;
+  };
+  academicProgress: {
+    available: boolean;
+    totalRecords: number;
+    overallPercent: number | null;
+    completedCount: number;
+    inProgressCount: number;
+    notStartedCount: number;
+    completedPercent: number;
+    inProgressPercent: number;
+    notStartedPercent: number;
+    formula: string;
+  };
+  todayActivities: {
+    dateIst: string;
+    liveClassesToday: number;
+    activeTestsToday: number;
+    studyMaterialsToday: number;
+    checkinsToday: number;
+  };
+  recentNotices: Array<{
+    id: string;
+    title: string;
+    audience: string;
+    issueDate: string;
+    priority: string;
+  }>;
+  studentPerformance: {
+    available: boolean;
+    reason: string;
+    classes: Array<{ label: string; averagePercent: number }>;
+  };
+  timezone: 'Asia/Kolkata';
+}
+
+function toIstDateKey(value: unknown): string | null {
+  if (!value) return null;
+  const dt = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(dt.getTime())) return null;
+  // Format YYYY-MM-DD in Asia/Kolkata
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(dt);
+  const y = parts.find((p) => p.type === 'year')?.value;
+  const m = parts.find((p) => p.type === 'month')?.value;
+  const d = parts.find((p) => p.type === 'day')?.value;
+  return y && m && d ? `${y}-${m}-${d}` : null;
+}
+
+function toIstMonthKey(value: unknown): string | null {
+  const day = toIstDateKey(value);
+  return day ? day.slice(0, 7) : null;
+}
+
+export function computeInstituteDashboardStats(input: DashboardStatsInput): InstituteDashboardStatsPayload {
+  const now = input.now ?? new Date();
+  const todayIst = toIstDateKey(now) ?? now.toISOString().slice(0, 10);
+  const sessionFilter = input.academicSession?.trim().toLowerCase() || null;
+
+  const nonArchivedRows = input.erpRows.filter((row) => {
+    const status = String(row.status ?? '').trim().toLowerCase();
+    if (status === 'archived' || status === 'deleted') return false;
+    if (sessionFilter) {
+      const hay = `${row.col1 ?? ''} ${row.col2 ?? ''} ${row.col3 ?? ''} ${row.col4 ?? ''} ${row.col5 ?? ''}`.toLowerCase();
+      return hay.includes(sessionFilter);
+    }
+    return true;
+  });
+
+  const studentRows = nonArchivedRows.filter((r) => String(r.module_id) === 'erp-students');
+  const facultyRows = nonArchivedRows.filter((r) => String(r.module_id) === 'erp-faculty');
+  const batchRows = nonArchivedRows.filter((r) => String(r.module_id) === 'erp-batches');
+  const courseRows = nonArchivedRows.filter((r) => String(r.module_id) === 'lms-courses');
+  const materialRows = nonArchivedRows.filter((r) => String(r.module_id) === 'lms-materials');
+  const assignmentRows = nonArchivedRows.filter((r) => String(r.module_id) === 'lms-assignments');
+  const noticeRows = nonArchivedRows.filter((r) => String(r.module_id) === 'erp-notices');
+
+  const activeBatches = batchRows.filter((r) => {
+    const st = String(r.status ?? 'active').trim().toLowerCase();
+    return ['active', 'ongoing', 'running', 'open'].includes(st);
+  });
+
+  const publishedLmsTests = input.lmsHub.tests.filter((t) => t.status === 'published');
+  const activeTests = publishedLmsTests.length + Math.max(0, Number(input.activeWorkspaceExams) || 0);
+
+  // Build exact 6-month IST enrollment trend
+  const monthFormatter = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', month: 'short' });
+  const months: Array<{ key: string; label: string; count: number }> = [];
+  const countsByMonth = new Map<string, number>();
+  for (const s of studentRows) {
+    const mk = toIstMonthKey(s.created_at);
+    if (mk) countsByMonth.set(mk, (countsByMonth.get(mk) ?? 0) + 1);
+  }
+  const baseYear = Number(todayIst.slice(0, 4));
+  const baseMonth = Number(todayIst.slice(5, 7)) - 1;
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const dt = new Date(Date.UTC(baseYear, baseMonth - offset, 15));
+    const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+    const label = monthFormatter.format(dt);
+    months.push({ key, label, count: countsByMonth.get(key) ?? 0 });
+  }
+  const hasEnrollmentData = months.some((m) => m.count > 0);
+
+  // Academic Progress calculated strictly from lms-courses & lms-assignments statuses
+  const progressRecords = [...courseRows, ...assignmentRows];
+  let completedCount = 0;
+  let inProgressCount = 0;
+  let notStartedCount = 0;
+  for (const rec of progressRecords) {
+    const st = String(rec.status ?? '').trim().toLowerCase();
+    if (['completed', 'done', 'closed', 'published'].includes(st)) {
+      completedCount += 1;
+    } else if (['in_progress', 'in progress', 'active', 'ongoing', 'running'].includes(st)) {
+      inProgressCount += 1;
+    } else {
+      notStartedCount += 1;
+    }
+  }
+  const totalProgress = progressRecords.length;
+  const completedPercent = totalProgress > 0 ? Math.round((completedCount / totalProgress) * 100) : 0;
+  const inProgressPercent = totalProgress > 0 ? Math.round((inProgressCount / totalProgress) * 100) : 0;
+  const notStartedPercent = totalProgress > 0 ? Math.max(0, 100 - completedPercent - inProgressPercent) : 0;
+
+  // Today's Activities filtered strictly by Asia/Kolkata today's date
+  const liveClassesToday = input.lmsHub.liveClasses.filter(
+    (c) => c.status === 'live' || toIstDateKey(c.createdAt) === todayIst,
+  ).length;
+  const activeTestsToday = publishedLmsTests.filter((t) => toIstDateKey(t.createdAt) === todayIst).length;
+  const studyMaterialsToday =
+    input.lmsHub.pdfMaterials.filter((p) => toIstDateKey(p.createdAt) === todayIst).length +
+    materialRows.filter((m) => toIstDateKey(m.created_at) === todayIst).length;
+
+  const recentNotices = noticeRows.slice(0, 5).map((n) => ({
+    id: String(n.id ?? ''),
+    title: String(n.col1 ?? 'Notice').trim() || 'Notice',
+    audience: String(n.col2 ?? 'All').trim() || 'All',
+    issueDate: String(n.col4 ?? '').trim() || (toIstDateKey(n.created_at) ?? ''),
+    priority: String(n.col5 ?? 'Normal').trim() || 'Normal',
+  }));
+
+  return {
+    totalStudents: studentRows.length,
+    totalTeachers: facultyRows.length + Math.max(0, Number(input.orgStaffCount) || 0),
+    totalClasses: batchRows.length + input.lmsHub.liveClasses.length,
+    totalCourses: courseRows.length,
+    activeTests,
+    ongoingBatches: activeBatches.length,
+    activeTestsRule: 'Published LMS Hub tests + published/registration_open workspace examinations',
+    enrollmentTrend: {
+      hasData: hasEnrollmentData,
+      months,
+    },
+    academicProgress: {
+      available: totalProgress > 0,
+      totalRecords: totalProgress,
+      overallPercent: totalProgress > 0 ? completedPercent : null,
+      completedCount,
+      inProgressCount,
+      notStartedCount,
+      completedPercent,
+      inProgressPercent,
+      notStartedPercent,
+      formula: 'completed / total across lms-courses & lms-assignments',
+    },
+    todayActivities: {
+      dateIst: todayIst,
+      liveClassesToday,
+      activeTestsToday,
+      studyMaterialsToday,
+      checkinsToday: Math.max(0, Number(input.checkinsToday) || 0),
+    },
+    recentNotices,
+    studentPerformance: {
+      available: false,
+      reason: 'Class-wise performance averages require graded student exam/report-card records linked to classes.',
+      classes: [],
+    },
+    timezone: 'Asia/Kolkata',
+  };
 }

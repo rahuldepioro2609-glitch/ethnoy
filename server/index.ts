@@ -77,6 +77,7 @@ import {
 import './verificationProviderAdapters.js';
 import { compareAgainstDummyHash } from './staffCommon.js';
 import { beginAdminMfaSignIn, createAdminMfaEnrolConfirmHandler, createAdminMfaEnrolStartHandler, createAdminMfaVerifyHandler, sendAdminMfaError } from './adminMfa.js';
+import { createDelegatedOrgStaffBridge, requireCenterPermission } from './centerRbac.js';
 import { createOrgStaffRouters, createPostgresOrgStaffStore } from './organizationStaff.js';
 import { createOrgStaffOwnerRouter } from './organizationStaffOwner.js';
 import { createInstituteVerificationAdminRouter } from './instituteVerificationAdmin.js';
@@ -142,7 +143,10 @@ app.use(helmet({
 const defaultJsonParser = express.json({
   limit: '32kb',
   verify: (request, _response, buf) => {
-    if (request.url?.startsWith('/api/ngo/webhooks/razorpay')) {
+    if (
+      request.url?.startsWith('/api/ngo/webhooks/razorpay')
+      || request.url?.startsWith('/api/public/lms-hub/storage/webhooks/razorpay')
+    ) {
       (request as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
     }
   },
@@ -192,6 +196,9 @@ app.use((request, response, next) => {
 });
 app.use(surfaceGate.enforceOrigin);
 app.use(surfaceGate.enforceRoutePolicy);
+const orgStaffStore = createPostgresOrgStaffStore(pool);
+// Delegated staff session bridge: verifies elt_org_staff cookie server-side against DB before /api/center/* RBAC.
+app.use('/api/center', createDelegatedOrgStaffBridge((tokenHash, now) => orgStaffStore.loadSession(tokenHash, now)));
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -1554,7 +1561,7 @@ app.get('/api/institute-forms', asyncRoute(async (_request, response) => {
   response.json({ forms: rows.map(toPublicInstituteForm) });
 }));
 
-app.get('/api/center/workspace', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
+app.get('/api/center/workspace', requireAuth, requireRoles('center'), requireCenterPermission('dashboard:read'), asyncRoute(async (request, response) => {
   const user = getUser(request);
   const [profile, forms, profileChanges, entries, withdrawals, balance] = await Promise.all(
     centerWorkspaceQueries(user!.id).map(({ text, values }) => pool.query(text, values)),
@@ -1641,7 +1648,7 @@ app.get('/api/center/workspace', requireAuth, requireRoles('center'), asyncRoute
   });
 }));
 
-app.post('/api/center/forms', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
+app.post('/api/center/forms', requireAuth, requireRoles('center'), requireCenterPermission('forms:write'), asyncRoute(async (request, response) => {
   const parsed = z.object({
     formType: z.enum(['exam_application', 'teacher_recruitment']),
     title: z.string().trim().min(5).max(160),
@@ -1680,7 +1687,7 @@ app.post('/api/center/forms', requireAuth, requireRoles('center'), asyncRoute(as
 // Profile change requests moved to server/instituteProfile.ts (My Institute, 2026-11-29): field-level requests,
 // Super Admin-only decisions, stale-approval refusal and in-app notifications.
 
-app.post('/api/center/withdrawals', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
+app.post('/api/center/withdrawals', requireAuth, requireRoles('center'), requireCenterPermission('finance:write'), asyncRoute(async (request, response) => {
   const parsed = z.object({
     amountPaise: z.number().int().positive().max(1_000_000_000_000),
   }).safeParse(request.body);
@@ -3793,14 +3800,14 @@ app.put('/api/admin/applications/:id/admit-card', requireAuth, requireRoles('off
   response.json({ admitCard: rows[0] });
 }));
 
-app.get('/api/center/checkins', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
+app.get('/api/center/checkins', requireAuth, requireRoles('center'), requireCenterPermission('attendance:read'), asyncRoute(async (request, response) => {
   const user = getUser(request);
   const checkinsQuery = centerCheckinsQuery(user!.loginId.toUpperCase());
   const { rows } = await pool.query(checkinsQuery.text, checkinsQuery.values);
   response.json({ checkins: rows });
 }));
 
-app.post('/api/center/checkins', requireAuth, requireRoles('center'), asyncRoute(async (request, response) => {
+app.post('/api/center/checkins', requireAuth, requireRoles('center'), requireCenterPermission('attendance:write'), asyncRoute(async (request, response) => {
   const parsed = z.object({
     applicationNumber: z.string().trim().min(4).max(100),
     dateOfBirth: z.string().date(),
@@ -4127,7 +4134,7 @@ app.use('/api', createInstituteVerificationAdminRouter());
 app.use('/api', createAuditRouter());
 // Merit List Engine foundation: Super Admin-only draft merit lists (server/meritListRoutes.ts).
 app.use('/api', createMeritListRouter());
-const organizationStaff = createOrgStaffRouters({ store: createPostgresOrgStaffStore(pool) });
+const organizationStaff = createOrgStaffRouters({ store: orgStaffStore });
 app.use('/api', organizationStaff.ownerRouter);
 app.use('/api', createOrgStaffOwnerRouter());
 app.use('/api', organizationStaff.staffRouter);
@@ -4218,7 +4225,11 @@ const resolveSeoOrigin = (request: express.Request): { origin: string; isGrowInd
   };
 };
 
-app.get('/robots.txt', (request, response) => {
+app.use('/robots.txt', (request, response, next) => {
+  if ((request.method !== 'GET' && request.method !== 'HEAD') || (request.path !== '/' && request.path !== '')) {
+    next();
+    return;
+  }
   const { origin } = resolveSeoOrigin(request);
   response.setHeader('Content-Type', 'text/plain; charset=utf-8');
   response.setHeader('Cache-Control', 'public, max-age=3600');
@@ -4230,7 +4241,11 @@ Sitemap: ${origin}/sitemap.xml
 `);
 });
 
-app.get('/sitemap.xml', (request, response) => {
+app.use('/sitemap.xml', (request, response, next) => {
+  if ((request.method !== 'GET' && request.method !== 'HEAD') || (request.path !== '/' && request.path !== '')) {
+    next();
+    return;
+  }
   const { origin, isGrowIndia } = resolveSeoOrigin(request);
   const today = new Date().toISOString().slice(0, 10);
   const urls: Array<{ loc: string; priority: string }> = isGrowIndia
