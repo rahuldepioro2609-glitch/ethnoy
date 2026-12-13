@@ -152,20 +152,28 @@ const LARGE_JSON_POST_PATH_RES = [
   /^\/api\/public\/(?:sites\/[a-z0-9-]+\/)?otr-register\/?$/i,
   /^\/api\/public\/sites\/[a-z0-9-]+\/scholarship-apply\/?$/i,
   /^\/api\/public\/sites\/[a-z0-9-]+\/launch-portal\/[^/]+\/apply\/?$/i,
+  /^\/api\/public\/sites\/[a-z0-9-]+\/etests\/[^/]+\/submit\/?$/i,
   /^\/api\/ngo\/[a-z0-9-]+\/memberships\/?$/i,
   /^\/api\/ngo\/[a-z0-9-]+\/live-meets\/host-create\/?$/i,
   /^\/api\/ngo\/volunteer\/register\/?$/i,
   /^\/api\/ngo\/student\/documents\/?$/i,
   /^\/api\/center\/doc-utility\/convert\/?$/i,
   /^\/api\/center\/csr-funding\/applications\/?$/i,
+  /^\/api\/center\/questions\/(?:bulk|import)\/?$/i,
+  /^\/api\/center\/record-lists\/[^/]+\/import\/?$/i,
+  /^\/api\/(?:center\/support|admin\/institute-support)\/tickets\/[^/]+\/attachments\/?$/i,
 ];
 const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/ngo\/member\/profile\/?$/i,
   /^\/api\/ngo\/volunteer\/profile\/?$/i,
   /^\/api\/admin\/revenue-ads\/ads(?:\/[^/]+)?\/?$/i,
   /^\/api\/admin\/payment-settings\/?$/i,
+  /^\/api\/admin\/website-builder\/[^/]+\/content\/?$/i,
   /^\/api\/center\/dashboard-banner\/?$/i,
+  /^\/api\/center\/website(?:-builder\/draft|\/content)\/?$/i,
   /^\/api\/center\/launch-portal\/items(?:\/[^/]+(?:\/test-columns)?)?\/?$/i,
+  /^\/api\/ngo\/admin\/memberships(?:\/[^/]+(?:\/(?:status|renew))?)?\/?$/i,
+  /^\/api\/ngo\/admin\/(?:team|stories|campaigns|etests|social-manager\/posts)(?:\/[^/]+)?\/?$/i,
 ];
 app.use((request, response, next) => {
   if (

@@ -4572,8 +4572,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         [staff.instituteId],
       ),
       database.query(
-        `SELECT sp.user_id, sp.student_code, sp.full_name, sp.class_or_course, sp.city, sp.state, sp.verification_status, sp.created_at
+        `SELECT sp.user_id, sp.student_code, u.display_name AS full_name, sp.class_or_course, sp.city, sp.state, sp.verification_status, sp.created_at
          FROM student_profiles sp
+         JOIN users u ON u.id = sp.user_id
          WHERE sp.institute_id = $1
          ORDER BY sp.created_at DESC
          LIMIT 60`,
@@ -4591,7 +4592,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       database.query(
         `SELECT id, title, category, summary, badge_text, published_date, created_at
          FROM ngo_latest_updates
-         WHERE institute_id = $1 AND is_published = true AND removed = false
+         WHERE institute_id = $1 AND is_published = true AND removed_at IS NULL
          ORDER BY created_at DESC
          LIMIT 15`,
         [staff.instituteId],
@@ -5334,8 +5335,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
        RETURNING *`,
       [membershipId, instituteId, nextStatus, issuedAt, expiresAt, isLifetime, validityLabel],
     );
+    const orgMeta = await resolveInstituteOrgMeta(instituteId);
     response.json({
-      member: formatMembershipRow(rows[0] as Record<string, unknown>),
+      member: formatMembershipRow(rows[0] as Record<string, unknown>, orgMeta),
     });
   }));
 

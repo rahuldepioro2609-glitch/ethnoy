@@ -232,10 +232,10 @@ async function resolveOrgPublicWebsite(
   db: QueryClient,
   instituteId: string,
   fallbackHost: string,
-): Promise<{ orgName: string; websiteUrl: string }> {
+): Promise<{ orgName: string; orgEmail: string; websiteUrl: string }> {
   try {
     const { rows } = await db.query(
-      `SELECT u.display_name, u.email, w.slug, w.custom_domain, w.custom_domain_status
+      `SELECT u.display_name, u.contact_email, w.slug, w.custom_domain, w.custom_domain_status
          FROM users u
          LEFT JOIN institute_websites w ON w.institute_id = u.id
         WHERE u.id = $1
@@ -244,7 +244,7 @@ async function resolveOrgPublicWebsite(
     );
     const row = rows[0] ?? {};
     const orgName = String(row.display_name || 'Organisation').trim();
-    const orgEmail = String(row.email || '').trim();
+    const orgEmail = String(row.contact_email || '').trim();
     const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, fallbackHost);
     return { orgName, orgEmail, websiteUrl };
   } catch {

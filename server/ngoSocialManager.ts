@@ -37,9 +37,9 @@ function generatePostCode(): string {
 
 async function ensureWebsiteRow(client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> }, institutionId: string) {
   await client.query(
-    `INSERT INTO website_content (institution_id, draft_json, updated_at)
+    `INSERT INTO website_content (institute_id, draft_json, updated_at)
      VALUES ($1, '{}'::jsonb, NOW())
-     ON CONFLICT (institution_id) DO NOTHING`,
+     ON CONFLICT (institute_id) DO NOTHING`,
     [institutionId],
   );
 }
@@ -49,12 +49,12 @@ async function readSocialState(
   institutionId: string,
 ): Promise<{ state: NgoSocialManagerState; ngoName: string; username: string | null }> {
   const res = await client.query(
-    `SELECT u.name AS ngo_name,
-            iw.username,
+    `SELECT u.display_name AS ngo_name,
+            iw.slug AS username,
             wc.draft_json -> 'ngoSocialManager' AS social_json
        FROM users u
-       LEFT JOIN institute_websites iw ON iw.institution_id = u.id
-       LEFT JOIN website_content wc ON wc.institution_id = u.id
+       LEFT JOIN institute_websites iw ON iw.institute_id = u.id
+       LEFT JOIN website_content wc ON wc.institute_id = u.id
       WHERE u.id = $1
       LIMIT 1`,
     [institutionId],
@@ -78,7 +78,7 @@ async function writeSocialState(
     `UPDATE website_content
         SET draft_json = jsonb_set(COALESCE(draft_json, '{}'::jsonb), '{ngoSocialManager}', $2::jsonb, true),
             updated_at = NOW()
-      WHERE institution_id = $1`,
+      WHERE institute_id = $1`,
     [institutionId, JSON.stringify(state)],
   );
 }
@@ -396,11 +396,11 @@ export function createNgoSocialManagerRouter(): Router {
     asyncRoute(async (_request, response) => {
       const res = await pool.query(
         `SELECT u.id AS institute_id,
-                u.name AS institute_name,
-                u.email,
+                u.display_name AS institute_name,
+                u.contact_email AS email,
                 wc.draft_json -> 'ngoSocialManager' AS social_json
            FROM website_content wc
-           JOIN users u ON u.id = wc.institution_id
+           JOIN users u ON u.id = wc.institute_id
           WHERE wc.draft_json ? 'ngoSocialManager'
           ORDER BY wc.updated_at DESC
           LIMIT 250`,
