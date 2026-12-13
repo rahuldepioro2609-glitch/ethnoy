@@ -4144,6 +4144,61 @@ function injectDynamicSiteMeta(
   return out;
 }
 
+const resolveSeoOrigin = (request: express.Request): { origin: string; isGrowIndia: boolean } => {
+  const rawHost = String(
+    request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com',
+  ).split(',')[0].trim();
+  const hostLower = rawHost.split(':')[0].toLowerCase();
+  const proto = request.protocol === 'https' || request.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+  return {
+    origin: `${proto}://${rawHost || 'eltnoy.com'}`,
+    isGrowIndia: hostLower === 'growindiango.org' || hostLower === 'www.growindiango.org',
+  };
+};
+
+app.get('/robots.txt', (request, response) => {
+  const { origin } = resolveSeoOrigin(request);
+  response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  response.setHeader('Cache-Control', 'public, max-age=3600');
+  response.send(`User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: ${origin}/sitemap.xml
+`);
+});
+
+app.get('/sitemap.xml', (request, response) => {
+  const { origin, isGrowIndia } = resolveSeoOrigin(request);
+  const today = new Date().toISOString().slice(0, 10);
+  const urls: Array<{ loc: string; priority: string }> = isGrowIndia
+    ? [
+        { loc: `${origin}/`, priority: '1.0' },
+        ...[
+          'about', 'our-story', 'vision-mission', 'projects', 'impact',
+          'scholarship', 'free-education', 'skill-development', 'health-camps',
+          'food-support', 'community-outreach', 'emergency-relief', 'apply-job',
+          'become-member', 'volunteer', 'donate', 'crowdfunding', 'notices',
+          'gallery', 'contact',
+        ].map((p) => ({ loc: `${origin}/?page=${p}`, priority: '0.8' })),
+        { loc: `${origin}/ngo/etest?site=growindiango`, priority: '0.8' },
+      ]
+    : [
+        { loc: `${origin}/`, priority: '1.0' },
+        { loc: `${origin}/visitor-enquiry`, priority: '0.7' },
+        { loc: `${origin}/i/growindiango`, priority: '0.8' },
+      ];
+  const xmlBody = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+    ...urls.map((u) => `  <url><loc>${escapeHtmlMeta(u.loc)}</loc><lastmod>${today}</lastmod><priority>${u.priority}</priority></url>`),
+    '</urlset>',
+  ].join('\n');
+  response.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  response.setHeader('Cache-Control', 'public, max-age=3600');
+  response.send(xmlBody);
+});
+
 if (existsSync(builtClient)) {
   const builtIndexPath = resolve(builtClient, 'index.html');
   let cachedIndexHtml: string | null = null;
