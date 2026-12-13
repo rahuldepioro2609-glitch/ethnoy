@@ -1003,7 +1003,12 @@ export async function sendMembershipRenewalReminderEmail(
 }
 
 export interface GenericReceiptPdfPayload {
-  receiptType: 'Donation Receipt' | 'Membership Confirmation' | 'Live E-Class Enrollment';
+  receiptType:
+    | 'Donation Receipt'
+    | 'Membership Confirmation'
+    | 'Live E-Class Enrollment'
+    | 'Launch Submission Request'
+    | 'Launch Approval Confirmation';
   referenceCode: string;
   organizationName: string;
   organizationRegNo?: string;

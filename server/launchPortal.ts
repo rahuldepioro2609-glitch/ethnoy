@@ -10,10 +10,12 @@ import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest
 import { auditActor, recordAuditEvent, runAuditedTransaction } from './audit.js';
 import { pool } from './db.js';
 import { buildPdfFromBlocks } from './docUtility.js';
+import { generateReceiptPdf, sendReceiptEmail } from './registrationPdf.js';
 import {
   DEFAULT_AI_PDF_FEE_INR,
   buildAiNotificationPdfBlocks,
   buildLiveFormUrl,
+  calculateLaunchServiceEstimate,
   resolveLaunchTitle,
   type LaunchPortalFormData,
   type LaunchPortalRecord,
@@ -139,6 +141,11 @@ const unlockPdfSchema = z.object({
 const adminDecisionSchema = z.object({
   status: z.enum(['approved', 'changes_requested', 'rejected']),
   remarks: z.string().trim().max(600).default(''),
+  allowPdfDownload: z.boolean().optional(),
+}).strict();
+
+const adminDownloadAccessSchema = z.object({
+  allowPdfDownload: z.boolean(),
 }).strict();
 
 const adminSettingsSchema = z.object({
@@ -228,7 +235,7 @@ async function resolveOrgPublicWebsite(
 ): Promise<{ orgName: string; websiteUrl: string }> {
   try {
     const { rows } = await db.query(
-      `SELECT u.display_name, w.slug, w.custom_domain, w.custom_domain_status
+      `SELECT u.display_name, u.email, w.slug, w.custom_domain, w.custom_domain_status
          FROM users u
          LEFT JOIN institute_websites w ON w.institute_id = u.id
         WHERE u.id = $1
@@ -237,10 +244,11 @@ async function resolveOrgPublicWebsite(
     );
     const row = rows[0] ?? {};
     const orgName = String(row.display_name || 'Organisation').trim();
+    const orgEmail = String(row.email || '').trim();
     const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, fallbackHost);
-    return { orgName, websiteUrl };
+    return { orgName, orgEmail, websiteUrl };
   } catch {
-    return { orgName: 'Organisation', websiteUrl: `https://${fallbackHost || 'eltnoy.com'}` };
+    return { orgName: 'Organisation', orgEmail: '', websiteUrl: `https://${fallbackHost || 'eltnoy.com'}` };
   }
 }
 
@@ -395,6 +403,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       adminRemarks: submit ? '' : (existing?.adminRemarks ?? ''),
       reviewedBy: existing?.reviewedBy ?? null,
       reviewedAt: existing?.reviewedAt ?? null,
+      allowPdfDownload: existing?.allowPdfDownload ?? false,
       quotaRequest: existing?.quotaRequest ?? null,
       pdfPayment: existing?.pdfPayment ?? {
         unlocked: aiPdfFeeInr === 0,
@@ -430,7 +439,48 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       });
     });
 
-    response.status(existing ? 200 : 201).json({ item: record, items: nextList });
+    let emailStatus = 'skipped';
+    if (submit) {
+      const host = String(request.get('host') || 'eltnoy.com').trim();
+      const orgInfo = await resolveOrgPublicWebsite(database, user.id, host);
+      const targetEmail = (orgInfo.orgEmail || lockedFormData.helplineEmail || '').trim();
+      if (targetEmail && targetEmail.includes('@')) {
+        const estimate = calculateLaunchServiceEstimate(lockedFormData.billing);
+        const launchTitle = resolveLaunchTitle(lockedFormData);
+        const subCats = (lockedFormData.subExamCategories || []).map((c) => c.name).filter(Boolean).join(', ');
+        const cities = (lockedFormData.examCities || []).map((c) => `${c.city} (${c.state})`).slice(0, 8).join(', ');
+        const mailPayload = {
+          receiptType: 'Launch Submission Request' as const,
+          referenceCode: refCode,
+          organizationName: orgInfo.orgName,
+          recipientName: orgInfo.orgName,
+          recipientEmail: targetEmail,
+          recipientPhone: lockedFormData.helplinePhone || '',
+          amountLabel: `Rs. ${estimate.grandTotalInr.toLocaleString('en-IN')} (incl. GST)`,
+          paymentMode: estimate.modeLabel,
+          paymentReference: lockedFormData.billing?.orderPaymentUtr || 'Submitted with Request',
+          statusLabel: 'SUBMITTED - PENDING SUPER ADMIN APPROVAL',
+          details: [
+            { label: 'Request No.', value: refCode },
+            { label: 'Launch Type', value: lockedFormData.kind === 'scholarship' ? 'Scholarship Exam' : 'Job Recruitment' },
+            { label: 'Title', value: launchTitle },
+            { label: 'Form Quantity', value: `${estimate.formQuantity} forms` },
+            ...(subCats ? [{ label: 'Sub Exam Categories', value: subCats }] : []),
+            ...(cities ? [{ label: 'Exam Cities', value: cities }] : []),
+          ],
+          issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+        };
+        try {
+          const pdfBuf = generateReceiptPdf(mailPayload);
+          const sent = await sendReceiptEmail(mailPayload, pdfBuf).catch(() => ({ status: 'failed' as const }));
+          emailStatus = sent.status;
+        } catch (err) {
+          console.warn('[launch-portal] submission email failed:', err instanceof Error ? err.message : err);
+        }
+      }
+    }
+
+    response.status(existing ? 200 : 201).json({ item: record, items: nextList, emailStatus });
   }));
 
   // 3. Organisation saves Post-Approval Test / Selection Columns (only when Super Admin approved)
@@ -558,10 +608,9 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       });
       return;
     }
-    if (!record.pdfPayment?.unlocked && aiPdfFeeInr > 0) {
-      response.status(402).json({
-        error: `Please complete the Rs. ${aiPdfFeeInr} payment to unlock and download the Official Prospectus / Project Report PDF.`,
-        amountInr: aiPdfFeeInr,
+    if (record.allowPdfDownload !== true) {
+      response.status(403).json({
+        error: 'PDF download access is currently locked by Super Admin. Please request Super Admin to enable download access.',
       });
       return;
     }
@@ -660,9 +709,16 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     }
 
     const nowIso = new Date().toISOString();
+    const nextAllowPdfDownload =
+      typeof parsed.data.allowPdfDownload === 'boolean'
+        ? parsed.data.allowPdfDownload
+        : parsed.data.status === 'approved'
+          ? (items[idx].allowPdfDownload ?? true)
+          : false;
     const updated: LaunchPortalRecord = {
       ...items[idx],
       status: parsed.data.status,
+      allowPdfDownload: nextAllowPdfDownload,
       adminRemarks: parsed.data.remarks,
       reviewedBy: authUser.loginId || authUser.id,
       reviewedAt: nowIso,
@@ -681,11 +737,91 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           reference_code: updated.referenceCode,
           kind: updated.kind,
           status: updated.status,
+          allow_pdf_download: nextAllowPdfDownload,
           remarks: parsed.data.remarks,
         },
       });
     });
 
+    let emailStatus = 'skipped';
+    if (parsed.data.status === 'approved') {
+      const host = String(request.get('host') || 'eltnoy.com').trim();
+      const orgInfo = await resolveOrgPublicWebsite(database, instituteId, host);
+      const targetEmail = (orgInfo.orgEmail || updated.data.helplineEmail || '').trim();
+      if (targetEmail && targetEmail.includes('@')) {
+        const estimate = calculateLaunchServiceEstimate(updated.data.billing);
+        const launchTitle = resolveLaunchTitle(updated.data);
+        const liveUrl = buildLiveFormUrl(orgInfo.websiteUrl, updated.referenceCode);
+        const mailPayload = {
+          receiptType: 'Launch Approval Confirmation' as const,
+          referenceCode: updated.referenceCode,
+          organizationName: orgInfo.orgName,
+          recipientName: orgInfo.orgName,
+          recipientEmail: targetEmail,
+          recipientPhone: updated.data.helplinePhone || '',
+          amountLabel: `Rs. ${estimate.grandTotalInr.toLocaleString('en-IN')} (${estimate.formQuantity} forms)`,
+          paymentMode: estimate.modeLabel,
+          paymentReference: updated.data.billing?.orderPaymentUtr || 'Verified',
+          statusLabel: 'APPROVED BY SUPER ADMIN - LIVE NOW',
+          details: [
+            { label: 'Request No.', value: updated.referenceCode },
+            { label: 'Approved Title', value: launchTitle },
+            { label: 'PDF Download Access', value: nextAllowPdfDownload ? 'ENABLED (Allowed by Super Admin)' : 'LOCKED (Restricted by Super Admin)' },
+            { label: 'Live Form URL', value: liveUrl },
+            ...(parsed.data.remarks ? [{ label: 'Super Admin Remarks', value: parsed.data.remarks }] : []),
+          ],
+          issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+        };
+        try {
+          const pdfBuf = generateReceiptPdf(mailPayload);
+          const sent = await sendReceiptEmail(mailPayload, pdfBuf).catch(() => ({ status: 'failed' as const }));
+          emailStatus = sent.status;
+        } catch (err) {
+          console.warn('[launch-portal] approval email failed:', err instanceof Error ? err.message : err);
+        }
+      }
+    }
+
+    response.status(200).json({ item: updated, emailStatus });
+  }));
+
+  // 7b. Super Admin toggles PDF download access (ON / OFF) for a launch request anytime
+  router.patch('/admin/launch-portal/:instituteId/:itemId/download-access', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
+    const authUser = (request as AuthenticatedRequest).user!;
+    const instituteId = String(request.params.instituteId || '').trim();
+    const itemId = String(request.params.itemId || '').trim();
+    const parsed = adminDownloadAccessSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid download access payload.' });
+      return;
+    }
+    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
+    const idx = items.findIndex((x) => x.id === itemId);
+    if (idx < 0) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const updated: LaunchPortalRecord = {
+      ...items[idx],
+      allowPdfDownload: parsed.data.allowPdfDownload,
+      updatedAt: nowIso,
+    };
+    const nextList = items.map((x, i) => (i === idx ? updated : x));
+    await runAuditedTransaction(database, async (client) => {
+      await saveInstituteLaunches(client, instituteId, draftJson, nextList);
+      await recordAuditEvent(client, {
+        action: 'launch_portal.download_access_updated',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: itemId,
+        metadata: {
+          reference_code: updated.referenceCode,
+          allow_pdf_download: parsed.data.allowPdfDownload,
+          updated_by: authUser.loginId || authUser.id,
+        },
+      });
+    });
     response.status(200).json({ item: updated });
   }));
 

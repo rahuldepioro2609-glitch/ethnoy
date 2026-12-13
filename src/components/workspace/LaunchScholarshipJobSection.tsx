@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Eye,
@@ -247,6 +248,9 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   const [quotaUtrInput, setQuotaUtrInput] = useState('');
   const [requestingQuota, setRequestingQuota] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
+  const [submittedReceipt, setSubmittedReceipt] = useState<LaunchPortalRecord | null>(null);
+  const [copiedReqNo, setCopiedReqNo] = useState(false);
+  const submitSuccessRef = React.useRef<HTMLDivElement | null>(null);
 
   const addQuickDocumentField = () => {
     const label = newDocLabel.trim();
@@ -456,6 +460,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
   const switchKind = (kind: LaunchKind) => {
     if (form.kind === kind && !editingId) return;
     setEditingId(null);
+    setSubmittedReceipt(null);
     setForm(createEmptyLaunchForm(kind));
     setUtrInput('');
     resetAdderInputs();
@@ -464,6 +469,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
 
   const loadSample = (kind: LaunchKind) => {
     setEditingId(null);
+    setSubmittedReceipt(null);
     const sample =
       kind === 'scholarship'
         ? createSampleScholarshipForm(orgName || instituteName)
@@ -505,6 +511,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
       },
     });
     setUtrInput(record.pdfPayment?.utrNumber || '');
+    setSubmittedReceipt(null);
     resetAdderInputs();
     setFeedback(null);
   };
@@ -785,11 +792,15 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
       setItems(Array.isArray(res.items) ? res.items : []);
       if (res.item) {
         setEditingId(res.item.id);
+        if (submit) {
+          setSubmittedReceipt(res.item);
+          window.setTimeout(() => submitSuccessRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+        }
       }
       setFeedback({
         tone: 'success',
         text: submit
-          ? `Submitted for Super Admin approval (${res.item.referenceCode}). You can now unlock & download the AI Official Notification PDF on the right.`
+          ? `Submission Successful! Request No. ${res.item.referenceCode} generated & sent to Super Admin. Confirmation mail sent.`
           : `Draft saved (${res.item.referenceCode}).`,
       });
     } catch (err) {
@@ -885,10 +896,8 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
     }
   };
 
-  const isPdfUnlocked = Boolean(
-    activeRecord && (activeRecord.pdfPayment?.unlocked || settings.aiPdfFeeInr === 0),
-  );
   const isApproved = activeRecord?.status === 'approved';
+  const isPdfDownloadAllowed = Boolean(activeRecord && isApproved && activeRecord.allowPdfDownload === true);
 
   return (
     <section id="institute-launch-portal" className="scroll-mt-28 space-y-5">
@@ -969,6 +978,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               type="button"
               onClick={() => {
                 setEditingId(null);
+                setSubmittedReceipt(null);
                 setForm(createEmptyLaunchForm(form.kind));
                 setUtrInput('');
                 resetAdderInputs();
@@ -2378,6 +2388,111 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
               </div>
             </div>
 
+            {/* Inline Feedback Right Above Submit Button */}
+            {feedback && (
+              <div
+                role="status"
+                className={`mt-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-bold ${
+                  feedback.tone === 'success'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                    : 'border-rose-300 bg-rose-50 text-rose-900'
+                }`}
+              >
+                {feedback.tone === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                )}
+                <span>{feedback.text}</span>
+              </div>
+            )}
+
+            {/* Submission Successful Confirmation Card with Request No. */}
+            {submittedReceipt && (
+              <div
+                ref={submitSuccessRef}
+                className="mt-5 overflow-hidden rounded-2xl border-2 border-emerald-400 bg-gradient-to-br from-emerald-50 via-white to-sky-50 p-5 shadow-md"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
+                      <CheckCircle2 className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-base font-black text-emerald-900">Submission Successful!</p>
+                      <p className="text-xs font-semibold text-slate-600">
+                        Aapki launch request Super Admin approval ke liye successfully submit ho gayi hai.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-[11px] font-black text-amber-800">
+                    Pending Super Admin Approval
+                  </span>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-white px-4 py-3">
+                  <div>
+                    <p className="text-[10px] font-black uppercase tracking-wider text-slate-500">Request Number</p>
+                    <p className="font-mono text-lg font-black text-[#0b2545]">{submittedReceipt.referenceCode}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(submittedReceipt.referenceCode);
+                      setCopiedReqNo(true);
+                      window.setTimeout(() => setCopiedReqNo(false), 2000);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                  >
+                    {copiedReqNo ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedReqNo ? 'Copied!' : 'Copy Request No.'}
+                  </button>
+                </div>
+
+                <div className="mt-3 grid gap-2 text-xs text-slate-700 sm:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 bg-white/80 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Title</span>
+                    <p className="font-extrabold text-slate-900">{resolveLaunchTitle(submittedReceipt.data)}</p>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 bg-white/80 px-3 py-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-500">Billing &amp; Email Status</span>
+                    <p className="font-extrabold text-slate-900">
+                      ₹{calculateLaunchServiceEstimate(submittedReceipt.data?.billing).grandTotalInr.toLocaleString('en-IN')} · Submission details emailed
+                    </p>
+                  </div>
+                </div>
+
+                <p className="mt-3 text-[11px] font-semibold text-emerald-900">
+                  Email confirmation aapke registered email par bhej di gayi hai. Super Admin approve karne ke baad bhi aapko approval mail milega aur PDF download access Super Admin dwara control hoga.
+                </p>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setSubmittedReceipt(null);
+                      setForm(createEmptyLaunchForm(form.kind));
+                      setUtrInput('');
+                      resetAdderInputs();
+                      setFeedback(null);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0b2545] px-4 py-2 text-xs font-black text-white hover:bg-[#133b6e]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Create Another New Request
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubmittedReceipt(null)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-extrabold text-slate-800 hover:bg-slate-50"
+                  >
+                    Continue Editing This Request
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Final Save / Submit Actions */}
             <div className="mt-5 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-4">
               <button
@@ -2397,7 +2512,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                 style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #1d4ed8 100%)' }}
               >
                 <Send className="h-4 w-4" />
-                {saving ? 'Submitting…' : 'Submit for Super Admin Approval'}
+                {saving ? 'Submitting…' : submittedReceipt ? 'Re-Submit Updated Request' : 'Submit for Super Admin Approval'}
               </button>
             </div>
           </div>
@@ -2583,15 +2698,13 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                     Super Admin approval ke baad <strong>Download Project Report / Prospectus PDF</strong> active hoga, aur yeh online form automatically aapki website par direct link ke saath live ho jayega.
                   </p>
                 </div>
-              ) : isPdfUnlocked ? (
+              ) : isPdfDownloadAllowed ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-emerald-800">
                     <FileCheck2 className="h-4 w-4 shrink-0" />
                     <div>
-                      <p className="font-extrabold">Project Report / Prospectus PDF Unlocked</p>
-                      {activeRecord.pdfPayment?.utrNumber && (
-                        <p className="text-[10px] font-semibold">UTR: {activeRecord.pdfPayment.utrNumber}</p>
-                      )}
+                      <p className="font-extrabold">PDF Download Access Granted by Super Admin ✓</p>
+                      <p className="text-[10px] font-semibold">Request No: {activeRecord.referenceCode}</p>
                     </div>
                   </div>
                   <button
@@ -2606,51 +2719,14 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                   </button>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
-                    <p className="flex items-center gap-1.5 font-black">
-                      <IndianRupee className="h-3.5 w-3.5" />
-                      Unlock Fee: ₹{settings.aiPdfFeeInr}
-                    </p>
-                    <p className="mt-1 text-[11px]">
-                      Scan QR or pay via UPI to <strong className="font-mono">{resolvedUpiId}</strong> and enter your UTR below.
-                    </p>
-                    {pdfQrSvg && (
-                      <div className="mt-2.5 flex flex-col items-center rounded-xl border border-amber-200 bg-white p-2.5">
-                        <div
-                          className="h-32 w-32 [&>svg]:h-full [&>svg]:w-full"
-                          dangerouslySetInnerHTML={{ __html: pdfQrSvg }}
-                        />
-                        {pdfUpiUri && (
-                          <a href={pdfUpiUri} className="mt-1 text-[10px] font-black text-blue-700 hover:underline">
-                            Open UPI App (₹{settings.aiPdfFeeInr})
-                          </a>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <label className="block text-[11px] font-bold text-slate-700">
-                    UPI UTR / Transaction Reference *
-                    <input
-                      type="text"
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value)}
-                      placeholder="Enter 12-digit UTR or Transaction Ref"
-                      className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-900"
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    disabled={unlockingPdf}
-                    onClick={() => void handleUnlockPdf()}
-                    className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
-                    style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' }}
-                  >
-                    <Unlock className="h-4 w-4" />
-                    {unlockingPdf ? 'Verifying & Unlocking…' : `Unlock Prospectus PDF (₹${settings.aiPdfFeeInr})`}
-                  </button>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3.5 text-rose-950">
+                  <p className="flex items-center gap-1.5 font-black">
+                    <Lock className="h-4 w-4 text-rose-600" />
+                    PDF Download Locked by Super Admin
+                  </p>
+                  <p className="mt-1 text-[11px] leading-relaxed">
+                    Yeh launch approved aur live hai, lekin <strong>PDF Download Access</strong> abhi Super Admin ne lock rakha hai. Super Admin access enable karte hi download button yahan active ho jayega.
+                  </p>
                 </div>
               )}
             </div>
@@ -2744,8 +2820,8 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                             <ShieldCheck className="h-3 w-3" />
                             Upload Check ({applicationCounts[record.id] || 0})
                           </button>
-                          <span className="text-[10px] font-bold text-slate-500">
-                            {record.pdfPayment?.unlocked ? 'PDF Unlocked' : 'PDF Locked'}
+                          <span className={`text-[10px] font-bold ${record.allowPdfDownload ? 'text-emerald-700' : 'text-slate-500'}`}>
+                            {record.allowPdfDownload ? 'PDF Download: Allowed' : 'PDF Download: Locked'}
                           </span>
                         </div>
                       </div>

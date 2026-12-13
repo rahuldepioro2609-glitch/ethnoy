@@ -71,6 +71,7 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
   const [search, setSearch] = useState<string>('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [remarksByKey, setRemarksByKey] = useState<Record<string, string>>({});
+  const [downloadAccessByKey, setDownloadAccessByKey] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [uploadCheckRow, setUploadCheckRow] = useState<AdminLaunchRow | null>(null);
   const [uploadCheckApps, setUploadCheckApps] = useState<LaunchApplicationRecord[]>([]);
@@ -235,6 +236,11 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
       return;
     }
 
+    const allowPdfDownload =
+      decision === 'approved'
+        ? (downloadAccessByKey[rowKey] ?? row.item.allowPdfDownload ?? true)
+        : false;
+
     setBusyKey(rowKey);
     setFeedback(null);
     try {
@@ -242,18 +248,48 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
         `/api/admin/launch-portal/${encodeURIComponent(row.instituteId)}/${encodeURIComponent(row.item.id)}/decision`,
         {
           method: 'POST',
-          body: JSON.stringify({ status: decision, remarks }),
+          body: JSON.stringify({ status: decision, remarks, allowPdfDownload }),
         },
       );
       setFeedback({
         tone: 'success',
-        text: `${row.item.referenceCode} marked as ${STATUS_BADGE[decision].label}.`,
+        text: decision === 'approved'
+          ? `${row.item.referenceCode} approved & email sent! PDF Download: ${allowPdfDownload ? 'Allowed' : 'Locked'}.`
+          : `${row.item.referenceCode} marked as ${STATUS_BADGE[decision].label}.`,
       });
       await loadAll();
     } catch (err) {
       setFeedback({
         tone: 'error',
         text: err instanceof Error ? err.message : 'Could not record approval decision.',
+      });
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleToggleDownloadAccess = async (row: AdminLaunchRow, nextAllowed: boolean) => {
+    const rowKey = `${row.instituteId}:${row.item.id}`;
+    setBusyKey(rowKey);
+    setFeedback(null);
+    try {
+      await apiRequest<{ item: LaunchPortalRecord }>(
+        `/api/admin/launch-portal/${encodeURIComponent(row.instituteId)}/${encodeURIComponent(row.item.id)}/download-access`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ allowPdfDownload: nextAllowed }),
+        },
+      );
+      setDownloadAccessByKey((prev) => ({ ...prev, [rowKey]: nextAllowed }));
+      setFeedback({
+        tone: 'success',
+        text: `${row.item.referenceCode}: PDF download access ${nextAllowed ? 'ENABLED (Allowed)' : 'LOCKED (Disabled)'}.`,
+      });
+      await loadAll();
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Could not update PDF download access.',
       });
     } finally {
       setBusyKey(null);
@@ -613,6 +649,18 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                         )}
                         <button
                           type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleToggleDownloadAccess(row, !(row.item.allowPdfDownload === true))}
+                          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-black transition disabled:opacity-60 ${
+                            row.item.allowPdfDownload
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100'
+                          }`}
+                        >
+                          {row.item.allowPdfDownload ? 'PDF Download: Allowed ✓ (Click to Lock)' : 'PDF Download: Locked 🔒 (Click to Allow)'}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void openUploadCheckModal(row)}
                           className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-1.5 text-xs font-black text-white hover:bg-indigo-700"
                         >
@@ -676,6 +724,17 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                           className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-900"
                         />
                       </label>
+                      <label className="mt-3 flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs font-bold text-indigo-950">
+                        <input
+                          type="checkbox"
+                          checked={downloadAccessByKey[rowKey] ?? row.item.allowPdfDownload ?? true}
+                          onChange={(e) =>
+                            setDownloadAccessByKey((prev) => ({ ...prev, [rowKey]: e.target.checked }))
+                          }
+                          className="h-4 w-4 rounded border-indigo-400 text-indigo-600"
+                        />
+                        <span>Allow Organization to Download Project Report / Notification PDF (Approval Email will also be sent)</span>
+                      </label>
                       <div className="mt-3 flex flex-wrap items-center gap-2">
                         <button
                           type="button"
@@ -684,7 +743,7 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                           className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white hover:bg-emerald-700 disabled:opacity-60"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Approve Launch
+                          Approve Launch &amp; Send Mail
                         </button>
                         <button
                           type="button"

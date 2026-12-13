@@ -260,6 +260,7 @@ export interface LaunchPortalRecord {
   reviewedBy: string | null;
   reviewedAt: string | null;
   pdfPayment: LaunchPdfPaymentInfo;
+  allowPdfDownload?: boolean;
   quotaRequest?: LaunchQuotaExtensionRequest | null;
   createdAt: string;
   updatedAt: string;
