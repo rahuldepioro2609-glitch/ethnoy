@@ -495,7 +495,9 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               verified?: boolean;
               donation?: {
                 referenceNumber: string;
-                paymentId: string;
+                utrNumber?: string;
+                razorpayPaymentId?: string;
+                paymentId?: string;
                 donorName: string;
                 purpose: string;
                 amountPaise: number;
@@ -508,7 +510,12 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             }
             setDonateReceipt({
               referenceNumber: verifyBody.donation.referenceNumber,
-              utrNumber: verifyBody.donation.paymentId,
+              utrNumber:
+                verifyBody.donation.utrNumber ||
+                verifyBody.donation.razorpayPaymentId ||
+                verifyBody.donation.paymentId ||
+                response.razorpay_payment_id ||
+                '',
               donorName: verifyBody.donation.donorName,
               purpose: verifyBody.donation.purpose,
               amountPaise: verifyBody.donation.amountPaise,

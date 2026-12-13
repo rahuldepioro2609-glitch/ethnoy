@@ -1367,8 +1367,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ],
       issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
     };
-    const receiptPdf = generateReceiptPdf(receiptPayload);
-    const emailResult = await sendReceiptEmail(receiptPayload, receiptPdf).catch(() => ({ status: 'failed' as const }));
+    let emailResult: { status: string } = { status: 'skipped' };
+    try {
+      const receiptPdf = generateReceiptPdf(receiptPayload);
+      emailResult = await sendReceiptEmail(receiptPayload, receiptPdf).catch(() => ({ status: 'failed' as const }));
+    } catch (pdfErr) {
+      console.warn('[donate] receipt PDF/email generation skipped:', pdfErr instanceof Error ? pdfErr.message : pdfErr);
+    }
     const whatsappReceiptUrl = buildWhatsAppReceiptUrl(
       mobile,
       `Thank you ${donorName}! Your donation of ${amountLabel} to ${resolvedOrgName} has been received.\nReceipt No: ${refCode}\nUTR: ${normalizedUtr}\nStatus: Submitted for Verification`,
@@ -4035,8 +4040,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         ],
         issuedAt: new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
       };
-      const receiptPdf = generateReceiptPdf(receiptPayload);
-      await sendReceiptEmail(receiptPayload, receiptPdf).catch(() => undefined);
+      try {
+        const receiptPdf = generateReceiptPdf(receiptPayload);
+        await sendReceiptEmail(receiptPayload, receiptPdf).catch(() => undefined);
+      } catch (pdfErr) {
+        console.warn('[razorpay] receipt PDF/email generation skipped:', pdfErr instanceof Error ? pdfErr.message : pdfErr);
+      }
     }
     response.json({
       verified: true,
@@ -6482,6 +6491,71 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         orgLogoUrl: orgMeta?.logoUrl || '',
       },
     });
+  }));
+
+  // Public 80G Donation Receipt PDF Download (by Receipt Code DON-... or UTR / Razorpay Payment ID)
+  router.get('/ngo/:username/donations/receipt-pdf', asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const rawCode = String(request.query.code || '').trim().toUpperCase();
+    if (!rawCode || rawCode.length < 6 || rawCode.length > 48) {
+      response.status(400).json({ error: 'Enter a valid Donation Receipt Code (e.g. DON-2026-XXXXXX) or UPI UTR.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT id, donation_code, donor_name, donor_email, donor_mobile, purpose, amount_paise, utr_number,
+              payment_gateway, status, donor_pan, donor_address, donor_type, want_80g, verified_at, created_at
+       FROM ngo_donations
+       WHERE institute_id = $1
+         AND (upper(donation_code) = $2 OR upper(utr_number) = $2)
+         AND (status = 'verified' OR payment_gateway <> 'razorpay')
+       LIMIT 1`,
+      [institute.instituteId, rawCode],
+    );
+    const row = rows[0];
+    if (!row) {
+      response.status(404).json({ error: 'No donation receipt found for this code or UTR.' });
+      return;
+    }
+    const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
+    const resolvedOrgName = orgMeta?.name || institute.instituteName;
+    const refCode = String(row.donation_code);
+    const rawPan = String(row.donor_pan || '');
+    const maskedPan = rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan;
+    const isRazorpay = String(row.payment_gateway || '') === 'razorpay' || String(row.utr_number || '').startsWith('pay_');
+    const issuedDate = row.created_at
+      ? new Date(String(row.created_at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+      : new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    const pdfBuffer = generateReceiptPdf({
+      receiptType: 'Donation Receipt',
+      referenceCode: refCode,
+      organizationName: resolvedOrgName,
+      organizationRegNo: orgMeta?.registrationNumber || '',
+      recipientName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
+      recipientEmail: String(row.donor_email || ''),
+      recipientPhone: String(row.donor_mobile || ''),
+      amountLabel: formatInrFromPaise(Number(row.amount_paise)),
+      paymentMode: isRazorpay ? 'Razorpay Online' : 'UPI / QR',
+      paymentReference: String(row.utr_number || ''),
+      statusLabel: String(row.status) === 'verified' ? 'VERIFIED & CREDITED' : 'RECORDED (PENDING VERIFICATION)',
+      details: [
+        { label: 'Purpose / Cause', value: String(row.purpose || 'General Welfare') },
+        { label: 'Donor Type', value: String(row.donor_type || 'Individual') },
+        ...(maskedPan ? [{ label: 'PAN (80G)', value: maskedPan }] : []),
+        ...(row.donor_address ? [{ label: 'Address', value: String(row.donor_address) }] : []),
+      ],
+      issuedAt: issuedDate,
+    });
+    const safeFileName = `80G-Receipt-${refCode.replace(/[^A-Za-z0-9_-]/g, '')}.pdf`;
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${safeFileName}"`,
+      'Cache-Control': 'no-store',
+    });
+    response.send(pdfBuffer);
   }));
 
   // Public Verified Donors & Transparency Wall (privacy-safe: no email, mobile, PAN, or address)

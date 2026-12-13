@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   FileText,
   GraduationCap,
@@ -231,6 +232,7 @@ export const NgoDonationForm: React.FC<{
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<DonationReceiptData | null>(null);
+  const receiptCardRef = React.useRef<HTMLDivElement | null>(null);
 
   // 80G Receipt Verification Lookup
   const [verifyInput, setVerifyInput] = useState('');
@@ -415,7 +417,7 @@ export const NgoDonationForm: React.FC<{
       <div class="meta">
         <div><strong>Receipt No:</strong> ${escapedRef}</div>
         <div><strong>Date:</strong> ${formatReceiptDate(receipt.createdAt)}</div>
-        <div><strong>${receipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UTR / Ref'}:</strong> ${escapedUtr}</div>
+        <div><strong>${String(receipt.utrNumber || '').startsWith('pay_') ? 'Payment ID' : 'UTR / Ref'}:</strong> ${escapedUtr}</div>
       </div>
       <div class="grid">
         <div><div class="lbl">Received With Thanks From</div><div class="val">${escapedDonor}</div></div>
@@ -440,10 +442,17 @@ export const NgoDonationForm: React.FC<{
       </div>
     </div>
   </div>
-  <script>window.onload = function(){ window.print(); };</script>
 </body>
 </html>`);
     printWin.document.close();
+    printWin.focus();
+    window.setTimeout(() => {
+      try {
+        printWin.print();
+      } catch {
+        // Ignore print dialog cancellation
+      }
+    }, 350);
   };
 
   const handleReset = () => {
@@ -505,10 +514,20 @@ export const NgoDonationForm: React.FC<{
         want80G: form.want80G,
         campaignId: campaignId || '',
       });
-      setReceipt(result.donation as unknown as DonationReceiptData);
+      const rawDonation = (result.donation || {}) as Record<string, unknown>;
+      setReceipt({
+        ...(rawDonation as unknown as DonationReceiptData),
+        referenceNumber: String(rawDonation.referenceNumber || result.referenceNumber || ''),
+        utrNumber: String(rawDonation.utrNumber || rawDonation.razorpayPaymentId || result.paymentId || ''),
+        donorName: String(rawDonation.donorName || donorName),
+        purpose: String(rawDonation.purpose || purposeText),
+        amountPaise: Number(rawDonation.amountPaise || amountPaise),
+        instituteName: String(rawDonation.instituteName || orgName),
+        status: String(rawDonation.status || 'verified'),
+      });
       setNotice(result.message || 'Donation verified successfully!');
       void loadRecentDonors(siteSlug);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.setTimeout(() => receiptCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not complete Razorpay checkout.');
     } finally {
@@ -584,7 +603,7 @@ export const NgoDonationForm: React.FC<{
       }
       setReceipt(body.donation);
       void loadRecentDonors(siteSlug);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.setTimeout(() => receiptCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Donation submission failed.');
     } finally {
@@ -689,7 +708,7 @@ export const NgoDonationForm: React.FC<{
         </div>
 
         {receipt ? (
-          <div className="p-5 sm:p-8">
+          <div ref={receiptCardRef} className="p-5 sm:p-8">
             {/* Printable Official 80G Tax Exemption Receipt Card */}
             <div className="overflow-hidden rounded-2xl border-2 border-[#0B2545] bg-white shadow-lg">
               <div className="flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r from-[#0B2545] via-[#133868] to-[#1D4ED8] px-6 py-4 text-white">
@@ -723,7 +742,7 @@ export const NgoDonationForm: React.FC<{
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dashed border-slate-300 pb-3 text-xs font-bold text-slate-700">
                   <span>Receipt No: <strong className="font-mono text-[#1D4ED8]">{receipt.referenceNumber}</strong></span>
                   <span>Date: <strong className="text-[#0B2545]">{formatReceiptDate(receipt.createdAt)}</strong></span>
-                  <span>{receipt.utrNumber.startsWith('pay_') ? 'Payment ID' : 'UPI UTR'}: <strong className="font-mono text-[#0B2545]">{receipt.utrNumber}</strong></span>
+                  <span>{String(receipt.utrNumber || '').startsWith('pay_') ? 'Payment ID' : 'UPI UTR'}: <strong className="font-mono text-[#0B2545]">{receipt.utrNumber || '—'}</strong></span>
                 </div>
 
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -784,12 +803,21 @@ export const NgoDonationForm: React.FC<{
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              {siteSlug && receipt.referenceNumber && (
+                <a
+                  href={`/api/ngo/${encodeURIComponent(siteSlug)}/donations/receipt-pdf?code=${encodeURIComponent(receipt.referenceNumber)}`}
+                  download={`80G-Receipt-${receipt.referenceNumber}.pdf`}
+                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-6 py-2.5 text-xs font-black text-white shadow-md hover:brightness-110"
+                >
+                  <Download className="h-4 w-4" /> Download 80G Receipt PDF
+                </a>
+              )}
               <button
                 type="button"
                 onClick={handlePrintReceipt}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-6 py-2.5 text-xs font-black text-white shadow-md hover:brightness-110"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full border-2 border-[#0B2545] bg-white px-5 py-2 text-xs font-black text-[#0B2545] hover:bg-slate-50"
               >
-                <Printer className="h-4 w-4" /> Print / Download 80G PDF
+                <Printer className="h-4 w-4" /> Print Receipt
               </button>
               <button
                 type="button"
