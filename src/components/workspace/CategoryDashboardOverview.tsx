@@ -684,8 +684,8 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
           )}
         </div>
 
-        {/* 2. 6 Vibrant Gradient Stat KPI Cards */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {/* 2. 6 Vibrant Gradient Stat KPI Cards (no label truncation on 1280px–1366px laptops) */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-6">
           {ngoKpis.map((kpi) => {
             const KpiIcon = kpi.icon;
             return (
@@ -697,12 +697,12 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
                 style={{ background: kpi.gradient }}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 backdrop-blur-xs">
-                    <KpiIcon className="h-5 w-5 text-white" />
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/15 backdrop-blur-xs">
+                    <KpiIcon className="h-4.5 w-4.5 text-white" />
                   </span>
                   <div className="min-w-0 flex-1 text-right">
-                    <p className="truncate text-[11px] font-bold text-white/90">{kpi.label}</p>
-                    <p className="mt-0.5 truncate text-xl font-black tracking-tight text-white">{kpi.value}</p>
+                    <p className="text-[11px] font-bold leading-snug text-white/95">{kpi.label}</p>
+                    <p className="mt-0.5 text-lg font-black tracking-tight text-white sm:text-xl">{kpi.value}</p>
                   </div>
                 </div>
                 <p className="mt-2 truncate text-[10px] font-bold text-[#bbf7d0]">{kpi.trend}</p>

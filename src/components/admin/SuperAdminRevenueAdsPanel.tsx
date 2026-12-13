@@ -91,6 +91,7 @@ const GRADIENT_PRESETS: { label: string; value: string; accent: string }[] = [
 const TARGET_SECTIONS: { id: string; label: string }[] = [
   { id: 'institute-marketing-services', label: 'Social Marketing & Promotion' },
   { id: 'institute-doc-utility', label: 'Utility Tool Suite (Credits & PDF)' },
+  { id: 'institute-csr-funding', label: 'CSR Funding Application Portal (9-Step)' },
   { id: 'institute-eltnoy-services', label: 'Online Survey / CSR & ELTNOY Services' },
   { id: 'institute-exam-management', label: 'Offline / Online Exam Tender' },
   { id: 'institute-ngo-portal', label: 'Live Training for NGO' },
@@ -98,8 +99,8 @@ const TARGET_SECTIONS: { id: string; label: string }[] = [
   { id: 'institute-training', label: 'Training & Workshops' },
   { id: 'institute-ai-mentor', label: 'AI Mentor (Paid Reports)' },
   { id: 'institute-cloud-storage', label: 'Cloud Storage Vault' },
-  { id: 'institute-finance-analytics', label: 'Finance & Auto P&L' },
-  { id: 'institute-ngo-workspace', label: 'NGO Hub Overview' },
+  { id: 'institute-finance-reports', label: 'Finance & Auto P&L' },
+  { id: 'institute-overview', label: 'NGO Dashboard Overview' },
 ];
 
 const MODULE_LABELS: Record<string, string> = {

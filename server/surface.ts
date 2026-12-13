@@ -800,6 +800,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/center/doc-utility/status'),
   institution('POST', '/api/center/doc-utility/activate-request'),
   institution('POST', '/api/center/doc-utility/convert'),
+  institution('GET', '/api/center/csr-funding/applications'),
+  institution('POST', '/api/center/csr-funding/applications'),
+  institution('POST', '/api/center/csr-funding/applications/:id/pdf'),
 
   // Unified School (ET-001) & Academy (ET-005) ERP + LMS + Live E-Class persistence (server/erpLms.ts).
   institution('GET', '/api/center/erp-lms/records'),
@@ -963,6 +966,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('PATCH', '/api/admin/revenue-ads/orders/:id'),
   superAdmin('GET', '/api/admin/global-marquee'),
   superAdmin('PUT', '/api/admin/global-marquee'),
+  superAdmin('GET', '/api/admin/csr-funding/applications'),
+  superAdmin('POST', '/api/admin/csr-funding/:instituteId/:appId/status'),
   superAdmin('POST', '/api/admin/institutes/:id/credits'),
   superAdmin('PATCH', '/api/admin/institute-withdrawals/:id'),
   superAdmin('GET', '/api/admin/feedback'),
