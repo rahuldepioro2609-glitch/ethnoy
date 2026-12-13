@@ -3151,12 +3151,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT id, donation_code, amount_paise, utr_number, status, purpose, created_at
          FROM ngo_donations
          WHERE institute_id = $1
+           AND NOT (COALESCE(payment_gateway, 'upi') = 'razorpay' AND status = 'pending_verification')
            AND (
              lower(purpose) LIKE '%' || $2 || '%'
              OR lower(donor_name) LIKE '%' || $2 || '%'
              OR ($3 <> '' AND lower(donor_email) = $3 AND lower(purpose) LIKE '%volunteer%')
            )
-         ORDER BY created_at DESC
+         ORDER BY (status = 'verified') DESC, created_at DESC
          LIMIT 1`,
         [profile.institute_id, code, email],
       );

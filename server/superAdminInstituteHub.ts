@@ -1277,6 +1277,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             `SELECT id FROM ngo_donations
               WHERE institute_id = $1
                 AND status = 'pending_verification'
+                AND COALESCE(payment_gateway, 'upi') <> 'razorpay'
                 AND (
                   purpose ILIKE '%' || $2 || '%'
                   OR donor_name ILIKE '%' || $2 || '%'
@@ -1364,6 +1365,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             `SELECT id FROM ngo_donations
               WHERE institute_id = $1
                 AND status = 'pending_verification'
+                AND COALESCE(payment_gateway, 'upi') <> 'razorpay'
                 AND (
                   purpose ILIKE '%' || $2 || '%'
                   OR donor_name ILIKE '%' || $2 || '%'
@@ -1450,6 +1452,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           `SELECT id FROM ngo_donations
             WHERE institute_id = $1
               AND status = 'pending_verification'
+              AND COALESCE(payment_gateway, 'upi') <> 'razorpay'
               AND purpose ILIKE '%partnership%'
               AND (
                 ($2 <> '' AND LOWER(donor_email) = LOWER($2))
