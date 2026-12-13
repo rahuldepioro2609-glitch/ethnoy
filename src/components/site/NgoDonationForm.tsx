@@ -301,7 +301,7 @@ export const NgoDonationForm: React.FC<{
   const activeUpiId = upiId || '8816876007@jio';
   const activePayee = upiPayeeName || 'ELTNOY';
   const parsedAmount = Number(form.amountInr);
-  const amountPaise = Number.isFinite(parsedAmount) && parsedAmount >= 10 && parsedAmount <= 500000
+  const amountPaise = Number.isFinite(parsedAmount) && parsedAmount >= 1 && parsedAmount <= 500000
     ? Math.round(parsedAmount * 100)
     : 0;
 
@@ -469,8 +469,8 @@ export const NgoDonationForm: React.FC<{
       setError('Please enter your Full Name before paying via Razorpay.');
       return;
     }
-    if (amountPaise < 1000) {
-      setError('Please select or enter a valid donation amount between ₹10 and ₹5,00,000.');
+    if (amountPaise < 100) {
+      setError('Please select or enter a valid donation amount between ₹1 and ₹5,00,000.');
       return;
     }
     if (form.causes.length === 0) {
@@ -530,8 +530,8 @@ export const NgoDonationForm: React.FC<{
       setError('Donations are enabled on the live published organization website.');
       return;
     }
-    if (amountPaise < 1000) {
-      setError('Please select or enter a valid donation amount between ₹10 and ₹5,00,000.');
+    if (amountPaise < 100) {
+      setError('Please select or enter a valid donation amount between ₹1 and ₹5,00,000.');
       return;
     }
     if (form.causes.length === 0) {
@@ -1073,7 +1073,7 @@ export const NgoDonationForm: React.FC<{
                     id="ngo-custom-donation-amount"
                     required
                     type="number"
-                    min={10}
+                    min={1}
                     max={500000}
                     value={form.amountInr}
                     onChange={(e) => setForm((f) => ({
@@ -1081,7 +1081,7 @@ export const NgoDonationForm: React.FC<{
                       amountInr: e.target.value,
                       isOtherAmount: !PRESET_AMOUNTS.includes(Number(e.target.value)),
                     }))}
-                    placeholder="₹ Enter amount (min ₹10)"
+                    placeholder="₹ Enter amount (min ₹1)"
                     className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold focus:border-[#087A35] focus:outline-hidden"
                   />
                 </label>
@@ -1414,7 +1414,7 @@ export const NgoDonationForm: React.FC<{
                 {razorpayConfig?.enabled ? (
                   <button
                     type="submit"
-                    disabled={razorpayBusy || amountPaise < 1000}
+                    disabled={razorpayBusy || amountPaise < 100}
                     className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
                   >
                     <CreditCard className="h-4 w-4" />
