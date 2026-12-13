@@ -244,7 +244,8 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
       <div
         role="region"
         aria-label="Institute Services & Ad Banners"
-        className={`relative aspect-square w-full overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br ${slide.gradient} p-3.5 text-white shadow-inner flex flex-col justify-between`}
+        onClick={handleCtaClick}
+        className={`relative aspect-square w-full cursor-pointer overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br ${slide.gradient} ${showBannerImage ? 'p-2' : 'p-3.5'} text-white shadow-md flex flex-col justify-between group`}
       >
         {showBannerImage && slide.imageUrl && (
           <>
@@ -254,47 +255,51 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
               onError={() =>
                 setFailedImages((prev) => (prev[slide.id] ? prev : { ...prev, [slide.id]: true }))
               }
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
             />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-slate-950/50" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950/75 to-transparent" />
           </>
         )}
 
         {/* Top Tag + Arrows */}
         <div className="relative z-10 flex items-center justify-between gap-1">
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white/95 backdrop-blur-sm">
-            {slide.tag === 'NEW LAUNCH' ? (
-              <Rocket className="h-2.5 w-2.5 text-amber-300" />
-            ) : (
-              <Megaphone className="h-2.5 w-2.5 text-amber-300" />
-            )}
-            {slide.badge}
-          </span>
+          {!showBannerImage ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white/95 backdrop-blur-sm">
+              {slide.tag === 'NEW LAUNCH' ? (
+                <Rocket className="h-2.5 w-2.5 text-amber-300" />
+              ) : (
+                <Megaphone className="h-2.5 w-2.5 text-amber-300" />
+              )}
+              {slide.badge}
+            </span>
+          ) : (
+            <span />
+          )}
           {slides.length > 1 && (
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={handlePrev}
                 aria-label="Previous promo"
-                className="grid h-5 w-5 cursor-pointer place-items-center rounded-full bg-black/45 text-white/90 hover:bg-black/65"
+                className="grid h-6 w-6 cursor-pointer place-items-center rounded-full bg-black/55 text-white/95 backdrop-blur-sm hover:bg-black/75"
               >
-                <ChevronLeft className="h-3 w-3" />
+                <ChevronLeft className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={handleNext}
                 aria-label="Next promo"
-                className="grid h-5 w-5 cursor-pointer place-items-center rounded-full bg-black/45 text-white/90 hover:bg-black/65"
+                className="grid h-6 w-6 cursor-pointer place-items-center rounded-full bg-black/55 text-white/95 backdrop-blur-sm hover:bg-black/75"
               >
-                <ChevronRight className="h-3 w-3" />
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
         </div>
 
-        {/* Center Promo Copy (condensed when full banner image is rendered) */}
-        <div className={`relative z-10 my-auto py-1 ${showBannerImage ? 'mt-auto pb-1' : ''}`}>
-          {!showBannerImage && (
+        {/* Center Promo Copy (only shown on gradient fallback when image isn't loaded) */}
+        {!showBannerImage && (
+          <div className="relative z-10 my-auto py-1">
             <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white/85">
               <Sparkles className="h-3 w-3 text-amber-300" />
               <span>
@@ -305,34 +310,36 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
                     : 'ELTNOY Service'}
               </span>
             </div>
-          )}
-          <h4 className="mt-1 text-sm font-black leading-tight text-white drop-shadow-sm">{slide.title}</h4>
-          <p className={`mt-1 text-[11px] leading-snug text-white/90 drop-shadow-sm ${showBannerImage ? 'line-clamp-2' : 'line-clamp-3'}`}>
-            {slide.subtitle}
-          </p>
-        </div>
+            <h4 className="mt-1 text-sm font-black leading-tight text-white drop-shadow-sm">{slide.title}</h4>
+            <p className="mt-1 text-[11px] leading-snug text-white/90 drop-shadow-sm line-clamp-3">
+              {slide.subtitle}
+            </p>
+          </div>
+        )}
 
         {/* Bottom CTA + Dots */}
-        <div className="relative z-10 space-y-2">
-          <button
-            type="button"
-            onClick={handleCtaClick}
-            data-requisition-slug={slide.requisitionFormSlug || ''}
-            className={`flex w-full cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-black shadow-sm transition hover:brightness-95 ${slide.accentCls}`}
-          >
-            <span>{slide.ctaLabel}</span>
-            <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
+        <div className="relative z-10 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+          {!showBannerImage && (
+            <button
+              type="button"
+              onClick={handleCtaClick}
+              data-requisition-slug={slide.requisitionFormSlug || ''}
+              className={`flex w-full cursor-pointer items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-black shadow-sm transition hover:brightness-95 ${slide.accentCls}`}
+            >
+              <span>{slide.ctaLabel}</span>
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          )}
           {slides.length > 1 && (
-            <div className="flex items-center justify-center gap-1">
+            <div className="flex items-center justify-center gap-1 pb-0.5">
               {slides.map((s, idx) => (
                 <button
                   key={s.id}
                   type="button"
                   aria-label={`Show slide ${idx + 1}`}
                   onClick={() => setActiveIdx(idx)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === safeIdx ? 'w-4 bg-white' : 'w-1.5 bg-white/45 hover:bg-white/75'
+                  className={`h-1.5 cursor-pointer rounded-full transition-all ${
+                    idx === safeIdx ? 'w-4 bg-white shadow' : 'w-1.5 bg-white/55 hover:bg-white/85'
                   }`}
                 />
               ))}
