@@ -74,6 +74,7 @@ import { NgoLiveMeetPortal } from './NgoLiveMeetPortal';
 import { NgoDownloadCenter } from './NgoDownloadCenter';
 import { NgoPoliciesPage } from './NgoPoliciesPage';
 import { NgoProjectsPage } from './NgoProjectsPage';
+import { NgoApplyHubPage, NgoUtilityToolsPage, type ApplyHubLiveRow } from './NgoApplyHubAndTools';
 
 export type NgoPageId =
   | 'home'
@@ -119,7 +120,9 @@ export type NgoPageId =
   | 'notices'
   | 'contact'
   | 'privacy'
-  | 'terms';
+  | 'terms'
+  | 'apply-hub'
+  | 'utility-tools';
 
 export interface NgoPaymentGatewayConfig {
   upiId: string;
@@ -168,6 +171,7 @@ export interface NgoSubPageProps {
   onSelectDonateCampaign?: (campaign: { id: string; title: string } | null) => void;
   initialMemberVerifyId?: string;
   liveUpdates?: Array<{ id: string; title: string; category: string; summary?: string; badgeText?: string; linkUrl?: string; publishedDate: string }>;
+  applyHubLiveRows?: ApplyHubLiveRow[];
   onNavigatePage: (page: NgoPageId, presetDonate?: string) => void;
   onOpenLightbox: (index: number) => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
@@ -321,6 +325,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   onSelectDonateCampaign,
   initialMemberVerifyId = '',
   liveUpdates = [],
+  applyHubLiveRows = [],
   onNavigatePage,
   onOpenLightbox,
   onOpenDirectApply,
@@ -6082,6 +6087,31 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           ))}
         </div>
       </div>
+    );
+  }
+
+  // =========================================================================
+  // UNIFIED APPLY HUB (ALL FORMS & LIVE CHARTS) + FREE UTILITY TOOLS
+  // =========================================================================
+  if (page === 'apply-hub') {
+    return (
+      <NgoApplyHubPage
+        name={name}
+        data={data}
+        verifiedStats={verifiedStats}
+        liveRows={applyHubLiveRows}
+        onNavigatePage={onNavigatePage}
+        onOpenDirectApply={onOpenDirectApply}
+      />
+    );
+  }
+
+  if (page === 'utility-tools') {
+    return (
+      <NgoUtilityToolsPage
+        name={name}
+        onNavigatePage={onNavigatePage}
+      />
     );
   }
 

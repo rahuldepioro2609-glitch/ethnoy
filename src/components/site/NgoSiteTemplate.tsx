@@ -262,7 +262,7 @@ export const NgoSiteTemplate: React.FC<{
       'become-member', 'verify-member', 'member-portal', 'live-meet', 'become-partner', 'apply-partnership',
       'institutional-collaboration', 'volunteer', 'apply-volunteer', 'volunteer-portal', 'internship',
       'apply-job', 'crowdfunding', 'donate', 'downloads', 'policies', 'gallery', 'notices', 'contact',
-      'privacy', 'terms',
+      'privacy', 'terms', 'apply-hub', 'utility-tools',
     ]);
     if (verifyReceipt || pageParam === 'donate') {
       setActivePage('donate');
@@ -551,10 +551,26 @@ export const NgoSiteTemplate: React.FC<{
       ],
     },
     {
+      id: 'apply-hub',
+      label: language === 'hi' ? 'अप्लाई हब' : 'Apply Hub',
+      page: 'apply-hub',
+      subTabs: [
+        { label: 'All Forms & Live Charts', icon: BarChart3, iconColor: 'text-[#087A35]', page: 'apply-hub', highlight: true },
+        { label: 'Free Form Utility Tools', icon: Wrench, iconColor: 'text-[#1D4ED8]', page: 'utility-tools' },
+        { label: 'Scholarship Form', icon: GraduationCap, iconColor: 'text-[#087A35]', page: 'scholarship' },
+        { label: 'Free Education Form', icon: Award, iconColor: 'text-[#1D4ED8]', page: 'free-education' },
+        { label: 'Job & Recruitment Form', icon: Briefcase, iconColor: 'text-[#EA580C]', page: 'apply-job' },
+        { label: 'Volunteer Registration', icon: Users, iconColor: 'text-[#7C3AED]', page: 'apply-volunteer' },
+        { label: 'Become a Member', icon: UserPlus, iconColor: 'text-[#0369A1]', page: 'become-member' },
+      ],
+    },
+    {
       id: 'resources',
       label: language === 'hi' ? 'संसाधन' : 'Resources',
       page: 'downloads',
       subTabs: [
+        { label: 'Free Form Utility Tools', icon: Wrench, iconColor: 'text-[#087A35]', page: 'utility-tools', highlight: true },
+        { label: 'All Forms & Charts Hub', icon: BarChart3, iconColor: 'text-[#087A35]', page: 'apply-hub' },
         { label: 'Downloads', icon: Download, iconColor: 'text-[#1E3A8A]', page: 'downloads' },
         { label: 'ID Card', icon: CreditCard, iconColor: 'text-[#1E3A8A]', page: 'member-portal' },
         { label: 'Notices', icon: Megaphone, iconColor: 'text-[#1E3A8A]', page: 'notices' },
@@ -1150,6 +1166,14 @@ export const NgoSiteTemplate: React.FC<{
 
               <button
                 type="button"
+                onClick={() => navigatePage('apply-hub')}
+                className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:brightness-105 sm:inline-flex"
+              >
+                <BarChart3 className="h-3.5 w-3.5 text-amber-300" /> Apply Hub
+              </button>
+
+              <button
+                type="button"
                 onClick={() => navigatePage('donate')}
                 className="hidden items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-[#FF8A00] bg-[#FFF7ED] px-3 py-1.5 text-xs font-extrabold text-[#C2410C] transition hover:bg-[#FF8A00] hover:text-white sm:inline-flex"
               >
@@ -1432,6 +1456,7 @@ export const NgoSiteTemplate: React.FC<{
             onSelectDonateCampaign={setDonateCampaign}
             initialMemberVerifyId={initialMemberVerifyId}
             liveUpdates={feedUpdates}
+            applyHubLiveRows={table1Rows}
             onNavigatePage={navigatePage}
             onOpenLightbox={setLightboxIndex}
             onOpenDirectApply={setDirectApplyTarget}
