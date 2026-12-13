@@ -505,6 +505,11 @@ export const NgoDonationForm: React.FC<{
     setError(null);
     setNotice(null);
 
+    if (razorpayConfig?.enabled) {
+      await handleRazorpayCheckout();
+      return;
+    }
+
     if (!siteSlug) {
       setError('Donations are enabled on the live published organization website.');
       return;
@@ -1128,106 +1133,40 @@ export const NgoDonationForm: React.FC<{
               </div>
             </section>
 
-            {/* 4. Payment & Receipt Details + Inline ELTNOY UPI QR */}
+            {/* 4. Payment & Receipt Details */}
             <section className="rounded-2xl border border-orange-200 bg-white p-4 shadow-2xs sm:p-5">
               <div className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#EA580C] to-[#F59E0B] px-4 py-1.5 text-xs font-black text-white shadow-xs">
                 <span className="grid h-5 w-5 place-items-center rounded-full bg-white text-[11px] font-black text-[#EA580C]">4</span>
                 <span>Payment &amp; Receipt Details</span>
               </div>
 
-              <div className="mt-4">
-                <p className="text-xs font-extrabold text-[#0B2545]">Preferred Payment Method</p>
-                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {PAYMENT_METHODS.map((pm) => {
-                    const PIcon = pm.icon;
-                    const active = form.paymentMethod === pm.id;
-                    return (
-                      <label
-                        key={pm.id}
-                        className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
-                          active ? 'border-[#087A35] bg-emerald-50 text-[#065F2A]' : 'border-slate-200 bg-white text-[#0B2545] hover:border-orange-300'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="pay-method"
-                          checked={active}
-                          onChange={() => setForm((f) => ({ ...f, paymentMethod: pm.id }))}
-                          className="h-3.5 w-3.5 accent-[#087A35]"
-                        />
-                        <PIcon className="h-4 w-4 text-[#1D4ED8]" />
-                        <span>{pm.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Instant Razorpay Online Checkout (Grow India Only) */}
-              {razorpayConfig?.enabled && (
-                <div className="mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl border-2 border-[#087A35] bg-gradient-to-r from-emerald-50 via-white to-sky-50 p-4 shadow-xs sm:flex-row sm:items-center">
-                  <div className="space-y-1">
-                    <div className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-3 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
-                      <ShieldCheck className="h-3.5 w-3.5" /> Instant Razorpay Checkout · Auto-Verified 80G
+              {razorpayConfig?.enabled ? (
+                <>
+                  <div className="mt-4 flex flex-col items-start justify-between gap-4 rounded-2xl border-2 border-[#087A35] bg-gradient-to-r from-emerald-50 via-white to-sky-50 p-4 shadow-xs sm:flex-row sm:items-center">
+                    <div className="space-y-1">
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-3 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">
+                        <ShieldCheck className="h-3.5 w-3.5" /> Secure Razorpay Checkout · Auto-Verified 80G
+                      </div>
+                      <p className="text-sm font-black text-[#0B2545]">
+                        Pay {amountPaise > 0 ? formatInrFromPaise(amountPaise) : 'Online'} via UPI, Debit/Credit Card, Net Banking or Wallet
+                      </p>
+                      <p className="text-xs font-semibold text-slate-600">
+                        Your 80G tax-exemption receipt is verified and generated immediately after payment.
+                      </p>
                     </div>
-                    <p className="text-sm font-black text-[#0B2545]">
-                      Pay {amountPaise > 0 ? formatInrFromPaise(amountPaise) : 'Online'} via UPI, Debit/Credit Card, Net Banking or Wallet
-                    </p>
-                    <p className="text-xs font-semibold text-slate-600">
-                      No manual UTR entry needed — your 80G tax-exemption receipt is verified and generated immediately.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={razorpayBusy || amountPaise < 1000}
-                    onClick={() => void handleRazorpayCheckout()}
-                    className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-6 py-3 text-sm font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
-                  >
-                    <CreditCard className="h-4 w-4" />
-                    <span>{razorpayBusy ? 'Opening Razorpay…' : `Pay ${amountPaise > 0 ? formatInrFromPaise(amountPaise) : ''} with Razorpay`}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
-
-              {/* Inline ELTNOY UPI QR + UTR */}
-              <div className="mt-4 grid items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 md:grid-cols-12">
-                <div className="flex flex-col items-center rounded-xl border border-emerald-200 bg-white p-3 text-center md:col-span-5">
-                  <div className="flex items-center gap-2">
-                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-5 w-auto object-contain" />
-                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">
-                      {amountPaise > 0 ? formatInrFromPaise(amountPaise) : 'Enter Amount'}
-                    </span>
-                  </div>
-                  {qrSvg && (
-                    <div className="mt-2 rounded-lg border border-slate-200 bg-white p-1.5 [&>svg]:h-36 [&>svg]:w-36" dangerouslySetInnerHTML={{ __html: qrSvg }} />
-                  )}
-                  <div className="mt-2 flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
-                    <span className="truncate font-mono text-xs font-black text-[#0B2545]">{activeUpiId}</span>
-                    <button type="button" onClick={handleCopyUpi} className="inline-flex items-center gap-1 rounded bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-[#1D4ED8]">
-                      {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {copiedUpi ? 'Copied' : 'Copy'}
+                    <button
+                      type="button"
+                      disabled={razorpayBusy || amountPaise < 1000}
+                      onClick={() => void handleRazorpayCheckout()}
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] via-[#1D4ED8] to-[#087A35] px-6 py-3 text-sm font-black text-white shadow-md transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
+                    >
+                      <CreditCard className="h-4 w-4" />
+                      <span>{razorpayBusy ? 'Opening Razorpay…' : `Pay ${amountPaise > 0 ? formatInrFromPaise(amountPaise) : ''} with Razorpay`}</span>
+                      <ArrowRight className="h-4 w-4" />
                     </button>
                   </div>
-                  {upiUri && (
-                    <a href={upiUri} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B2545] px-3 py-1.5 text-xs font-black text-white">
-                      <ExternalLink className="h-3.5 w-3.5" /> Pay via UPI App
-                    </a>
-                  )}
-                </div>
 
-                <div className="space-y-3 md:col-span-7">
-                  <label className="block text-xs font-extrabold text-[#0B2545]">
-                    UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
-                    <input
-                      required
-                      value={form.utrNumber}
-                      onChange={(e) => setForm((f) => ({ ...f, utrNumber: e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40) }))}
-                      placeholder="Enter 12-digit UPI UTR after paying (e.g. 432198765432)"
-                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
-                    />
-                  </label>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="mt-4 grid gap-3 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-2">
                     <label className="text-xs font-extrabold text-[#0B2545]">
                       Name to be printed on 80G receipt <span className="text-rose-600">*</span>
                       <input
@@ -1262,8 +1201,112 @@ export const NgoDonationForm: React.FC<{
                       </div>
                     </div>
                   </div>
-                </div>
-              </div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-4">
+                    <p className="text-xs font-extrabold text-[#0B2545]">Preferred Payment Method</p>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      {PAYMENT_METHODS.map((pm) => {
+                        const PIcon = pm.icon;
+                        const active = form.paymentMethod === pm.id;
+                        return (
+                          <label
+                            key={pm.id}
+                            className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
+                              active ? 'border-[#087A35] bg-emerald-50 text-[#065F2A]' : 'border-slate-200 bg-white text-[#0B2545] hover:border-orange-300'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="pay-method"
+                              checked={active}
+                              onChange={() => setForm((f) => ({ ...f, paymentMethod: pm.id }))}
+                              className="h-3.5 w-3.5 accent-[#087A35]"
+                            />
+                            <PIcon className="h-4 w-4 text-[#1D4ED8]" />
+                            <span>{pm.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Inline UPI QR + UTR (non-Razorpay fallback) */}
+                  <div className="mt-4 grid items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 md:grid-cols-12">
+                    <div className="flex flex-col items-center rounded-xl border border-emerald-200 bg-white p-3 text-center md:col-span-5">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">
+                          {amountPaise > 0 ? formatInrFromPaise(amountPaise) : 'Enter Amount'}
+                        </span>
+                      </div>
+                      {qrSvg && (
+                        <div className="mt-2 rounded-lg border border-slate-200 bg-white p-1.5 [&>svg]:h-36 [&>svg]:w-36" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                      )}
+                      <div className="mt-2 flex w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                        <span className="truncate font-mono text-xs font-black text-[#0B2545]">{activeUpiId}</span>
+                        <button type="button" onClick={handleCopyUpi} className="inline-flex items-center gap-1 rounded bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-[#1D4ED8]">
+                          {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />} {copiedUpi ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                      {upiUri && (
+                        <a href={upiUri} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B2545] px-3 py-1.5 text-xs font-black text-white">
+                          <ExternalLink className="h-3.5 w-3.5" /> Pay via UPI App
+                        </a>
+                      )}
+                    </div>
+
+                    <div className="space-y-3 md:col-span-7">
+                      <label className="block text-xs font-extrabold text-[#0B2545]">
+                        UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
+                        <input
+                          required
+                          value={form.utrNumber}
+                          onChange={(e) => setForm((f) => ({ ...f, utrNumber: e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40) }))}
+                          placeholder="Enter 12-digit UPI UTR after paying (e.g. 432198765432)"
+                          className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
+                        />
+                      </label>
+
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs font-extrabold text-[#0B2545]">
+                          Name to be printed on 80G receipt <span className="text-rose-600">*</span>
+                          <input
+                            required
+                            value={form.receiptName}
+                            onChange={(e) => setForm((f) => ({ ...f, receiptName: e.target.value }))}
+                            placeholder="Enter name as per PAN (for 80G receipt)"
+                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-normal focus:border-[#087A35] focus:outline-hidden"
+                          />
+                        </label>
+
+                        <div>
+                          <p className="text-xs font-extrabold text-[#0B2545]">Receipt Delivery</p>
+                          <div className="mt-1 grid grid-cols-3 gap-1.5">
+                            {(['Email', 'SMS/WhatsApp', 'Both'] as const).map((del) => (
+                              <label
+                                key={del}
+                                className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-2 text-[10px] font-extrabold ${
+                                  form.receiptDelivery === del ? 'border-[#087A35] bg-emerald-100 text-[#065F2A]' : 'border-slate-200 bg-white text-slate-700'
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name="receipt-del"
+                                  checked={form.receiptDelivery === del}
+                                  onChange={() => setForm((f) => ({ ...f, receiptDelivery: del }))}
+                                  className="h-3 w-3 accent-[#087A35]"
+                                />
+                                <span className="truncate">{del}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="mt-3.5 grid gap-2 rounded-xl bg-emerald-50/70 px-3.5 py-2.5 sm:grid-cols-2">
                 <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#0B2545]">
@@ -1320,27 +1363,28 @@ export const NgoDonationForm: React.FC<{
             {/* Bottom Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
               <div className="flex flex-wrap items-center gap-3">
-                {razorpayConfig?.enabled && (
+                {razorpayConfig?.enabled ? (
                   <button
                     type="button"
                     disabled={razorpayBusy || amountPaise < 1000}
                     onClick={() => void handleRazorpayCheckout()}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-110 disabled:opacity-60"
                   >
                     <CreditCard className="h-4 w-4" />
-                    <span>{razorpayBusy ? 'Opening Razorpay…' : 'Pay Instantly via Razorpay'}</span>
+                    <span>{razorpayBusy ? 'Opening Razorpay…' : 'Pay & Donate via Razorpay'}</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105 disabled:opacity-60"
+                  >
+                    <Heart className="h-4 w-4" />
+                    <span>{busy ? 'Submitting Donation…' : 'Proceed to Donate'}</span>
                     <ArrowRight className="h-4 w-4" />
                   </button>
                 )}
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-7 py-3 text-sm font-black text-white shadow-lg transition hover:-translate-y-0.5 hover:brightness-105 disabled:opacity-60"
-                >
-                  <Heart className="h-4 w-4" />
-                  <span>{busy ? 'Submitting Donation…' : razorpayConfig?.enabled ? 'Submit Manual UPI Donation' : 'Proceed to Donate'}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
 
                 <button
                   type="button"

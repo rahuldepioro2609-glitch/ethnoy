@@ -565,8 +565,13 @@ export const NgoVolunteerPortal: React.FC<{
       return;
     }
     const cleanedUtr = utrInput.trim();
-    if (!isValidUtr(cleanedUtr)) {
-      setError('Please pay ₹500 via the UPI QR above and enter your valid 6–40 character UPI UTR / Transaction Reference Number.');
+    if (razorpayConfig?.enabled && effectiveFeeInr > 0) {
+      if (!razorpayPaymentRef || !cleanedUtr) {
+        setError(`Please complete the ₹${effectiveFeeInr} payment via Razorpay above before submitting.`);
+        return;
+      }
+    } else if (!isValidUtr(cleanedUtr)) {
+      setError(`Please pay ₹${effectiveFeeInr} via UPI and enter your valid 6–40 character UPI UTR / Transaction Reference Number.`);
       return;
     }
     if (!reg.declared) {
@@ -737,7 +742,9 @@ export const NgoVolunteerPortal: React.FC<{
             <div className="mx-auto mt-4 flex max-w-lg items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-left text-xs font-semibold text-emerald-950">
               <Wallet className="mt-0.5 h-5 w-5 shrink-0 text-[#087A35]" />
               <span>
-                Your ₹{paymentReceipt.amountInr} payment is queued for <strong>ELTNOY Super Admin Payment Approval</strong>. Once approved, ₹{paymentReceipt.amountInr} is credited to the institute wallet and your profile appears in the institute&apos;s final Volunteer List. Confirmation details have been emailed to <strong>{submittedVolunteer.email}</strong>.
+                {paymentReceipt.status === 'verified'
+                  ? <>Your ₹{paymentReceipt.amountInr} payment has been verified via Razorpay. Confirmation details have been emailed to <strong>{submittedVolunteer.email}</strong>.</>
+                  : <>Your ₹{paymentReceipt.amountInr} payment has been recorded for verification. Confirmation details have been emailed to <strong>{submittedVolunteer.email}</strong>.</>}
               </span>
             </div>
             <button
@@ -1227,123 +1234,123 @@ export const NgoVolunteerPortal: React.FC<{
                   </div>
                 </section>
 
-                {/* SECTION 5: ELTNOY UPI QR Payment (₹500 — Inline inside form, separate from Submit button) */}
+                {/* SECTION 5: Volunteer Form Fee Payment */}
                 <section className="relative rounded-2xl border-2 border-emerald-200 bg-emerald-50/30 px-4 pb-5 pt-7 shadow-2xs sm:px-5">
                   <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#065F2A] via-[#087A35] to-[#16A34A] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
-                    <QrCode className="h-4 w-4" />
-                    <span>Volunteer Form Fee Payment (₹{effectiveFeeInr} · ELTNOY UPI)</span>
+                    {razorpayConfig?.enabled ? <Wallet className="h-4 w-4" /> : <QrCode className="h-4 w-4" />}
+                    <span>Volunteer Form Fee Payment (₹{effectiveFeeInr}{razorpayConfig?.enabled ? ' · Online Payment' : ' · UPI'})</span>
                   </div>
 
-                  <div className="grid items-center gap-5 md:grid-cols-12">
-                    {/* Left: UPI QR + UPI ID */}
-                    <div className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-white p-4 text-center shadow-2xs md:col-span-5">
-                      <div className="flex items-center gap-2">
-                        <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-6 w-auto object-contain" />
+                  {razorpayConfig?.enabled && effectiveFeeInr > 0 ? (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border-2 border-[#087A35] bg-white p-4 shadow-2xs">
+                      <div className="space-y-1 text-xs">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#087A35] px-2.5 py-0.5 text-[10px] font-black uppercase text-white">
+                          <ShieldCheck className="h-3.5 w-3.5" /> Secure Razorpay Checkout
+                        </span>
+                        <p className="text-sm font-black text-[#0B2545]">
+                          {razorpayPaymentRef
+                            ? `✓ Payment Verified — ₹${effectiveFeeInr.toLocaleString('en-IN')} Paid`
+                            : `Pay ₹${effectiveFeeInr.toLocaleString('en-IN')} Volunteer Form Fee via Razorpay`}
+                        </p>
+                        <p className="text-xs font-semibold text-slate-600">
+                          {razorpayPaymentRef
+                            ? <>Payment ID: <strong className="font-mono text-[#087A35]">{razorpayPaymentRef.utrNumber}</strong> — You can now submit your volunteer registration below.</>
+                            : 'Pay via UPI, Debit/Credit Card, Net Banking or Wallet. Payment verifies instantly.'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={razorpayBusy}
+                        onClick={async () => {
+                          if (reg.fullName.trim().length < 2) {
+                            setError('Please enter your Full Name before paying via Razorpay.');
+                            return;
+                          }
+                          setError(null);
+                          setRazorpayBusy(true);
+                          try {
+                            const result = await openNgoRazorpayCheckout({
+                              siteSlug: initialSite || 'growindia',
+                              orgName: orgName || 'Grow India Education and Social Welfare Foundation',
+                              amountInr: effectiveFeeInr,
+                              purpose: `Volunteer Registration Fee (${reg.fullName.trim().slice(0, 50)})`,
+                              donorName: reg.fullName.trim(),
+                              email: reg.email.trim(),
+                              mobile: reg.mobile.trim(),
+                            });
+                            setUtrInput(result.paymentId);
+                            setRazorpayPaymentRef({
+                              referenceNumber: result.referenceNumber,
+                              utrNumber: result.paymentId,
+                              status: 'verified',
+                            });
+                          } catch (caught) {
+                            setError(caught instanceof Error ? caught.message : 'Razorpay checkout failed.');
+                          } finally {
+                            setRazorpayBusy(false);
+                          }
+                        }}
+                        className="inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-5 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110 disabled:opacity-60"
+                      >
+                        {razorpayBusy ? 'Opening Razorpay…' : razorpayPaymentRef ? 'Paid ✓' : `Pay ₹${effectiveFeeInr} with Razorpay`}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid items-center gap-5 md:grid-cols-12">
+                      <div className="flex flex-col items-center rounded-2xl border border-emerald-200 bg-white p-4 text-center shadow-2xs md:col-span-5">
                         <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-black text-[#087A35]">₹{effectiveFeeInr} Form Fee</span>
-                      </div>
-                      {paymentQrSvg && (
-                        <div
-                          className="mt-2.5 rounded-xl border border-slate-200 bg-white p-2 [&>svg]:h-40 [&>svg]:w-40"
-                          dangerouslySetInnerHTML={{ __html: paymentQrSvg }}
-                        />
-                      )}
-                      <div className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left">
-                        <p className="text-[10px] font-bold uppercase text-slate-400">ELTNOY Official UPI ID</p>
-                        <div className="mt-0.5 flex items-center justify-between gap-2">
-                          <span className="truncate font-mono text-xs font-black text-[#0B2545]">{upiId}</span>
-                          <button
-                            type="button"
-                            onClick={handleCopyUpi}
-                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-100 px-2 py-1 text-[10px] font-extrabold text-[#581C87] hover:bg-purple-200"
-                          >
-                            {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                            {copiedUpi ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                        <p className="mt-1 text-[10px] font-semibold text-slate-500">Payee: <strong>{upiPayeeName}</strong> · GPay / PhonePe / Paytm</p>
-                      </div>
-                      {paymentUpiUri && (
-                        <a
-                          href={paymentUpiUri}
-                          className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#581C87] px-3 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{effectiveFeeInr}
-                        </a>
-                      )}
-                    </div>
-
-                    {/* Right: Steps + Required UTR Input */}
-                    <div className="space-y-3.5 md:col-span-7">
-                      <div className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs font-semibold text-emerald-950">
-                        <p className="font-black text-[#087A35]">Payment &amp; Super Admin Verification</p>
-                        <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5 text-slate-700">
-                          <li>Scan the QR code or pay <strong>₹{effectiveFeeInr}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{upiId}</strong>.</li>
-                          <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below before submitting.</li>
-                          <li>After <strong>Super Admin Payment Approval</strong>, ₹{effectiveFeeInr} credits to the institute wallet and your volunteer profile is added to the final list.</li>
-                        </ol>
-                      </div>
-
-                      {razorpayConfig?.enabled && effectiveFeeInr > 0 && (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border-2 border-[#087A35] bg-emerald-50/70 p-3.5">
-                          <div className="text-xs">
-                            <p className="font-black text-[#0B2545]">
-                              {razorpayPaymentRef ? `✓ Paid via Razorpay (${razorpayPaymentRef.utrNumber})` : `Pay ₹${effectiveFeeInr.toLocaleString('en-IN')} Instantly via Razorpay`}
-                            </p>
-                            <p className="text-[11px] font-semibold text-slate-600 mt-0.5">
-                              UPI / Card / Net Banking — auto-verifies and fills Payment ID below.
-                            </p>
+                        {paymentQrSvg && (
+                          <div
+                            className="mt-2.5 rounded-xl border border-slate-200 bg-white p-2 [&>svg]:h-40 [&>svg]:w-40"
+                            dangerouslySetInnerHTML={{ __html: paymentQrSvg }}
+                          />
+                        )}
+                        <div className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left">
+                          <p className="text-[10px] font-bold uppercase text-slate-400">Official UPI ID</p>
+                          <div className="mt-0.5 flex items-center justify-between gap-2">
+                            <span className="truncate font-mono text-xs font-black text-[#0B2545]">{upiId}</span>
+                            <button
+                              type="button"
+                              onClick={handleCopyUpi}
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-purple-100 px-2 py-1 text-[10px] font-extrabold text-[#581C87] hover:bg-purple-200"
+                            >
+                              {copiedUpi ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                              {copiedUpi ? 'Copied' : 'Copy'}
+                            </button>
                           </div>
-                          <button
-                            type="button"
-                            disabled={razorpayBusy}
-                            onClick={async () => {
-                              if (reg.fullName.trim().length < 2) {
-                                setError('Please enter your Full Name before paying via Razorpay.');
-                                return;
-                              }
-                              setError(null);
-                              setRazorpayBusy(true);
-                              try {
-                                const result = await openNgoRazorpayCheckout({
-                                  siteSlug: initialSite || 'growindia',
-                                  orgName: orgName || 'Grow India Education and Social Welfare Foundation',
-                                  amountInr: effectiveFeeInr,
-                                  purpose: `Volunteer Registration Fee (${reg.fullName.trim().slice(0, 50)})`,
-                                  donorName: reg.fullName.trim(),
-                                  email: reg.email.trim(),
-                                  mobile: reg.mobile.trim(),
-                                });
-                                setUtrInput(result.paymentId);
-                                setRazorpayPaymentRef({
-                                  referenceNumber: result.referenceNumber,
-                                  utrNumber: result.paymentId,
-                                  status: 'verified',
-                                });
-                              } catch (caught) {
-                                setError(caught instanceof Error ? caught.message : 'Razorpay checkout failed.');
-                              } finally {
-                                setRazorpayBusy(false);
-                              }
-                            }}
-                            className="inline-flex shrink-0 cursor-pointer items-center justify-center rounded-xl bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-2 text-xs font-black text-white shadow-sm hover:brightness-110 disabled:opacity-60"
-                          >
-                            {razorpayBusy ? 'Opening Razorpay…' : razorpayPaymentRef ? 'Paid ✓' : `Pay ₹${effectiveFeeInr} with Razorpay`}
-                          </button>
+                          <p className="mt-1 text-[10px] font-semibold text-slate-500">Payee: <strong>{upiPayeeName}</strong> · GPay / PhonePe / Paytm</p>
                         </div>
-                      )}
+                        {paymentUpiUri && (
+                          <a
+                            href={paymentUpiUri}
+                            className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#581C87] px-3 py-2 text-xs font-black text-white shadow-2xs hover:brightness-110"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" /> Open UPI App to Pay ₹{effectiveFeeInr}
+                          </a>
+                        )}
+                      </div>
 
-                      <label className="block text-xs font-extrabold text-[#0B2545]">
-                        UPI UTR / Razorpay Payment ID <span className="text-rose-600">*</span>
-                        <input
-                          required
-                          value={utrInput}
-                          onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40))}
-                          placeholder="Enter 12-digit UPI UTR or pay via Razorpay above"
-                          className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
-                        />
-                      </label>
+                      <div className="space-y-3.5 md:col-span-7">
+                        <div className="rounded-xl border border-emerald-200 bg-white p-3.5 text-xs font-semibold text-emerald-950">
+                          <p className="font-black text-[#087A35]">Payment Instructions</p>
+                          <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[11px] leading-5 text-slate-700">
+                            <li>Scan the QR code or pay <strong>₹{effectiveFeeInr}</strong> to UPI ID <strong className="font-mono text-[#0B2545]">{upiId}</strong>.</li>
+                            <li>Enter your 12-digit <strong>UPI UTR / Transaction Reference Number</strong> below before submitting.</li>
+                          </ol>
+                        </div>
+                        <label className="block text-xs font-extrabold text-[#0B2545]">
+                          UPI UTR / Transaction Reference Number <span className="text-rose-600">*</span>
+                          <input
+                            required
+                            value={utrInput}
+                            onChange={(e) => setUtrInput(e.target.value.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40))}
+                            placeholder="Enter 12-digit UPI UTR after paying"
+                            className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm font-bold tracking-wider focus:border-[#087A35] focus:outline-hidden"
+                          />
+                        </label>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </section>
 
                 {/* Declaration Checkbox */}
