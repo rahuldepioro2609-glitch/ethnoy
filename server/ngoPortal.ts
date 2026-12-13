@@ -5155,9 +5155,24 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName);
-    response.json({
+    const fullMember = formatMembershipRow(rows[0] as Record<string, unknown>, orgMeta);
+    const rawDigits = String(fullMember.mobile || '').replace(/\D/g, '');
+    const maskedMobile = rawDigits.length >= 4 ? `${'*'.repeat(Math.max(6, rawDigits.length - 4))}${rawDigits.slice(-4)}` : '';
+    const rawEmail = String(fullMember.email || '').trim();
+    const atIdx = rawEmail.indexOf('@');
+    const maskedEmail = atIdx > 1 ? `${rawEmail[0]}${'*'.repeat(Math.min(5, atIdx - 1))}${rawEmail.slice(atIdx)}` : '';
+    // Public verification masks sensitive PII (phone, email, street address, DOB, UTR) while preserving ID card & certificate display.
+    response.set('Cache-Control', 'no-store').json({
       verified: String(rows[0].status) === 'approved',
-      member: formatMembershipRow(rows[0] as Record<string, unknown>, orgMeta),
+      member: {
+        ...fullMember,
+        mobile: maskedMobile,
+        email: maskedEmail,
+        address: '',
+        pinCode: '',
+        dateOfBirth: '',
+        utrNumber: null,
+      },
     });
   }));
 
@@ -5486,7 +5501,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     });
   }));
 
-  router.post('/ngo/member/change-password', asyncRoute(async (request, response) => {
+  router.post('/ngo/member/change-password', volunteerAuthLimiter, asyncRoute(async (request, response) => {
     const session = await resolveMemberFromSession(request);
     if (!session) {
       response.status(401).json({ error: 'Session expired. Please sign in again.' });
@@ -5580,7 +5595,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   };
 
   // Member Portal: Renew membership (extends validity date from current expiry or today)
-  router.post('/ngo/member/renew', asyncRoute(async (request, response) => {
+  router.post('/ngo/member/renew', donateLimiter, asyncRoute(async (request, response) => {
     const session = await resolveMemberFromSession(request);
     if (!session) {
       response.status(401).json({ error: 'Session expired. Please sign in again.' });
