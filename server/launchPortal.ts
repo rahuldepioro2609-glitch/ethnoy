@@ -745,8 +745,14 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     });
   }));
 
-  // 10. Public candidate submits an application to an APPROVED Scholarship or Job Launch form (enforces hard quota cap)
+  // 10. Public candidate submits an application to an APPROVED Scholarship or Job Launch form
+  //     Requires verified One-Time Registration (OTR) and enforces hard form quota cap.
   const publicApplySchema = z.object({
+    otrRegistrationNumber: z
+      .string()
+      .trim()
+      .min(4, 'One-Time Registration (OTR) is required before submitting this form.')
+      .max(60),
     applicantName: z.string().trim().min(2, 'Enter applicant full name.').max(180),
     mobile: z.string().trim().min(8, 'Enter valid mobile number.').max(25),
     email: z.string().trim().max(160).optional().default(''),
@@ -762,6 +768,29 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid application payload.' });
       return;
     }
+
+    const { rows: otrRows } = await database.query(
+      `SELECT u.id, u.login_id, sp.student_code
+         FROM users u
+         LEFT JOIN student_profiles sp ON sp.user_id = u.id
+        WHERE u.role = 'candidate'
+          AND u.account_status = 'approved'
+          AND (
+            UPPER(u.login_id) = UPPER($1)
+            OR UPPER(COALESCE(sp.student_code, '')) = UPPER($1)
+          )
+        LIMIT 1`,
+      [parsed.data.otrRegistrationNumber],
+    );
+    if (otrRows.length === 0) {
+      response.status(403).json({
+        error: 'Valid One-Time Registration (OTR) is required before applying. Please complete OTR or login with your OTR Registration Number.',
+        otrRequired: true,
+      });
+      return;
+    }
+    const candidateUserId = String(otrRows[0].id);
+    const canonicalOtrNumber = String(otrRows[0].student_code || otrRows[0].login_id || parsed.data.otrRegistrationNumber).trim();
 
     const { rows } = await database.query(
       `SELECT w.institute_id, u.display_name, wc.draft_json
@@ -810,6 +839,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const applicationRecord = {
       id: randomUUID(),
       applicationCode,
+      otrRegistrationNumber: canonicalOtrNumber,
+      candidateUserId,
       itemId: target.id,
       referenceCode: target.referenceCode,
       kind: target.kind,

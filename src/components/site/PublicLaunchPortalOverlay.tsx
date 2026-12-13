@@ -6,8 +6,14 @@ import {
   ClipboardList,
   GraduationCap,
   IndianRupee,
+  KeyRound,
+  LogIn,
+  LogOut,
+  MailCheck,
   Send,
+  ShieldCheck,
   Sparkles,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -34,13 +40,105 @@ interface PublicLaunchPortalOverlayProps {
   organisationName: string;
 }
 
+interface OtrCandidateProfile {
+  userId: string;
+  registrationNumber: string;
+  fullName: string;
+  email: string;
+  mobile: string;
+  dateOfBirth?: string;
+  gender?: string;
+  fatherName?: string;
+  motherName?: string;
+  category?: string;
+  address?: string;
+  state?: string;
+  district?: string;
+  city?: string;
+  pinCode?: string;
+  currentClass?: string;
+  schoolName?: string;
+}
+
 interface SubmittedReceipt {
   applicationCode: string;
+  otrRegistrationNumber: string;
   title: string;
   organisationName: string;
   applicantName: string;
   mobile: string;
   submittedAt: string;
+}
+
+function getOtrStorageKey(username: string): string {
+  return `ngo_launch_otr_${username.trim().toLowerCase()}`;
+}
+
+function loadStoredOtr(username: string): OtrCandidateProfile | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(getOtrStorageKey(username));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OtrCandidateProfile>;
+    if (parsed && typeof parsed.registrationNumber === 'string' && parsed.registrationNumber.trim().length >= 4) {
+      return {
+        userId: String(parsed.userId || ''),
+        registrationNumber: parsed.registrationNumber.trim(),
+        fullName: String(parsed.fullName || ''),
+        email: String(parsed.email || ''),
+        mobile: String(parsed.mobile || ''),
+        dateOfBirth: parsed.dateOfBirth ? String(parsed.dateOfBirth) : undefined,
+        gender: parsed.gender ? String(parsed.gender) : undefined,
+        fatherName: parsed.fatherName ? String(parsed.fatherName) : undefined,
+        motherName: parsed.motherName ? String(parsed.motherName) : undefined,
+        category: parsed.category ? String(parsed.category) : undefined,
+        address: parsed.address ? String(parsed.address) : undefined,
+        state: parsed.state ? String(parsed.state) : undefined,
+        district: parsed.district ? String(parsed.district) : undefined,
+        city: parsed.city ? String(parsed.city) : undefined,
+        pinCode: parsed.pinCode ? String(parsed.pinCode) : undefined,
+        currentClass: parsed.currentClass ? String(parsed.currentClass) : undefined,
+        schoolName: parsed.schoolName ? String(parsed.schoolName) : undefined,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveStoredOtr(username: string, candidate: OtrCandidateProfile | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const key = getOtrStorageKey(username);
+    if (!candidate) {
+      window.sessionStorage.removeItem(key);
+    } else {
+      window.sessionStorage.setItem(key, JSON.stringify(candidate));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function buildPrefilledAnswers(candidate: OtrCandidateProfile): Record<string, string> {
+  const prefill: Record<string, string> = {};
+  if (candidate.dateOfBirth) prefill.dob = candidate.dateOfBirth.slice(0, 10);
+  if (candidate.gender) prefill.gender = candidate.gender;
+  if (candidate.fatherName) {
+    prefill.father_name = candidate.fatherName;
+    prefill.father_mother_name = candidate.fatherName;
+  }
+  if (candidate.motherName) prefill.mother_name = candidate.motherName;
+  if (candidate.category) prefill.category = candidate.category;
+  if (candidate.address) prefill.address = candidate.address;
+  if (candidate.state) prefill.state_name = candidate.state;
+  if (candidate.district) prefill.district_name = candidate.district;
+  if (candidate.city) prefill.block_tehsil = candidate.city;
+  if (candidate.pinCode) prefill.pin_code = candidate.pinCode;
+  if (candidate.schoolName) prefill.school_college = candidate.schoolName;
+  if (candidate.currentClass) prefill.class_qualification = candidate.currentClass;
+  return prefill;
 }
 
 export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps> = ({
@@ -52,7 +150,28 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
   const [listOpen, setListOpen] = useState<boolean>(false);
   const [activeItem, setActiveItem] = useState<PublicLaunchItem | null>(null);
 
-  // Dynamic application form state
+  // Mandatory OTR Gate state
+  const [otrCandidate, setOtrCandidate] = useState<OtrCandidateProfile | null>(() => loadStoredOtr(username));
+  const [otrTab, setOtrTab] = useState<'login' | 'register'>('login');
+  const [otrBusy, setOtrBusy] = useState(false);
+  const [otrError, setOtrError] = useState<string | null>(null);
+  const [otrNotice, setOtrNotice] = useState<string | null>(null);
+
+  // OTR Login form
+  const [loginIdentifier, setLoginIdentifier] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+
+  // New OTR Registration + 6-digit Email OTP form
+  const [regFullName, setRegFullName] = useState('');
+  const [regDob, setRegDob] = useState('');
+  const [regGender, setRegGender] = useState<'Male' | 'Female' | 'Other'>('Male');
+  const [regEmail, setRegEmail] = useState('');
+  const [regMobile, setRegMobile] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [otpStep, setOtpStep] = useState<{ otpId: string; email: string } | null>(null);
+  const [otpCode, setOtpCode] = useState('');
+
+  // Dynamic application form state (unlocked after OTR)
   const [applicantName, setApplicantName] = useState('');
   const [mobile, setMobile] = useState('');
   const [email, setEmail] = useState('');
@@ -61,6 +180,21 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<SubmittedReceipt | null>(null);
+
+  const applyCandidateToForm = (candidate: OtrCandidateProfile) => {
+    setApplicantName(candidate.fullName || '');
+    setMobile(candidate.mobile || '');
+    setEmail(candidate.email || '');
+    setAnswers((prev) => ({
+      ...buildPrefilledAnswers(candidate),
+      ...prev,
+    }));
+  };
+
+  useEffect(() => {
+    const stored = loadStoredOtr(username);
+    setOtrCandidate(stored);
+  }, [username]);
 
   useEffect(() => {
     let mounted = true;
@@ -92,6 +226,13 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
               if (matched.kind === 'job' && matched.data.posts.length > 0) {
                 setSelectedPost(matched.data.posts[0].postName || '');
               }
+              const stored = loadStoredOtr(username);
+              if (stored) {
+                setApplicantName(stored.fullName || '');
+                setMobile(stored.mobile || '');
+                setEmail(stored.email || '');
+                setAnswers(buildPrefilledAnswers(stored));
+              }
             }
           }
         }
@@ -113,12 +254,21 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
     setActiveItem(item);
     setListOpen(false);
     setErrorMsg(null);
+    setOtrError(null);
+    setOtrNotice(null);
     setReceipt(null);
-    setApplicantName('');
-    setMobile('');
-    setEmail('');
-    setAnswers({});
     setSelectedPost(item.kind === 'job' && item.data.posts.length > 0 ? item.data.posts[0].postName || '' : '');
+    if (otrCandidate) {
+      setApplicantName(otrCandidate.fullName || '');
+      setMobile(otrCandidate.mobile || '');
+      setEmail(otrCandidate.email || '');
+      setAnswers(buildPrefilledAnswers(otrCandidate));
+    } else {
+      setApplicantName('');
+      setMobile('');
+      setEmail('');
+      setAnswers({});
+    }
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.set('launch', item.referenceCode);
@@ -129,6 +279,8 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
   const closeForm = () => {
     setActiveItem(null);
     setErrorMsg(null);
+    setOtrError(null);
+    setOtrNotice(null);
     setReceipt(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -139,21 +291,156 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
     }
   };
 
+  const handleOtrLogout = () => {
+    setOtrCandidate(null);
+    saveStoredOtr(username, null);
+    setOtrNotice(null);
+    setOtrError(null);
+    setApplicantName('');
+    setMobile('');
+    setEmail('');
+    setAnswers({});
+  };
+
+  const handleOtrLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOtrError(null);
+    setOtrNotice(null);
+    if (!loginIdentifier.trim() || !loginPassword) {
+      setOtrError('Please enter your OTR Registration Number / Email and Password.');
+      return;
+    }
+    setOtrBusy(true);
+    try {
+      const res = await fetch(`/api/public/sites/${encodeURIComponent(username)}/scholarship-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        body: JSON.stringify({
+          identifier: loginIdentifier.trim(),
+          password: loginPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Invalid OTR credentials.');
+      }
+      const cand = data.candidate as OtrCandidateProfile;
+      setOtrCandidate(cand);
+      saveStoredOtr(username, cand);
+      setAnswers(buildPrefilledAnswers(cand));
+      setApplicantName(cand.fullName || '');
+      setMobile(cand.mobile || '');
+      setEmail(cand.email || '');
+      setLoginPassword('');
+      setOtrNotice(`OTR Verified (${cand.registrationNumber}). Your application form is now unlocked.`);
+    } catch (err) {
+      setOtrError(err instanceof Error ? err.message : 'Could not verify OTR login.');
+    } finally {
+      setOtrBusy(false);
+    }
+  };
+
+  const handleStartNewOtr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setOtrError(null);
+    setOtrNotice(null);
+    if (regFullName.trim().length < 2) {
+      setOtrError('Please enter candidate full name.');
+      return;
+    }
+    if (!regDob) {
+      setOtrError('Please select date of birth.');
+      return;
+    }
+    if (regPassword.length < 8) {
+      setOtrError('Password must be at least 8 characters.');
+      return;
+    }
+    setOtrBusy(true);
+    try {
+      const res = await fetch(`/api/public/sites/${encodeURIComponent(username)}/scholarship-otr/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        body: JSON.stringify({
+          fullName: regFullName.trim(),
+          dateOfBirth: regDob,
+          gender: regGender,
+          email: regEmail.trim(),
+          mobile: regMobile.trim(),
+          password: regPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not send OTR verification OTP.');
+      }
+      setOtpStep({ otpId: String(data.otpId), email: String(data.email || regEmail.trim()) });
+      setOtpCode('');
+      setOtrNotice(data?.message || '6-digit verification OTP sent to your email.');
+    } catch (err) {
+      setOtrError(err instanceof Error ? err.message : 'OTR registration could not start.');
+    } finally {
+      setOtrBusy(false);
+    }
+  };
+
+  const handleVerifyOtrOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpStep) return;
+    setOtrError(null);
+    setOtrNotice(null);
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setOtrError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+    setOtrBusy(true);
+    try {
+      const res = await fetch(`/api/public/sites/${encodeURIComponent(username)}/scholarship-otr/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'omit',
+        body: JSON.stringify({
+          otpId: otpStep.otpId,
+          otpCode: otpCode.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Invalid or expired OTP.');
+      }
+      const reg = data.registration as OtrCandidateProfile;
+      setOtrCandidate(reg);
+      saveStoredOtr(username, reg);
+      setOtpStep(null);
+      setOtpCode('');
+      setRegPassword('');
+      setAnswers(buildPrefilledAnswers(reg));
+      setApplicantName(reg.fullName || '');
+      setMobile(reg.mobile || '');
+      setEmail(reg.email || '');
+      applyCandidateToForm(reg);
+      setOtrNotice(`OTR Completed! Your OTR Registration Number is ${reg.registrationNumber}. Form unlocked below.`);
+    } catch (err) {
+      setOtrError(err instanceof Error ? err.message : 'OTP verification failed.');
+    } finally {
+      setOtrBusy(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeItem) return;
+    if (!otrCandidate?.registrationNumber) {
+      setErrorMsg('Please complete One-Time Registration (OTR) first.');
+      return;
+    }
     setErrorMsg(null);
 
-    // Derive core fields from answers if user filled them inside dynamic fields
-    const resolvedName =
-      applicantName.trim() ||
-      (answers.full_name || '').trim();
-    const resolvedMobile =
-      mobile.trim() ||
-      (answers.mobile || '').trim();
-    const resolvedEmail =
-      email.trim() ||
-      (answers.email || '').trim();
+    const resolvedName = applicantName.trim() || (answers.full_name || '').trim();
+    const resolvedMobile = mobile.trim() || (answers.mobile || '').trim();
+    const resolvedEmail = email.trim() || (answers.email || '').trim();
 
     if (resolvedName.length < 2) {
       setErrorMsg('Please enter candidate full name.');
@@ -181,6 +468,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
           headers: { 'Content-Type': 'application/json' },
           credentials: 'omit',
           body: JSON.stringify({
+            otrRegistrationNumber: otrCandidate.registrationNumber,
             applicantName: resolvedName,
             mobile: resolvedMobile,
             email: resolvedEmail,
@@ -191,6 +479,9 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
       );
       const data = await res.json();
       if (!res.ok) {
+        if (data?.otrRequired) {
+          handleOtrLogout();
+        }
         throw new Error(data?.error || 'Could not submit application.');
       }
       setReceipt(data.application as SubmittedReceipt);
@@ -230,8 +521,8 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
             </span>
             <span className="truncate">
               {items.length === 1
-                ? `${resolveLaunchTitle(items[0].data)} — Online Registration Open`
-                : 'Active Scholarship Examinations & Recruitment Applications Open'}
+                ? `${resolveLaunchTitle(items[0].data)} — Online Registration Open (OTR Required)`
+                : 'Active Scholarship Examinations & Recruitment Applications Open (OTR Required)'}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -325,7 +616,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
         </div>
       )}
 
-      {/* Full Dynamic Public Application Form Modal */}
+      {/* Full Dynamic Public Application Form Modal (OTR-Gated) */}
       {activeItem && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-5 backdrop-blur-xs"
@@ -383,10 +674,11 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                 <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600" />
                 <h3 className="mt-3 text-lg font-black text-[#0b2545]">Application Submitted Successfully!</h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  Your application for <strong>{receipt.title}</strong> at <strong>{receipt.organisationName}</strong> has been recorded.
+                  Your application for <strong>{receipt.title}</strong> at <strong>{receipt.organisationName}</strong> has been linked with your OTR profile for Admit Card &amp; Result generation.
                 </p>
                 <div className="mx-auto mt-4 max-w-md rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-left text-xs text-emerald-950">
-                  <p><strong>Registration / Application ID:</strong> <span className="font-mono font-black">{receipt.applicationCode}</span></p>
+                  <p><strong>OTR Registration Number:</strong> <span className="font-mono font-black text-[#0b2545]">{receipt.otrRegistrationNumber}</span></p>
+                  <p className="mt-1"><strong>Application ID:</strong> <span className="font-mono font-black">{receipt.applicationCode}</span></p>
                   <p className="mt-1"><strong>Applicant Name:</strong> {receipt.applicantName}</p>
                   <p className="mt-1"><strong>Mobile:</strong> {receipt.mobile}</p>
                   <p className="mt-1"><strong>Submitted At:</strong> {new Date(receipt.submittedAt).toLocaleString('en-IN')}</p>
@@ -415,7 +707,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                 </div>
                 <h3 className="mt-3 text-base font-black text-rose-900">Registration Limit Reached — Form Locked</h3>
                 <p className="mx-auto mt-1.5 max-w-md text-xs text-slate-600">
-                  Maximum allowed applications ({activeItem.applicationsCount ?? activeItem.formQuotaLimit}/{activeItem.formQuotaLimit}) for <strong>{resolveLaunchTitle(activeItem.data)}</strong> have been filled. New submissions are locked until the organisation gets Super Admin permission to extend the form limit.
+                  Maximum allowed applications ({activeItem.applicationsCount ?? activeItem.formQuotaLimit}/{activeItem.formQuotaLimit}) for <strong>{resolveLaunchTitle(activeItem.data)}</strong> have been filled. New submissions are locked until the organisation gets permission to extend the form limit.
                 </p>
                 <button
                   type="button"
@@ -425,8 +717,309 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                   Close
                 </button>
               </div>
+            ) : !otrCandidate ? (
+              /* STEP 1: MANDATORY OTR GATE BEFORE FORM UNLOCKS */
+              <div className="space-y-4 p-5 text-xs">
+                <div className="rounded-xl border border-blue-200 bg-blue-50/80 p-4">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+                    <div>
+                      <p className="text-sm font-black text-[#0b2545]">
+                        Step 1: One-Time Registration (OTR) Required
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-slate-700">
+                        Complete your One-Time Registration (OTR) or login with your existing OTR Registration Number to unlock the online application form. Your OTR ID is used automatically for <strong>Admit Card</strong> and <strong>Result</strong> generation.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* OTR Mode Tabs */}
+                <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtrTab('login');
+                      setOtrError(null);
+                      setOtrNotice(null);
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-black transition ${
+                      otrTab === 'login'
+                        ? 'bg-[#0b2545] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-white/70'
+                    }`}
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    Existing OTR Login
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtrTab('register');
+                      setOtrError(null);
+                      setOtrNotice(null);
+                    }}
+                    className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-black transition ${
+                      otrTab === 'register'
+                        ? 'bg-[#0b2545] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-white/70'
+                    }`}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    New OTR Registration
+                  </button>
+                </div>
+
+                {otrNotice && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
+                    {otrNotice}
+                  </div>
+                )}
+
+                {otrError && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+                    {otrError}
+                  </div>
+                )}
+
+                {otrTab === 'login' ? (
+                  <form onSubmit={handleOtrLogin} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                    <div>
+                      <label className="mb-1 block font-extrabold text-slate-800">
+                        OTR Registration Number or Email <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={loginIdentifier}
+                        onChange={(e) => setLoginIdentifier(e.target.value)}
+                        placeholder="e.g. OTR-2026-XXXXXX or candidate@email.com"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-extrabold text-slate-800">
+                        OTR Password <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        placeholder="Enter your OTR password"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtrTab('register');
+                          setOtrError(null);
+                        }}
+                        className="cursor-pointer text-[11px] font-bold text-blue-700 hover:underline"
+                      >
+                        Don&apos;t have an OTR ID yet? Register New OTR →
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={otrBusy}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {otrBusy ? 'Verifying OTR…' : 'Verify OTR & Open Form'}
+                      </button>
+                    </div>
+                  </form>
+                ) : otpStep ? (
+                  <form onSubmit={handleVerifyOtrOtp} className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+                    <div className="flex items-start gap-2">
+                      <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                      <div>
+                        <p className="font-black text-slate-900">Enter 6-Digit Email OTP</p>
+                        <p className="text-[11px] text-slate-600">
+                          Verification code sent to <strong>{otpStep.email}</strong>. Enter it below to generate your OTR Registration Number and open the form.
+                        </p>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="mb-1 block font-extrabold text-slate-800">
+                        6-Digit OTP <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={otpCode}
+                        onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="Enter 6-digit OTP"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-center font-mono text-base font-black tracking-widest text-slate-900"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtpStep(null);
+                          setOtpCode('');
+                          setOtrError(null);
+                        }}
+                        className="cursor-pointer text-[11px] font-bold text-slate-600 hover:underline"
+                      >
+                        ← Edit OTR Details
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={otrBusy}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-black text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        {otrBusy ? 'Verifying OTP…' : 'Complete OTR & Open Form'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <form onSubmit={handleStartNewOtr} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block font-extrabold text-slate-800">
+                          Candidate Full Name <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={regFullName}
+                          onChange={(e) => setRegFullName(e.target.value)}
+                          placeholder="As per Aadhaar / Marksheet"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-extrabold text-slate-800">
+                          Date of Birth <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={regDob}
+                          onChange={(e) => setRegDob(e.target.value)}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-extrabold text-slate-800">
+                          Gender <span className="text-rose-600">*</span>
+                        </label>
+                        <select
+                          value={regGender}
+                          onChange={(e) => setRegGender(e.target.value as 'Male' | 'Female' | 'Other')}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        >
+                          <option value="Male">Male</option>
+                          <option value="Female">Female</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-extrabold text-slate-800">
+                          Mobile Number <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={regMobile}
+                          onChange={(e) => setRegMobile(e.target.value)}
+                          placeholder="10-digit mobile number"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-extrabold text-slate-800">
+                          Email Address (for OTP) <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={regEmail}
+                          onChange={(e) => setRegEmail(e.target.value)}
+                          placeholder="candidate@example.com"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block font-extrabold text-slate-800">
+                          Create OTR Password <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={regPassword}
+                          onChange={(e) => setRegPassword(e.target.value)}
+                          placeholder="Minimum 8 characters"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOtrTab('login');
+                          setOtrError(null);
+                        }}
+                        className="cursor-pointer text-[11px] font-bold text-blue-700 hover:underline"
+                      >
+                        Already have an OTR Registration Number? Login →
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={otrBusy}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0b2545] px-5 py-2.5 text-xs font-black text-white shadow-xs hover:bg-[#163a6b] disabled:opacity-60"
+                      >
+                        <MailCheck className="h-3.5 w-3.5" />
+                        {otrBusy ? 'Sending OTP…' : 'Send Email OTP for OTR'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
             ) : (
+              /* STEP 2: UNLOCKED DYNAMIC APPLICATION FORM (LINKED TO OTR) */
               <form onSubmit={handleSubmit} className="space-y-4 p-5 text-xs">
+                {/* Verified OTR Profile Banner */}
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-700" />
+                    <div>
+                      <p className="text-[11px] font-black text-emerald-950">
+                        OTR Verified:{' '}
+                        <span className="font-mono text-[#0b2545]">{otrCandidate.registrationNumber}</span>
+                        {' · '}
+                        {otrCandidate.fullName}
+                      </p>
+                      <p className="text-[10px] text-emerald-800">
+                        Linked automatically for Admit Card &amp; Result generation
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOtrLogout}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[10px] font-extrabold text-emerald-900 hover:bg-emerald-100"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    Switch OTR
+                  </button>
+                </div>
+
+                {otrNotice && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-[11px] font-bold text-blue-900">
+                    {otrNotice}
+                  </div>
+                )}
+
                 {/* Brief Notification Overview */}
                 {(activeItem.data.shortDescription || activeItem.data.eligibilityCriteria) && (
                   <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-slate-700">
@@ -483,7 +1076,7 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
                   </div>
                 )}
 
-                {/* Core Candidate Contact Fields */}
+                {/* Core Candidate Contact Fields (Pre-filled from OTR) */}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block font-extrabold text-slate-800">
