@@ -594,6 +594,7 @@ export function createSampleScholarshipForm(orgName = 'Our Organisation'): Launc
       '1. Admit cards will be released 5 days before the exam date on the official portal.\n2. Carry original Aadhaar card and printed admit card to the exam hall.\n3. Scholarship amount will be transferred directly via DBT to verified bank accounts.',
     applicantFields: createDefaultScholarshipFields(),
     testColumns: createDefaultTestColumns('scholarship'),
+    billing: { ...DEFAULT_LAUNCH_BILLING },
   };
 }
 
@@ -653,6 +654,7 @@ export function createSampleJobForm(orgName = 'Our Organisation'): LaunchPortalF
       '1. Only online applications submitted via the official website link will be accepted.\n2. Upload clear scanned copies of Passport Photo, Resume/CV, Aadhaar, and Marksheets.\n3. Shortlisted candidates will be notified via SMS/Email for Written Test & Interview.',
     applicantFields: createDefaultJobFields(),
     testColumns: createDefaultTestColumns('job'),
+    billing: { ...DEFAULT_LAUNCH_BILLING },
   };
 }
 

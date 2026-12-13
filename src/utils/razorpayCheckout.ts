@@ -75,6 +75,23 @@ export interface VerifiedNgoRazorpayResult {
   message: string;
 }
 
+const REGISTERED_RAZORPAY_DOMAINS: Record<string, string> = {
+  growindiango: 'growindiango.org',
+};
+
+export function ensureRegisteredRazorpayDomain(siteSlug: string): void {
+  if (typeof window === 'undefined') return;
+  const slug = siteSlug.trim().toLowerCase();
+  const requiredHost = REGISTERED_RAZORPAY_DOMAINS[slug];
+  if (!requiredHost) return;
+  const currentHost = window.location.hostname.toLowerCase();
+  if (currentHost === 'eltnoy.com' || currentHost === 'www.eltnoy.com') {
+    throw new Error(
+      `Online Razorpay payments are enabled only on the official registered domain (${requiredHost}). Please open https://${requiredHost} to complete payment.`,
+    );
+  }
+}
+
 export async function openNgoRazorpayCheckout(
   params: OpenNgoRazorpayParams,
 ): Promise<VerifiedNgoRazorpayResult> {
@@ -82,6 +99,7 @@ export async function openNgoRazorpayCheckout(
   if (!siteSlug) {
     throw new Error('Online Razorpay checkout is only available on the live organization website.');
   }
+  ensureRegisteredRazorpayDomain(siteSlug);
   if (!Number.isFinite(amountInr) || amountInr < 1) {
     throw new Error('Minimum payable amount is ₹1 (100 paise).');
   }

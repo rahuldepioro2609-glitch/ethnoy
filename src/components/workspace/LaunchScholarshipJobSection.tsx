@@ -440,11 +440,25 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
     }));
   };
 
+  const resetAdderInputs = () => {
+    setCustomSubCatName('');
+    setCustomSubCatMinAge(8);
+    setCustomSubCatMaxAge(16);
+    setCustomSubCatQual('');
+    setExamCityStateSelect('');
+    setExamCityStateInput('');
+    setExamCityNameInput('');
+    setNewDocLabel('');
+    setNewFieldLabel('');
+    setNewFieldOptions('');
+  };
+
   const switchKind = (kind: LaunchKind) => {
     if (form.kind === kind && !editingId) return;
     setEditingId(null);
     setForm(createEmptyLaunchForm(kind));
     setUtrInput('');
+    resetAdderInputs();
     setFeedback(null);
   };
 
@@ -456,6 +470,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
         : createSampleJobForm(orgName || instituteName);
     setForm(sample);
     setUtrInput('');
+    resetAdderInputs();
     setFeedback({
       tone: 'success',
       text:
@@ -490,6 +505,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
       },
     });
     setUtrInput(record.pdfPayment?.utrNumber || '');
+    resetAdderInputs();
     setFeedback(null);
   };
 
@@ -721,6 +737,40 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
       return;
     }
 
+    const cleanedSubCats = (form.subExamCategories || [])
+      .filter((c) => c.name.trim().length > 0)
+      .map((c) => ({
+        ...c,
+        name: c.name.trim(),
+        minAge: Math.min(100, Math.max(0, Number(c.minAge) || 0)),
+        maxAge: Math.min(100, Math.max(0, Number(c.maxAge) || 0)),
+        qualification: c.qualification.trim(),
+      }));
+    const cleanedCities = (form.examCities || [])
+      .filter((c) => c.state.trim().length > 0 && c.city.trim().length > 0)
+      .map((c) => ({ ...c, state: c.state.trim(), city: c.city.trim() }));
+    const cleanedTestCols = (form.testColumns || []).filter((c) => c.sectionName.trim().length > 0);
+
+    if (submit) {
+      for (const cat of cleanedSubCats) {
+        if (cat.minAge < 3 || cat.maxAge < 3 || cat.minAge > cat.maxAge) {
+          setFeedback({
+            tone: 'error',
+            text: `Invalid age criteria for ${cat.name}: Min Age (${cat.minAge}) and Max Age (${cat.maxAge}) must be at least 3 and Min Age <= Max Age.`,
+          });
+          return;
+        }
+      }
+    }
+
+    const cleanedData: LaunchPortalFormData = {
+      ...form,
+      subExamCategories: cleanedSubCats,
+      subSectionName: cleanedSubCats.map((c) => c.name).join(', '),
+      examCities: cleanedCities,
+      testColumns: cleanedTestCols,
+    };
+
     setSaving(true);
     setFeedback(null);
     try {
@@ -729,7 +779,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
         body: JSON.stringify({
           id: editingId ?? undefined,
           submit,
-          data: form,
+          data: cleanedData,
         }),
       });
       setItems(Array.isArray(res.items) ? res.items : []);
@@ -921,6 +971,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                 setEditingId(null);
                 setForm(createEmptyLaunchForm(form.kind));
                 setUtrInput('');
+                resetAdderInputs();
                 setFeedback(null);
               }}
               className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20"
@@ -1098,8 +1149,11 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                           type="number"
                           min={3}
                           max={80}
-                          value={customSubCatMinAge}
-                          onChange={(e) => setCustomSubCatMinAge(Math.max(3, Number(e.target.value) || 3))}
+                          value={customSubCatMinAge || ''}
+                          onChange={(e) =>
+                            setCustomSubCatMinAge(e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0))
+                          }
+                          onBlur={() => setCustomSubCatMinAge((v) => Math.min(80, Math.max(3, v || 8)))}
                           placeholder="Min Age"
                           title="Minimum Age"
                           className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
@@ -1108,8 +1162,11 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                           type="number"
                           min={3}
                           max={80}
-                          value={customSubCatMaxAge}
-                          onChange={(e) => setCustomSubCatMaxAge(Math.max(3, Number(e.target.value) || 3))}
+                          value={customSubCatMaxAge || ''}
+                          onChange={(e) =>
+                            setCustomSubCatMaxAge(e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0))
+                          }
+                          onBlur={() => setCustomSubCatMaxAge((v) => Math.min(80, Math.max(3, v || 16)))}
                           placeholder="Max Age"
                           title="Maximum Age"
                           className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold text-slate-900 sm:col-span-2"
@@ -1169,9 +1226,14 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                                   type="number"
                                   min={3}
                                   max={80}
-                                  value={cat.minAge}
+                                  value={cat.minAge || ''}
                                   onChange={(e) =>
-                                    updateSubExamCategory(cat.id, { minAge: Math.max(3, Number(e.target.value) || 3) })
+                                    updateSubExamCategory(cat.id, {
+                                      minAge: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  onBlur={() =>
+                                    updateSubExamCategory(cat.id, { minAge: Math.min(80, Math.max(3, cat.minAge || 8)) })
                                   }
                                   className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold text-slate-900"
                                 />
@@ -1182,9 +1244,14 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                                   type="number"
                                   min={3}
                                   max={80}
-                                  value={cat.maxAge}
+                                  value={cat.maxAge || ''}
                                   onChange={(e) =>
-                                    updateSubExamCategory(cat.id, { maxAge: Math.max(3, Number(e.target.value) || 3) })
+                                    updateSubExamCategory(cat.id, {
+                                      maxAge: e.target.value === '' ? 0 : Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  onBlur={() =>
+                                    updateSubExamCategory(cat.id, { maxAge: Math.min(80, Math.max(3, cat.maxAge || 18)) })
                                   }
                                   className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs font-bold text-slate-900"
                                 />
@@ -2798,6 +2865,16 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${statusBadge.cls}`}>
                               {statusBadge.label}
                             </span>
+                            {app.answers?.sub_exam_category && (
+                              <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                                Category: {app.answers.sub_exam_category}
+                              </span>
+                            )}
+                            {app.answers?.preferred_exam_city && (
+                              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                City: {app.answers.preferred_exam_city}
+                              </span>
+                            )}
                           </div>
                           <p className="mt-1 text-xs font-black text-slate-900">
                             {app.applicantName || 'Candidate'}{' '}

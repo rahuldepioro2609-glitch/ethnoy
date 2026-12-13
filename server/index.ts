@@ -147,7 +147,7 @@ const defaultJsonParser = express.json({
     }
   },
 });
-const largeUploadJsonParser = express.json({ limit: '5mb' });
+const largeUploadJsonParser = express.json({ limit: '10mb' });
 const LARGE_JSON_POST_PATH_RES = [
   /^\/api\/public\/(?:sites\/[a-z0-9-]+\/)?otr-register\/?$/i,
   /^\/api\/public\/sites\/[a-z0-9-]+\/scholarship-apply\/?$/i,

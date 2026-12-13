@@ -66,8 +66,8 @@ const testColumnSchema = z.object({
 const subExamCategorySchema = z.object({
   id: z.string().trim().min(1).max(64),
   name: z.string().trim().min(1).max(160),
-  minAge: z.coerce.number().int().min(3).max(80).default(8),
-  maxAge: z.coerce.number().int().min(3).max(80).default(25),
+  minAge: z.coerce.number().int().min(0).max(100).default(8),
+  maxAge: z.coerce.number().int().min(0).max(100).default(25),
   qualification: z.string().trim().max(240).default(''),
 });
 
@@ -81,7 +81,7 @@ const formDataSchema = z.object({
   kind: z.enum(['scholarship', 'job']),
   examPreset: z.string().trim().max(180).default(''),
   examName: z.string().trim().max(220).default(''),
-  subSectionName: z.string().trim().max(500).default(''),
+  subSectionName: z.string().trim().max(1000).default(''),
   subExamCategories: z.array(subExamCategorySchema).max(30).default([]),
   classOrLevel: z.string().trim().max(180).default(''),
   scholarshipBenefit: z.string().trim().max(300).default(''),

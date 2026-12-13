@@ -59,7 +59,7 @@ import type { SiteData } from './InstituteSite';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 import { dateText } from '../../utils/settingsView';
 import { evaluateFormLimitStatus, resolvePortalControls, type FormLimitEvaluation } from '../../utils/websiteBuilder';
-import { loadRazorpayCheckoutScript, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
+import { ensureRegisteredRazorpayDomain, loadRazorpayCheckoutScript, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { useNgoLang, tNgo } from '../../utils/ngoI18n';
@@ -439,6 +439,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     setRazorpayBusy(true);
     try {
+      ensureRegisteredRazorpayDomain(siteSlug);
       const loaded = await loadRazorpayCheckoutScript();
       if (!loaded || !window.Razorpay) {
         throw new Error('Could not load Razorpay Checkout SDK. Please check your internet connection and try again.');

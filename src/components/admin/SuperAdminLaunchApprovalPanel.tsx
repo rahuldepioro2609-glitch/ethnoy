@@ -806,6 +806,16 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
                             <span className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${statusBadge.cls}`}>
                               {statusBadge.label}
                             </span>
+                            {app.answers?.sub_exam_category && (
+                              <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[10px] font-bold text-violet-800">
+                                Category: {app.answers.sub_exam_category}
+                              </span>
+                            )}
+                            {app.answers?.preferred_exam_city && (
+                              <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                                City: {app.answers.preferred_exam_city}
+                              </span>
+                            )}
                           </div>
                           <p className="mt-1 text-xs font-black text-slate-900">
                             {app.applicantName || 'Candidate'}{' '}

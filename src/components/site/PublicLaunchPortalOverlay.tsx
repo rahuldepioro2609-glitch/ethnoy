@@ -220,15 +220,6 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<SubmittedReceipt | null>(null);
 
-  const applyCandidateToForm = (candidate: OtrCandidateProfile) => {
-    setApplicantName(candidate.fullName || '');
-    setMobile(candidate.mobile || '');
-    setEmail(candidate.email || '');
-    setAnswers((prev) => ({
-      ...buildPrefilledAnswers(candidate),
-      ...prev,
-    }));
-  };
 
   useEffect(() => {
     const stored = loadStoredOtr(username);
@@ -460,7 +451,6 @@ export const PublicLaunchPortalOverlay: React.FC<PublicLaunchPortalOverlayProps>
       setApplicantName(reg.fullName || '');
       setMobile(reg.mobile || '');
       setEmail(reg.email || '');
-      applyCandidateToForm(reg);
       setOtrNotice(`OTR Completed! Your OTR Registration Number is ${reg.registrationNumber}. Form unlocked below.`);
     } catch (err) {
       setOtrError(err instanceof Error ? err.message : 'OTP verification failed.');
