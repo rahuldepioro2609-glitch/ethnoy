@@ -35,6 +35,7 @@ import {
   LiveEClassSession,
   readEClassCatalog,
 } from './LiveEClassDashboardSection';
+import { InstituteLmsHubPanel } from './InstituteLmsHubPanel';
 
 type SuiteMode = 'erp' | 'lms';
 
@@ -934,29 +935,47 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
       {/* Secondary Module Tabs inside active Suite */}
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {suite === 'lms' && (
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('lms-recorded');
-              setShowAddForm(false);
-              setEditingId(null);
-            }}
-            className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-              activeTab === 'lms-recorded'
-                ? 'bg-[#0D6E64] text-white shadow-sm'
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <PlayCircle className="h-4 w-4" />
-            Recorded Live E-Classes
-            <span
-              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                activeTab === 'lms-recorded' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('lms-recorded');
+                setShowAddForm(false);
+                setEditingId(null);
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                activeTab === 'lms-recorded'
+                  ? 'bg-[#0D6E64] text-white shadow-sm'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
-              {recordedEClassSessions.length}
-            </span>
-          </button>
+              <PlayCircle className="h-4 w-4" />
+              Recorded Live E-Classes
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                  activeTab === 'lms-recorded' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {recordedEClassSessions.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('lms-studio');
+                setShowAddForm(false);
+                setEditingId(null);
+              }}
+              className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
+                activeTab === 'lms-studio'
+                  ? 'bg-[#2563EB] text-white shadow-sm'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" />
+              LMS &amp; CBT Studio (50 GB)
+            </button>
+          </>
         )}
 
         {suiteModules.map((mod) => {
@@ -995,6 +1014,11 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
           );
         })}
       </div>
+
+      {/* Unified LMS + CBT Studio Tab */}
+      {suite === 'lms' && activeTab === 'lms-studio' && (
+        <InstituteLmsHubPanel instituteName={instituteName} initialTab="tests" />
+      )}
 
       {/* Special LMS Tab: Recorded Live E-Classes synced from Live E-Class Console */}
       {suite === 'lms' && activeTab === 'lms-recorded' && (

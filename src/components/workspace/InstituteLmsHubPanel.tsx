@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { loadRazorpayCheckoutScript } from '../../utils/razorpayCheckout';
+import { CbtMockExamModal } from '../CbtMockExamModal';
 
 export interface LmsHubStorageSummary {
   freeQuotaBytes: number;
@@ -225,6 +226,7 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<LmsHubTab>(initialTab);
   const [bannerMsg, setBannerMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [cbtPreviewTest, setCbtPreviewTest] = useState<LmsHubTest | null>(null);
 
   // Live Class form state
   const [liveProvider, setLiveProvider] = useState<'youtube_live' | 'zoom' | 'obs' | 'eltnoy'>('youtube_live');
@@ -1585,6 +1587,14 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
+                              onClick={() => setCbtPreviewTest(test)}
+                              className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#2563eb] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1d4ed8]"
+                            >
+                              <Play className="h-3 w-3" />
+                              Launch CBT
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => void handleToggleTestStatus(test)}
                               className="cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                             >
@@ -1857,6 +1867,12 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
           )}
         </>
       )}
+
+      <CbtMockExamModal
+        isOpen={Boolean(cbtPreviewTest)}
+        onClose={() => setCbtPreviewTest(null)}
+        customTest={cbtPreviewTest}
+      />
     </div>
   );
 };

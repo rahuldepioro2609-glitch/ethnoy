@@ -27,16 +27,77 @@ import {
   ExamScoreResult,
 } from '../utils/examLogic';
 
+export interface CbtCustomTestQuestion {
+  id: string;
+  prompt: string;
+  optionA: string;
+  optionB: string;
+  optionC: string;
+  optionD: string;
+  correctOption: 'A' | 'B' | 'C' | 'D';
+  marks: number;
+}
+
+export interface CbtCustomTest {
+  id: string;
+  title: string;
+  subject: string;
+  classBatch: string;
+  durationMinutes: number;
+  totalMarks: number;
+  passingMarks: number;
+  negativeMarking: number;
+  questions: CbtCustomTestQuestion[];
+}
+
+type CbtQuestion = MockQuestion & { marks?: number };
+
 interface CbtMockExamModalProps {
   isOpen: boolean;
   onClose: () => void;
+  customTest?: CbtCustomTest | null;
 }
 
-export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onClose }) => {
+export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({
+  isOpen,
+  onClose,
+  customTest,
+}) => {
+  const isCustomMode = Boolean(customTest && customTest.questions.length > 0);
+
+  const activeQuestions: CbtQuestion[] = React.useMemo(() => {
+    if (customTest && customTest.questions.length > 0) {
+      return customTest.questions.map((q, idx) => ({
+        id: idx + 1,
+        section: customTest.subject || 'General',
+        questionText: q.prompt,
+        options: [
+          { id: 'A', text: q.optionA },
+          { id: 'B', text: q.optionB },
+          { id: 'C', text: q.optionC },
+          { id: 'D', text: q.optionD },
+        ],
+        correctOptionId: q.correctOption,
+        explanation: `Correct option is ${q.correctOption}.`,
+        marks: Number(q.marks) || 4,
+      }));
+    }
+    return MOCK_QUESTIONS.map((q) => ({ ...q, marks: 4 }));
+  }, [customTest]);
+
+  const sections = React.useMemo(
+    () => Array.from(new Set(activeQuestions.map((q) => q.section))),
+    [activeQuestions]
+  );
+
+  const initialDurationSeconds = isCustomMode
+    ? Math.max(60, (Number(customTest?.durationMinutes) || 15) * 60)
+    : 900;
+
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [selectedSection, setSelectedSection] = useState<string>('Physics');
+  const [selectedSection, setSelectedSection] = useState<string>(sections[0] || 'Physics');
   const [responses, setResponses] = useState<Record<number, QuestionResponseState>>({});
-  const [timeLeftSeconds, setTimeLeftSeconds] = useState(900); // 15 minutes
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(initialDurationSeconds);
   const [isExamSubmitted, setIsExamSubmitted] = useState(false);
   const [scoreResult, setScoreResult] = useState<ExamScoreResult | null>(null);
   const [showCalculator, setShowCalculator] = useState(false);
@@ -45,8 +106,27 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Sections list
-  const sections = ['Physics', 'Chemistry', 'Mathematics', 'General Aptitude'];
+  // Reset and mark first question visited when opening or switching custom test
+  useEffect(() => {
+    if (!isOpen) return;
+    const firstQ = activeQuestions[0];
+    setCurrentQuestionIndex(0);
+    setSelectedSection(firstQ?.section || 'General');
+    setTimeLeftSeconds(initialDurationSeconds);
+    setIsExamSubmitted(false);
+    setScoreResult(null);
+    setSubmitError(null);
+    if (firstQ) {
+      setResponses({
+        [firstQ.id]: {
+          visited: true,
+          isMarkedForReview: false,
+        },
+      });
+    } else {
+      setResponses({});
+    }
+  }, [isOpen, customTest?.id, initialDurationSeconds, activeQuestions]);
 
   // Timer effect
   useEffect(() => {
@@ -55,7 +135,7 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
       setTimeLeftSeconds((prev) => {
         if (prev <= 1) {
           clearInterval(interval);
-          handleSubmitExam();
+          void handleSubmitExam();
           return 0;
         }
         return prev - 1;
@@ -64,24 +144,10 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
     return () => clearInterval(interval);
   }, [isOpen, isExamSubmitted]);
 
-  // Mark first question visited on load
-  useEffect(() => {
-    if (isOpen) {
-      const q = MOCK_QUESTIONS[0];
-      setResponses((prev) => ({
-        ...prev,
-        [q.id]: {
-          ...prev[q.id],
-          visited: true,
-          isMarkedForReview: prev[q.id]?.isMarkedForReview || false,
-        },
-      }));
-    }
-  }, [isOpen]);
+  if (!isOpen || activeQuestions.length === 0) return null;
 
-  if (!isOpen) return null;
-
-  const currentQ: MockQuestion = MOCK_QUESTIONS[currentQuestionIndex];
+  const safeIndex = Math.min(currentQuestionIndex, activeQuestions.length - 1);
+  const currentQ: CbtQuestion = activeQuestions[safeIndex];
   const currentResp = responses[currentQ.id] || { visited: true, isMarkedForReview: false };
 
   // Timer format (MM:SS)
@@ -125,9 +191,9 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
   };
 
   const handleNextQuestion = () => {
-    if (currentQuestionIndex < MOCK_QUESTIONS.length - 1) {
-      const nextIndex = currentQuestionIndex + 1;
-      const nextQ = MOCK_QUESTIONS[nextIndex];
+    if (safeIndex < activeQuestions.length - 1) {
+      const nextIndex = safeIndex + 1;
+      const nextQ = activeQuestions[nextIndex];
       setCurrentQuestionIndex(nextIndex);
       setSelectedSection(nextQ.section);
       setResponses((prev) => ({
@@ -142,9 +208,9 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
   };
 
   const handlePrevQuestion = () => {
-    if (currentQuestionIndex > 0) {
-      const prevIndex = currentQuestionIndex - 1;
-      const prevQ = MOCK_QUESTIONS[prevIndex];
+    if (safeIndex > 0) {
+      const prevIndex = safeIndex - 1;
+      const prevQ = activeQuestions[prevIndex];
       setCurrentQuestionIndex(prevIndex);
       setSelectedSection(prevQ.section);
     }
@@ -152,7 +218,7 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
 
   const handleJumpToQuestion = (idx: number) => {
     setCurrentQuestionIndex(idx);
-    const targetQ = MOCK_QUESTIONS[idx];
+    const targetQ = activeQuestions[idx];
     setSelectedSection(targetQ.section);
     setResponses((prev) => ({
       ...prev,
@@ -164,10 +230,66 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
     }));
   };
 
+  const computeCustomScore = (): ExamScoreResult => {
+    const neg = Number(customTest?.negativeMarking) || 0;
+    let totalScore = 0;
+    let maxScore = 0;
+    let attempted = 0;
+    let correct = 0;
+    let incorrect = 0;
+    let unattempted = 0;
+    const sectionScores: Record<string, { total: number; attempted: number; score: number }> = {};
+
+    for (const q of activeQuestions) {
+      const qMarks = Number(q.marks) || 4;
+      maxScore += qMarks;
+      if (!sectionScores[q.section]) {
+        sectionScores[q.section] = { total: 0, attempted: 0, score: 0 };
+      }
+      sectionScores[q.section].total += 1;
+
+      const userResp = responses[q.id]?.selectedOptionId;
+      if (!userResp) {
+        unattempted += 1;
+      } else {
+        attempted += 1;
+        sectionScores[q.section].attempted += 1;
+        if (userResp === q.correctOptionId) {
+          correct += 1;
+          totalScore += qMarks;
+          sectionScores[q.section].score += qMarks;
+        } else {
+          incorrect += 1;
+          totalScore -= neg;
+          sectionScores[q.section].score -= neg;
+        }
+      }
+    }
+
+    const percentage = maxScore > 0 ? Math.max(0, Math.round((totalScore / maxScore) * 1000) / 10) : 0;
+    return {
+      totalQuestions: activeQuestions.length,
+      totalScore,
+      maxScore,
+      attempted,
+      correct,
+      incorrect,
+      unattempted,
+      percentage,
+      sectionScores,
+    };
+  };
+
   const handleSubmitExam = async () => {
     if (isSubmitting || isExamSubmitted) return;
     setIsSubmitting(true);
     setSubmitError(null);
+    if (isCustomMode) {
+      setScoreResult(computeCustomScore());
+      setIsSubmitting(false);
+      setIsExamSubmitted(true);
+      return;
+    }
     const localScore = calculateExamScore(MOCK_QUESTIONS, responses);
     try {
       const { score } = await apiRequest<{ score: ExamScoreResult }>('/api/mock-exams/submit', {
@@ -187,10 +309,20 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
   };
 
   const handleResetExam = () => {
-    setResponses({});
-    setTimeLeftSeconds(900);
+    const firstQ = activeQuestions[0];
+    setResponses(
+      firstQ
+        ? {
+            [firstQ.id]: {
+              visited: true,
+              isMarkedForReview: false,
+            },
+          }
+        : {}
+    );
+    setTimeLeftSeconds(initialDurationSeconds);
     setCurrentQuestionIndex(0);
-    setSelectedSection('Physics');
+    setSelectedSection(firstQ?.section || 'Physics');
     setIsExamSubmitted(false);
     setScoreResult(null);
     setSubmitError(null);
@@ -237,13 +369,23 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
             </div>
             <div>
               <div className="text-xs sm:text-sm font-bold flex items-center gap-2">
-                <span>National CBT Mock Exam Simulator 2026</span>
+                <span>{isCustomMode ? customTest!.title : 'National CBT Mock Exam Simulator 2026'}</span>
                 <span className="hidden sm:inline-block px-2 py-0.5 rounded text-[10px] font-mono bg-brand-950 text-brand-400 border border-brand-700">
-                  Marking Scheme: +4 / -1
+                  {isCustomMode
+                    ? `Marking: +${activeQuestions[0]?.marks ?? 4} / -${customTest?.negativeMarking ?? 0}`
+                    : 'Marking Scheme: +4 / -1'}
                 </span>
               </div>
               <div className="text-[11px] text-slate-400">
-                Candidate: <strong>Practice session</strong> · Node: CBT-TERM-04
+                {isCustomMode ? (
+                  <>
+                    {customTest!.subject} · <strong>{customTest!.classBatch}</strong> · {activeQuestions.length} Qs · Pass: {customTest!.passingMarks}/{customTest!.totalMarks}
+                  </>
+                ) : (
+                  <>
+                    Candidate: <strong>Practice session</strong> · Node: CBT-TERM-04
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -298,7 +440,7 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
                     key={sec}
                     onClick={() => {
                       setSelectedSection(sec);
-                      const firstQSec = MOCK_QUESTIONS.findIndex((q) => q.section === sec);
+                      const firstQSec = activeQuestions.findIndex((q) => q.section === sec);
                       if (firstQSec !== -1) {
                         handleJumpToQuestion(firstQSec);
                       }
@@ -318,7 +460,7 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
               <div className="px-6 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between text-xs shrink-0">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-slate-900 text-sm">
-                    Question {currentQuestionIndex + 1} of {MOCK_QUESTIONS.length}
+                    Question {safeIndex + 1} of {activeQuestions.length}
                   </span>
                   <span className="text-slate-400">|</span>
                   <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
@@ -326,9 +468,11 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
                   </span>
                 </div>
                 <div className="flex items-center gap-2 font-mono text-[11px]">
-                  <span className="text-brand-700 font-bold">+4.00</span>
+                  <span className="text-brand-700 font-bold">+{(currentQ.marks ?? 4).toFixed(2)}</span>
                   <span className="text-slate-400">/</span>
-                  <span className="text-rose-600 font-bold">-1.00</span>
+                  <span className="text-rose-600 font-bold">
+                    -{isCustomMode ? (customTest?.negativeMarking ?? 0).toFixed(2) : '1.00'}
+                  </span>
                 </div>
               </div>
 
@@ -449,9 +593,9 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
 
               {/* Question Buttons Matrix */}
               <div className="grid grid-cols-4 sm:grid-cols-4 gap-2 my-2">
-                {MOCK_QUESTIONS.map((q, idx) => {
+                {activeQuestions.map((q, idx) => {
                   const status = getQuestionStatus(q);
-                  const isCurrent = idx === currentQuestionIndex;
+                  const isCurrent = idx === safeIndex;
 
                   let style = 'bg-slate-200 text-slate-700 hover:bg-slate-300';
                   if (status === 'answered') style = 'bg-brand-600 text-white';
@@ -500,10 +644,27 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
                   <Award className="w-8 h-8" />
                 </div>
                 <h3 className="text-xl font-extrabold text-slate-900">
-                  CBT Mock Examination Completed!
+                  {isCustomMode ? `${customTest!.title} — Completed!` : 'CBT Mock Examination Completed!'}
                 </h3>
+                {isCustomMode && (
+                  <div>
+                    <span
+                      className={`inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wide ${
+                        scoreResult.totalScore >= (customTest?.passingMarks ?? 0)
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-rose-600 text-white'
+                      }`}
+                    >
+                      {scoreResult.totalScore >= (customTest?.passingMarks ?? 0)
+                        ? `PASSED (Min ${customTest?.passingMarks ?? 0})`
+                        : `NEEDS REVIEW (Pass ${customTest?.passingMarks ?? 0})`}
+                    </span>
+                  </div>
+                )}
                 <p className="text-xs text-slate-600">
-                  Automated evaluation computed via official marking formula (+4 for correct, -1 for incorrect, 0 for unattempted).
+                  {isCustomMode
+                    ? `Automated evaluation computed via test marking rules (-${customTest?.negativeMarking ?? 0} for incorrect, 0 for unattempted).`
+                    : 'Automated evaluation computed via official marking formula (+4 for correct, -1 for incorrect, 0 for unattempted).'}
                 </p>
 
                 {/* Score Big Display */}
@@ -533,11 +694,15 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
                     <strong className="text-slate-800 text-base">{scoreResult.attempted}</strong>
                   </div>
                   <div className="p-2.5 rounded-lg bg-emerald-100/60 border border-emerald-200">
-                    <span className="text-brand-700 block text-[10px]">Correct (+4)</span>
+                    <span className="text-brand-700 block text-[10px]">
+                      Correct ({isCustomMode ? 'Full' : '+4'})
+                    </span>
                     <strong className="text-brand-900 text-base">{scoreResult.correct}</strong>
                   </div>
                   <div className="p-2.5 rounded-lg bg-rose-100/60 border border-rose-200">
-                    <span className="text-rose-700 block text-[10px]">Incorrect (-1)</span>
+                    <span className="text-rose-700 block text-[10px]">
+                      Incorrect (-{isCustomMode ? customTest?.negativeMarking ?? 0 : 1})
+                    </span>
                     <strong className="text-rose-900 text-base">{scoreResult.incorrect}</strong>
                   </div>
                   <div className="p-2.5 rounded-lg bg-white border border-slate-200">
@@ -571,10 +736,12 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
                 </h4>
 
                 <div className="space-y-3">
-                  {MOCK_QUESTIONS.map((q, idx) => {
+                  {activeQuestions.map((q, idx) => {
                     const userResp = responses[q.id]?.selectedOptionId;
                     const isCorrect = userResp === q.correctOptionId;
                     const isAttempted = !!userResp;
+                    const qMarks = Number(q.marks) || 4;
+                    const neg = isCustomMode ? Number(customTest?.negativeMarking) || 0 : 1;
 
                     return (
                       <div
@@ -600,7 +767,7 @@ export const CbtMockExamModal: React.FC<CbtMockExamModalProps> = ({ isOpen, onCl
                                 : 'bg-rose-600 text-white'
                             }`}
                           >
-                            {!isAttempted ? 'Unattempted (0)' : isCorrect ? 'Correct (+4)' : 'Incorrect (-1)'}
+                            {!isAttempted ? 'Unattempted (0)' : isCorrect ? `Correct (+${qMarks})` : `Incorrect (-${neg})`}
                           </span>
                         </div>
                         <p className="font-medium text-slate-800">{q.questionText}</p>
