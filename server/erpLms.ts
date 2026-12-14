@@ -38,6 +38,10 @@ export const ERP_LMS_MODULE_SUITES = {
   'lms-courses': 'lms',
   'lms-materials': 'lms',
   'lms-assignments': 'lms',
+  'school-banners': 'lms',
+  'school-coupons': 'lms',
+  'school-landing-pages': 'lms',
+  'school-campaigns': 'lms',
 } as const;
 
 export type ErpLmsModuleId = keyof typeof ERP_LMS_MODULE_SUITES;

@@ -1620,17 +1620,17 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       },
       {
         id: 'school-courses',
-        label: 'Courses',
+        label: 'Courses & Content',
         icon: BookOpen,
         children: [
-          { label: 'My Courses & Live Classes', sectionId: 'institute-live-eclass' },
+          { label: 'Courses, Live & 50 GB Vault', sectionId: 'institute-live-eclass' },
           { label: 'Online Training', sectionId: 'institute-training' },
           { label: 'Fees & Wallet', sectionId: 'institute-wallet' },
         ],
       },
       {
         id: 'school-batches',
-        label: 'Batches',
+        label: 'Batches & ERP',
         icon: GraduationCap,
         children: [
           { label: 'Manage Batch & School ERP', sectionId: 'institute-category-portal' },
@@ -1641,16 +1641,15 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       },
       {
         id: 'school-content',
-        label: 'Content & Test Portal',
+        label: 'Test Portal (CBT)',
         icon: ClipboardCheck,
         children: [
-          { label: 'Test Portal (Create CBT)', sectionId: 'institute-create-exam' },
+          { label: 'Create CBT Test', sectionId: 'institute-create-exam' },
           { label: 'Manage Tests & Exams', sectionId: 'institute-exam-management' },
           { label: 'CBT Exam Center', sectionId: 'institute-cbt-center' },
           { label: 'Question Bank', sectionId: 'institute-question-bank' },
           { label: 'Results & Merit List', sectionId: 'institute-results' },
           { label: 'Admit Cards', sectionId: 'institute-admit-cards' },
-          { label: 'Free Material & 50 GB Vault', sectionId: 'institute-live-eclass' },
         ],
       },
       {
@@ -3354,6 +3353,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 onNavigateSection={jumpToInstituteSection}
                 onOpenWallet={openWallet}
                 onOpenPublicWebsite={openInstitutePublicWebsite}
+                publicWebsiteUrl={institutePublicWebsiteUrl}
               />
             )}
             {user.role === 'official' && tab === 'overview' && (

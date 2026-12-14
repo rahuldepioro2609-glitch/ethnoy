@@ -66,6 +66,7 @@ interface CategoryDashboardOverviewProps {
   onNavigateSection: (sectionId: string) => void;
   onOpenWallet: () => void;
   onOpenPublicWebsite?: () => void;
+  publicWebsiteUrl?: string | null;
 }
 
 interface NgoOverviewSnapshot {
@@ -369,6 +370,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   onNavigateSection,
   onOpenWallet,
   onOpenPublicWebsite,
+  publicWebsiteUrl,
 }) => {
   const orgMeta = ORG_TYPE_BY_CODE[orgTypeCode] ?? ORG_TYPE_BY_CODE['ET-001'];
   const theme = CATEGORY_THEMES[orgTypeCode] ?? CATEGORY_THEMES['ET-001'];
@@ -533,6 +535,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
         onNavigateSection={onNavigateSection}
         onOpenWallet={onOpenWallet}
         onOpenPublicWebsite={onOpenPublicWebsite}
+        publicWebsiteUrl={publicWebsiteUrl}
       />
     );
   }

@@ -93,7 +93,10 @@ test('ERP/LMS module suite map and recording credit packs are complete', () => {
   const erpKeys = Object.entries(ERP_LMS_MODULE_SUITES).filter(([, s]) => s === 'erp').map(([k]) => k);
   const lmsKeys = Object.entries(ERP_LMS_MODULE_SUITES).filter(([, s]) => s === 'lms').map(([k]) => k);
   assert.equal(erpKeys.length, 6);
-  assert.equal(lmsKeys.length, 3);
+  assert.equal(lmsKeys.length, 7);
+  for (const key of ['school-banners', 'school-coupons', 'school-landing-pages', 'school-campaigns'] as const) {
+    assert.equal(ERP_LMS_MODULE_SUITES[key], 'lms');
+  }
   assert.equal(Object.keys(OFFICIAL_RECORDING_CREDIT_PACKS).length, 3);
 });
 

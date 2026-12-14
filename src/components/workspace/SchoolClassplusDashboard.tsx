@@ -21,9 +21,11 @@ import {
   Megaphone,
   Plus,
   Share2,
+  ShieldCheck,
   Smartphone,
   Sparkles,
   TicketPercent,
+  Trash2,
   Tv,
   UserPlus,
   Users,
@@ -39,6 +41,7 @@ interface SchoolClassplusDashboardProps {
   instituteName: string;
   instituteCode: string;
   logoUrl?: string | null;
+  publicWebsiteUrl?: string | null;
   availableBalance: string;
   onNavigateSection: (sectionId: string) => void;
   onOpenWallet: () => void;
@@ -55,6 +58,18 @@ interface SchoolDashboardStatsPayload {
   enrollmentTrend: {
     hasData: boolean;
     months: Array<{ key: string; label: string; count: number }>;
+  };
+  academicProgress?: {
+    available: boolean;
+    totalRecords: number;
+    overallPercent: number;
+    completedCount: number;
+    inProgressCount: number;
+    notStartedCount: number;
+    completedPercent: number;
+    inProgressPercent: number;
+    notStartedPercent: number;
+    formula?: string;
   };
   todayActivities: {
     dateIst: string;
@@ -119,10 +134,24 @@ function getInitials(name: string): string {
   return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
 }
 
+interface ErpLmsRecordRow {
+  id: string;
+  moduleId: string;
+  col1: string;
+  col2: string;
+  status?: string;
+}
+
+interface CenterProfileStatusPayload {
+  verificationStatus?: string;
+  badge?: string;
+}
+
 export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> = ({
   instituteName,
   instituteCode,
   logoUrl,
+  publicWebsiteUrl,
   availableBalance,
   onNavigateSection,
   onOpenWallet,
@@ -132,9 +161,13 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
   const [stats, setStats] = useState<SchoolDashboardStatsPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [selectedSession, setSelectedSession] = useState<string>('');
+  const [kycStatus, setKycStatus] = useState<'loading' | 'verified' | 'pending'>('loading');
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [modalSaving, setModalSaving] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   // Interactive session lists for Banners, Coupons, Landing Pages & Campaigns (start at 0 — zero fake numbers)
   const [banners, setBanners] = useState<QuickBannerItem[]>([]);
@@ -154,31 +187,74 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
-    setStatsError(null);
     void Promise.all([
       apiRequest<LmsHubPayload>('/api/center/lms-hub').catch(() => null),
-      apiRequest<SchoolDashboardStatsPayload>('/api/center/dashboard-stats').catch((err) => {
-        if (active) {
-          setStatsError(err instanceof Error ? err.message : 'Unable to load school dashboard stats.');
-        }
-        return null;
-      }),
-    ]).then(([hubPayload, statsPayload]) => {
+      apiRequest<CenterProfileStatusPayload>('/api/center/profile').catch(() => null),
+      apiRequest<{ records?: ErpLmsRecordRow[] }>('/api/center/erp-lms/records').catch(() => null),
+    ]).then(([hubPayload, profilePayload, recordsPayload]) => {
       if (!active) return;
       if (hubPayload) setLmsHub(hubPayload);
-      if (statsPayload) setStats(statsPayload);
-      setLoading(false);
+      if (profilePayload) {
+        const isVerified =
+          profilePayload.verificationStatus === 'verified' || profilePayload.badge === 'verified';
+        setKycStatus(isVerified ? 'verified' : 'pending');
+      } else {
+        setKycStatus('pending');
+      }
+      const rows = Array.isArray(recordsPayload?.records) ? recordsPayload.records : [];
+      setBanners(
+        rows
+          .filter((r) => r.moduleId === 'school-banners')
+          .map((r) => ({ id: r.id, title: r.col1, cta: r.col2 || 'Explore' })),
+      );
+      setCoupons(
+        rows
+          .filter((r) => r.moduleId === 'school-coupons')
+          .map((r) => ({ id: r.id, code: r.col1, discount: r.col2 || '10% OFF' })),
+      );
+      setLandingPages(
+        rows
+          .filter((r) => r.moduleId === 'school-landing-pages')
+          .map((r) => ({ id: r.id, title: r.col1, slug: r.col2 || 'admission' })),
+      );
+      setCampaigns(
+        rows
+          .filter((r) => r.moduleId === 'school-campaigns')
+          .map((r) => ({ id: r.id, name: r.col1, channel: r.col2 || 'WhatsApp & SMS' })),
+      );
     });
     return () => {
       active = false;
     };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setStatsError(null);
+    const query = selectedSession ? `?session=${encodeURIComponent(selectedSession)}` : '';
+    void apiRequest<SchoolDashboardStatsPayload>(`/api/center/dashboard-stats${query}`)
+      .then((statsPayload) => {
+        if (!active) return;
+        if (statsPayload) setStats(statsPayload);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setStatsError(err instanceof Error ? err.message : 'Unable to load school dashboard stats.');
+        setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedSession]);
+
   const appPortalUrl = useMemo(() => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://eltnoy.com';
-    return instituteCode ? `${origin}/?institute=${encodeURIComponent(instituteCode)}` : origin;
-  }, [instituteCode]);
+    const trimmedPublic = publicWebsiteUrl?.trim();
+    if (trimmedPublic) return trimmedPublic;
+    const base = 'https://eltnoy.com';
+    return instituteCode ? `${base}/?institute=${encodeURIComponent(instituteCode)}` : base;
+  }, [publicWebsiteUrl, instituteCode]);
 
   const handleCopyAppLink = (e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -231,40 +307,139 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - setupPercent / 100);
 
-  const handleAddBanner = (e: React.FormEvent) => {
+  const handleAddBanner = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = newBannerTitle.trim();
-    if (!title) return;
-    setBanners((prev) => [{ id: `bn-${Date.now()}`, title, cta: newBannerCta.trim() || 'Explore' }, ...prev]);
-    setNewBannerTitle('');
+    if (!title || modalSaving) return;
+    setModalSaving(true);
+    setModalError(null);
+    try {
+      const cta = newBannerCta.trim() || 'Explore';
+      const res = await apiRequest<{ record?: ErpLmsRecordRow }>('/api/center/erp-lms/records', {
+        method: 'POST',
+        body: JSON.stringify({
+          orgTypeCode: 'ET-001',
+          moduleId: 'school-banners',
+          col1: title,
+          col2: cta,
+          status: 'Active',
+        }),
+      });
+      const saved = res?.record;
+      setBanners((prev) => [{ id: saved?.id || `bn-${Date.now()}`, title, cta }, ...prev]);
+      setNewBannerTitle('');
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save banner.');
+    } finally {
+      setModalSaving(false);
+    }
   };
 
-  const handleAddCoupon = (e: React.FormEvent) => {
+  const handleAddCoupon = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = newCouponCode.trim().toUpperCase();
-    if (!code) return;
-    setCoupons((prev) => [{ id: `cp-${Date.now()}`, code, discount: newCouponDiscount.trim() || '10% OFF' }, ...prev]);
-    setNewCouponCode('');
+    if (!code || modalSaving) return;
+    setModalSaving(true);
+    setModalError(null);
+    try {
+      const discount = newCouponDiscount.trim() || '10% OFF';
+      const res = await apiRequest<{ record?: ErpLmsRecordRow }>('/api/center/erp-lms/records', {
+        method: 'POST',
+        body: JSON.stringify({
+          orgTypeCode: 'ET-001',
+          moduleId: 'school-coupons',
+          col1: code,
+          col2: discount,
+          status: 'Active',
+        }),
+      });
+      const saved = res?.record;
+      setCoupons((prev) => [{ id: saved?.id || `cp-${Date.now()}`, code, discount }, ...prev]);
+      setNewCouponCode('');
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save coupon.');
+    } finally {
+      setModalSaving(false);
+    }
   };
 
-  const handleAddLandingPage = (e: React.FormEvent) => {
+  const handleAddLandingPage = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = newLandingTitle.trim();
-    if (!title) return;
-    const slug = title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    setLandingPages((prev) => [{ id: `lp-${Date.now()}`, title, slug: slug || 'admission' }, ...prev]);
-    setNewLandingTitle('');
+    if (!title || modalSaving) return;
+    setModalSaving(true);
+    setModalError(null);
+    try {
+      const slug =
+        title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '') || 'admission';
+      const res = await apiRequest<{ record?: ErpLmsRecordRow }>('/api/center/erp-lms/records', {
+        method: 'POST',
+        body: JSON.stringify({
+          orgTypeCode: 'ET-001',
+          moduleId: 'school-landing-pages',
+          col1: title,
+          col2: slug,
+          status: 'Active',
+        }),
+      });
+      const saved = res?.record;
+      setLandingPages((prev) => [{ id: saved?.id || `lp-${Date.now()}`, title, slug }, ...prev]);
+      setNewLandingTitle('');
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save landing page.');
+    } finally {
+      setModalSaving(false);
+    }
   };
 
-  const handleAddCampaign = (e: React.FormEvent) => {
+  const handleAddCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = newCampaignName.trim();
-    if (!name) return;
-    setCampaigns((prev) => [{ id: `cm-${Date.now()}`, name, channel: newCampaignChannel }, ...prev]);
-    setNewCampaignName('');
+    if (!name || modalSaving) return;
+    setModalSaving(true);
+    setModalError(null);
+    try {
+      const res = await apiRequest<{ record?: ErpLmsRecordRow }>('/api/center/erp-lms/records', {
+        method: 'POST',
+        body: JSON.stringify({
+          orgTypeCode: 'ET-001',
+          moduleId: 'school-campaigns',
+          col1: name,
+          col2: newCampaignChannel,
+          status: 'Active',
+        }),
+      });
+      const saved = res?.record;
+      setCampaigns((prev) => [{ id: saved?.id || `cm-${Date.now()}`, name, channel: newCampaignChannel }, ...prev]);
+      setNewCampaignName('');
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to save campaign.');
+    } finally {
+      setModalSaving(false);
+    }
+  };
+
+  const handleRemoveRecord = async (
+    kind: 'banners' | 'coupons' | 'landingPages' | 'campaigns',
+    id: string,
+  ) => {
+    if (modalSaving) return;
+    setModalSaving(true);
+    setModalError(null);
+    try {
+      await apiRequest(`/api/center/erp-lms/records/${encodeURIComponent(id)}/remove`, { method: 'POST' });
+      if (kind === 'banners') setBanners((prev) => prev.filter((item) => item.id !== id));
+      else if (kind === 'coupons') setCoupons((prev) => prev.filter((item) => item.id !== id));
+      else if (kind === 'landingPages') setLandingPages((prev) => prev.filter((item) => item.id !== id));
+      else setCampaigns((prev) => prev.filter((item) => item.id !== id));
+    } catch (err) {
+      setModalError(err instanceof Error ? err.message : 'Unable to remove record.');
+    } finally {
+      setModalSaving(false);
+    }
   };
 
   return (
@@ -296,7 +471,20 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Academic Session Switcher */}
+          <select
+            aria-label="Academic session filter"
+            value={selectedSession}
+            onChange={(e) => setSelectedSession(e.target.value)}
+            className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#1E1252] shadow-2xs transition hover:border-indigo-400 focus:border-[#4F46E5] focus:outline-none"
+          >
+            <option value="">All Sessions</option>
+            <option value="2026-27">Session 2026–27</option>
+            <option value="2025-26">Session 2025–26</option>
+            <option value="2024-25">Session 2024–25</option>
+          </select>
+
           {/* Circular Setup Progress Ring (ELTNOY Indigo) */}
           <button
             type="button"
@@ -432,27 +620,49 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
         })}
       </div>
 
-      {/* 4. KYC Pending Alert Strip (Card-in-Card with ELTNOY Indigo CTA) */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-rose-50/80 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-rose-600/10 text-rose-600">
-              <AlertTriangle className="h-5 w-5" />
-            </span>
-            <p className="text-xs font-semibold text-[#1E1252] sm:text-sm">
-              KYC Pending. Complete your school KYC to activate automated fee &amp; course settlements
-            </p>
+      {/* 4. Dynamic Real KYC Status Strip (from /api/center/profile) */}
+      {kycStatus === 'verified' ? (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-2 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-emerald-600/15 text-emerald-700">
+                <ShieldCheck className="h-4 w-4" />
+              </span>
+              <p className="text-xs font-semibold text-emerald-950">
+                School KYC Verified · Automated fee &amp; course settlements are active
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateSection('institute-profile')}
+              className="cursor-pointer text-xs font-bold text-emerald-700 hover:underline"
+            >
+              View KYC Profile →
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigateSection('institute-profile')}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:brightness-110"
-          >
-            Complete KYC
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
         </div>
-      </div>
+      ) : kycStatus === 'pending' ? (
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-rose-50/80 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-rose-600/10 text-rose-600">
+                <AlertTriangle className="h-5 w-5" />
+              </span>
+              <p className="text-xs font-semibold text-[#1E1252] sm:text-sm">
+                KYC Pending. Complete your school KYC to activate automated fee &amp; course settlements
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateSection('institute-profile')}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:brightness-110"
+            >
+              Complete KYC
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {statsError && (
         <div
@@ -1072,6 +1282,29 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
               })}
             </div>
 
+            {/* Real Academic Progress Bar (from /api/center/dashboard-stats) */}
+            {stats?.academicProgress && (
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                  <span>Academic Progress</span>
+                  <span className="font-extrabold text-[#4338CA]">
+                    {stats.academicProgress.available ? `${stats.academicProgress.overallPercent}%` : '0%'}
+                  </span>
+                </div>
+                <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-indigo-100">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#4F46E5] transition-all"
+                    style={{ width: `${Math.min(100, Math.max(0, stats.academicProgress.overallPercent ?? 0))}%` }}
+                  />
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[10px] font-semibold text-slate-500">
+                  <span>Completed: {stats.academicProgress.completedCount}</span>
+                  <span>Active: {stats.academicProgress.inProgressCount}</span>
+                  <span>Pending: {stats.academicProgress.notStartedCount}</span>
+                </div>
+              </div>
+            )}
+
             {/* Compact 6-Month Enrollment Trend */}
             <div className="mt-4 border-t border-slate-100 pt-3">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
@@ -1308,6 +1541,12 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                 </div>
               )}
 
+              {modalError && (
+                <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                  {modalError}
+                </div>
+              )}
+
               {activeModal === 'landing-page' && (
                 <div className="space-y-4">
                   <form onSubmit={handleAddLandingPage} className="flex gap-2">
@@ -1320,9 +1559,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     />
                     <button
                       type="submit"
-                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
+                      disabled={modalSaving}
+                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
                     >
-                      Create
+                      {modalSaving ? 'Saving…' : 'Create'}
                     </button>
                   </form>
                   {landingPages.length > 0 ? (
@@ -1330,10 +1570,21 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {landingPages.map((lp) => (
                         <li
                           key={lp.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-bold text-[#1E1252]">{lp.title}</span>
-                          <span className="font-mono text-[11px] text-[#4338CA]">/{lp.slug}</span>
+                          <span className="truncate font-bold text-[#1E1252]">{lp.title}</span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="font-mono text-[11px] text-[#4338CA]">/{lp.slug}</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveRecord('landingPages', lp.id)}
+                              disabled={modalSaving}
+                              aria-label={`Remove ${lp.title}`}
+                              className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -1379,9 +1630,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       </select>
                       <button
                         type="submit"
-                        className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
+                        disabled={modalSaving}
+                        className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
                       >
-                        Launch
+                        {modalSaving ? 'Saving…' : 'Launch'}
                       </button>
                     </div>
                   </form>
@@ -1390,12 +1642,23 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {campaigns.map((c) => (
                         <li
                           key={c.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-bold text-[#1E1252]">{c.name}</span>
-                          <span className="rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4338CA]">
-                            {c.channel}
-                          </span>
+                          <span className="truncate font-bold text-[#1E1252]">{c.name}</span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4338CA]">
+                              {c.channel}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveRecord('campaigns', c.id)}
+                              disabled={modalSaving}
+                              aria-label={`Remove ${c.name}`}
+                              className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -1425,9 +1688,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       />
                       <button
                         type="submit"
-                        className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
+                        disabled={modalSaving}
+                        className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
                       >
-                        Add Banner
+                        {modalSaving ? 'Saving…' : 'Add Banner'}
                       </button>
                     </div>
                   </form>
@@ -1436,10 +1700,21 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {banners.map((b) => (
                         <li
                           key={b.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-bold text-[#1E1252]">{b.title}</span>
-                          <span className="rounded-md bg-[#EEF2FF] px-2 py-0.5 font-bold text-[#4338CA]">{b.cta}</span>
+                          <span className="truncate font-bold text-[#1E1252]">{b.title}</span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="rounded-md bg-[#EEF2FF] px-2 py-0.5 font-bold text-[#4338CA]">{b.cta}</span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveRecord('banners', b.id)}
+                              disabled={modalSaving}
+                              aria-label={`Remove ${b.title}`}
+                              className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
@@ -1468,9 +1743,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     />
                     <button
                       type="submit"
-                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
+                      disabled={modalSaving}
+                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110 disabled:opacity-60"
                     >
-                      Create
+                      {modalSaving ? 'Saving…' : 'Create'}
                     </button>
                   </form>
                   {coupons.length > 0 ? (
@@ -1478,12 +1754,23 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {coupons.map((cp) => (
                         <li
                           key={cp.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
                           <span className="font-mono font-extrabold text-[#1E1252]">{cp.code}</span>
-                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
-                            {cp.discount}
-                          </span>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
+                              {cp.discount}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveRecord('coupons', cp.id)}
+                              disabled={modalSaving}
+                              aria-label={`Remove ${cp.code}`}
+                              className="cursor-pointer rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </li>
                       ))}
                     </ul>
