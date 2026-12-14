@@ -307,12 +307,20 @@ BEGIN
     ('institute_lms_hub',                    'SELECT, INSERT',         ARRAY['state_json', 'updated_at']),
     ('institute_lms_storage_orders',         'SELECT, INSERT',         ARRAY['status', 'gateway_payment_id', 'verification_source', 'failure_reason', 'refund_reason', 'verified_by', 'verified_at', 'fulfilled_at', 'refunded_at', 'expires_at', 'updated_at']),
     ('institute_lms_storage_webhook_events', 'SELECT, INSERT',         NULL),
-    -- Hospital Management System ET-003 (hospitalMigration.sql, 5 tables).
+    -- Hospital Management System ET-003 (hospitalMigration.sql, 8 tables).
     ('hospital_doctors',                     'SELECT, INSERT',         ARRAY['full_name', 'department', 'specialization', 'assignment', 'duty_status', 'phone', 'email', 'updated_at', 'removed_at']),
     ('hospital_wards',                       'SELECT, INSERT',         ARRAY['ward_name', 'ward_type', 'total_beds', 'occupied_beds', 'notes', 'updated_at', 'removed_at']),
     ('hospital_patients',                    'SELECT, INSERT',         ARRAY['full_name', 'age', 'gender', 'phone', 'blood_group', 'address', 'updated_at', 'removed_at']),
     ('hospital_opd_visits',                  'SELECT, INSERT',         ARRAY['doctor_id', 'department', 'visit_category', 'service_type', 'status', 'visit_at', 'notes', 'updated_at', 'removed_at']),
     ('hospital_lab_orders',                  'SELECT, INSERT',         ARRAY['doctor_id', 'department', 'test_name', 'lab_category', 'priority', 'status', 'result_summary', 'updated_at', 'removed_at']),
+    ('hospital_admissions',                  'SELECT, INSERT',         ARRAY['ward_id', 'doctor_id', 'bed_number', 'diagnosis', 'status', 'discharged_at', 'discharge_summary', 'updated_at', 'removed_at']),
+    ('hospital_pharmacy_items',              'SELECT, INSERT',         ARRAY['medicine_name', 'category', 'batch_number', 'expiry_date', 'stock_qty', 'reorder_level', 'unit_price_paise', 'updated_at', 'removed_at']),
+    ('hospital_bills',                       'SELECT, INSERT',         ARRAY['bill_type', 'description', 'amount_paise', 'payment_mode', 'status', 'updated_at', 'removed_at']),
+    -- NGO ERP Phase 2 (ngoPortalMigration.sql, 4 tables).
+    ('ngo_beneficiaries',                    'SELECT, INSERT',         ARRAY['full_name', 'category', 'phone', 'gender', 'age', 'village_or_city', 'district', 'state', 'aadhaar_last4', 'family_size', 'support_status', 'notes', 'updated_at']),
+    ('ngo_relief_drives',                    'SELECT, INSERT',         ARRAY['title', 'drive_type', 'drive_date', 'location', 'lead_coordinator', 'volunteers_count', 'beneficiaries_served', 'units_distributed', 'unit_label', 'budget_paise', 'spent_paise', 'status', 'notes', 'updated_at']),
+    ('ngo_grants',                           'SELECT, INSERT',         ARRAY['title', 'funder_name', 'funder_type', 'sanctioned_paise', 'received_paise', 'utilized_paise', 'start_date', 'end_date', 'uc_status', 'status', 'notes', 'updated_at']),
+    ('ngo_finance_entries',                  'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
