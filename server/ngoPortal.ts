@@ -59,7 +59,7 @@ import {
   type OtrFieldErrors,
 } from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
-import { buildWhatsAppReceiptUrl, generateReceiptPdf, generateRegistrationConfirmationPdf, sendMembershipRenewalReminderEmail, sendOtrRegistrationEmail, sendReceiptEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
+import { buildWhatsAppReceiptUrl, generateReceiptPdf, generateRegistrationConfirmationPdf, sendMembershipRenewalReminderEmail, sendOtrRegistrationEmail, sendPasswordResetOtpEmail, sendReceiptEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
 import { registerNgoErpRoutes } from './ngoErp.js';
 
 export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
@@ -6949,6 +6949,406 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       metadata: { campaign_code: String(existing.campaign_code), status: d.status ?? String(existing.status) },
     }).catch(() => undefined);
     response.json({ campaign: formatCampaignRow(rows[0] as Record<string, unknown>) });
+  }));
+
+  // =========================================================================
+  // NGO Website Forgot Password (Email OTP -> Reset) for Member, Staff, Volunteer & Scholarship
+  // =========================================================================
+  type NgoResetScope = 'member' | 'staff' | 'volunteer' | 'scholarship';
+  interface NgoPasswordResetChallenge {
+    scope: NgoResetScope;
+    targetId: string;
+    instituteId?: string;
+    email: string;
+    otpHash: string;
+    expiresAt: number;
+    attempts: number;
+  }
+  const ngoPasswordResetOtps = new Map<string, NgoPasswordResetChallenge>();
+
+  const maskResetEmail = (email: string): string => {
+    const trimmed = email.trim();
+    const at = trimmed.indexOf('@');
+    if (at <= 1) return trimmed;
+    const local = trimmed.slice(0, at);
+    const domain = trimmed.slice(at);
+    const head = local.slice(0, Math.min(2, local.length));
+    return `${head}${'*'.repeat(Math.max(2, local.length - head.length))}${domain}`;
+  };
+
+  const ngoForgotStartSchema = z.object({
+    identifier: z.string().trim().min(2, 'Please enter your registered ID, username, email, or mobile.').max(254),
+    siteSlug: z.string().trim().max(80).optional(),
+  });
+
+  const ngoForgotConfirmSchema = (minLen: number) =>
+    z.object({
+      resetId: z.string().uuid('Invalid or expired reset session. Please request a new OTP.'),
+      otpCode: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email.'),
+      newPassword: z.string().min(minLen, `New password must be at least ${minLen} characters long.`).max(128),
+      siteSlug: z.string().trim().max(80).optional(),
+    });
+
+  const issueNgoPasswordResetOtp = async (params: {
+    scope: NgoResetScope;
+    targetId: string;
+    instituteId?: string;
+    email: string;
+    displayName: string;
+    accountCode: string;
+  }) => {
+    const now = Date.now();
+    for (const [k, v] of ngoPasswordResetOtps.entries()) {
+      if (v.expiresAt <= now) ngoPasswordResetOtps.delete(k);
+    }
+    const resetId = randomUUID();
+    const otpCode = String(randomInt(100000, 1_000_000));
+    const otpHash = createHash('sha256').update(`${resetId}:${otpCode}`).digest('hex');
+    ngoPasswordResetOtps.set(resetId, {
+      scope: params.scope,
+      targetId: params.targetId,
+      instituteId: params.instituteId,
+      email: params.email.toLowerCase(),
+      otpHash,
+      expiresAt: now + 10 * 60 * 1000,
+      attempts: 0,
+    });
+    const emailResult = await sendPasswordResetOtpEmail({
+      email: params.email.toLowerCase(),
+      studentName: params.displayName || 'User',
+      otpCode,
+      registrationNumber: params.accountCode,
+    }).catch(() => ({ status: 'failed' as const }));
+    const maskedEmail = maskResetEmail(params.email);
+    return {
+      resetId,
+      maskedEmail,
+      emailDelivery: emailResult.status,
+      message: emailResult.status === 'sent'
+        ? `A 6-digit password reset OTP has been sent to ${maskedEmail}.`
+        : `Password reset OTP generated for ${maskedEmail}. If you do not receive it shortly, please retry.`,
+    };
+  };
+
+  const verifyNgoPasswordResetOtp = (
+    scope: NgoResetScope,
+    resetId: string,
+    otpCode: string,
+    response: Response,
+  ): NgoPasswordResetChallenge | null => {
+    const rec = ngoPasswordResetOtps.get(resetId);
+    if (!rec || rec.scope !== scope) {
+      response.status(404).json({ error: 'Reset session not found or expired. Please request a new OTP.' });
+      return null;
+    }
+    if (rec.expiresAt <= Date.now()) {
+      ngoPasswordResetOtps.delete(resetId);
+      response.status(410).json({ error: 'This OTP has expired. Please request a new OTP.' });
+      return null;
+    }
+    if (rec.attempts >= 5) {
+      ngoPasswordResetOtps.delete(resetId);
+      response.status(429).json({ error: 'Too many invalid OTP attempts. Please request a new OTP.' });
+      return null;
+    }
+    const expectedHash = createHash('sha256').update(`${resetId}:${otpCode}`).digest('hex');
+    if (rec.otpHash !== expectedHash) {
+      rec.attempts += 1;
+      response.status(400).json({ error: 'Incorrect 6-digit OTP. Please check your email and try again.' });
+      return null;
+    }
+    ngoPasswordResetOtps.delete(resetId);
+    return rec;
+  };
+
+  // 1. NGO Member Forgot Password
+  router.post('/ngo/:username/member/forgot-password/start', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = ngoForgotStartSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter your Membership No., Email, or Mobile.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.trim();
+    const mobileDigits = identifier.replace(/\D/g, '').slice(-10);
+    const { rows } = await database.query(
+      `SELECT id, membership_code, applicant_name, email, status
+       FROM ngo_memberships
+       WHERE institute_id = $1
+         AND (
+           lower(membership_code) = lower($2)
+           OR lower(email) = lower($2)
+           OR ($3 <> '' AND right(regexp_replace(mobile, '\\D', '', 'g'), 10) = $3)
+         )
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [institute.instituteId, identifier, mobileDigits],
+    );
+    const row = rows[0] as Record<string, unknown> | undefined;
+    if (!row) {
+      response.status(404).json({ error: 'No member account found for that Membership No., Email, or Mobile.' });
+      return;
+    }
+    if (String(row.status) === 'rejected') {
+      response.status(403).json({ error: 'This membership application was rejected. Please contact the organization.' });
+      return;
+    }
+    const email = String(row.email || '').trim();
+    if (!email || !email.includes('@')) {
+      response.status(400).json({ error: 'No valid email address is linked with this membership. Please contact the NGO office.' });
+      return;
+    }
+    const payload = await issueNgoPasswordResetOtp({
+      scope: 'member',
+      targetId: String(row.id),
+      instituteId: institute.instituteId,
+      email,
+      displayName: String(row.applicant_name || 'Member'),
+      accountCode: String(row.membership_code || ''),
+    });
+    response.json(payload);
+  }));
+
+  router.post('/ngo/:username/member/forgot-password/confirm', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = ngoForgotConfirmSchema(6).safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password reset request.' });
+      return;
+    }
+    const rec = verifyNgoPasswordResetOtp('member', parsed.data.resetId, parsed.data.otpCode, response);
+    if (!rec) return;
+    if (rec.instituteId && rec.instituteId !== institute.instituteId) {
+      response.status(403).json({ error: 'Reset session does not match this organization.' });
+      return;
+    }
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    await database.query(
+      `UPDATE ngo_memberships SET password_hash = $2, updated_at = now() WHERE id = $1 AND institute_id = $3`,
+      [rec.targetId, newHash, institute.instituteId],
+    );
+    await database.query(
+      `UPDATE ngo_member_sessions SET revoked_at = now() WHERE member_id = $1 AND revoked_at IS NULL`,
+      [rec.targetId],
+    );
+    response.json({ ok: true, message: 'Member password updated successfully! Please sign in with your new password.' });
+  }));
+
+  // 2. NGO Staff Forgot Password
+  router.post('/ngo/staff/forgot-password/start', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = ngoForgotStartSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter your Staff ID, Username, or Email.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.trim();
+    const siteSlug = parsed.data.siteSlug?.trim();
+    let instituteFilterId: string | null = null;
+    if (siteSlug) {
+      const inst = await resolveLiveInstituteBySlug(database, siteSlug);
+      if (inst) instituteFilterId = inst.instituteId;
+    }
+    const { rows } = await database.query(
+      `SELECT id, staff_code, full_name, email, status, institute_id
+       FROM ngo_staff_members
+       WHERE (lower(username) = lower($1) OR lower(email) = lower($1) OR upper(staff_code) = upper($1))
+         AND ($2::uuid IS NULL OR institute_id = $2::uuid)
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [identifier, instituteFilterId],
+    );
+    const staff = rows[0] as Record<string, unknown> | undefined;
+    if (!staff) {
+      response.status(404).json({ error: 'No staff account found for that Staff ID, Username, or Email.' });
+      return;
+    }
+    if (String(staff.status) !== 'active') {
+      response.status(403).json({ error: 'Your staff account is not active yet. Please contact your NGO Admin.' });
+      return;
+    }
+    const email = String(staff.email || '').trim();
+    if (!email || !email.includes('@')) {
+      response.status(400).json({ error: 'No valid email address is linked with this staff account.' });
+      return;
+    }
+    const payload = await issueNgoPasswordResetOtp({
+      scope: 'staff',
+      targetId: String(staff.id),
+      instituteId: String(staff.institute_id || ''),
+      email,
+      displayName: String(staff.full_name || 'Staff Member'),
+      accountCode: String(staff.staff_code || ''),
+    });
+    response.json(payload);
+  }));
+
+  router.post('/ngo/staff/forgot-password/confirm', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = ngoForgotConfirmSchema(8).safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password reset request.' });
+      return;
+    }
+    const rec = verifyNgoPasswordResetOtp('staff', parsed.data.resetId, parsed.data.otpCode, response);
+    if (!rec) return;
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    await database.query(
+      `UPDATE ngo_staff_members SET password_hash = $2, updated_at = now() WHERE id = $1`,
+      [rec.targetId, newHash],
+    );
+    await database.query(
+      `UPDATE ngo_staff_sessions SET revoked_at = now() WHERE staff_id = $1 AND revoked_at IS NULL`,
+      [rec.targetId],
+    );
+    response.json({ ok: true, message: 'Staff password updated successfully! Please sign in with your new password.' });
+  }));
+
+  // 3. NGO Volunteer Forgot Password
+  router.post('/ngo/volunteer/forgot-password/start', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = ngoForgotStartSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter your Volunteer Username, Code, or Email.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.trim();
+    const { rows } = await database.query(
+      `SELECT u.id, u.login_id, u.display_name, u.contact_email, u.account_status, vp.volunteer_code
+       FROM users u
+       LEFT JOIN volunteer_profiles vp ON vp.user_id = u.id
+       WHERE u.role = 'volunteer'
+         AND (lower(u.login_id) = lower($1) OR lower(COALESCE(u.contact_email, '')) = lower($1) OR upper(COALESCE(vp.volunteer_code, '')) = upper($1))
+       LIMIT 1`,
+      [identifier],
+    );
+    const user = rows[0] as Record<string, unknown> | undefined;
+    if (!user) {
+      response.status(404).json({ error: 'No volunteer account found for that Username, Volunteer Code, or Email.' });
+      return;
+    }
+    if (String(user.account_status) !== 'approved') {
+      response.status(403).json({ error: 'This volunteer account is not active.' });
+      return;
+    }
+    const email = String(user.contact_email || '').trim();
+    if (!email || !email.includes('@')) {
+      response.status(400).json({ error: 'No valid email address is linked with this volunteer account.' });
+      return;
+    }
+    const payload = await issueNgoPasswordResetOtp({
+      scope: 'volunteer',
+      targetId: String(user.id),
+      email,
+      displayName: String(user.display_name || 'Volunteer'),
+      accountCode: String(user.volunteer_code || user.login_id || ''),
+    });
+    response.json(payload);
+  }));
+
+  router.post('/ngo/volunteer/forgot-password/confirm', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const parsed = ngoForgotConfirmSchema(8).safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password reset request.' });
+      return;
+    }
+    const rec = verifyNgoPasswordResetOtp('volunteer', parsed.data.resetId, parsed.data.otpCode, response);
+    if (!rec) return;
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    const { rows } = await database.query(
+      `SELECT public.reset_candidate_password_hash($1, $2) AS updated`,
+      [rec.targetId, newHash],
+    );
+    if (!rows[0]?.updated) {
+      response.status(400).json({ error: 'Could not update volunteer password. Please contact support.' });
+      return;
+    }
+    await database.query(
+      `UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [rec.targetId],
+    );
+    response.json({ ok: true, message: 'Volunteer password updated successfully! Please sign in with your new password.' });
+  }));
+
+  // 4. NGO Scholarship / Student Portal Forgot Password
+  router.post('/public/sites/:username/scholarship-forgot-password/start', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = ngoForgotStartSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Enter your OTR Registration Number or Email ID.' });
+      return;
+    }
+    const identifier = parsed.data.identifier.trim();
+    const { rows } = await database.query(
+      `SELECT u.id, u.login_id, u.display_name, u.contact_email, u.account_status, sp.student_code
+       FROM users u
+       LEFT JOIN student_profiles sp ON sp.user_id = u.id
+       WHERE u.role = 'candidate'
+         AND (upper(u.login_id) = upper($1) OR lower(COALESCE(u.contact_email, '')) = lower($1) OR upper(COALESCE(sp.student_code, '')) = upper($1))
+       LIMIT 1`,
+      [identifier],
+    );
+    const user = rows[0] as Record<string, unknown> | undefined;
+    if (!user) {
+      response.status(404).json({ error: 'No registered candidate found for that OTR Registration Number or Email ID.' });
+      return;
+    }
+    if (String(user.account_status) !== 'approved') {
+      response.status(403).json({ error: 'This candidate account is not active.' });
+      return;
+    }
+    const email = String(user.contact_email || '').trim();
+    if (!email || !email.includes('@')) {
+      response.status(400).json({ error: 'No valid email address is linked with this candidate account.' });
+      return;
+    }
+    const payload = await issueNgoPasswordResetOtp({
+      scope: 'scholarship',
+      targetId: String(user.id),
+      instituteId: institute.instituteId,
+      email,
+      displayName: String(user.display_name || 'Student'),
+      accountCode: String(user.student_code || user.login_id || ''),
+    });
+    response.json(payload);
+  }));
+
+  router.post('/public/sites/:username/scholarship-forgot-password/confirm', volunteerAuthLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const parsed = ngoForgotConfirmSchema(8).safeParse(request.body ?? {});
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid password reset request.' });
+      return;
+    }
+    const rec = verifyNgoPasswordResetOtp('scholarship', parsed.data.resetId, parsed.data.otpCode, response);
+    if (!rec) return;
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    const { rows } = await database.query(
+      `SELECT public.reset_candidate_password_hash($1, $2) AS updated`,
+      [rec.targetId, newHash],
+    );
+    if (!rows[0]?.updated) {
+      response.status(400).json({ error: 'Could not update candidate password. Please contact support.' });
+      return;
+    }
+    await database.query(
+      `UPDATE auth_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`,
+      [rec.targetId],
+    );
+    response.json({ ok: true, message: 'Candidate password updated successfully! Please sign in with your new password.' });
   }));
 
   registerNgoErpRoutes(router, {

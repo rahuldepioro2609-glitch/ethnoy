@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { NgoForgotPasswordModal } from '../ngo/NgoForgotPasswordModal';
 import {
   ArrowLeft,
   ArrowRight,
@@ -206,6 +207,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
   // Registered Candidate Login
   const [loginForm, setLoginForm] = useState({ identifier: '', password: '' });
   const [showLoginPass, setShowLoginPass] = useState(false);
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
 
   // Logged-in Candidate Dashboard state
   const [candidate, setCandidate] = useState<CandidateSession | null>(null);
@@ -1165,8 +1167,17 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                 />
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
-                Password *
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700">Password *</label>
+                  <button
+                    type="button"
+                    onClick={() => setForgotPasswordOpen(true)}
+                    className="text-xs font-bold text-[#15803D] hover:underline cursor-pointer"
+                  >
+                    Forgot Password?
+                  </button>
+                </div>
                 <div className="relative mt-1">
                   <input
                     required
@@ -1180,8 +1191,24 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                     {showLoginPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
-              </label>
+              </div>
             </div>
+
+            <NgoForgotPasswordModal
+              open={forgotPasswordOpen}
+              onClose={() => setForgotPasswordOpen(false)}
+              title="Reset Candidate Password"
+              subtitle="Enter your OTR Registration Number or Email to receive a 6-digit OTP."
+              identifierLabel="OTR Registration Number / Email ID"
+              identifierPlaceholder="OTR-2026-XXXXXX or email@example.com"
+              startEndpoint={`/api/public/sites/${encodeURIComponent(siteSlug ?? '')}/scholarship-forgot-password/start`}
+              confirmEndpoint={`/api/public/sites/${encodeURIComponent(siteSlug ?? '')}/scholarship-forgot-password/confirm`}
+              minPasswordLength={8}
+              accentColor="emerald"
+              onSuccess={(id) => {
+                setLoginForm((f) => ({ ...f, identifier: id || f.identifier, password: '' }));
+              }}
+            />
 
             <button
               type="submit"

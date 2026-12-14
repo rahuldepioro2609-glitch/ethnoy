@@ -29,7 +29,7 @@ BEGIN
   END IF;
 END $$;
 
--- Narrowly scoped SECURITY DEFINER routine for candidate password reset.
+-- Narrowly scoped SECURITY DEFINER routine for candidate & volunteer password reset.
 -- Keeps direct UPDATE (password_hash) on public.users revoked from eltnoy_app so
 -- Official / Super Admin / Institute password hashes remain protected.
 CREATE OR REPLACE FUNCTION public.reset_candidate_password_hash(
@@ -53,7 +53,7 @@ BEGIN
   UPDATE public.users
      SET password_hash = p_password_hash
    WHERE id = p_user_id
-     AND role = 'candidate'
+     AND role IN ('candidate', 'volunteer')
      AND is_super_admin = false
      AND account_status = 'approved';
   GET DIAGNOSTICS rows_updated = ROW_COUNT;

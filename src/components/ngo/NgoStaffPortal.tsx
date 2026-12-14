@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { NgoForgotPasswordModal } from './NgoForgotPasswordModal';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -156,6 +157,7 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
@@ -547,7 +549,16 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700">Password</label>
+                      <button
+                        type="button"
+                        onClick={() => setForgotPasswordOpen(true)}
+                        className="text-xs font-bold text-amber-700 hover:underline cursor-pointer"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
                     <div className="relative">
                       <input
                         type={showPassword ? 'text' : 'password'}
@@ -568,6 +579,24 @@ export const NgoStaffPortal: React.FC<NgoStaffPortalProps> = ({ siteSlug: propSi
                       </button>
                     </div>
                   </div>
+
+                  <NgoForgotPasswordModal
+                    open={forgotPasswordOpen}
+                    onClose={() => setForgotPasswordOpen(false)}
+                    title="Reset Staff Password"
+                    subtitle="Enter your Staff ID, Username, or Email to receive a 6-digit OTP."
+                    identifierLabel="Staff ID / Username / Email"
+                    identifierPlaceholder="STF-2026-XXXXXX or staff@example.com"
+                    startEndpoint="/api/ngo/staff/forgot-password/start"
+                    confirmEndpoint="/api/ngo/staff/forgot-password/confirm"
+                    extraPayload={siteSlug ? { siteSlug } : undefined}
+                    minPasswordLength={8}
+                    accentColor="amber"
+                    onSuccess={(id) => {
+                      if (id) setIdentifier(id);
+                      setPassword('');
+                    }}
+                  />
 
                   <button
                     type="submit"

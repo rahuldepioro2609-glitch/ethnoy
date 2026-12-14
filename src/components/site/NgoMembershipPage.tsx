@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { NgoForgotPasswordModal } from '../ngo/NgoForgotPasswordModal';
 import {
   Award,
   Camera,
@@ -99,6 +100,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [renewErr, setRenewErr] = useState('');
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const [loginSubmitting, setLoginSubmitting] = useState(false);
   const [loginError, setLoginError] = useState('');
 
@@ -1175,9 +1177,18 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Password <span className="text-rose-600">*</span>
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      Password <span className="text-rose-600">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setForgotPasswordOpen(true)}
+                      className="text-xs font-bold text-[#087A35] hover:underline cursor-pointer"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
                   <input
                     type="password"
                     required
@@ -1208,6 +1219,22 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                   </button>
                 </p>
               </form>
+              <NgoForgotPasswordModal
+                open={forgotPasswordOpen}
+                onClose={() => setForgotPasswordOpen(false)}
+                title="Reset Member Password"
+                subtitle="Verify with the 6-digit OTP sent to your registered email."
+                identifierLabel="Membership No. / Email / Mobile"
+                identifierPlaceholder="GI-M000001 or member@example.com"
+                startEndpoint={`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/member/forgot-password/start`}
+                confirmEndpoint={`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/member/forgot-password/confirm`}
+                minPasswordLength={6}
+                accentColor="emerald"
+                onSuccess={(id) => {
+                  if (id) setLoginIdentifier(id);
+                  setLoginPassword('');
+                }}
+              />
             </div>
           ) : (
             <div className="space-y-6">

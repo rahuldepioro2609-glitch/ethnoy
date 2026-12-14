@@ -1,6 +1,7 @@
 // Dedicated Volunteer Portal — completely separate from Student Login & Dashboard.
 // Reuses existing `users` (role = 'volunteer') & `auth_sessions` via `/api/ngo/volunteer/*`.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { NgoForgotPasswordModal } from './NgoForgotPasswordModal';
 import {
   ArrowLeft,
   Award,
@@ -270,6 +271,7 @@ export const NgoVolunteerPortal: React.FC<{
   // Login form
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
 
   // Register form (matching Grow India Volunteer Registration Form)
   const [reg, setReg] = useState({
@@ -841,8 +843,17 @@ export const NgoVolunteerPortal: React.FC<{
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
                   />
                 </label>
-                <label className="block text-xs font-bold text-slate-700">
-                  Password
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-slate-700">Password</label>
+                    <button
+                      type="button"
+                      onClick={() => setForgotPasswordOpen(true)}
+                      className="text-xs font-bold text-[#7E22CE] hover:underline cursor-pointer"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
                   <input
                     required
                     type="password"
@@ -850,7 +861,7 @@ export const NgoVolunteerPortal: React.FC<{
                     onChange={(e) => setLoginPassword(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
                   />
-                </label>
+                </div>
                 <button
                   type="submit"
                   disabled={busy}
@@ -858,6 +869,22 @@ export const NgoVolunteerPortal: React.FC<{
                 >
                   {busy ? 'Signing in…' : 'Sign In to Volunteer Portal'}
                 </button>
+                <NgoForgotPasswordModal
+                  open={forgotPasswordOpen}
+                  onClose={() => setForgotPasswordOpen(false)}
+                  title="Reset Volunteer Password"
+                  subtitle="Verify with the 6-digit OTP sent to your registered email."
+                  identifierLabel="Volunteer Username / Code / Email"
+                  identifierPlaceholder="VOL-2026-XXXXXX or email@example.com"
+                  startEndpoint="/api/ngo/volunteer/forgot-password/start"
+                  confirmEndpoint="/api/ngo/volunteer/forgot-password/confirm"
+                  minPasswordLength={8}
+                  accentColor="indigo"
+                  onSuccess={(id) => {
+                    if (id) setLoginIdentifier(id);
+                    setLoginPassword('');
+                  }}
+                />
               </form>
             ) : (
               <form onSubmit={(e) => void handleRegister(e)} className="space-y-5 px-4 pb-8 pt-2 sm:px-7">
