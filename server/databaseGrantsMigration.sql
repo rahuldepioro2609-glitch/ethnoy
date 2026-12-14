@@ -329,6 +329,18 @@ BEGIN
     ('school_app_fees',                      'SELECT, INSERT',         ARRAY['fee_title', 'term_label', 'amount_inr', 'due_date', 'status', 'payment_mode', 'receipt_ref', 'paid_at', 'updated_at']),
     ('school_app_notices',                   'SELECT, INSERT',         ARRAY['title', 'body', 'audience', 'priority', 'updated_at', 'removed_at']),
     ('school_app_report_cards',              'SELECT, INSERT',         ARRAY['exam_title', 'subject', 'marks_obtained', 'max_marks', 'grade', 'remarks', 'updated_at']),
+    -- ELTNOY School Domain Foundation V2 (schoolDomainV2Migration.sql, 11 tables).
+    ('school_academic_years',                'SELECT, INSERT',         ARRAY['label', 'start_date', 'end_date', 'is_current', 'status', 'updated_at']),
+    ('school_class_sections',                'SELECT, INSERT',         ARRAY['academic_year_id', 'grade_name', 'section_name', 'room_label', 'class_teacher_account_id', 'status', 'updated_at']),
+    ('school_subjects',                      'SELECT, INSERT',         ARRAY['name', 'code', 'icon_key', 'accent_color', 'teacher_account_id', 'status', 'updated_at']),
+    ('school_enrollments',                   'SELECT, INSERT',         ARRAY['academic_year_id', 'class_section_id', 'roll_no', 'status', 'updated_at']),
+    ('school_parent_links',                  'SELECT, INSERT',         ARRAY['relationship', 'status', 'verified_by_account_id', 'verified_at', 'updated_at']),
+    ('school_timetable_entries',             'SELECT, INSERT',         ARRAY['class_section_id', 'class_label', 'subject_id', 'subject_name', 'teacher_account_id', 'teacher_name', 'day_of_week', 'start_time', 'end_time', 'room_label', 'entry_type', 'change_notice', 'status', 'updated_at']),
+    ('school_lessons',                       'SELECT, INSERT',         ARRAY['subject_id', 'class_section_id', 'subject_name', 'class_label', 'title', 'summary', 'chapter_order', 'video_url', 'duration_label', 'notes_url', 'teacher_name', 'status', 'updated_at']),
+    ('school_lesson_progress',               'SELECT, INSERT',         ARRAY['progress_pct', 'completed_at', 'updated_at']),
+    ('school_homework_submissions',          'SELECT, INSERT',         ARRAY['submission_text', 'attachment_url', 'status', 'marks_awarded', 'teacher_feedback', 'reviewed_by_account_id', 'reviewed_at', 'submitted_at', 'updated_at']),
+    ('school_test_attempts',                 'SELECT, INSERT',         ARRAY['answers_json', 'score', 'max_score', 'percentage', 'passed', 'status', 'submitted_at', 'updated_at']),
+    ('school_audit_events',                  'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

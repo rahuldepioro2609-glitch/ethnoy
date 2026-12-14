@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
 import { requireCenterPermission } from './centerRbac.js';
 import { pool } from './db.js';
+import { registerSchoolDomainV2Routes, resolveAuthorizedStudentId } from './schoolDomainV2.js';
 
 type Row = Record<string, unknown>;
 
@@ -842,18 +843,31 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
     const tests = Array.isArray(hub.tests)
       ? (hub.tests as Array<Record<string, unknown>>)
           .filter((t) => p.role === 'teacher' || p.role === 'school_admin' || t.status === 'published')
-          .map((t) => ({
-            id: t.id,
-            title: t.title,
-            subject: t.subject,
-            classBatch: t.classBatch,
-            durationMinutes: t.durationMinutes,
-            totalMarks: t.totalMarks,
-            passingMarks: t.passingMarks,
-            negativeMarking: t.negativeMarking,
-            status: t.status,
-            questionCount: Array.isArray(t.questions) ? t.questions.length : 0,
-          }))
+          .map((t) => {
+            const rawQuestions = Array.isArray(t.questions) ? (t.questions as Array<Record<string, unknown>>) : [];
+            return {
+              id: t.id,
+              title: t.title,
+              subject: t.subject,
+              classBatch: t.classBatch,
+              durationMinutes: t.durationMinutes,
+              totalMarks: t.totalMarks,
+              passingMarks: t.passingMarks,
+              negativeMarking: t.negativeMarking,
+              status: t.status,
+              questionCount: rawQuestions.length,
+              questions: rawQuestions.map((q, idx) => ({
+                id: String(q.id ?? `q-${idx + 1}`),
+                prompt: String(q.prompt ?? ''),
+                optionA: String(q.optionA ?? ''),
+                optionB: String(q.optionB ?? ''),
+                optionC: String(q.optionC ?? ''),
+                optionD: String(q.optionD ?? ''),
+                correctOption: String(q.correctOption ?? 'A') as 'A' | 'B' | 'C' | 'D',
+                marks: Number(q.marks ?? 1),
+              })),
+            };
+          })
       : [];
 
     response.json({ liveClasses, recordedVideos, pdfMaterials, tests });
@@ -914,7 +928,9 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
       : todayIstDate();
 
     if (p.role === 'student' || p.role === 'parent') {
-      const studentId = p.role === 'student' ? p.accountId : p.linkedStudentAccountId;
+      const authz = await resolveAuthorizedStudentId(database, p, typeof request.query.studentId === 'string' ? request.query.studentId : null);
+      if (!authz.ok) { response.status(authz.status).json({ error: authz.error }); return; }
+      const studentId = authz.studentId;
       if (!studentId) {
         response.json({ records: [], summary: { total: 0, present: 0, absent: 0, late: 0, percent: 0 } });
         return;
@@ -1088,7 +1104,9 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
 
   router.get('/mobile/v1/school/fees', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const studentId = p.role === 'student' ? p.accountId : p.role === 'parent' ? p.linkedStudentAccountId : null;
+    const authz = await resolveAuthorizedStudentId(database, p, typeof request.query.studentId === 'string' ? request.query.studentId : null);
+    if (!authz.ok) { response.status(authz.status).json({ error: authz.error }); return; }
+    const studentId = authz.studentId;
     if ((p.role === 'student' || p.role === 'parent') && !studentId) {
       response.json({ fees: [], summary: { totalPaidInr: 0, totalPendingInr: 0 } });
       return;
@@ -1286,7 +1304,9 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
 
   router.get('/mobile/v1/school/report-cards', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const studentId = p.role === 'student' ? p.accountId : p.role === 'parent' ? p.linkedStudentAccountId : null;
+    const authz = await resolveAuthorizedStudentId(database, p, typeof request.query.studentId === 'string' ? request.query.studentId : null);
+    if (!authz.ok) { response.status(authz.status).json({ error: authz.error }); return; }
+    const studentId = authz.studentId;
     if ((p.role === 'student' || p.role === 'parent') && !studentId) {
       response.json({ reportCards: [] });
       return;
@@ -1396,6 +1416,8 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
       response.status(201).json({ account: result.account });
     }),
   );
+
+  registerSchoolDomainV2Routes(router, database, requireSchoolMobileAuth, requireMobileRoles);
 
   return router;
 }

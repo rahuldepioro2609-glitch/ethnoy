@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { schoolApi } from '../api/client';
+import { TestRunnerModal } from '../components/TestRunnerModal';
 import { THEME } from '../theme';
 import type {
   AuthSession,
@@ -23,10 +24,16 @@ import type {
   TestItem,
 } from '../types';
 
-type LmsTab = 'live' | 'videos' | 'pdfs' | 'tests';
+export type LmsTab = 'live' | 'videos' | 'pdfs' | 'tests';
 
-export function LmsScreen({ session }: { session: AuthSession }) {
-  const [subTab, setSubTab] = useState<LmsTab>('live');
+export function LmsScreen({
+  session,
+  initialTab = 'live',
+}: {
+  session: AuthSession;
+  initialTab?: LmsTab;
+}) {
+  const [subTab, setSubTab] = useState<LmsTab>(initialTab);
   const [liveClasses, setLiveClasses] = useState<LiveClassItem[]>([]);
   const [recordedVideos, setRecordedVideos] = useState<RecordedVideoItem[]>([]);
   const [pdfMaterials, setPdfMaterials] = useState<PdfMaterialItem[]>([]);
@@ -34,6 +41,7 @@ export function LmsScreen({ session }: { session: AuthSession }) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const [activeTest, setActiveTest] = useState<TestItem | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
@@ -41,6 +49,10 @@ export function LmsScreen({ session }: { session: AuthSession }) {
   const [scheduleLabel, setScheduleLabel] = useState('Today · 5:00 PM');
   const [joinUrl, setJoinUrl] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setSubTab(initialTab);
+  }, [initialTab]);
 
   const canCreate = session.account.role === 'teacher' || session.account.role === 'school_admin';
 
@@ -103,8 +115,8 @@ export function LmsScreen({ session }: { session: AuthSession }) {
     <View style={styles.root}>
       <View style={styles.topBar}>
         <View>
-          <Text style={styles.title}>Study & Live Classes</Text>
-          <Text style={styles.sub}>Synced with ELTNOY LMS Hub</Text>
+          <Text style={styles.title}>Study, Live & Tests</Text>
+          <Text style={styles.sub}>Synced with ELTNOY School LMS</Text>
         </View>
         {canCreate ? (
           <Pressable style={styles.addBtn} onPress={() => setModalOpen(true)}>
@@ -223,13 +235,19 @@ export function LmsScreen({ session }: { session: AuthSession }) {
                     {t.subject} {t.classBatch ? `· ${t.classBatch}` : ''}
                   </Text>
                   <Text style={styles.cardMeta}>
-                    {t.questionCount ?? 0} Qs · {t.totalMarks ?? 0} Marks · {t.durationMinutes ?? 30} mins
+                    {t.questionCount ?? 0} Qs · {t.totalMarks ?? 0} Marks · {t.durationMinutes ?? 20} mins
                   </Text>
+                  <Pressable style={styles.joinBtn} onPress={() => setActiveTest(t)}>
+                    <Ionicons name="create-outline" size={16} color={THEME.white} />
+                    <Text style={styles.joinBtnText}>Attempt Online Test</Text>
+                  </Pressable>
                 </View>
               ))
             ))}
         </ScrollView>
       )}
+
+      <TestRunnerModal test={activeTest} onClose={() => setActiveTest(null)} />
 
       <Modal visible={modalOpen} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>

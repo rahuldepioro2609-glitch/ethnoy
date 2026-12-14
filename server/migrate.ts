@@ -69,6 +69,7 @@ export const MIGRATION_FILES = [
   'lmsStoragePaymentsMigration.sql',
   'hospitalMigration.sql',
   'schoolMobileAppMigration.sql',
+  'schoolDomainV2Migration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

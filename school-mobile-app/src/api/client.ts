@@ -3,21 +3,32 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { DEFAULT_API_BASE_URL } from '../config';
 import type {
+  AcademicYearItem,
   AttendanceRecord,
   AttendanceRosterItem,
+  AuthorizedChildSummary,
   AuthSession,
+  ClassSectionItem,
   DashboardResponse,
   FeeItem,
   HomeworkItem,
+  HomeworkSubmissionItem,
+  LessonItem,
   LiveClassItem,
   NoticeItem,
+  OrganizationMembership,
+  ParentLinkItem,
+  ParentOverviewResponse,
   PdfMaterialItem,
   RecordedVideoItem,
   ReportCardItem,
   SchoolAccount,
   SchoolAppRole,
   SchoolBranding,
+  SubjectItem,
+  TestAttemptItem,
   TestItem,
+  TimetableEntryItem,
 } from '../types';
 
 const TOKEN_KEY = 'eltnoy_school_mobile_token_v1';
@@ -104,7 +115,6 @@ async function requestJson<T>(
   const baseUrl = memoryBaseUrl.replace(/\/+$/, '');
   const headers: Record<string, string> = {
     Accept: 'application/json',
-    // ELTNOY institution surface requires matching Origin header on mutating requests
     Origin: baseUrl,
   };
   if (options.body !== undefined) {
@@ -188,6 +198,210 @@ export const schoolApi = {
     }>('/api/mobile/v1/school/me');
   },
 
+  organizations() {
+    return requestJson<{ organizations: OrganizationMembership[] }>(
+      '/api/mobile/v1/school/organizations',
+    );
+  },
+
+  async switchOrganization(payload: { instituteId: string; role?: SchoolAppRole }): Promise<AuthSession> {
+    const data = await requestJson<AuthSession>('/api/mobile/v1/school/organizations/switch', {
+      method: 'POST',
+      body: payload,
+    });
+    await saveStoredToken(data.token);
+    return {
+      ...data,
+      linkedStudent: data.linkedStudent ?? null,
+    };
+  },
+
+  parentChildren() {
+    return requestJson<{ children: AuthorizedChildSummary[] }>(
+      '/api/mobile/v1/school/parent/children',
+    );
+  },
+
+  parentOverview(studentId?: string | null) {
+    const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
+    return requestJson<ParentOverviewResponse>(`/api/mobile/v1/school/parent/overview${query}`);
+  },
+
+  parentLinks() {
+    return requestJson<{ links: ParentLinkItem[] }>('/api/mobile/v1/school/parent-links');
+  },
+
+  createParentLink(payload: {
+    parentAccountId?: string;
+    studentAccountId?: string;
+    studentLoginId?: string;
+    relationship?: 'Parent' | 'Father' | 'Mother' | 'Guardian';
+  }) {
+    return requestJson('/api/mobile/v1/school/parent-links', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  updateParentLinkStatus(linkId: string, status: 'approved' | 'revoked') {
+    return requestJson(`/api/mobile/v1/school/parent-links/${encodeURIComponent(linkId)}`, {
+      method: 'PATCH',
+      body: { status },
+    });
+  },
+
+  academicYears() {
+    return requestJson<{ academicYears: AcademicYearItem[] }>(
+      '/api/mobile/v1/school/academic-years',
+    );
+  },
+
+  createAcademicYear(payload: {
+    label: string;
+    startDate: string;
+    endDate: string;
+    isCurrent?: boolean;
+  }) {
+    return requestJson('/api/mobile/v1/school/academic-years', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  classes() {
+    return requestJson<{ classes: ClassSectionItem[] }>('/api/mobile/v1/school/classes');
+  },
+
+  createClass(payload: {
+    academicYearId?: string | null;
+    gradeName: string;
+    sectionName: string;
+    roomLabel?: string;
+    classTeacherAccountId?: string | null;
+  }) {
+    return requestJson('/api/mobile/v1/school/classes', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  subjects(studentId?: string | null) {
+    const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
+    return requestJson<{ subjects: SubjectItem[] }>(`/api/mobile/v1/school/subjects${query}`);
+  },
+
+  createSubject(payload: {
+    classSectionId: string;
+    name: string;
+    code?: string;
+    iconKey?: string;
+    accentColor?: string;
+    teacherAccountId?: string | null;
+  }) {
+    return requestJson('/api/mobile/v1/school/subjects', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  timetable(dayOfWeek?: number) {
+    const query = dayOfWeek ? `?dayOfWeek=${dayOfWeek}` : '';
+    return requestJson<{ entries: TimetableEntryItem[] }>(`/api/mobile/v1/school/timetable${query}`);
+  },
+
+  createTimetableEntry(payload: {
+    classSectionId?: string | null;
+    classLabel?: string;
+    subjectId?: string | null;
+    subjectName: string;
+    teacherName?: string;
+    dayOfWeek: number;
+    startTime: string;
+    endTime: string;
+    roomLabel?: string;
+    entryType?: 'class' | 'break' | 'assembly' | 'lab';
+    changeNotice?: string;
+  }) {
+    return requestJson('/api/mobile/v1/school/timetable', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  lessons(subjectId?: string | null, studentId?: string | null) {
+    const params: string[] = [];
+    if (subjectId) params.push(`subjectId=${encodeURIComponent(subjectId)}`);
+    if (studentId) params.push(`studentId=${encodeURIComponent(studentId)}`);
+    const query = params.length ? `?${params.join('&')}` : '';
+    return requestJson<{ lessons: LessonItem[] }>(`/api/mobile/v1/school/lessons${query}`);
+  },
+
+  createLesson(payload: {
+    subjectId?: string | null;
+    subjectName: string;
+    classLabel?: string;
+    title: string;
+    summary?: string;
+    chapterOrder?: number;
+    videoUrl?: string;
+    durationLabel?: string;
+    notesUrl?: string;
+    status?: 'published' | 'locked' | 'draft';
+  }) {
+    return requestJson('/api/mobile/v1/school/lessons', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  saveLessonProgress(lessonId: string, progressPct: number) {
+    return requestJson<{ progress: { lessonId: string; progressPct: number; completedAt: string | null } }>(
+      `/api/mobile/v1/school/lessons/${encodeURIComponent(lessonId)}/progress`,
+      { method: 'POST', body: { progressPct } },
+    );
+  },
+
+  homeworkSubmissions(homeworkId?: string | null, studentId?: string | null) {
+    const params: string[] = [];
+    if (homeworkId) params.push(`homeworkId=${encodeURIComponent(homeworkId)}`);
+    if (studentId) params.push(`studentId=${encodeURIComponent(studentId)}`);
+    const query = params.length ? `?${params.join('&')}` : '';
+    return requestJson<{ submissions: HomeworkSubmissionItem[] }>(
+      `/api/mobile/v1/school/homework/submissions${query}`,
+    );
+  },
+
+  submitHomework(homeworkId: string, payload: { submissionText: string; attachmentUrl?: string }) {
+    return requestJson(`/api/mobile/v1/school/homework/${encodeURIComponent(homeworkId)}/submissions`, {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  reviewHomeworkSubmission(
+    submissionId: string,
+    payload: { status: 'reviewed' | 'needs_revision'; marksAwarded?: number | null; teacherFeedback?: string },
+  ) {
+    return requestJson(
+      `/api/mobile/v1/school/homework/submissions/${encodeURIComponent(submissionId)}/review`,
+      { method: 'PATCH', body: payload },
+    );
+  },
+
+  testAttempts(studentId?: string | null) {
+    const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
+    return requestJson<{ attempts: TestAttemptItem[] }>(
+      `/api/mobile/v1/school/tests/attempts${query}`,
+    );
+  },
+
+  submitTestAttempt(testId: string, answers: Record<string, 'A' | 'B' | 'C' | 'D'>) {
+    return requestJson<{ attempt: TestAttemptItem }>(
+      `/api/mobile/v1/school/tests/${encodeURIComponent(testId)}/attempts`,
+      { method: 'POST', body: { answers } },
+    );
+  },
+
   dashboard() {
     return requestJson<DashboardResponse>('/api/mobile/v1/school/dashboard');
   },
@@ -215,8 +429,11 @@ export const schoolApi = {
     });
   },
 
-  attendance(date?: string) {
-    const query = date ? `?date=${encodeURIComponent(date)}` : '';
+  attendance(date?: string, studentId?: string | null) {
+    const params: string[] = [];
+    if (date) params.push(`date=${encodeURIComponent(date)}`);
+    if (studentId) params.push(`studentId=${encodeURIComponent(studentId)}`);
+    const query = params.length ? `?${params.join('&')}` : '';
     return requestJson<{
       records?: AttendanceRecord[];
       summary?: { total: number; present: number; absent: number; late: number; percent: number };
@@ -254,11 +471,12 @@ export const schoolApi = {
     });
   },
 
-  fees() {
+  fees(studentId?: string | null) {
+    const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
     return requestJson<{
       fees: FeeItem[];
       summary: { totalPaidInr: number; totalPendingInr: number };
-    }>('/api/mobile/v1/school/fees');
+    }>(`/api/mobile/v1/school/fees${query}`);
   },
 
   createFee(payload: {
@@ -302,8 +520,11 @@ export const schoolApi = {
     });
   },
 
-  reportCards() {
-    return requestJson<{ reportCards: ReportCardItem[] }>('/api/mobile/v1/school/report-cards');
+  reportCards(studentId?: string | null) {
+    const query = studentId ? `?studentId=${encodeURIComponent(studentId)}` : '';
+    return requestJson<{ reportCards: ReportCardItem[] }>(
+      `/api/mobile/v1/school/report-cards${query}`,
+    );
   },
 
   createReportCard(payload: {
