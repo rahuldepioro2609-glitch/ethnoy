@@ -1282,6 +1282,33 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/ngo/admin/erp/finance'),
   institution('POST', '/api/ngo/admin/erp/finance'),
   institution('DELETE', '/api/ngo/admin/erp/finance/:id'),
+
+  // Classplus-style School Mobile App (server/schoolMobileApp.ts).
+  // Web Center Admin provisioning (institution surface, center role).
+  institution('GET', '/api/center/school-app/accounts'),
+  institution('POST', '/api/center/school-app/accounts'),
+  institution('PATCH', '/api/center/school-app/accounts/:id'),
+  // Mobile App Bearer-token API (institution surface; Bearer token enforced inside router).
+  entry('GET', '/api/mobile/v1/school/institutes', 'public_content', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/auth/login', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/auth/logout', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/me', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/dashboard', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/lms', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/lms/live-classes', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/attendance', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/attendance/mark', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/homework', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/homework', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/fees', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/fees', 'auth', only('institution', allow('anonymous'))),
+  entry('PATCH', '/api/mobile/v1/school/fees/:id', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/notices', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/notices', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/report-cards', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/report-cards', 'auth', only('institution', allow('anonymous'))),
+  entry('GET', '/api/mobile/v1/school/directory', 'auth', only('institution', allow('anonymous'))),
+  entry('POST', '/api/mobile/v1/school/accounts', 'auth', only('institution', allow('anonymous'))),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

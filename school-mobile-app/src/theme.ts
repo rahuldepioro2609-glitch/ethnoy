@@ -1,0 +1,51 @@
+export const THEME = {
+  navy: '#1E1252',
+  navyLight: '#2E1F75',
+  indigo: '#4338CA',
+  indigoLight: '#EEF2FF',
+  blue: '#2563EB',
+  blueLight: '#EFF6FF',
+  bg: '#F6F7FB',
+  surface: '#FFFFFF',
+  border: '#E5E7EB',
+  text: '#111827',
+  textMuted: '#6B7280',
+  emerald: '#047857',
+  emeraldBg: '#ECFDF5',
+  amber: '#B45309',
+  amberBg: '#FFFBEB',
+  rose: '#E11D48',
+  roseBg: '#FFF1F2',
+  white: '#FFFFFF',
+} as const;
+
+export const ROLE_META = {
+  student: {
+    label: 'Student',
+    subtitle: 'Classes, Homework, Tests & Fees',
+    color: '#2563EB',
+    bg: '#EFF6FF',
+    icon: 'school-outline' as const,
+  },
+  parent: {
+    label: 'Parent',
+    subtitle: 'Child Attendance, Fees & Report Card',
+    color: '#047857',
+    bg: '#ECFDF5',
+    icon: 'people-outline' as const,
+  },
+  teacher: {
+    label: 'Teacher',
+    subtitle: 'Mark Attendance, Homework & Live Class',
+    color: '#4338CA',
+    bg: '#EEF2FF',
+    icon: 'easel-outline' as const,
+  },
+  school_admin: {
+    label: 'School Admin',
+    subtitle: 'Accounts, Fees, Notices & Overview',
+    color: '#1E1252',
+    bg: '#F3F0FF',
+    icon: 'shield-checkmark-outline' as const,
+  },
+} as const;

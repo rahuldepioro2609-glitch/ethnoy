@@ -321,6 +321,14 @@ BEGIN
     ('ngo_relief_drives',                    'SELECT, INSERT',         ARRAY['title', 'drive_type', 'drive_date', 'location', 'lead_coordinator', 'volunteers_count', 'beneficiaries_served', 'units_distributed', 'unit_label', 'budget_paise', 'spent_paise', 'status', 'notes', 'updated_at']),
     ('ngo_grants',                           'SELECT, INSERT',         ARRAY['title', 'funder_name', 'funder_type', 'sanctioned_paise', 'received_paise', 'utilized_paise', 'start_date', 'end_date', 'uc_status', 'status', 'notes', 'updated_at']),
     ('ngo_finance_entries',                  'SELECT, INSERT',         NULL),
+    -- Dedicated School Mobile App (Classplus-style: Student, Parent, Teacher, School Admin; 7 tables).
+    ('school_app_accounts',                  'SELECT, INSERT',         ARRAY['full_name', 'mobile', 'email', 'password_hash', 'class_or_batch', 'roll_or_emp_code', 'linked_student_account_id', 'status', 'last_login_at', 'updated_at', 'removed_at']),
+    ('school_app_sessions',                  'SELECT, INSERT',         ARRAY['revoked_at']),
+    ('school_app_attendance',                'SELECT, INSERT',         ARRAY['batch_name', 'status', 'remarks', 'marked_by_account_id', 'updated_at']),
+    ('school_app_homework',                  'SELECT, INSERT',         ARRAY['batch_name', 'subject', 'title', 'description', 'due_date', 'attachment_url', 'status', 'updated_at', 'removed_at']),
+    ('school_app_fees',                      'SELECT, INSERT',         ARRAY['fee_title', 'term_label', 'amount_inr', 'due_date', 'status', 'payment_mode', 'receipt_ref', 'paid_at', 'updated_at']),
+    ('school_app_notices',                   'SELECT, INSERT',         ARRAY['title', 'body', 'audience', 'priority', 'updated_at', 'removed_at']),
+    ('school_app_report_cards',              'SELECT, INSERT',         ARRAY['exam_title', 'subject', 'marks_obtained', 'max_marks', 'grade', 'remarks', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
