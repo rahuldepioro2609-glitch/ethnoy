@@ -861,6 +861,16 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/center/hospital/labs'),
   institution('POST', '/api/center/hospital/labs'),
   institution('PATCH', '/api/center/hospital/labs/:id'),
+  institution('GET', '/api/center/hospital/admissions'),
+  institution('POST', '/api/center/hospital/admissions'),
+  institution('PATCH', '/api/center/hospital/admissions/:id'),
+  institution('GET', '/api/center/hospital/pharmacy'),
+  institution('POST', '/api/center/hospital/pharmacy'),
+  institution('PATCH', '/api/center/hospital/pharmacy/:id'),
+  institution('GET', '/api/center/hospital/bills'),
+  institution('POST', '/api/center/hospital/bills'),
+  institution('PATCH', '/api/center/hospital/bills/:id'),
+  institution('GET', '/api/center/hospital/bills/:id/receipt-pdf'),
 
   // Institution submission capability flow (Institution surface; no portal session).
   capability('POST', '/api/institution-document-submission/reissue'),

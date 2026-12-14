@@ -128,7 +128,7 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
     let ngos = 0;
     let academies = 0;
     let schools = 0;
-    let coaching = 0;
+    let hospitals = 0;
     let others = 0;
     let liveWebsites = 0;
     let totalVerifiedDonationsPaise = 0;
@@ -141,9 +141,9 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
       const code = (inst.organizationTypeCode || '').toUpperCase();
       const tpl = (inst.siteTemplate || '').toLowerCase();
       if (inst.isNgo || code === 'ET-002' || tpl === 'ngo') ngos += 1;
-      else if (code === 'ET-005' || tpl === 'academy') academies += 1;
+      else if (code === 'ET-005' || tpl === 'academy' || tpl === 'coaching') academies += 1;
       else if (code === 'ET-001' || tpl === 'school') schools += 1;
-      else if (code === 'ET-003' || tpl === 'coaching') coaching += 1;
+      else if (code === 'ET-003' || tpl === 'hospital') hospitals += 1;
       else others += 1;
 
       if (inst.websiteStatus === 'active') liveWebsites += 1;
@@ -158,7 +158,7 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
       ngos,
       academies,
       schools,
-      coaching,
+      hospitals,
       others,
       liveWebsites,
       totalVerifiedDonationsPaise,
@@ -219,7 +219,7 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
                   { label: 'NGOs', count: analytics.ngos, cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
                   { label: 'Academies', count: analytics.academies, cls: 'bg-amber-50 text-amber-900 border-amber-200' },
                   { label: 'Schools', count: analytics.schools, cls: 'bg-blue-50 text-blue-800 border-blue-200' },
-                  { label: 'Coaching', count: analytics.coaching, cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+                  { label: 'Hospitals', count: analytics.hospitals, cls: 'bg-rose-50 text-rose-800 border-rose-200' },
                   { label: 'Others', count: analytics.others, cls: 'bg-slate-50 text-slate-700 border-slate-200' },
                 ].map((cat) => (
                   <button

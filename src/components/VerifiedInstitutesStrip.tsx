@@ -5,7 +5,7 @@ import type { HomepageVerifiedInstitute } from '../utils/subscription';
 const ORG_CATEGORY_BADGE: Record<string, { label: string; badgeClass: string }> = {
   'ET-002': { label: 'NGO Partner', badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   'ET-005': { label: 'Academy', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
-  'ET-003': { label: 'Coaching', badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  'ET-003': { label: 'Hospital', badgeClass: 'bg-rose-50 text-rose-800 border-rose-200' },
   'ET-004': { label: 'College', badgeClass: 'bg-violet-50 text-violet-800 border-violet-200' },
   'ET-006': { label: 'University', badgeClass: 'bg-sky-50 text-sky-800 border-sky-200' },
   'ET-007': { label: 'Skill Institute', badgeClass: 'bg-teal-50 text-teal-800 border-teal-200' },
@@ -16,7 +16,8 @@ const ORG_CATEGORY_BADGE: Record<string, { label: string; badgeClass: string }> 
 const TEMPLATE_TO_CODE: Record<string, string> = {
   ngo: 'ET-002',
   academy: 'ET-005',
-  coaching: 'ET-003',
+  hospital: 'ET-003',
+  coaching: 'ET-005',
   college: 'ET-004',
   university: 'ET-006',
   skill: 'ET-007',

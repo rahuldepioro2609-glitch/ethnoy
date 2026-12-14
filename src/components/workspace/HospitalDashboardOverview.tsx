@@ -7,12 +7,16 @@ import {
   Calendar,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  Download,
   ExternalLink,
   FlaskConical,
   HeartPulse,
   LayoutDashboard,
   Minus,
+  Pill,
   Plus,
+  Receipt,
   RefreshCw,
   Search,
   Stethoscope,
@@ -34,8 +38,58 @@ interface HospitalDashboardOverviewProps {
 }
 
 type TrendPeriod = '7d' | '30d' | '6m';
-type HospitalViewTab = 'dashboard' | 'opd' | 'doctors' | 'wards' | 'labs' | 'patients';
+type HospitalViewTab = 'dashboard' | 'opd' | 'ipd' | 'doctors' | 'wards' | 'labs' | 'pharmacy' | 'billing' | 'patients';
 type RecordFilterTab = 'all' | 'opd' | 'lab' | 'emergency' | 'pending';
+
+interface HospitalAdmission {
+  id: string;
+  admissionCode: string;
+  patientId: string;
+  patientName: string;
+  patientCode: string;
+  patientAge: number;
+  patientGender: 'M' | 'F' | 'O';
+  doctorId: string | null;
+  doctorName: string;
+  wardId: string | null;
+  wardName: string;
+  bedNumber: string;
+  diagnosis: string;
+  status: 'Admitted' | 'Discharged' | 'Transferred';
+  admittedAt: string;
+  dischargedAt: string | null;
+  dischargeSummary: string;
+}
+
+interface HospitalPharmacyItem {
+  id: string;
+  skuCode: string;
+  medicineName: string;
+  category: string;
+  batchNumber: string;
+  expiryDate: string;
+  stockQty: number;
+  reorderLevel: number;
+  unitPricePaise: number;
+  unitPriceInr: number;
+  lowStock: boolean;
+  createdAt: string;
+}
+
+interface HospitalBill {
+  id: string;
+  invoiceNumber: string;
+  patientId: string;
+  patientName: string;
+  patientCode: string;
+  billType: 'OPD' | 'IPD' | 'Lab' | 'Pharmacy' | 'Other';
+  description: string;
+  amountPaise: number;
+  amountInr: number;
+  paymentMode: string;
+  status: 'Paid' | 'Pending' | 'Cancelled';
+  billedAt: string;
+}
 
 interface HospitalDoctor {
   id: string;
@@ -339,18 +393,64 @@ export const HospitalDashboardOverview: React.FC<HospitalDashboardOverviewProps>
   const [patBloodGroup, setPatBloodGroup] = useState('');
   const [patAddress, setPatAddress] = useState('');
 
+  // Phase 2 ERP State: IPD Admissions, Pharmacy Inventory, Hospital Billing
+  const [admissions, setAdmissions] = useState<HospitalAdmission[]>([]);
+  const [pharmacyItems, setPharmacyItems] = useState<HospitalPharmacyItem[]>([]);
+  const [bills, setBills] = useState<HospitalBill[]>([]);
+
+  const [showAdmissionModal, setShowAdmissionModal] = useState(false);
+  const [dischargeTarget, setDischargeTarget] = useState<HospitalAdmission | null>(null);
+  const [dischargeSummaryText, setDischargeSummaryText] = useState('');
+  const [admPatientMode, setAdmPatientMode] = useState<'new' | 'existing'>('new');
+  const [admPatientId, setAdmPatientId] = useState('');
+  const [admPatientName, setAdmPatientName] = useState('');
+  const [admAge, setAdmAge] = useState('');
+  const [admGender, setAdmGender] = useState<'M' | 'F' | 'O'>('M');
+  const [admPhone, setAdmPhone] = useState('');
+  const [admDoctorId, setAdmDoctorId] = useState('');
+  const [admWardId, setAdmWardId] = useState('');
+  const [admBedNumber, setAdmBedNumber] = useState('');
+  const [admDiagnosis, setAdmDiagnosis] = useState('');
+
+  const [showPharmacyModal, setShowPharmacyModal] = useState(false);
+  const [rxName, setRxName] = useState('');
+  const [rxCategory, setRxCategory] = useState('Tablet');
+  const [rxBatch, setRxBatch] = useState('');
+  const [rxExpiry, setRxExpiry] = useState('');
+  const [rxStock, setRxStock] = useState('50');
+  const [rxReorder, setRxReorder] = useState('20');
+  const [rxPrice, setRxPrice] = useState('10');
+
+  const [showBillModal, setShowBillModal] = useState(false);
+  const [billPatientMode, setBillPatientMode] = useState<'new' | 'existing'>('new');
+  const [billPatientId, setBillPatientId] = useState('');
+  const [billPatientName, setBillPatientName] = useState('');
+  const [billAge, setBillAge] = useState('');
+  const [billGender, setBillGender] = useState<'M' | 'F' | 'O'>('M');
+  const [billType, setBillType] = useState<'OPD' | 'IPD' | 'Lab' | 'Pharmacy' | 'Other'>('OPD');
+  const [billDesc, setBillDesc] = useState('');
+  const [billAmount, setBillAmount] = useState('');
+  const [billPaymentMode, setBillPaymentMode] = useState('Cash');
+  const [billStatus, setBillStatus] = useState<'Paid' | 'Pending'>('Paid');
+
   const loadAll = useCallback(async (period: TrendPeriod = trendPeriod) => {
     setLoading(true);
     setError(null);
     try {
-      const [dashRes, docRes, patRes] = await Promise.all([
+      const [dashRes, docRes, patRes, admRes, rxRes, billRes] = await Promise.all([
         apiRequest<HospitalDashboardPayload>(`/api/center/hospital/dashboard?period=${period}`),
         apiRequest<{ doctors: HospitalDoctor[] }>('/api/center/hospital/doctors').catch(() => ({ doctors: [] })),
         apiRequest<{ patients: HospitalPatient[] }>('/api/center/hospital/patients').catch(() => ({ patients: [] })),
+        apiRequest<{ admissions: HospitalAdmission[] }>('/api/center/hospital/admissions').catch(() => ({ admissions: [] })),
+        apiRequest<{ items: HospitalPharmacyItem[] }>('/api/center/hospital/pharmacy').catch(() => ({ items: [] })),
+        apiRequest<{ bills: HospitalBill[] }>('/api/center/hospital/bills').catch(() => ({ bills: [] })),
       ]);
       setDashboard(dashRes);
       setDoctors(docRes.doctors ?? []);
       setPatients(patRes.patients ?? []);
+      setAdmissions(admRes.admissions ?? []);
+      setPharmacyItems(rxRes.items ?? []);
+      setBills(billRes.bills ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load Hospital Management data.');
     } finally {
@@ -673,6 +773,184 @@ export const HospitalDashboardOverview: React.FC<HospitalDashboardOverviewProps>
     }
   };
 
+  const handleCreateAdmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyKey('create-admission');
+    setError(null);
+    try {
+      const payload =
+        admPatientMode === 'existing'
+          ? {
+              patientId: admPatientId,
+              doctorId: admDoctorId || null,
+              wardId: admWardId || null,
+              bedNumber: admBedNumber.trim(),
+              diagnosis: admDiagnosis.trim(),
+            }
+          : {
+              patientName: admPatientName.trim(),
+              age: Number(admAge),
+              gender: admGender,
+              phone: admPhone.trim(),
+              doctorId: admDoctorId || null,
+              wardId: admWardId || null,
+              bedNumber: admBedNumber.trim(),
+              diagnosis: admDiagnosis.trim(),
+            };
+      await apiRequest('/api/center/hospital/admissions', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setShowAdmissionModal(false);
+      setAdmPatientName('');
+      setAdmAge('');
+      setAdmPhone('');
+      setAdmBedNumber('');
+      setAdmDiagnosis('');
+      setNotice('IPD patient admitted and ward bed updated.');
+      await loadAll(trendPeriod);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not admit patient.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDischargeAdmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dischargeTarget) return;
+    setBusyKey(`discharge-${dischargeTarget.id}`);
+    setError(null);
+    try {
+      await apiRequest(`/api/center/hospital/admissions/${encodeURIComponent(dischargeTarget.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'Discharged',
+          dischargeSummary: dischargeSummaryText.trim(),
+        }),
+      });
+      setDischargeTarget(null);
+      setDischargeSummaryText('');
+      setNotice('Patient discharged and ward bed released.');
+      await loadAll(trendPeriod);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not discharge patient.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleCreatePharmacy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyKey('create-pharmacy');
+    setError(null);
+    try {
+      await apiRequest('/api/center/hospital/pharmacy', {
+        method: 'POST',
+        body: JSON.stringify({
+          medicineName: rxName.trim(),
+          category: rxCategory.trim() || 'Tablet',
+          batchNumber: rxBatch.trim(),
+          expiryDate: rxExpiry.trim(),
+          stockQty: Number(rxStock),
+          reorderLevel: Number(rxReorder),
+          unitPriceInr: Number(rxPrice),
+        }),
+      });
+      setShowPharmacyModal(false);
+      setRxName('');
+      setRxBatch('');
+      setRxExpiry('');
+      setRxStock('50');
+      setRxReorder('20');
+      setRxPrice('10');
+      setNotice('Medicine added to pharmacy inventory.');
+      await loadAll(trendPeriod);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add medicine.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleAdjustPharmacyStock = async (item: HospitalPharmacyItem, delta: number) => {
+    const nextQty = Math.max(0, item.stockQty + delta);
+    if (nextQty === item.stockQty) return;
+    setBusyKey(`rx-${item.id}`);
+    setError(null);
+    try {
+      await apiRequest(`/api/center/hospital/pharmacy/${encodeURIComponent(item.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ stockQty: nextQty }),
+      });
+      await loadAll(trendPeriod);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update medicine stock.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleCreateBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyKey('create-bill');
+    setError(null);
+    try {
+      const payload =
+        billPatientMode === 'existing'
+          ? {
+              patientId: billPatientId,
+              billType,
+              description: billDesc.trim(),
+              amountInr: Number(billAmount),
+              paymentMode: billPaymentMode,
+              status: billStatus,
+            }
+          : {
+              patientName: billPatientName.trim(),
+              age: Number(billAge),
+              gender: billGender,
+              billType,
+              description: billDesc.trim(),
+              amountInr: Number(billAmount),
+              paymentMode: billPaymentMode,
+              status: billStatus,
+            };
+      await apiRequest('/api/center/hospital/bills', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setShowBillModal(false);
+      setBillPatientName('');
+      setBillAge('');
+      setBillDesc('');
+      setBillAmount('');
+      setNotice('Hospital bill generated.');
+      await loadAll(trendPeriod);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create hospital bill.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleMarkBillPaid = async (bill: HospitalBill) => {
+    setBusyKey(`bill-${bill.id}`);
+    setError(null);
+    try {
+      await apiRequest(`/api/center/hospital/bills/${encodeURIComponent(bill.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'Paid' }),
+      });
+      setNotice(`Invoice ${bill.invoiceNumber} marked Paid.`);
+      await loadAll(trendPeriod);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update bill status.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   // KPI derived values
   const opdKpi = dashboard?.kpis.opd;
   const docKpi = dashboard?.kpis.doctors;
@@ -815,14 +1093,17 @@ export const HospitalDashboardOverview: React.FC<HospitalDashboardOverviewProps>
         </div>
       </div>
 
-      {/* 3. Inline Clinical View Switcher (Dashboard | OPD | Doctors | Wards | Labs | Patients) */}
+      {/* 3. Inline Clinical View Switcher (Dashboard | OPD | IPD | Doctors | Wards | Labs | Pharmacy | Billing | Patients) */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E8E6F5] bg-white p-1.5 shadow-2xs">
         {([
           { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
           { id: 'opd', label: 'OPD', icon: HeartPulse },
+          { id: 'ipd', label: `IPD & Discharge (${admissions.filter((a) => a.status === 'Admitted').length})`, icon: ClipboardCheck },
           { id: 'doctors', label: 'Doctors', icon: Stethoscope },
           { id: 'wards', label: 'Wards', icon: BedDouble },
           { id: 'labs', label: 'Labs', icon: FlaskConical },
+          { id: 'pharmacy', label: `Pharmacy${pharmacyItems.some((i) => i.lowStock) ? ' • Low' : ''}`, icon: Pill },
+          { id: 'billing', label: 'Billing & PDF', icon: Receipt },
           { id: 'patients', label: 'Patients', icon: Users },
         ] as Array<{ id: HospitalViewTab; label: string; icon: React.ComponentType<{ className?: string }> }>).map((tabItem) => {
           const TabIcon = tabItem.icon;
@@ -1732,6 +2013,263 @@ export const HospitalDashboardOverview: React.FC<HospitalDashboardOverviewProps>
         </section>
       )}
 
+      {activeView === 'ipd' && (
+        <section className="rounded-2xl border border-[#E8E6F5] bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-extrabold text-[#1E103C]">IPD Admissions &amp; Discharge ({admissions.length})</h3>
+              <p className="text-xs text-slate-500">Admit patients to wards, track assigned beds &amp; doctors, and issue discharge summaries (auto-updates ward bed count).</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAdmissionModal(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6]"
+            >
+              <Plus className="h-4 w-4" /> Admit IPD Patient
+            </button>
+          </div>
+          {admissions.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-sm">
+                <thead className="bg-[#FAF9FE] text-xs font-bold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Admission / Patient</th>
+                    <th className="px-4 py-3">Ward &amp; Bed</th>
+                    <th className="px-4 py-3">Doctor &amp; Diagnosis</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Admitted</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1EFFA]">
+                  {admissions.map((adm) => (
+                    <tr key={adm.id}>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#1E103C]">{adm.patientName} <span className="font-mono text-xs text-slate-500">({adm.patientCode})</span></p>
+                        <p className="font-mono text-[11px] text-[#6D28D9]">{adm.admissionCode}</p>
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {adm.wardName}{adm.bedNumber ? ` • Bed ${adm.bedNumber}` : ''}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        <p className="font-semibold">{adm.doctorName}</p>
+                        <p className="text-xs text-slate-500 line-clamp-1">{adm.diagnosis}</p>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${adm.status === 'Admitted' ? 'bg-sky-50 text-sky-700 border-sky-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                          {adm.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
+                        {formatRecordTimeIst(adm.admittedAt, dashboard?.todayIst ?? '')}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-3">
+                        {adm.status === 'Admitted' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDischargeTarget(adm);
+                              setDischargeSummaryText(adm.dischargeSummary || '');
+                            }}
+                            className="cursor-pointer text-xs font-extrabold text-emerald-700 hover:underline"
+                          >
+                            Discharge
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleSoftDelete(`/api/center/hospital/admissions/${encodeURIComponent(adm.id)}`, 'IPD admission')}
+                          className="cursor-pointer text-xs font-bold text-rose-600 hover:underline"
+                        >
+                          Archive
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-[#DDD6FE] bg-[#FAF9FE] p-6 text-center text-xs text-slate-600">
+              No IPD admissions yet. Click <strong>Admit IPD Patient</strong> to assign a patient to a ward bed.
+            </p>
+          )}
+        </section>
+      )}
+
+      {activeView === 'pharmacy' && (
+        <section className="rounded-2xl border border-[#E8E6F5] bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-extrabold text-[#1E103C]">Pharmacy &amp; Medicine Inventory ({pharmacyItems.length})</h3>
+              <p className="text-xs text-slate-500">Monitor medicine stock, batch expiry, low-stock alerts, and quick counter dispensing.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPharmacyModal(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6]"
+            >
+              <Plus className="h-4 w-4" /> Add Medicine
+            </button>
+          </div>
+          {pharmacyItems.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[740px] text-left text-sm">
+                <thead className="bg-[#FAF9FE] text-xs font-bold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Medicine &amp; SKU</th>
+                    <th className="px-4 py-3">Category / Batch</th>
+                    <th className="px-4 py-3">Expiry</th>
+                    <th className="px-4 py-3">Unit Price</th>
+                    <th className="px-4 py-3">Stock</th>
+                    <th className="px-4 py-3 text-right">Quick Dispense / Restock</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1EFFA]">
+                  {pharmacyItems.map((item) => (
+                    <tr key={item.id}>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#1E103C]">{item.medicineName}</p>
+                        <p className="font-mono text-[11px] text-slate-500">{item.skuCode}</p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">
+                        {item.category}{item.batchNumber ? ` • Batch ${item.batchNumber}` : ''}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-slate-600">{item.expiryDate || '—'}</td>
+                      <td className="px-4 py-3 font-semibold tabular-nums text-slate-700">₹{item.unitPriceInr.toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold tabular-nums ${item.lowStock ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>
+                          {item.stockQty} units{item.lowStock ? ' • Low' : ''}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          disabled={busyKey === `rx-${item.id}` || item.stockQty <= 0}
+                          onClick={() => void handleAdjustPharmacyStock(item, -1)}
+                          className="cursor-pointer rounded-lg border border-[#E8E6F5] bg-white px-2 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                        >
+                          -1
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyKey === `rx-${item.id}`}
+                          onClick={() => void handleAdjustPharmacyStock(item, 10)}
+                          className="cursor-pointer rounded-lg bg-[#F3EFFE] px-2 py-1 text-xs font-extrabold text-[#6D28D9] hover:bg-[#E9E1FD]"
+                        >
+                          +10
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSoftDelete(`/api/center/hospital/pharmacy/${encodeURIComponent(item.id)}`, 'Medicine')}
+                          className="cursor-pointer pl-2 text-xs font-bold text-rose-600 hover:underline"
+                        >
+                          Archive
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-[#DDD6FE] bg-[#FAF9FE] p-6 text-center text-xs text-slate-600">
+              No medicines added yet. Click <strong>Add Medicine</strong> to track pharmacy inventory.
+            </p>
+          )}
+        </section>
+      )}
+
+      {activeView === 'billing' && (
+        <section className="rounded-2xl border border-[#E8E6F5] bg-white p-5 shadow-2xs space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-extrabold text-[#1E103C]">Hospital Billing &amp; Printable Invoices ({bills.length})</h3>
+              <p className="text-xs text-slate-500">
+                Collected: <strong className="text-emerald-700">₹{bills.filter((b) => b.status === 'Paid').reduce((s, b) => s + b.amountInr, 0).toLocaleString('en-IN')}</strong>
+                {' • '}
+                Pending: <strong className="text-amber-700">₹{bills.filter((b) => b.status === 'Pending').reduce((s, b) => s + b.amountInr, 0).toLocaleString('en-IN')}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBillModal(true)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6]"
+            >
+              <Plus className="h-4 w-4" /> Generate Bill / Invoice
+            </button>
+          </div>
+          {bills.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left text-sm">
+                <thead className="bg-[#FAF9FE] text-xs font-bold text-slate-600">
+                  <tr>
+                    <th className="px-4 py-3">Invoice &amp; Patient</th>
+                    <th className="px-4 py-3">Category / Description</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Mode</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F1EFFA]">
+                  {bills.map((bill) => (
+                    <tr key={bill.id}>
+                      <td className="px-4 py-3">
+                        <p className="font-semibold text-[#1E103C]">{bill.patientName} <span className="font-mono text-xs text-slate-500">({bill.patientCode})</span></p>
+                        <p className="font-mono text-[11px] text-[#6D28D9]">{bill.invoiceNumber}</p>
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        <span className="rounded-md bg-[#F3EFFE] px-1.5 py-0.5 text-[10px] font-extrabold text-[#6D28D9] mr-1.5">{bill.billType}</span>
+                        <span className="text-xs">{bill.description}</span>
+                      </td>
+                      <td className="px-4 py-3 font-extrabold tabular-nums text-[#1E103C]">₹{bill.amountInr.toLocaleString('en-IN')}</td>
+                      <td className="px-4 py-3 text-xs text-slate-600">{bill.paymentMode}</td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-bold ${bill.status === 'Paid' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : bill.status === 'Pending' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                          {bill.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-2.5">
+                        <a
+                          href={`/api/center/hospital/bills/${encodeURIComponent(bill.id)}/receipt-pdf`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#F3EFFE] px-2.5 py-1 text-xs font-extrabold text-[#6D28D9] hover:bg-[#E9E1FD]"
+                        >
+                          <Download className="h-3.5 w-3.5" /> PDF
+                        </a>
+                        {bill.status === 'Pending' && (
+                          <button
+                            type="button"
+                            disabled={busyKey === `bill-${bill.id}`}
+                            onClick={() => void handleMarkBillPaid(bill)}
+                            className="cursor-pointer text-xs font-extrabold text-emerald-700 hover:underline"
+                          >
+                            Mark Paid
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleSoftDelete(`/api/center/hospital/bills/${encodeURIComponent(bill.id)}`, 'Hospital bill')}
+                          className="cursor-pointer text-xs font-bold text-rose-600 hover:underline"
+                        >
+                          Archive
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="rounded-xl border border-dashed border-[#DDD6FE] bg-[#FAF9FE] p-6 text-center text-xs text-slate-600">
+              No hospital bills generated yet. Click <strong>Generate Bill / Invoice</strong> to create a bill with 1-click PDF download.
+            </p>
+          )}
+        </section>
+      )}
+
       {activeView === 'patients' && (
         <section className="rounded-2xl border border-[#E8E6F5] bg-white p-5 shadow-2xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2147,6 +2685,269 @@ export const HospitalDashboardOverview: React.FC<HospitalDashboardOverviewProps>
                 <button type="button" onClick={() => setShowPatientModal(false)} className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
                 <button type="submit" disabled={busyKey === 'create-patient'} className="cursor-pointer rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6] disabled:opacity-60">
                   {busyKey === 'create-patient' ? 'Saving…' : 'Register Patient'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showAdmissionModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-[#E8E6F5] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-black text-[#1E103C]">Admit IPD Patient</h3>
+              <button type="button" onClick={() => setShowAdmissionModal(false)} className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleCreateAdmission(e)} className="mt-4 space-y-3 text-sm">
+              {patients.length > 0 && (
+                <div className="flex gap-2 rounded-xl bg-[#FAF9FE] p-1">
+                  <button type="button" onClick={() => setAdmPatientMode('new')} className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-bold ${admPatientMode === 'new' ? 'bg-white text-[#6D28D9] shadow-2xs' : 'text-slate-600'}`}>New Patient</button>
+                  <button type="button" onClick={() => setAdmPatientMode('existing')} className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-bold ${admPatientMode === 'existing' ? 'bg-white text-[#6D28D9] shadow-2xs' : 'text-slate-600'}`}>Existing Patient</button>
+                </div>
+              )}
+              {admPatientMode === 'existing' ? (
+                <label className="block text-xs font-bold text-slate-700">
+                  Select Patient
+                  <select required value={admPatientId} onChange={(e) => setAdmPatientId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="">Choose patient…</option>
+                    {patients.map((p) => <option key={p.id} value={p.id}>{p.fullName} ({p.patientCode})</option>)}
+                  </select>
+                </label>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                    Patient Full Name
+                    <input required minLength={2} maxLength={120} value={admPatientName} onChange={(e) => setAdmPatientName(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Age
+                    <input required type="number" min={0} max={150} value={admAge} onChange={(e) => setAdmAge(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Gender
+                    <select value={admGender} onChange={(e) => setAdmGender(e.target.value as 'M' | 'F' | 'O')} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="M">Male (M)</option>
+                      <option value="F">Female (F)</option>
+                      <option value="O">Other (O)</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                    Mobile Number (optional)
+                    <input maxLength={30} value={admPhone} onChange={(e) => setAdmPhone(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                </div>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Assign Ward
+                  <select value={admWardId} onChange={(e) => setAdmWardId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="">Unassigned</option>
+                    {wards.map((w) => <option key={w.id} value={w.id}>{w.wardName} ({w.occupiedBeds}/{w.totalBeds})</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Bed Number
+                  <input maxLength={40} value={admBedNumber} onChange={(e) => setAdmBedNumber(e.target.value)} placeholder="e.g. ICU-04" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">
+                Attending Doctor
+                <select value={admDoctorId} onChange={(e) => setAdmDoctorId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="">Unassigned</option>
+                  {doctors.map((d) => <option key={d.id} value={d.id}>{d.fullName} ({d.department})</option>)}
+                </select>
+              </label>
+              <label className="block text-xs font-bold text-slate-700">
+                Primary Diagnosis
+                <textarea required rows={2} minLength={2} maxLength={500} value={admDiagnosis} onChange={(e) => setAdmDiagnosis(e.target.value)} placeholder="Admission reason & diagnosis" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowAdmissionModal(false)} className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={busyKey === 'create-admission'} className="cursor-pointer rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6] disabled:opacity-60">
+                  {busyKey === 'create-admission' ? 'Admitting…' : 'Admit Patient'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {dischargeTarget && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#E8E6F5] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-lg font-black text-[#1E103C]">Discharge Patient</h3>
+                <p className="text-xs text-slate-500">{dischargeTarget.patientName} ({dischargeTarget.admissionCode}) • {dischargeTarget.wardName}</p>
+              </div>
+              <button type="button" onClick={() => setDischargeTarget(null)} className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleDischargeAdmission(e)} className="mt-4 space-y-3 text-sm">
+              <label className="block text-xs font-bold text-slate-700">
+                Discharge Summary &amp; Follow-Up Advice
+                <textarea rows={4} maxLength={2000} value={dischargeSummaryText} onChange={(e) => setDischargeSummaryText(e.target.value)} placeholder="Condition at discharge, prescribed medications, follow-up date..." className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setDischargeTarget(null)} className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={busyKey === `discharge-${dischargeTarget.id}`} className="cursor-pointer rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60">
+                  {busyKey === `discharge-${dischargeTarget.id}` ? 'Discharging…' : 'Confirm Discharge'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showPharmacyModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#E8E6F5] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-black text-[#1E103C]">Add Medicine to Pharmacy</h3>
+              <button type="button" onClick={() => setShowPharmacyModal(false)} className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleCreatePharmacy(e)} className="mt-4 space-y-3 text-sm">
+              <label className="block text-xs font-bold text-slate-700">
+                Medicine Name
+                <input required minLength={2} maxLength={160} value={rxName} onChange={(e) => setRxName(e.target.value)} placeholder="e.g. Paracetamol 500mg" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Category
+                  <select value={rxCategory} onChange={(e) => setRxCategory(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="Tablet">Tablet</option>
+                    <option value="Capsule">Capsule</option>
+                    <option value="Syrup">Syrup</option>
+                    <option value="Injection">Injection</option>
+                    <option value="Consumable">Consumable</option>
+                  </select>
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Batch Number
+                  <input maxLength={60} value={rxBatch} onChange={(e) => setRxBatch(e.target.value)} placeholder="B-2026-09" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block text-xs font-bold text-slate-700">
+                  Stock Qty
+                  <input required type="number" min={0} value={rxStock} onChange={(e) => setRxStock(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Reorder Level
+                  <input required type="number" min={0} value={rxReorder} onChange={(e) => setRxReorder(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Unit Price (₹)
+                  <input required type="number" min={0} step="0.5" value={rxPrice} onChange={(e) => setRxPrice(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">
+                Expiry Date (optional)
+                <input maxLength={30} value={rxExpiry} onChange={(e) => setRxExpiry(e.target.value)} placeholder="e.g. 2028-06" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowPharmacyModal(false)} className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={busyKey === 'create-pharmacy'} className="cursor-pointer rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6] disabled:opacity-60">
+                  {busyKey === 'create-pharmacy' ? 'Saving…' : 'Save Medicine'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showBillModal && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-[#E8E6F5] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-black text-[#1E103C]">Generate Hospital Bill / Invoice</h3>
+              <button type="button" onClick={() => setShowBillModal(false)} className="cursor-pointer rounded-lg p-1 text-slate-500 hover:bg-slate-100">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleCreateBill(e)} className="mt-4 space-y-3 text-sm">
+              {patients.length > 0 && (
+                <div className="flex gap-2 rounded-xl bg-[#FAF9FE] p-1">
+                  <button type="button" onClick={() => setBillPatientMode('new')} className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-bold ${billPatientMode === 'new' ? 'bg-white text-[#6D28D9] shadow-2xs' : 'text-slate-600'}`}>New Patient</button>
+                  <button type="button" onClick={() => setBillPatientMode('existing')} className={`flex-1 cursor-pointer rounded-lg py-1.5 text-xs font-bold ${billPatientMode === 'existing' ? 'bg-white text-[#6D28D9] shadow-2xs' : 'text-slate-600'}`}>Existing Patient</button>
+                </div>
+              )}
+              {billPatientMode === 'existing' ? (
+                <label className="block text-xs font-bold text-slate-700">
+                  Select Patient
+                  <select required value={billPatientId} onChange={(e) => setBillPatientId(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="">Choose patient…</option>
+                    {patients.map((p) => <option key={p.id} value={p.id}>{p.fullName} ({p.patientCode})</option>)}
+                  </select>
+                </label>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
+                    Patient Full Name
+                    <input required minLength={2} maxLength={120} value={billPatientName} onChange={(e) => setBillPatientName(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Age
+                    <input required type="number" min={0} max={150} value={billAge} onChange={(e) => setBillAge(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block text-xs font-bold text-slate-700">
+                    Gender
+                    <select value={billGender} onChange={(e) => setBillGender(e.target.value as 'M' | 'F' | 'O')} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                      <option value="M">Male (M)</option>
+                      <option value="F">Female (F)</option>
+                      <option value="O">Other (O)</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Bill Category
+                  <select value={billType} onChange={(e) => setBillType(e.target.value as 'OPD' | 'IPD' | 'Lab' | 'Pharmacy' | 'Other')} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="OPD">OPD Consultation</option>
+                    <option value="IPD">IPD / Ward Stay</option>
+                    <option value="Lab">Lab Diagnostics</option>
+                    <option value="Pharmacy">Pharmacy</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Amount (₹)
+                  <input required type="number" min={0} step="1" value={billAmount} onChange={(e) => setBillAmount(e.target.value)} placeholder="500" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </label>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">
+                Description
+                <input required minLength={2} maxLength={300} value={billDesc} onChange={(e) => setBillDesc(e.target.value)} placeholder="e.g. Cardiology OPD Consultation + ECG" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-bold text-slate-700">
+                  Payment Mode
+                  <select value={billPaymentMode} onChange={(e) => setBillPaymentMode(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="Cash">Cash</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Card">Card</option>
+                    <option value="Insurance / TPA">Insurance / TPA</option>
+                  </select>
+                </label>
+                <label className="block text-xs font-bold text-slate-700">
+                  Payment Status
+                  <select value={billStatus} onChange={(e) => setBillStatus(e.target.value as 'Paid' | 'Pending')} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm">
+                    <option value="Paid">Paid</option>
+                    <option value="Pending">Pending</option>
+                  </select>
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowBillModal(false)} className="cursor-pointer rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700">Cancel</button>
+                <button type="submit" disabled={busyKey === 'create-bill'} className="cursor-pointer rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-bold text-white hover:bg-[#5B21B6] disabled:opacity-60">
+                  {busyKey === 'create-bill' ? 'Generating…' : 'Generate Bill'}
                 </button>
               </div>
             </form>

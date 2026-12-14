@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
 import { requireCenterPermission } from './centerRbac.js';
 import { pool } from './db.js';
+import { generateReceiptPdf } from './registrationPdf.js';
 
 type Row = Record<string, unknown>;
 
@@ -42,7 +43,7 @@ function toIso(value: unknown): string {
   return new Date().toISOString();
 }
 
-function generateHospitalCode(prefix: 'P' | 'DOC'): string {
+function generateHospitalCode(prefix: 'P' | 'DOC' | 'ADM' | 'RX' | 'INV'): string {
   return `${prefix}-${randomInt(10000, 99999)}`;
 }
 
@@ -1211,6 +1212,569 @@ export function createHospitalRouter(database: HospitalQueryClient = pool): Rout
       [labId, instituteId],
     );
     response.json({ lab: mapLabOrder(rows[0]) });
+  }));
+
+  // ── Phase 2: IPD Admissions & Discharge ───────────────────────────────────
+  const createAdmissionSchema = z.object({
+    patientId: z.string().uuid().optional(),
+    patientName: z.string().trim().min(2).max(120).optional(),
+    age: z.coerce.number().int().min(0).max(150).optional(),
+    gender: z.enum(['M', 'F', 'O']).optional(),
+    phone: z.string().trim().max(30).optional().default(''),
+    doctorId: z.string().uuid().nullable().optional(),
+    wardId: z.string().uuid().nullable().optional(),
+    bedNumber: z.string().trim().max(40).optional().default(''),
+    diagnosis: z.string().trim().min(2, 'Primary diagnosis is required.').max(500),
+  }).strict().refine(
+    (v) => Boolean(v.patientId || (v.patientName && v.age !== undefined && v.gender)),
+    { message: 'Select an existing patient or provide patient name, age, and gender.' },
+  );
+
+  const updateAdmissionSchema = z.object({
+    wardId: z.string().uuid().nullable().optional(),
+    doctorId: z.string().uuid().nullable().optional(),
+    bedNumber: z.string().trim().max(40).optional(),
+    diagnosis: z.string().trim().min(2).max(500).optional(),
+    status: z.enum(['Admitted', 'Discharged', 'Transferred']).optional(),
+    dischargeSummary: z.string().trim().max(2000).optional(),
+    removed: z.boolean().optional(),
+  }).strict();
+
+  function mapAdmission(row: Row) {
+    const g = String(row.patient_gender ?? 'O');
+    const st = String(row.status ?? 'Admitted');
+    return {
+      id: String(row.id),
+      admissionCode: String(row.admission_code ?? ''),
+      patientId: String(row.patient_id),
+      patientName: String(row.patient_name ?? 'Patient'),
+      patientCode: String(row.patient_code ?? ''),
+      patientAge: Math.max(0, Number(row.patient_age ?? 0)),
+      patientGender: (g === 'M' || g === 'F' ? g : 'O') as 'M' | 'F' | 'O',
+      doctorId: row.doctor_id ? String(row.doctor_id) : null,
+      doctorName: String(row.doctor_name ?? 'Unassigned'),
+      wardId: row.ward_id ? String(row.ward_id) : null,
+      wardName: String(row.ward_name ?? 'Unassigned'),
+      bedNumber: String(row.bed_number ?? ''),
+      diagnosis: String(row.diagnosis ?? ''),
+      status: (['Admitted', 'Discharged', 'Transferred'].includes(st) ? st : 'Admitted') as 'Admitted' | 'Discharged' | 'Transferred',
+      admittedAt: toIso(row.admitted_at),
+      dischargedAt: row.discharged_at ? toIso(row.discharged_at) : null,
+      dischargeSummary: String(row.discharge_summary ?? ''),
+    };
+  }
+
+  router.get('/center/hospital/admissions', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const { rows } = await database.query(
+      `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
+              a.admitted_at, a.discharged_at, a.discharge_summary,
+              p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
+              d.full_name AS doctor_name, w.ward_name
+         FROM hospital_admissions a
+         JOIN hospital_patients p ON p.id = a.patient_id
+         LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
+         LEFT JOIN hospital_wards w ON w.id = a.ward_id
+        WHERE a.institute_id = $1 AND a.removed_at IS NULL
+        ORDER BY a.admitted_at DESC
+        LIMIT 500`,
+      [instituteId],
+    );
+    response.json({ admissions: rows.map(mapAdmission) });
+  }));
+
+  router.post('/center/hospital/admissions', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const parsed = createAdmissionSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid IPD admission details.' });
+      return;
+    }
+    const d = parsed.data;
+    let patientId = d.patientId;
+    if (patientId) {
+      const pCheck = await database.query(
+        'SELECT id FROM hospital_patients WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+        [patientId, instituteId],
+      );
+      if (!pCheck.rows[0]) {
+        response.status(404).json({ error: 'Selected patient was not found.' });
+        return;
+      }
+    } else {
+      patientId = randomUUID();
+      await database.query(
+        `INSERT INTO hospital_patients (id, institute_id, patient_code, full_name, age, gender, phone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [patientId, instituteId, generateHospitalCode('P'), d.patientName!, d.age!, d.gender!, d.phone],
+      );
+    }
+
+    if (d.doctorId) {
+      const dCheck = await database.query(
+        'SELECT id FROM hospital_doctors WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+        [d.doctorId, instituteId],
+      );
+      if (!dCheck.rows[0]) {
+        response.status(404).json({ error: 'Selected doctor was not found.' });
+        return;
+      }
+    }
+
+    if (d.wardId) {
+      const wCheck = await database.query(
+        'SELECT id, total_beds, occupied_beds FROM hospital_wards WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+        [d.wardId, instituteId],
+      );
+      if (!wCheck.rows[0]) {
+        response.status(404).json({ error: 'Selected ward was not found.' });
+        return;
+      }
+      const totalBeds = Number(wCheck.rows[0].total_beds ?? 0);
+      const occupiedBeds = Number(wCheck.rows[0].occupied_beds ?? 0);
+      if (occupiedBeds < totalBeds) {
+        await database.query(
+          'UPDATE hospital_wards SET occupied_beds = occupied_beds + 1, updated_at = now() WHERE id = $1 AND institute_id = $2',
+          [d.wardId, instituteId],
+        );
+      }
+    }
+
+    const admissionId = randomUUID();
+    await database.query(
+      `INSERT INTO hospital_admissions
+         (id, institute_id, admission_code, patient_id, doctor_id, ward_id, bed_number, diagnosis, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Admitted')`,
+      [admissionId, instituteId, generateHospitalCode('ADM'), patientId, d.doctorId ?? null, d.wardId ?? null, d.bedNumber, d.diagnosis],
+    );
+
+    const { rows } = await database.query(
+      `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
+              a.admitted_at, a.discharged_at, a.discharge_summary,
+              p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
+              d.full_name AS doctor_name, w.ward_name
+         FROM hospital_admissions a
+         JOIN hospital_patients p ON p.id = a.patient_id
+         LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
+         LEFT JOIN hospital_wards w ON w.id = a.ward_id
+        WHERE a.id = $1 AND a.institute_id = $2
+        LIMIT 1`,
+      [admissionId, instituteId],
+    );
+    response.status(201).json({ admission: mapAdmission(rows[0]) });
+  }));
+
+  router.patch('/center/hospital/admissions/:id', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const admissionId = String(request.params.id ?? '');
+    if (!UUID_RE.test(admissionId)) {
+      response.status(400).json({ error: 'Invalid admission ID.' });
+      return;
+    }
+    const parsed = updateAdmissionSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid admission update.' });
+      return;
+    }
+    const prevRes = await database.query(
+      'SELECT status, ward_id FROM hospital_admissions WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+      [admissionId, instituteId],
+    );
+    if (!prevRes.rows[0]) {
+      response.status(404).json({ error: 'Admission record not found.' });
+      return;
+    }
+    const prevStatus = String(prevRes.rows[0].status ?? 'Admitted');
+    const prevWardId = prevRes.rows[0].ward_id ? String(prevRes.rows[0].ward_id) : null;
+
+    const d = parsed.data;
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (d.wardId !== undefined) { params.push(d.wardId); sets.push(`ward_id = $${params.length}`); }
+    if (d.doctorId !== undefined) { params.push(d.doctorId); sets.push(`doctor_id = $${params.length}`); }
+    if (d.bedNumber !== undefined) { params.push(d.bedNumber); sets.push(`bed_number = $${params.length}`); }
+    if (d.diagnosis !== undefined) { params.push(d.diagnosis); sets.push(`diagnosis = $${params.length}`); }
+    if (d.status !== undefined) {
+      params.push(d.status);
+      sets.push(`status = $${params.length}`);
+      if (d.status === 'Discharged') sets.push('discharged_at = COALESCE(discharged_at, now())');
+    }
+    if (d.dischargeSummary !== undefined) { params.push(d.dischargeSummary); sets.push(`discharge_summary = $${params.length}`); }
+    if (d.removed === true) { sets.push('removed_at = now()'); }
+    if (sets.length === 0) {
+      response.status(400).json({ error: 'No fields provided to update.' });
+      return;
+    }
+    sets.push('updated_at = now()');
+    params.push(admissionId, instituteId);
+    await database.query(
+      `UPDATE hospital_admissions SET ${sets.join(', ')} WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL`,
+      params,
+    );
+
+    if (prevStatus === 'Admitted' && prevWardId && (d.status === 'Discharged' || d.removed === true)) {
+      await database.query(
+        'UPDATE hospital_wards SET occupied_beds = GREATEST(0, occupied_beds - 1), updated_at = now() WHERE id = $1 AND institute_id = $2',
+        [prevWardId, instituteId],
+      );
+    }
+
+    const { rows } = await database.query(
+      `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
+              a.admitted_at, a.discharged_at, a.discharge_summary,
+              p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
+              d.full_name AS doctor_name, w.ward_name
+         FROM hospital_admissions a
+         JOIN hospital_patients p ON p.id = a.patient_id
+         LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
+         LEFT JOIN hospital_wards w ON w.id = a.ward_id
+        WHERE a.id = $1 AND a.institute_id = $2
+        LIMIT 1`,
+      [admissionId, instituteId],
+    );
+    response.json({ admission: rows[0] ? mapAdmission(rows[0]) : null });
+  }));
+
+  // ── Phase 2: Pharmacy Inventory ───────────────────────────────────────────
+  const createPharmacySchema = z.object({
+    medicineName: z.string().trim().min(2, 'Medicine name is required.').max(160),
+    category: z.string().trim().max(60).optional().default('Tablet'),
+    batchNumber: z.string().trim().max(60).optional().default(''),
+    expiryDate: z.string().trim().max(30).optional().default(''),
+    stockQty: z.coerce.number().int().min(0).max(1_000_000).default(0),
+    reorderLevel: z.coerce.number().int().min(0).max(100_000).default(20),
+    unitPriceInr: z.coerce.number().min(0).max(1_000_000).default(0),
+  }).strict();
+
+  const updatePharmacySchema = z.object({
+    medicineName: z.string().trim().min(2).max(160).optional(),
+    category: z.string().trim().max(60).optional(),
+    batchNumber: z.string().trim().max(60).optional(),
+    expiryDate: z.string().trim().max(30).optional(),
+    stockQty: z.coerce.number().int().min(0).max(1_000_000).optional(),
+    reorderLevel: z.coerce.number().int().min(0).max(100_000).optional(),
+    unitPriceInr: z.coerce.number().min(0).max(1_000_000).optional(),
+    removed: z.boolean().optional(),
+  }).strict();
+
+  function mapPharmacyItem(row: Row) {
+    const stockQty = Math.max(0, Number(row.stock_qty ?? 0));
+    const reorderLevel = Math.max(0, Number(row.reorder_level ?? 20));
+    const unitPricePaise = Math.max(0, Number(row.unit_price_paise ?? 0));
+    return {
+      id: String(row.id),
+      skuCode: String(row.sku_code ?? ''),
+      medicineName: String(row.medicine_name ?? ''),
+      category: String(row.category ?? 'Tablet'),
+      batchNumber: String(row.batch_number ?? ''),
+      expiryDate: String(row.expiry_date ?? ''),
+      stockQty,
+      reorderLevel,
+      unitPricePaise,
+      unitPriceInr: Number((unitPricePaise / 100).toFixed(2)),
+      lowStock: stockQty <= reorderLevel,
+      createdAt: toIso(row.created_at),
+    };
+  }
+
+  router.get('/center/hospital/pharmacy', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const { rows } = await database.query(
+      `SELECT id, sku_code, medicine_name, category, batch_number, expiry_date, stock_qty, reorder_level, unit_price_paise, created_at
+         FROM hospital_pharmacy_items
+        WHERE institute_id = $1 AND removed_at IS NULL
+        ORDER BY medicine_name ASC
+        LIMIT 1000`,
+      [instituteId],
+    );
+    response.json({ items: rows.map(mapPharmacyItem) });
+  }));
+
+  router.post('/center/hospital/pharmacy', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const parsed = createPharmacySchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid medicine details.' });
+      return;
+    }
+    const d = parsed.data;
+    const { rows } = await database.query(
+      `INSERT INTO hospital_pharmacy_items
+         (id, institute_id, sku_code, medicine_name, category, batch_number, expiry_date, stock_qty, reorder_level, unit_price_paise)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING id, sku_code, medicine_name, category, batch_number, expiry_date, stock_qty, reorder_level, unit_price_paise, created_at`,
+      [randomUUID(), instituteId, generateHospitalCode('RX'), d.medicineName, d.category, d.batchNumber, d.expiryDate, d.stockQty, d.reorderLevel, Math.round(d.unitPriceInr * 100)],
+    );
+    response.status(201).json({ item: mapPharmacyItem(rows[0]) });
+  }));
+
+  router.patch('/center/hospital/pharmacy/:id', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const itemId = String(request.params.id ?? '');
+    if (!UUID_RE.test(itemId)) {
+      response.status(400).json({ error: 'Invalid pharmacy item ID.' });
+      return;
+    }
+    const parsed = updatePharmacySchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid pharmacy update.' });
+      return;
+    }
+    const d = parsed.data;
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (d.medicineName !== undefined) { params.push(d.medicineName); sets.push(`medicine_name = $${params.length}`); }
+    if (d.category !== undefined) { params.push(d.category); sets.push(`category = $${params.length}`); }
+    if (d.batchNumber !== undefined) { params.push(d.batchNumber); sets.push(`batch_number = $${params.length}`); }
+    if (d.expiryDate !== undefined) { params.push(d.expiryDate); sets.push(`expiry_date = $${params.length}`); }
+    if (d.stockQty !== undefined) { params.push(d.stockQty); sets.push(`stock_qty = $${params.length}`); }
+    if (d.reorderLevel !== undefined) { params.push(d.reorderLevel); sets.push(`reorder_level = $${params.length}`); }
+    if (d.unitPriceInr !== undefined) { params.push(Math.round(d.unitPriceInr * 100)); sets.push(`unit_price_paise = $${params.length}`); }
+    if (d.removed === true) { sets.push('removed_at = now()'); }
+    if (sets.length === 0) {
+      response.status(400).json({ error: 'No fields provided to update.' });
+      return;
+    }
+    sets.push('updated_at = now()');
+    params.push(itemId, instituteId);
+    const { rows } = await database.query(
+      `UPDATE hospital_pharmacy_items
+          SET ${sets.join(', ')}
+        WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL
+        RETURNING id, sku_code, medicine_name, category, batch_number, expiry_date, stock_qty, reorder_level, unit_price_paise, created_at`,
+      params,
+    );
+    if (!rows[0]) {
+      response.status(404).json({ error: 'Pharmacy item not found.' });
+      return;
+    }
+    response.json({ item: mapPharmacyItem(rows[0]) });
+  }));
+
+  // ── Phase 2: Hospital Billing & Invoice PDF ───────────────────────────────
+  const createBillSchema = z.object({
+    patientId: z.string().uuid().optional(),
+    patientName: z.string().trim().min(2).max(120).optional(),
+    age: z.coerce.number().int().min(0).max(150).optional(),
+    gender: z.enum(['M', 'F', 'O']).optional(),
+    phone: z.string().trim().max(30).optional().default(''),
+    billType: z.enum(['OPD', 'IPD', 'Lab', 'Pharmacy', 'Other']).default('OPD'),
+    description: z.string().trim().min(2, 'Bill description is required.').max(300),
+    amountInr: z.coerce.number().min(0).max(100_000_000),
+    paymentMode: z.string().trim().max(50).optional().default('Cash'),
+    status: z.enum(['Paid', 'Pending', 'Cancelled']).optional().default('Paid'),
+  }).strict().refine(
+    (v) => Boolean(v.patientId || (v.patientName && v.age !== undefined && v.gender)),
+    { message: 'Select an existing patient or provide patient name, age, and gender.' },
+  );
+
+  const updateBillSchema = z.object({
+    billType: z.enum(['OPD', 'IPD', 'Lab', 'Pharmacy', 'Other']).optional(),
+    description: z.string().trim().min(2).max(300).optional(),
+    amountInr: z.coerce.number().min(0).max(100_000_000).optional(),
+    paymentMode: z.string().trim().max(50).optional(),
+    status: z.enum(['Paid', 'Pending', 'Cancelled']).optional(),
+    removed: z.boolean().optional(),
+  }).strict();
+
+  function mapBill(row: Row) {
+    const amountPaise = Math.max(0, Number(row.amount_paise ?? 0));
+    const bt = String(row.bill_type ?? 'OPD');
+    const st = String(row.status ?? 'Paid');
+    return {
+      id: String(row.id),
+      invoiceNumber: String(row.invoice_number ?? ''),
+      patientId: String(row.patient_id),
+      patientName: String(row.patient_name ?? 'Patient'),
+      patientCode: String(row.patient_code ?? ''),
+      billType: (['OPD', 'IPD', 'Lab', 'Pharmacy', 'Other'].includes(bt) ? bt : 'Other') as 'OPD' | 'IPD' | 'Lab' | 'Pharmacy' | 'Other',
+      description: String(row.description ?? ''),
+      amountPaise,
+      amountInr: Number((amountPaise / 100).toFixed(2)),
+      paymentMode: String(row.payment_mode ?? 'Cash'),
+      status: (['Paid', 'Pending', 'Cancelled'].includes(st) ? st : 'Paid') as 'Paid' | 'Pending' | 'Cancelled',
+      billedAt: toIso(row.billed_at),
+    };
+  }
+
+  router.get('/center/hospital/bills', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const { rows } = await database.query(
+      `SELECT b.id, b.invoice_number, b.patient_id, b.bill_type, b.description, b.amount_paise, b.payment_mode, b.status, b.billed_at,
+              p.full_name AS patient_name, p.patient_code
+         FROM hospital_bills b
+         JOIN hospital_patients p ON p.id = b.patient_id
+        WHERE b.institute_id = $1 AND b.removed_at IS NULL
+        ORDER BY b.billed_at DESC
+        LIMIT 1000`,
+      [instituteId],
+    );
+    response.json({ bills: rows.map(mapBill) });
+  }));
+
+  router.post('/center/hospital/bills', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const parsed = createBillSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid bill details.' });
+      return;
+    }
+    const d = parsed.data;
+    let patientId = d.patientId;
+    if (patientId) {
+      const pCheck = await database.query(
+        'SELECT id FROM hospital_patients WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+        [patientId, instituteId],
+      );
+      if (!pCheck.rows[0]) {
+        response.status(404).json({ error: 'Selected patient was not found.' });
+        return;
+      }
+    } else {
+      patientId = randomUUID();
+      await database.query(
+        `INSERT INTO hospital_patients (id, institute_id, patient_code, full_name, age, gender, phone)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [patientId, instituteId, generateHospitalCode('P'), d.patientName!, d.age!, d.gender!, d.phone],
+      );
+    }
+
+    const billId = randomUUID();
+    await database.query(
+      `INSERT INTO hospital_bills
+         (id, institute_id, invoice_number, patient_id, bill_type, description, amount_paise, payment_mode, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [billId, instituteId, generateHospitalCode('INV'), patientId, d.billType, d.description, Math.round(d.amountInr * 100), d.paymentMode, d.status],
+    );
+
+    const { rows } = await database.query(
+      `SELECT b.id, b.invoice_number, b.patient_id, b.bill_type, b.description, b.amount_paise, b.payment_mode, b.status, b.billed_at,
+              p.full_name AS patient_name, p.patient_code
+         FROM hospital_bills b
+         JOIN hospital_patients p ON p.id = b.patient_id
+        WHERE b.id = $1 AND b.institute_id = $2
+        LIMIT 1`,
+      [billId, instituteId],
+    );
+    response.status(201).json({ bill: mapBill(rows[0]) });
+  }));
+
+  router.patch('/center/hospital/bills/:id', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const billId = String(request.params.id ?? '');
+    if (!UUID_RE.test(billId)) {
+      response.status(400).json({ error: 'Invalid bill ID.' });
+      return;
+    }
+    const parsed = updateBillSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid bill update.' });
+      return;
+    }
+    const d = parsed.data;
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (d.billType !== undefined) { params.push(d.billType); sets.push(`bill_type = $${params.length}`); }
+    if (d.description !== undefined) { params.push(d.description); sets.push(`description = $${params.length}`); }
+    if (d.amountInr !== undefined) { params.push(Math.round(d.amountInr * 100)); sets.push(`amount_paise = $${params.length}`); }
+    if (d.paymentMode !== undefined) { params.push(d.paymentMode); sets.push(`payment_mode = $${params.length}`); }
+    if (d.status !== undefined) { params.push(d.status); sets.push(`status = $${params.length}`); }
+    if (d.removed === true) { sets.push('removed_at = now()'); }
+    if (sets.length === 0) {
+      response.status(400).json({ error: 'No fields provided to update.' });
+      return;
+    }
+    sets.push('updated_at = now()');
+    params.push(billId, instituteId);
+    const updated = await database.query(
+      `UPDATE hospital_bills SET ${sets.join(', ')} WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL RETURNING id`,
+      params,
+    );
+    if (!updated.rows[0]) {
+      response.status(404).json({ error: 'Bill not found.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT b.id, b.invoice_number, b.patient_id, b.bill_type, b.description, b.amount_paise, b.payment_mode, b.status, b.billed_at,
+              p.full_name AS patient_name, p.patient_code
+         FROM hospital_bills b
+         JOIN hospital_patients p ON p.id = b.patient_id
+        WHERE b.id = $1 AND b.institute_id = $2
+        LIMIT 1`,
+      [billId, instituteId],
+    );
+    response.json({ bill: mapBill(rows[0]) });
+  }));
+
+  router.get('/center/hospital/bills/:id/receipt-pdf', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
+    const instituteId = await ensureHospitalInstitute(database, request, response);
+    if (!instituteId) return;
+    const billId = String(request.params.id ?? '');
+    if (!UUID_RE.test(billId)) {
+      response.status(400).json({ error: 'Invalid bill ID.' });
+      return;
+    }
+    const [billRes, userRes, siteRes] = await Promise.all([
+      database.query(
+        `SELECT b.id, b.invoice_number, b.bill_type, b.description, b.amount_paise, b.payment_mode, b.status, b.billed_at,
+                p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender, p.phone AS patient_phone
+           FROM hospital_bills b
+           JOIN hospital_patients p ON p.id = b.patient_id
+          WHERE b.id = $1 AND b.institute_id = $2 AND b.removed_at IS NULL
+          LIMIT 1`,
+        [billId, instituteId],
+      ),
+      database.query('SELECT display_name, login_id FROM users WHERE id = $1 LIMIT 1', [instituteId]).catch(() => ({ rows: [] as Row[] })),
+      database.query('SELECT title FROM institute_websites WHERE institute_id = $1 LIMIT 1', [instituteId]).catch(() => ({ rows: [] as Row[] })),
+    ]);
+
+    const row = billRes.rows[0];
+    if (!row) {
+      response.status(404).json({ error: 'Hospital bill not found.' });
+      return;
+    }
+
+    const invoiceNo = String(row.invoice_number || `INV-${billId.slice(0, 8).toUpperCase()}`);
+    const amountInr = (Math.max(0, Number(row.amount_paise ?? 0)) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hospitalName = String(siteRes.rows[0]?.title || userRes.rows[0]?.display_name || 'Hospital').trim();
+    const hospitalCode = String(userRes.rows[0]?.login_id || '').trim() || undefined;
+    const issuedDate = row.billed_at
+      ? new Date(String(row.billed_at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+      : new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+
+    const pdfBuffer = generateReceiptPdf({
+      receiptType: 'Hospital Billing Invoice',
+      referenceCode: invoiceNo,
+      organizationName: hospitalName,
+      organizationRegNo: hospitalCode,
+      recipientName: String(row.patient_name || 'Patient'),
+      amountLabel: `INR ${amountInr}`,
+      paymentMode: String(row.payment_mode || 'Cash'),
+      paymentReference: invoiceNo,
+      statusLabel: String(row.status || 'Paid').toUpperCase(),
+      details: [
+        { label: 'Patient ID', value: `${String(row.patient_code || '—')} (${Number(row.patient_age ?? 0)} ${String(row.patient_gender || 'O')})` },
+        { label: 'Bill Category', value: `${String(row.bill_type || 'OPD')} Service` },
+        { label: 'Description', value: String(row.description || 'Hospital Consultation / Care') },
+      ],
+      issuedAt: issuedDate,
+    });
+
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="Hospital-Invoice-${invoiceNo}.pdf"`,
+      'Cache-Control': 'no-store',
+    });
+    response.send(pdfBuffer);
   }));
 
   return router;

@@ -92,3 +92,63 @@ CREATE TABLE IF NOT EXISTS hospital_lab_orders (
 
 CREATE INDEX IF NOT EXISTS idx_hospital_lab_orders_institute_status
   ON hospital_lab_orders (institute_id, removed_at, status, ordered_at DESC);
+
+-- Phase 2: IPD Admissions & Discharge, Pharmacy Inventory, and Hospital Billing
+CREATE TABLE IF NOT EXISTS hospital_admissions (
+  id TEXT PRIMARY KEY,
+  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  admission_code TEXT NOT NULL,
+  patient_id TEXT NOT NULL REFERENCES hospital_patients(id) ON DELETE CASCADE,
+  doctor_id TEXT REFERENCES hospital_doctors(id) ON DELETE SET NULL,
+  ward_id TEXT REFERENCES hospital_wards(id) ON DELETE SET NULL,
+  bed_number TEXT NOT NULL DEFAULT '',
+  diagnosis TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'Admitted' CHECK (status IN ('Admitted', 'Discharged', 'Transferred')),
+  admitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  discharged_at TIMESTAMPTZ,
+  discharge_summary TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  removed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_hospital_admissions_institute
+  ON hospital_admissions (institute_id, removed_at, status, admitted_at DESC);
+
+CREATE TABLE IF NOT EXISTS hospital_pharmacy_items (
+  id TEXT PRIMARY KEY,
+  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sku_code TEXT NOT NULL,
+  medicine_name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Tablet',
+  batch_number TEXT NOT NULL DEFAULT '',
+  expiry_date TEXT NOT NULL DEFAULT '',
+  stock_qty INTEGER NOT NULL DEFAULT 0 CHECK (stock_qty >= 0),
+  reorder_level INTEGER NOT NULL DEFAULT 20 CHECK (reorder_level >= 0),
+  unit_price_paise INTEGER NOT NULL DEFAULT 0 CHECK (unit_price_paise >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  removed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_hospital_pharmacy_institute
+  ON hospital_pharmacy_items (institute_id, removed_at, medicine_name);
+
+CREATE TABLE IF NOT EXISTS hospital_bills (
+  id TEXT PRIMARY KEY,
+  institute_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  invoice_number TEXT NOT NULL,
+  patient_id TEXT NOT NULL REFERENCES hospital_patients(id) ON DELETE CASCADE,
+  bill_type TEXT NOT NULL DEFAULT 'OPD' CHECK (bill_type IN ('OPD', 'IPD', 'Lab', 'Pharmacy', 'Other')),
+  description TEXT NOT NULL DEFAULT '',
+  amount_paise INTEGER NOT NULL CHECK (amount_paise >= 0),
+  payment_mode TEXT NOT NULL DEFAULT 'Cash',
+  status TEXT NOT NULL DEFAULT 'Paid' CHECK (status IN ('Paid', 'Pending', 'Cancelled')),
+  billed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  removed_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_hospital_bills_institute
+  ON hospital_bills (institute_id, removed_at, billed_at DESC);

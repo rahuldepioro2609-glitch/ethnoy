@@ -1008,7 +1008,8 @@ export interface GenericReceiptPdfPayload {
     | 'Membership Confirmation'
     | 'Live E-Class Enrollment'
     | 'Launch Submission Request'
-    | 'Launch Approval Confirmation';
+    | 'Launch Approval Confirmation'
+    | 'Hospital Billing Invoice';
   referenceCode: string;
   organizationName: string;
   organizationRegNo?: string;
