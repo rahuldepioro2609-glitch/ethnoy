@@ -60,6 +60,7 @@ import {
 } from '../src/utils/otrValidation.js';
 import { calculateFormFeeWithPlatformFee, calculateNgoScholarshipFeeSplit, formatInrFromPaise, isValidUtr, NGO_SCHOLARSHIP_FORM_FEE_PAISE, normalizeUtr } from '../src/utils/subscription.js';
 import { buildWhatsAppReceiptUrl, generateReceiptPdf, generateRegistrationConfirmationPdf, sendMembershipRenewalReminderEmail, sendOtrRegistrationEmail, sendReceiptEmail, sendRegistrationPdfEmail, sendScholarshipOtpEmail, sendVolunteerOtpEmail, sendVolunteerRegistrationDetailsEmail } from './registrationPdf.js';
+import { registerNgoErpRoutes } from './ngoErp.js';
 
 export const DEFAULT_GROW_INDIA_TEAM: ReadonlyArray<{ fullName: string; designation: string; displayOrder: number }> = [
   { fullName: 'Deevan Singh Dhakad', designation: 'National President / मुख्य संरक्षक', displayOrder: 1 },
@@ -6949,6 +6950,14 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }).catch(() => undefined);
     response.json({ campaign: formatCampaignRow(rows[0] as Record<string, unknown>) });
   }));
+
+  registerNgoErpRoutes(router, {
+    database,
+    adminGuard,
+    asyncRoute,
+    generateUniqueCode,
+    UUID_RE,
+  });
 
   return router;
 }

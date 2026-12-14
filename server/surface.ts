@@ -1247,6 +1247,23 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('PATCH', '/api/ngo/admin/etests/:examId'),
   institution('DELETE', '/api/ngo/admin/etests/:examId'),
   institution('GET', '/api/ngo/admin/etests/:examId/merit-csv'),
+  // NGO Dedicated ERP (ET-002) (server/ngoErp.ts).
+  institution('GET', '/api/ngo/admin/erp/summary'),
+  institution('GET', '/api/ngo/admin/erp/beneficiaries'),
+  institution('POST', '/api/ngo/admin/erp/beneficiaries'),
+  institution('PATCH', '/api/ngo/admin/erp/beneficiaries/:id'),
+  institution('DELETE', '/api/ngo/admin/erp/beneficiaries/:id'),
+  institution('GET', '/api/ngo/admin/erp/drives'),
+  institution('POST', '/api/ngo/admin/erp/drives'),
+  institution('PATCH', '/api/ngo/admin/erp/drives/:id'),
+  institution('DELETE', '/api/ngo/admin/erp/drives/:id'),
+  institution('GET', '/api/ngo/admin/erp/grants'),
+  institution('POST', '/api/ngo/admin/erp/grants'),
+  institution('PATCH', '/api/ngo/admin/erp/grants/:id'),
+  institution('DELETE', '/api/ngo/admin/erp/grants/:id'),
+  institution('GET', '/api/ngo/admin/erp/finance'),
+  institution('POST', '/api/ngo/admin/erp/finance'),
+  institution('DELETE', '/api/ngo/admin/erp/finance/:id'),
 ]);
 
 /** The SPA catch-all route (registered only when dist/ exists) is governed by SPA_SHELL_PATHS. */

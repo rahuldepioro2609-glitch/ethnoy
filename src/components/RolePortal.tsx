@@ -104,6 +104,7 @@ const MyWebsiteSection = lazy(() => import('./workspace/website/MyWebsiteSection
 const WebsitePublishRequestSection = lazy(() => import('./workspace/website/WebsitePublishRequestSection').then((m) => ({ default: m.WebsitePublishRequestSection })));
 const StudentProfilePanel = lazy(() => import('./StudentProfilePanel').then((m) => ({ default: m.StudentProfilePanel })));
 const NgoAdminPortal = lazy(() => import('./ngo/NgoAdminPortal').then((m) => ({ default: m.NgoAdminPortal })));
+const NgoErpPortal = lazy(() => import('./ngo/NgoErpPortal').then((m) => ({ default: m.NgoErpPortal })));
 const NgoFinanceAnalyticsDashboard = lazy(() => import('./ngo/NgoFinanceAnalyticsDashboard').then((m) => ({ default: m.NgoFinanceAnalyticsDashboard })));
 const NgoCloudStorageSection = lazy(() => import('./ngo/NgoCloudStorageSection').then((m) => ({ default: m.NgoCloudStorageSection })));
 const NgoMarketingServicesSection = lazy(() => import('./ngo/NgoMarketingServicesSection').then((m) => ({ default: m.NgoMarketingServicesSection })));
@@ -848,7 +849,7 @@ const emptyNoticeDraft: NoticeDraft = {
  */
 const SELF_HEADED_INSTITUTE_SECTIONS: ReadonlySet<string> = new Set([
   'institute-applications', 'institute-wallet', 'institute-admit-cards', 'institute-question-bank', 'institute-results',
-  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-ngo-portal', 'institute-category-portal', 'institute-live-eclass',
+  'institute-staff', 'institute-attendance', 'institute-settings', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-ngo-portal', 'institute-ngo-erp', 'institute-category-portal', 'institute-live-eclass',
   'institute-finance-reports', 'institute-ai-mentor', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-csr-funding', 'institute-launch-portal',
 ]);
 
@@ -1331,6 +1332,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     instituteOrgTypeCode === 'ET-002'
       ? { id: 'institute-ngo-portal', label: 'NGO Portal', icon: HeartHandshake }
       : { id: 'institute-category-portal', label: categoryPortalMeta[instituteOrgTypeCode].label, icon: categoryPortalMeta[instituteOrgTypeCode].icon },
+    ...(instituteOrgTypeCode === 'ET-002'
+      ? [{ id: 'institute-ngo-erp', label: 'NGO ERP Suite', icon: ClipboardCheck }]
+      : []),
     ...(instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005'
       ? [{ id: 'institute-live-eclass', label: 'Live Class, LMS & Tests', icon: Video }]
       : []),
@@ -1370,7 +1374,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const allowedIdsByCategory: Record<OrgTypeCode, ReadonlySet<string> | null> = {
     'ET-001': null,
     'ET-004': null,
-    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-csr-funding', 'institute-launch-portal', 'institute-ai-mentor', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
+    'ET-002': new Set(['institute-overview', 'institute-ngo-portal', 'institute-ngo-erp', 'institute-csr-funding', 'institute-launch-portal', 'institute-ai-mentor', 'institute-finance-reports', 'institute-cloud-storage', 'institute-marketing-services', 'institute-eltnoy-services', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-003': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-launch-portal', 'institute-profile', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-wallet', 'institute-staff', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-005': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-launch-portal', 'institute-live-eclass', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-checkins', 'institute-admit-cards', 'institute-question-bank', 'institute-cbt-center', 'institute-results', 'institute-attendance', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
     'ET-006': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-launch-portal', 'institute-profile', 'institute-interviews', 'institute-training', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
@@ -1452,6 +1456,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-website': 'Manage your institute public website, content and appearance.',
     'institute-website-publish': 'Check website readiness, track Super Admin approval, and submit your website to go live.',
     'institute-ngo-portal': 'Manage tenant-scoped NGO students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.',
+    'institute-ngo-erp': 'Manage NGO beneficiaries, relief drives & health camps, CSR & grant utilization, and PostgreSQL finance ledger.',
     'institute-category-portal': instituteOrgTypeCode === 'ET-002' ? 'Manage organization operations.' : categoryPortalMeta[instituteOrgTypeCode].description,
     'institute-live-eclass': 'Configure Monthly & Yearly Live E-Class fees, recharge ELTNOY Recording Credits, and host live classes for students.',
     'institute-doc-utility': 'Start with 5 free file conversions, then use credits (₹1/credit · 1.5 credits/file + 18% GST) or 1-year unlimited access (₹2,000 + 18% GST).',
@@ -3839,6 +3844,15 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-website-publish' && <div id="institute-website-publish" className="scroll-mt-28"><WebsitePublishRequestSection onOpenMyWebsite={() => jumpToInstituteSection('institute-website')} /></div>}
             {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-ngo-portal' && <div id="institute-ngo-portal" className="scroll-mt-28"><NgoAdminPortal /></div>}
+            {user.role === 'center' && instituteOrgTypeCode === 'ET-002' && activeInstituteSection === 'institute-ngo-erp' && (
+              <div id="institute-ngo-erp" className="scroll-mt-28">
+                <NgoErpPortal
+                  instituteName={instituteDisplayName}
+                  onOpenNgoPortal={() => jumpToInstituteSection('institute-ngo-portal')}
+                  onOpenFinanceReports={() => jumpToInstituteSection('institute-finance-reports')}
+                />
+              </div>
+            )}
             {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
               <div id="institute-category-portal" className="scroll-mt-28">
                 {instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005' ? (

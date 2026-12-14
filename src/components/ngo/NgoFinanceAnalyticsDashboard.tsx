@@ -296,6 +296,18 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
   const [paymentMessage, setPaymentMessage] = useState<string>('');
 
   useEffect(() => {
+    let active = true;
+    apiRequest<{ entries: FinanceEntry[] }>('/api/ngo/admin/erp/finance')
+      .then((res) => {
+        if (active && Array.isArray(res?.entries) && res.entries.length > 0) {
+          setEntries(res.entries);
+        }
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(entries));
     } catch {
@@ -316,23 +328,41 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
     setEntryCategory(nextType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0].name);
   };
 
-  const handleAddEntry = (e: React.FormEvent) => {
+  const handleAddEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(entryAmount);
     if (!entryTitle.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) {
       setFormNotice('Please enter a valid description and positive amount in ₹.');
       return;
     }
-    const newEntry: FinanceEntry = {
+    const dateVal = entryDate || new Date().toISOString().slice(0, 10);
+    const titleVal = entryTitle.trim();
+    let savedEntry: FinanceEntry = {
       id: `fin-${Date.now()}`,
-      date: entryDate || new Date().toISOString().slice(0, 10),
+      date: dateVal,
       type: entryType,
       category: entryCategory,
-      title: entryTitle.trim(),
+      title: titleVal,
       amount: numericAmount,
       mode: entryMode,
     };
-    setEntries((prev) => [newEntry, ...prev]);
+    try {
+      const res = await apiRequest<{ entry?: FinanceEntry }>('/api/ngo/admin/erp/finance', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: dateVal,
+          type: entryType,
+          category: entryCategory,
+          title: titleVal,
+          amountInr: numericAmount,
+          mode: entryMode,
+        }),
+      });
+      if (res?.entry) savedEntry = res.entry;
+    } catch {
+      // Graceful local fallback if offline
+    }
+    setEntries((prev) => [savedEntry, ...prev]);
     setEntryTitle('');
     setEntryAmount('');
     setFormNotice('Entry saved! All P&L, Daily & Yearly graphs updated automatically.');
@@ -341,6 +371,9 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
 
   const handleDeleteEntry = (id: string) => {
     setEntries((prev) => prev.filter((item) => item.id !== id));
+    if (!id.startsWith('seed-') && !id.startsWith('fin-')) {
+      void apiRequest(`/api/ngo/admin/erp/finance/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
+    }
   };
 
   const totals = useMemo(() => {

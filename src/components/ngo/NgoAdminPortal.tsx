@@ -42,6 +42,7 @@ import { NgoMemberDocuments } from '../site/NgoMemberDocuments';
 import { NgoFundingEngineTab } from './NgoFundingEngineTab';
 import { NgoSocialManagerTab } from './NgoSocialManagerTab';
 import { NgoETestAdminTab } from './NgoETestAdminTab';
+import { NgoErpPortal } from './NgoErpPortal';
 
 interface NgoOverview {
   totalStudents: number;
@@ -262,6 +263,7 @@ interface AdminCampaign {
 
 type AdminNgoTab =
   | 'overview'
+  | 'ngo-erp'
   | 'live-meet'
   | 'campaigns'
   | 'funding-engine'
@@ -939,6 +941,7 @@ export const NgoAdminPortal: React.FC = () => {
       <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
         {([
           { id: 'overview', label: 'Overview', icon: ShieldCheck },
+          { id: 'ngo-erp', label: 'NGO ERP Suite', icon: ClipboardList },
           { id: 'live-meet', label: `Live Meet (${liveMeets.filter((m) => m.status === 'live').length} Live / ${liveMeets.length})`, icon: Video },
           { id: 'campaigns', label: `Crowdfunding (${campaigns.filter((c) => c.status === 'active').length} Active)`, icon: Sparkles },
           { id: 'funding-engine', label: 'Funding Engine & CSR', icon: QrCode },
@@ -2355,6 +2358,7 @@ export const NgoAdminPortal: React.FC = () => {
         </div>
       )}
 
+      {activeTab === 'ngo-erp' && <NgoErpPortal />}
       {activeTab === 'funding-engine' && <NgoFundingEngineTab />}
       {activeTab === 'social-manager' && <NgoSocialManagerTab />}
       {activeTab === 'e-test' && <NgoETestAdminTab />}

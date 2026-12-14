@@ -590,5 +590,105 @@ CREATE TABLE IF NOT EXISTS ngo_crowdfunding_campaigns (
 CREATE INDEX IF NOT EXISTS ngo_crowdfunding_campaigns_institute_idx
   ON ngo_crowdfunding_campaigns(institute_id, status, is_featured DESC, created_at DESC);
 
+-- ============================================================================
+-- Dedicated NGO ERP (ET-002): Beneficiaries, Relief Drives, Grants, Finance
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS ngo_beneficiaries (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  beneficiary_code text NOT NULL,
+  full_name text NOT NULL CHECK (char_length(btrim(full_name)) BETWEEN 2 AND 160),
+  category text NOT NULL DEFAULT 'Education'
+    CHECK (category IN ('Education', 'Health & Medical', 'Food & Ration', 'Women Empowerment', 'Child Welfare', 'Senior Citizen', 'Disaster Relief', 'Livelihood')),
+  phone text NOT NULL DEFAULT '',
+  gender text NOT NULL DEFAULT '',
+  age integer CHECK (age IS NULL OR (age >= 0 AND age <= 120)),
+  village_or_city text NOT NULL DEFAULT '',
+  district text NOT NULL DEFAULT '',
+  state text NOT NULL DEFAULT '',
+  aadhaar_last4 text NOT NULL DEFAULT '',
+  family_size integer NOT NULL DEFAULT 1 CHECK (family_size >= 1 AND family_size <= 50),
+  support_status text NOT NULL DEFAULT 'active'
+    CHECK (support_status IN ('active', 'assisted', 'completed', 'archived')),
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (institute_id, beneficiary_code)
+);
+CREATE INDEX IF NOT EXISTS ngo_beneficiaries_institute_idx
+  ON ngo_beneficiaries(institute_id, category, support_status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ngo_relief_drives (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  drive_code text NOT NULL,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 2 AND 200),
+  drive_type text NOT NULL DEFAULT 'Health Camp'
+    CHECK (drive_type IN ('Health Camp', 'Blood Donation Camp', 'Food & Ration', 'Sanitary Pad Drive', 'Emergency Relief', 'Organ Donor Drive', 'Education Kit', 'Tree Plantation', 'Other')),
+  drive_date date NOT NULL DEFAULT CURRENT_DATE,
+  location text NOT NULL DEFAULT '',
+  lead_coordinator text NOT NULL DEFAULT '',
+  volunteers_count integer NOT NULL DEFAULT 0 CHECK (volunteers_count >= 0),
+  beneficiaries_served integer NOT NULL DEFAULT 0 CHECK (beneficiaries_served >= 0),
+  units_distributed integer NOT NULL DEFAULT 0 CHECK (units_distributed >= 0),
+  unit_label text NOT NULL DEFAULT 'kits',
+  budget_paise bigint NOT NULL DEFAULT 0 CHECK (budget_paise >= 0),
+  spent_paise bigint NOT NULL DEFAULT 0 CHECK (spent_paise >= 0),
+  status text NOT NULL DEFAULT 'planned'
+    CHECK (status IN ('planned', 'ongoing', 'completed', 'cancelled')),
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (institute_id, drive_code)
+);
+CREATE INDEX IF NOT EXISTS ngo_relief_drives_institute_idx
+  ON ngo_relief_drives(institute_id, drive_type, status, drive_date DESC);
+
+CREATE TABLE IF NOT EXISTS ngo_grants (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  grant_code text NOT NULL,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 2 AND 200),
+  funder_name text NOT NULL CHECK (char_length(btrim(funder_name)) BETWEEN 2 AND 160),
+  funder_type text NOT NULL DEFAULT 'Corporate CSR'
+    CHECK (funder_type IN ('Corporate CSR', 'Government Grant', 'Foundation', 'International', 'Institutional')),
+  sanctioned_paise bigint NOT NULL DEFAULT 0 CHECK (sanctioned_paise >= 0),
+  received_paise bigint NOT NULL DEFAULT 0 CHECK (received_paise >= 0),
+  utilized_paise bigint NOT NULL DEFAULT 0 CHECK (utilized_paise >= 0),
+  start_date date,
+  end_date date,
+  uc_status text NOT NULL DEFAULT 'pending'
+    CHECK (uc_status IN ('pending', 'submitted', 'audited', 'approved')),
+  status text NOT NULL DEFAULT 'active'
+    CHECK (status IN ('pipeline', 'active', 'completed', 'closed')),
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (institute_id, grant_code)
+);
+CREATE INDEX IF NOT EXISTS ngo_grants_institute_idx
+  ON ngo_grants(institute_id, status, uc_status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS ngo_finance_entries (
+  id text PRIMARY KEY,
+  institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  entry_date date NOT NULL DEFAULT CURRENT_DATE,
+  entry_type text NOT NULL CHECK (entry_type IN ('income', 'expense')),
+  category text NOT NULL CHECK (char_length(btrim(category)) BETWEEN 2 AND 120),
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 2 AND 240),
+  amount_paise bigint NOT NULL CHECK (amount_paise > 0),
+  payment_mode text NOT NULL DEFAULT 'UPI'
+    CHECK (payment_mode IN ('UPI', 'Bank Transfer', 'Cash', 'CSR Grant')),
+  reference_no text NOT NULL DEFAULT '',
+  grant_id text,
+  drive_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ngo_finance_entries_institute_idx
+  ON ngo_finance_entries(institute_id, entry_date DESC, entry_type);
+
+
 
 
