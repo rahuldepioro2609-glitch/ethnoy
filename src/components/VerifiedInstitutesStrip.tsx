@@ -7,9 +7,9 @@ const ORG_CATEGORY_BADGE: Record<string, { label: string; badgeClass: string }> 
   'ET-005': { label: 'Academy', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
   'ET-003': { label: 'Hospital', badgeClass: 'bg-rose-50 text-rose-800 border-rose-200' },
   'ET-004': { label: 'College', badgeClass: 'bg-violet-50 text-violet-800 border-violet-200' },
-  'ET-006': { label: 'University', badgeClass: 'bg-sky-50 text-sky-800 border-sky-200' },
-  'ET-007': { label: 'Skill Institute', badgeClass: 'bg-teal-50 text-teal-800 border-teal-200' },
-  'ET-008': { label: 'Corporate', badgeClass: 'bg-slate-100 text-slate-800 border-slate-200' },
+  'ET-006': { label: 'Industry', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
+  'ET-007': { label: 'Government', badgeClass: 'bg-teal-50 text-teal-800 border-teal-200' },
+  'ET-008': { label: 'PSU', badgeClass: 'bg-slate-100 text-slate-800 border-slate-200' },
   'ET-001': { label: 'School', badgeClass: 'bg-blue-50 text-blue-800 border-blue-200' },
 };
 
@@ -19,8 +19,12 @@ const TEMPLATE_TO_CODE: Record<string, string> = {
   hospital: 'ET-003',
   coaching: 'ET-005',
   college: 'ET-004',
+  industry: 'ET-006',
   university: 'ET-006',
+  government: 'ET-007',
+  govt: 'ET-007',
   skill: 'ET-007',
+  psu: 'ET-008',
   corporate: 'ET-008',
   school: 'ET-001',
 };

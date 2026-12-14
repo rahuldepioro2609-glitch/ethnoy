@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Award,
@@ -12,6 +12,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   ClipboardList,
+  Cloud,
+  CloudOff,
   CreditCard,
   Download,
   Factory,
@@ -22,6 +24,7 @@ import {
   HeartPulse,
   Landmark,
   Layers,
+  Loader2,
   Package,
   Pencil,
   Plus,
@@ -29,12 +32,14 @@ import {
   Search,
   ShieldCheck,
   Siren,
+  Sparkles,
   Stethoscope,
   Trash2,
   Truck,
   UserCheck,
   Users,
 } from 'lucide-react';
+import { apiRequest } from '../../api';
 import type { OrgTypeCode } from '../../utils/websiteBuilder';
 
 interface PortalFieldDef {
@@ -787,6 +792,41 @@ const CATEGORY_PORTAL_CONFIGS: Record<Exclude<OrgTypeCode, 'ET-002'>, CategoryPo
   },
 };
 
+const ORG_MODULE_PREFIX: Partial<Record<Exclude<OrgTypeCode, 'ET-002'>, string>> = {
+  'ET-006': 'ind',
+  'ET-007': 'gov',
+  'ET-008': 'psu',
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface ApiErpRecord {
+  id: string;
+  moduleId: string;
+  suite: 'erp' | 'lms';
+  orgTypeCode: string;
+  col1: string;
+  col2: string;
+  col3: string;
+  col4: string;
+  col5: string;
+  status: string;
+  createdAt: string;
+}
+
+function toDbModuleId(orgCode: Exclude<OrgTypeCode, 'ET-002'>, tabId: string): string | null {
+  const prefix = ORG_MODULE_PREFIX[orgCode];
+  return prefix ? `${prefix}-${tabId}` : null;
+}
+
+function buildEmptyStore(config: CategoryPortalConfig): CategoryStore {
+  const store: CategoryStore = {};
+  for (const tab of config.tabs) {
+    store[tab.id] = [];
+  }
+  return store;
+}
+
 function buildInitialStore(config: CategoryPortalConfig): CategoryStore {
   const store: CategoryStore = {};
   for (const tab of config.tabs) {
@@ -829,9 +869,17 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
   centerCode,
 }) => {
   const config = CATEGORY_PORTAL_CONFIGS[orgTypeCode] ?? CATEGORY_PORTAL_CONFIGS['ET-001'];
+  const isBackendBacked = Boolean(ORG_MODULE_PREFIX[config.code]);
   const storageKey = `eltnoy_org_portal_${centerCode}_${config.code}`;
   const [activeTab, setActiveTab] = useState<string>('overview');
-  const [store, setStore] = useState<CategoryStore>(() => loadStore(storageKey, config));
+  const [store, setStore] = useState<CategoryStore>(() =>
+    isBackendBacked ? buildEmptyStore(config) : loadStore(storageKey, config),
+  );
+  const [syncState, setSyncState] = useState<'loading' | 'live' | 'offline'>(
+    isBackendBacked ? 'loading' : 'offline',
+  );
+  const [saving, setSaving] = useState(false);
+  const [seedingTab, setSeedingTab] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -839,21 +887,12 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
   const [draft, setDraft] = useState({ col1: '', col2: '', col3: '', col4: '', col5: '', status: '' });
   const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
-    setStore(loadStore(storageKey, config));
-    setActiveTab('overview');
-    setShowAddForm(false);
-    setEditingId(null);
-    setSearchQuery('');
-    setStatusFilter('all');
-  }, [storageKey, config]);
-
-  const showFlash = (message: string, ms = 3500) => {
+  const showFlash = useCallback((message: string, ms = 3500) => {
     setNotice(message);
     if (typeof window !== 'undefined') window.setTimeout(() => setNotice(null), ms);
-  };
+  }, []);
 
-  const persistStore = (next: CategoryStore) => {
+  const persistStore = useCallback((next: CategoryStore) => {
     setStore(next);
     if (typeof window === 'undefined') return;
     try {
@@ -861,7 +900,54 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     } catch {
       // Ignore storage quota errors in restricted browsers.
     }
-  };
+  }, [storageKey]);
+
+  const fetchFromBackend = useCallback(async (showToast = false) => {
+    const prefix = ORG_MODULE_PREFIX[config.code];
+    if (!prefix) {
+      setStore(loadStore(storageKey, config));
+      setSyncState('offline');
+      if (showToast) showFlash('Workspace data refreshed.', 2000);
+      return;
+    }
+    setSyncState('loading');
+    try {
+      const data = await apiRequest<{ orgTypeCode: string; records: ApiErpRecord[] }>('/center/erp-lms/records');
+      const grouped: CategoryStore = buildEmptyStore(config);
+      const tabIdSet = new Set(config.tabs.map((t) => t.id));
+      for (const rec of data.records ?? []) {
+        if (!rec.moduleId.startsWith(`${prefix}-`)) continue;
+        const tabId = rec.moduleId.slice(prefix.length + 1);
+        if (!tabIdSet.has(tabId)) continue;
+        grouped[tabId].push({
+          id: rec.id,
+          col1: rec.col1,
+          col2: rec.col2,
+          col3: rec.col3,
+          col4: rec.col4,
+          col5: rec.col5,
+          status: rec.status,
+          createdAt: rec.createdAt,
+        });
+      }
+      persistStore(grouped);
+      setSyncState('live');
+      if (showToast) showFlash('Synced live records from PostgreSQL.', 2200);
+    } catch {
+      setStore(loadStore(storageKey, config));
+      setSyncState('offline');
+      if (showToast) showFlash('Backend unreachable — using local browser cache.', 2800);
+    }
+  }, [config, persistStore, showFlash, storageKey]);
+
+  useEffect(() => {
+    setActiveTab('overview');
+    setShowAddForm(false);
+    setEditingId(null);
+    setSearchQuery('');
+    setStatusFilter('all');
+    void fetchFromBackend(false);
+  }, [fetchFromBackend]);
 
   const currentTabDef = useMemo(
     () => config.tabs.find((t) => t.id === activeTab) ?? null,
@@ -903,9 +989,9 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     setShowAddForm(true);
   };
 
-  const handleSaveRecord = (event: React.FormEvent) => {
+  const handleSaveRecord = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!currentTabDef || !draft.col1.trim()) return;
+    if (!currentTabDef || !draft.col1.trim() || saving) return;
     const cleaned = {
       col1: draft.col1.trim(),
       col2: draft.col2.trim() || '—',
@@ -914,6 +1000,78 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
       col5: draft.col5.trim() || '—',
       status: draft.status || currentTabDef.statuses[0] || 'Active',
     };
+    const dbModuleId = toDbModuleId(config.code, currentTabDef.id);
+
+    if (dbModuleId && syncState !== 'offline') {
+      setSaving(true);
+      try {
+        if (editingId && UUID_RE.test(editingId)) {
+          const res = await apiRequest<{ record: ApiErpRecord }>(`/center/erp-lms/records/${editingId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(cleaned),
+          });
+          const updated = res.record;
+          const next = {
+            ...store,
+            [currentTabDef.id]: (store[currentTabDef.id] ?? []).map((row) =>
+              row.id === editingId
+                ? {
+                    id: updated.id,
+                    col1: updated.col1,
+                    col2: updated.col2,
+                    col3: updated.col3,
+                    col4: updated.col4,
+                    col5: updated.col5,
+                    status: updated.status,
+                    createdAt: updated.createdAt,
+                  }
+                : row,
+            ),
+          };
+          persistStore(next);
+          setSyncState('live');
+          setShowAddForm(false);
+          setEditingId(null);
+          setDraft({ col1: '', col2: '', col3: '', col4: '', col5: '', status: currentTabDef.statuses[0] ?? 'Active' });
+          showFlash(`Updated "${cleaned.col1}" in PostgreSQL.`);
+          return;
+        }
+
+        const res = await apiRequest<{ record: ApiErpRecord }>('/center/erp-lms/records', {
+          method: 'POST',
+          body: JSON.stringify({ moduleId: dbModuleId, ...cleaned }),
+        });
+        const created = res.record;
+        const newItem: PortalRecord = {
+          id: created.id,
+          col1: created.col1,
+          col2: created.col2,
+          col3: created.col3,
+          col4: created.col4,
+          col5: created.col5,
+          status: created.status,
+          createdAt: created.createdAt,
+        };
+        const existingList = store[currentTabDef.id] ?? [];
+        const nextList = editingId
+          ? [newItem, ...existingList.filter((r) => r.id !== editingId)]
+          : [newItem, ...existingList];
+        persistStore({ ...store, [currentTabDef.id]: nextList });
+        setSyncState('live');
+        setShowAddForm(false);
+        setEditingId(null);
+        setDraft({ col1: '', col2: '', col3: '', col4: '', col5: '', status: currentTabDef.statuses[0] ?? 'Active' });
+        showFlash(`Saved "${newItem.col1}" to PostgreSQL.`);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to save to PostgreSQL.';
+        showFlash(msg, 4500);
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+
     if (editingId) {
       const next = {
         ...store,
@@ -943,6 +1101,47 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     showFlash(`Added "${newItem.col1}" to ${currentTabDef.label}.`);
   };
 
+  const handleLoadSampleForTab = async (tab: PortalTabDef) => {
+    const dbModuleId = toDbModuleId(config.code, tab.id);
+    if (!dbModuleId || syncState === 'offline' || seedingTab) return;
+    setSeedingTab(true);
+    try {
+      const createdRows: PortalRecord[] = [];
+      for (const sample of tab.seed) {
+        const res = await apiRequest<{ record: ApiErpRecord }>('/center/erp-lms/records', {
+          method: 'POST',
+          body: JSON.stringify({
+            moduleId: dbModuleId,
+            col1: sample.col1,
+            col2: sample.col2,
+            col3: sample.col3,
+            col4: sample.col4,
+            col5: sample.col5,
+            status: sample.status,
+          }),
+        });
+        const rec = res.record;
+        createdRows.push({
+          id: rec.id,
+          col1: rec.col1,
+          col2: rec.col2,
+          col3: rec.col3,
+          col4: rec.col4,
+          col5: rec.col5,
+          status: rec.status,
+          createdAt: rec.createdAt,
+        });
+      }
+      persistStore({ ...store, [tab.id]: [...createdRows, ...(store[tab.id] ?? [])] });
+      showFlash(`Loaded ${createdRows.length} starter record(s) into ${tab.label}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load sample data.';
+      showFlash(msg, 4000);
+    } finally {
+      setSeedingTab(false);
+    }
+  };
+
   const handleExportCsv = () => {
     if (!currentTabDef || typeof window === 'undefined') return;
     const headers = [...currentTabDef.fields.map((f) => f.label), 'Status', 'Created Date'];
@@ -960,20 +1159,38 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
     showFlash(`Exported ${filteredRecords.length} record(s) from ${currentTabDef.label}.`, 2500);
   };
 
-  const handleStatusChange = (tabId: string, recordId: string, nextStatus: string) => {
+  const handleStatusChange = async (tabId: string, recordId: string, nextStatus: string) => {
     const next = {
       ...store,
       [tabId]: (store[tabId] ?? []).map((row) => (row.id === recordId ? { ...row, status: nextStatus } : row)),
     };
     persistStore(next);
+    if (toDbModuleId(config.code, tabId) && syncState !== 'offline' && UUID_RE.test(recordId)) {
+      try {
+        await apiRequest(`/center/erp-lms/records/${recordId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus }),
+        });
+      } catch {
+        showFlash('Status update failed on server — click Sync to refresh.', 3500);
+      }
+    }
   };
 
-  const handleDeleteRecord = (tabId: string, recordId: string) => {
+  const handleDeleteRecord = async (tabId: string, recordId: string) => {
     const next = {
       ...store,
       [tabId]: (store[tabId] ?? []).filter((row) => row.id !== recordId),
     };
     persistStore(next);
+    if (toDbModuleId(config.code, tabId) && syncState !== 'offline' && UUID_RE.test(recordId)) {
+      try {
+        await apiRequest(`/center/erp-lms/records/${recordId}/remove`, { method: 'POST' });
+        showFlash('Record archived in PostgreSQL.', 2200);
+      } catch {
+        showFlash('Delete failed on server — click Sync to refresh.', 3500);
+      }
+    }
   };
 
   const HeroIcon = config.icon;
@@ -989,6 +1206,17 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-white">
               {config.code} · {centerCode}
             </span>
+            {isBackendBacked && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold tracking-wider text-white">
+                {syncState === 'loading' ? (
+                  <><Loader2 className="h-3 w-3 animate-spin" /> Syncing...</>
+                ) : syncState === 'live' ? (
+                  <><Cloud className="h-3 w-3 text-emerald-300" /> PostgreSQL Live</>
+                ) : (
+                  <><CloudOff className="h-3 w-3 text-amber-300" /> Local Cache</>
+                )}
+              </span>
+            )}
           </div>
           <h2 className="mt-1.5 text-2xl font-black tracking-tight">{config.portalTitle} — {instituteName}</h2>
           <p className="mt-1 text-sm text-white/85">{config.subtitle}</p>
@@ -996,14 +1224,12 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => {
-              setStore(loadStore(storageKey, config));
-              showFlash('Workspace data refreshed.', 2000);
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 px-4 py-2 text-xs font-extrabold text-white transition"
+            onClick={() => void fetchFromBackend(true)}
+            disabled={syncState === 'loading'}
+            className="inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-60 px-4 py-2 text-xs font-extrabold text-white transition"
           >
-            <RefreshCw className="h-4 w-4" />
-            Refresh
+            <RefreshCw className={`h-4 w-4 ${syncState === 'loading' ? 'animate-spin' : ''}`} />
+            {isBackendBacked ? 'Sync' : 'Refresh'}
           </button>
         </div>
       </div>
@@ -1198,8 +1424,10 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
                 </button>
                 <button
                   type="submit"
-                  className={`rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm ${config.primaryButtonClass}`}
+                  disabled={saving}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm disabled:opacity-60 ${config.primaryButtonClass}`}
                 >
+                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {editingId ? 'Update Entry' : 'Save Entry'}
                 </button>
               </div>
@@ -1209,8 +1437,21 @@ export const OrganizationCategoryPortal: React.FC<OrganizationCategoryPortalProp
           {/* Records Table */}
           <div className="overflow-x-auto">
             {filteredRecords.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-500">
-                No entries found in <strong>{currentTabDef.label}</strong>. Try clearing filters or click <strong>Add</strong> above to create a record.
+              <div className="p-10 text-center text-sm text-slate-500 space-y-3">
+                <div>
+                  No entries found in <strong>{currentTabDef.label}</strong>. Try clearing filters or click <strong>Add</strong> above to create a record.
+                </div>
+                {isBackendBacked && syncState === 'live' && (store[currentTabDef.id]?.length ?? 0) === 0 && currentTabDef.seed.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={seedingTab}
+                    onClick={() => void handleLoadSampleForTab(currentTabDef)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    {seedingTab ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5 text-amber-500" />}
+                    Load Starter Sample Data
+                  </button>
+                )}
               </div>
             ) : (
               <table className="w-full min-w-[780px] text-left text-xs">

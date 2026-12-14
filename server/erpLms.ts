@@ -39,6 +39,22 @@ export const ERP_LMS_MODULE_SUITES = {
   'erp-homework': 'erp',
   'erp-exams': 'erp',
   'erp-transport': 'erp',
+  'erp-departments': 'erp',
+  'erp-placements': 'erp',
+  'erp-library': 'erp',
+  'erp-hostel': 'erp',
+  'ind-products': 'erp',
+  'ind-orders': 'erp',
+  'ind-hr': 'erp',
+  'ind-quality': 'erp',
+  'gov-schemes': 'erp',
+  'gov-tenders': 'erp',
+  'gov-circulars': 'erp',
+  'gov-citizen': 'erp',
+  'psu-projects': 'erp',
+  'psu-tenders': 'erp',
+  'psu-recruitment': 'erp',
+  'psu-compliance': 'erp',
   'lms-courses': 'lms',
   'lms-materials': 'lms',
   'lms-assignments': 'lms',
@@ -51,16 +67,22 @@ export const ERP_LMS_MODULE_SUITES = {
 export type ErpLmsModuleId = keyof typeof ERP_LMS_MODULE_SUITES;
 const VALID_MODULE_IDS = Object.keys(ERP_LMS_MODULE_SUITES) as [ErpLmsModuleId, ...ErpLmsModuleId[]];
 
-const ALLOWED_ORG_TYPES = new Set(['ET-001', 'ET-004', 'ET-005']);
+const ALLOWED_ERP_RECORD_ORG_TYPES = new Set(['ET-001', 'ET-004', 'ET-005', 'ET-006', 'ET-007', 'ET-008']);
+const ALLOWED_EDU_ORG_TYPES = new Set(['ET-001', 'ET-004', 'ET-005']);
 
 const TEMPLATE_TO_ORG_CODE: Record<string, string> = {
   school: 'ET-001',
   ngo: 'ET-002',
-  coaching: 'ET-003',
+  hospital: 'ET-003',
   college: 'ET-004',
   academy: 'ET-005',
+  coaching: 'ET-005',
+  industry: 'ET-006',
   university: 'ET-006',
+  government: 'ET-007',
+  govt: 'ET-007',
   skill: 'ET-007',
+  psu: 'ET-008',
   corporate: 'ET-008',
 };
 
@@ -140,7 +162,7 @@ function mapRecord(row: Row) {
     id: String(row.id),
     moduleId: String(row.module_id) as ErpLmsModuleId,
     suite: String(row.suite) as 'erp' | 'lms',
-    orgTypeCode: String(row.org_type_code) as 'ET-001' | 'ET-005',
+    orgTypeCode: String(row.org_type_code) as 'ET-001' | 'ET-004' | 'ET-005' | 'ET-006' | 'ET-007' | 'ET-008',
     col1: String(row.col1 ?? ''),
     col2: String(row.col2 ?? '—'),
     col3: String(row.col3 ?? '—'),
@@ -153,11 +175,12 @@ function mapRecord(row: Row) {
 }
 
 function mapEClassSettings(row: Row) {
-  const orgTypeCode = String(row.org_type_code) === 'ET-001' ? 'ET-001' : 'ET-005';
+  const rawCode = String(row.org_type_code ?? '');
+  const orgTypeCode = rawCode === 'ET-001' ? 'ET-001' : rawCode === 'ET-004' ? 'ET-004' : 'ET-005';
   return {
     id: String(row.institute_id),
     instituteId: String(row.institute_id),
-    orgTypeCode: orgTypeCode as 'ET-001' | 'ET-005',
+    orgTypeCode: orgTypeCode as 'ET-001' | 'ET-004' | 'ET-005',
     kind: (orgTypeCode === 'ET-001' ? 'school' : 'academy') as 'school' | 'academy',
     name: String(row.institute_name ?? ''),
     centerCode: String(row.center_code ?? ''),
@@ -315,9 +338,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.get('/center/erp-lms/records', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_ERP_RECORD_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Unified ERP & LMS is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'ERP records are available for Schools (ET-001), Colleges (ET-004), Academies (ET-005), Industry (ET-006), Government (ET-007), and PSU (ET-008).',
         code: 'ERP_LMS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -349,9 +372,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.post('/center/erp-lms/records', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_ERP_RECORD_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Unified ERP & LMS is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'ERP records are available for Schools (ET-001), Colleges (ET-004), Academies (ET-005), Industry (ET-006), Government (ET-007), and PSU (ET-008).',
         code: 'ERP_LMS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -393,9 +416,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.patch('/center/erp-lms/records/:id', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_ERP_RECORD_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Unified ERP & LMS is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'ERP records are available for Schools (ET-001), Colleges (ET-004), Academies (ET-005), Industry (ET-006), Government (ET-007), and PSU (ET-008).',
         code: 'ERP_LMS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -455,9 +478,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.post('/center/erp-lms/records/:id/remove', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_ERP_RECORD_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Unified ERP & LMS is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'ERP records are available for Schools (ET-001), Colleges (ET-004), Academies (ET-005), Industry (ET-006), Government (ET-007), and PSU (ET-008).',
         code: 'ERP_LMS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -490,9 +513,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.get('/center/erp-lms/fees/:id/receipt-pdf', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Fee receipt generation is available exclusively for Schools and Academies.',
+        error: 'Fee receipt generation is available exclusively for Schools, Colleges, and Academies.',
         code: 'ERP_LMS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -559,9 +582,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.get('/center/live-eclass', ...CENTER_ONLY, requireCenterPermission('lms:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Live E-Class is available exclusively for Schools (ET-001) and Academies (ET-005). NGOs use non-recording Live Meet.',
+        error: 'Live E-Class is available exclusively for Schools (ET-001), Colleges (ET-004), and Academies (ET-005). NGOs use non-recording Live Meet.',
         code: 'LIVE_ECLASS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -594,9 +617,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.put('/center/live-eclass/settings', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Live E-Class is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'Live E-Class is available exclusively for Schools (ET-001), Colleges (ET-004), and Academies (ET-005).',
         code: 'LIVE_ECLASS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -632,9 +655,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.post('/center/live-eclass/credits/recharge', ...CENTER_ONLY, requireCenterPermission('storage:purchase'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Recording credits are available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'Recording credits are available exclusively for Schools (ET-001), Colleges (ET-004), and Academies (ET-005).',
         code: 'LIVE_ECLASS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -676,9 +699,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.post('/center/live-eclass/sessions', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Live E-Class hosting is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'Live E-Class hosting is available exclusively for Schools (ET-001), Colleges (ET-004), and Academies (ET-005).',
         code: 'LIVE_ECLASS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -747,9 +770,9 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   router.post('/center/live-eclass/sessions/:id/end', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const meta = await resolveInstituteMeta(database, user.id);
-    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+    if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
-        error: 'Live E-Class hosting is available exclusively for Schools (ET-001) and Academies (ET-005).',
+        error: 'Live E-Class hosting is available exclusively for Schools (ET-001), Colleges (ET-004), and Academies (ET-005).',
         code: 'LIVE_ECLASS_ORG_TYPE_FORBIDDEN',
       });
       return;
@@ -789,7 +812,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
            FROM institute_eclass_settings s
            JOIN users u ON u.id = s.institute_id AND u.account_status = 'approved'
           WHERE s.is_public = true
-            AND s.org_type_code IN ('ET-001', 'ET-005')
+            AND s.org_type_code IN ('ET-001', 'ET-004', 'ET-005')
           ORDER BY s.updated_at DESC
           LIMIT 200`,
       ),

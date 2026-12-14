@@ -1,11 +1,11 @@
--- Unified School (ET-001) & Academy (ET-005) ERP + LMS + Live E-Class Tables
+-- Unified ERP + LMS + Live E-Class Tables (ET-001 School, ET-004 College, ET-005 Academy, ET-006 Industry, ET-007 Government, ET-008 PSU)
 -- Additive, idempotent, re-runnable migration (no transaction control; owned by server/migrate.ts).
 -- Strictly soft-delete via removed_at (obeys least-privilege zero-DELETE policy in databaseGrantsMigration.sql).
 
 CREATE TABLE IF NOT EXISTS institute_erp_lms_records (
   id text PRIMARY KEY,
   institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  org_type_code text NOT NULL CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005')),
+  org_type_code text NOT NULL CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005', 'ET-006', 'ET-007', 'ET-008')),
   suite text NOT NULL CHECK (suite IN ('erp', 'lms')),
   module_id text NOT NULL CHECK (module_id IN (
     'erp-students',
@@ -18,6 +18,22 @@ CREATE TABLE IF NOT EXISTS institute_erp_lms_records (
     'erp-homework',
     'erp-exams',
     'erp-transport',
+    'erp-departments',
+    'erp-placements',
+    'erp-library',
+    'erp-hostel',
+    'ind-products',
+    'ind-orders',
+    'ind-hr',
+    'ind-quality',
+    'gov-schemes',
+    'gov-tenders',
+    'gov-circulars',
+    'gov-citizen',
+    'psu-projects',
+    'psu-tenders',
+    'psu-recruitment',
+    'psu-compliance',
     'lms-courses',
     'lms-materials',
     'lms-assignments',
@@ -115,7 +131,7 @@ CREATE INDEX IF NOT EXISTS idx_institute_eclass_enrollments_inst
 ALTER TABLE institute_erp_lms_records
   DROP CONSTRAINT IF EXISTS institute_erp_lms_records_org_type_code_check,
   ADD CONSTRAINT institute_erp_lms_records_org_type_code_check
-    CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005'));
+    CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005', 'ET-006', 'ET-007', 'ET-008'));
 
 ALTER TABLE institute_erp_lms_records
   DROP CONSTRAINT IF EXISTS institute_erp_lms_records_module_id_check,
@@ -131,6 +147,22 @@ ALTER TABLE institute_erp_lms_records
       'erp-homework',
       'erp-exams',
       'erp-transport',
+      'erp-departments',
+      'erp-placements',
+      'erp-library',
+      'erp-hostel',
+      'ind-products',
+      'ind-orders',
+      'ind-hr',
+      'ind-quality',
+      'gov-schemes',
+      'gov-tenders',
+      'gov-circulars',
+      'gov-citizen',
+      'psu-projects',
+      'psu-tenders',
+      'psu-recruitment',
+      'psu-compliance',
       'lms-courses',
       'lms-materials',
       'lms-assignments',
