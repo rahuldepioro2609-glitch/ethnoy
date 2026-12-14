@@ -4107,6 +4107,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         await database.query(
           `UPDATE ngo_donations
            SET status = 'verified',
+               utr_number = CASE WHEN utr_number LIKE 'RZP-%' THEN $2 ELSE utr_number END,
                razorpay_payment_id = COALESCE(razorpay_payment_id, $2),
                verified_at = COALESCE(verified_at, now()),
                review_notes = 'Captured via verified Razorpay webhook',
@@ -4137,6 +4138,146 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       .filter((r) => r.status === 'verified')
       .reduce((sum, r) => sum + Number(r.amount_paise || 0), 0);
     response.set('Cache-Control', 'no-store').json({ donations: rows, totalVerifiedPaise });
+  }));
+
+  router.patch('/ngo/admin/donations/:id/status', ...adminGuard, asyncRoute(async (request, response) => {
+    const adminUser = (request as AuthenticatedRequest).user!;
+    const instituteId = adminUser.id;
+    const donationId = String(request.params.id || '');
+    if (!UUID_RE.test(donationId)) {
+      response.status(400).json({ error: 'Invalid donation ID.' });
+      return;
+    }
+    const rawStatus = String((request.body as Record<string, unknown>)?.status || '').trim();
+    if (rawStatus !== 'verified' && rawStatus !== 'rejected') {
+      response.status(400).json({ error: 'Status must be "verified" or "rejected".' });
+      return;
+    }
+    const reviewNotes = String((request.body as Record<string, unknown>)?.reviewNotes || '').trim().slice(0, 500);
+    const existingRes = await database.query(
+      `SELECT id, status FROM ngo_donations WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+      [donationId, instituteId],
+    );
+    if (!existingRes.rows[0]) {
+      response.status(404).json({ error: 'Donation record not found.' });
+      return;
+    }
+    const wasAlreadyVerified = String(existingRes.rows[0].status) === 'verified';
+    const { rows } = await database.query(
+      `UPDATE ngo_donations
+       SET status = $3,
+           verified_by = $4,
+           verified_at = CASE WHEN $3 = 'verified' THEN COALESCE(verified_at, now()) ELSE verified_at END,
+           review_notes = CASE WHEN $5 <> '' THEN $5 ELSE COALESCE(NULLIF(review_notes, ''), CASE WHEN $3 = 'verified' THEN 'Verified by NGO Admin' ELSE 'Rejected by NGO Admin' END) END,
+           updated_at = now()
+       WHERE id = $1 AND institute_id = $2
+       RETURNING id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
+                 donor_type, want_80g, purpose, amount_paise,
+                 utr_number, payment_gateway, razorpay_order_id, razorpay_payment_id,
+                 status, review_notes, verified_at, created_at`,
+      [donationId, instituteId, rawStatus, adminUser.id, reviewNotes],
+    );
+    const row = rows[0];
+    if (!row) {
+      response.status(404).json({ error: 'Donation record not found.' });
+      return;
+    }
+    if (rawStatus === 'verified' && !wasAlreadyVerified && row.donor_email) {
+      const orgMeta = await resolveInstituteOrgMeta(instituteId, adminUser.name || 'Organization').catch(() => null);
+      const resolvedOrgName = orgMeta?.name || adminUser.name || 'Organization';
+      const refCode = String(row.donation_code);
+      const rawPan = String(row.donor_pan || '');
+      const maskedPan = rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan;
+      const isRazorpay = String(row.payment_gateway || '') === 'razorpay' || String(row.utr_number || '').startsWith('pay_');
+      const receiptPayload = {
+        receiptType: 'Donation Receipt' as const,
+        referenceCode: refCode,
+        organizationName: resolvedOrgName,
+        organizationRegNo: orgMeta?.registrationNumber || '',
+        recipientName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
+        recipientEmail: String(row.donor_email),
+        recipientPhone: String(row.donor_mobile || ''),
+        amountLabel: formatInrFromPaise(Number(row.amount_paise)),
+        paymentMode: isRazorpay ? 'Razorpay Online' : 'UPI / QR',
+        paymentReference: String(row.razorpay_payment_id || row.utr_number || ''),
+        statusLabel: 'VERIFIED & CREDITED',
+        details: [
+          { label: 'Purpose / Cause', value: String(row.purpose || 'General Welfare') },
+          { label: 'Donor Type', value: String(row.donor_type || 'Individual') },
+          ...(maskedPan ? [{ label: 'PAN (80G)', value: maskedPan }] : []),
+          ...(row.donor_address ? [{ label: 'Address', value: String(row.donor_address) }] : []),
+        ],
+        issuedAt: row.created_at
+          ? new Date(String(row.created_at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+          : new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }),
+      };
+      try {
+        const pdfBuf = generateReceiptPdf(receiptPayload);
+        await sendReceiptEmail(receiptPayload, pdfBuf).catch(() => undefined);
+      } catch {
+        // non-fatal email delivery failure
+      }
+    }
+    response.set('Cache-Control', 'no-store').json({ donation: row });
+  }));
+
+  router.get('/ngo/admin/donations/:id/receipt-pdf', ...adminGuard, asyncRoute(async (request, response) => {
+    const adminUser = (request as AuthenticatedRequest).user!;
+    const instituteId = adminUser.id;
+    const donationId = String(request.params.id || '');
+    if (!UUID_RE.test(donationId)) {
+      response.status(400).json({ error: 'Invalid donation ID.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `SELECT id, donation_code, donor_name, donor_email, donor_mobile, purpose, amount_paise, utr_number,
+              payment_gateway, razorpay_payment_id, status, donor_pan, donor_address, donor_type, want_80g, verified_at, created_at
+       FROM ngo_donations
+       WHERE id = $1 AND institute_id = $2
+       LIMIT 1`,
+      [donationId, instituteId],
+    );
+    const row = rows[0];
+    if (!row) {
+      response.status(404).json({ error: 'Donation receipt not found.' });
+      return;
+    }
+    const orgMeta = await resolveInstituteOrgMeta(instituteId, adminUser.name || 'Organization').catch(() => null);
+    const resolvedOrgName = orgMeta?.name || adminUser.name || 'Organization';
+    const refCode = String(row.donation_code);
+    const rawPan = String(row.donor_pan || '');
+    const maskedPan = rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan;
+    const isRazorpay = String(row.payment_gateway || '') === 'razorpay' || String(row.utr_number || '').startsWith('pay_');
+    const issuedDate = row.created_at
+      ? new Date(String(row.created_at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+      : new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+    const pdfBuffer = generateReceiptPdf({
+      receiptType: 'Donation Receipt',
+      referenceCode: refCode,
+      organizationName: resolvedOrgName,
+      organizationRegNo: orgMeta?.registrationNumber || '',
+      recipientName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
+      recipientEmail: String(row.donor_email || ''),
+      recipientPhone: String(row.donor_mobile || ''),
+      amountLabel: formatInrFromPaise(Number(row.amount_paise)),
+      paymentMode: isRazorpay ? 'Razorpay Online' : 'UPI / QR',
+      paymentReference: String(row.razorpay_payment_id || row.utr_number || ''),
+      statusLabel: String(row.status) === 'verified' ? 'VERIFIED & CREDITED' : String(row.status) === 'rejected' ? 'REJECTED' : 'RECORDED (PENDING VERIFICATION)',
+      details: [
+        { label: 'Purpose / Cause', value: String(row.purpose || 'General Welfare') },
+        { label: 'Donor Type', value: String(row.donor_type || 'Individual') },
+        ...(maskedPan ? [{ label: 'PAN (80G)', value: maskedPan }] : []),
+        ...(row.donor_address ? [{ label: 'Address', value: String(row.donor_address) }] : []),
+      ],
+      issuedAt: issuedDate,
+    });
+    const safeFileName = `80G-Receipt-${refCode.replace(/[^A-Za-z0-9_-]/g, '')}.pdf`;
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${safeFileName}"`,
+      'Cache-Control': 'no-store',
+    });
+    response.send(pdfBuffer);
   }));
 
   router.patch('/ngo/admin/enquiries/:id', ...adminGuard, asyncRoute(async (request, response) => {
@@ -6472,12 +6613,17 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const { rows } = await database.query(
-      `SELECT id, donation_code, donor_name, purpose, amount_paise, utr_number, status,
+      `SELECT id, donation_code, donor_name, purpose, amount_paise, utr_number, razorpay_payment_id, status,
               donor_pan, donor_address, donor_type, want_80g, campaign_id, verified_at, created_at
        FROM ngo_donations
        WHERE institute_id = $1
-         AND (upper(donation_code) = $2 OR upper(utr_number) = $2)
-         AND (status = 'verified' OR payment_gateway <> 'razorpay')
+         AND (
+           upper(donation_code) = $2
+           OR upper(utr_number) = $2
+           OR upper(COALESCE(razorpay_payment_id, '')) = $2
+         )
+         AND status <> 'rejected'
+         AND (status = 'verified' OR COALESCE(payment_gateway, 'upi_qr') <> 'razorpay')
        LIMIT 1`,
       [institute.instituteId, rawCode],
     );
@@ -6493,7 +6639,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       receipt: {
         id: String(row.id),
         referenceNumber: String(row.donation_code),
-        utrNumber: String(row.utr_number),
+        utrNumber: String(row.razorpay_payment_id || row.utr_number || ''),
         donorName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
         donorPanMasked: maskedPan,
         donorAddress: String(row.donor_address || ''),
@@ -6529,11 +6675,16 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const { rows } = await database.query(
       `SELECT id, donation_code, donor_name, donor_email, donor_mobile, purpose, amount_paise, utr_number,
-              payment_gateway, status, donor_pan, donor_address, donor_type, want_80g, verified_at, created_at
+              payment_gateway, razorpay_payment_id, status, donor_pan, donor_address, donor_type, want_80g, verified_at, created_at
        FROM ngo_donations
        WHERE institute_id = $1
-         AND (upper(donation_code) = $2 OR upper(utr_number) = $2)
-         AND (status = 'verified' OR payment_gateway <> 'razorpay')
+         AND (
+           upper(donation_code) = $2
+           OR upper(utr_number) = $2
+           OR upper(COALESCE(razorpay_payment_id, '')) = $2
+         )
+         AND status <> 'rejected'
+         AND (status = 'verified' OR COALESCE(payment_gateway, 'upi_qr') <> 'razorpay')
        LIMIT 1`,
       [institute.instituteId, rawCode],
     );

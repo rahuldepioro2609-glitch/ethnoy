@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Copy,
+  Download,
   GraduationCap,
   Heart,
   HeartHandshake,
@@ -485,6 +486,65 @@ export const NgoAdminPortal: React.FC = () => {
       setNotice(`Campaign status updated to ${status}.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not update campaign status.');
+    }
+  };
+
+  const [donationBusyId, setDonationBusyId] = useState<string | null>(null);
+
+  const handleDonationDecision = async (donationId: string, status: 'verified' | 'rejected') => {
+    setDonationBusyId(donationId);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{ donation: AdminDonation }>(`/api/ngo/admin/donations/${encodeURIComponent(donationId)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      });
+      setDonations((prev) => {
+        const next = prev.map((d) => (d.id === donationId ? { ...d, ...res.donation } : d));
+        setTotalVerifiedDonationPaise(
+          next.filter((d) => d.status === 'verified').reduce((sum, d) => sum + Number(d.amount_paise || 0), 0),
+        );
+        return next;
+      });
+      setNotice(
+        status === 'verified'
+          ? `Donation ${res.donation.donation_code} verified! 80G slip is ready to download.`
+          : `Donation ${res.donation.donation_code} marked as rejected.`,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not update donation verification status.');
+    } finally {
+      setDonationBusyId(null);
+    }
+  };
+
+  const handleDownloadDonationSlip = async (donation: AdminDonation) => {
+    setDonationBusyId(donation.id);
+    setError(null);
+    try {
+      const response = await fetch(`/api/ngo/admin/donations/${encodeURIComponent(donation.id)}/receipt-pdf`, {
+        method: 'GET',
+        credentials: 'include',
+      });
+      if (!response.ok) {
+        const errBody = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || 'Could not generate 80G receipt slip PDF.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `80G-Receipt-${donation.donation_code.replace(/[^A-Za-z0-9_-]/g, '')}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      setNotice(`80G receipt slip downloaded for ${donation.donation_code}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not download 80G receipt slip.');
+    } finally {
+      setDonationBusyId(null);
     }
   };
 
@@ -1140,41 +1200,79 @@ export const NgoAdminPortal: React.FC = () => {
                     <th className="p-3">Gateway / Payment ID</th>
                     <th className="p-3">Amount</th>
                     <th className="p-3">Status</th>
+                    <th className="p-3 text-right">Verify &amp; 80G Slip</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {donations.map((d) => (
-                    <tr key={d.id}>
-                      <td className="p-3 font-mono font-bold text-[#102B55]">{d.donation_code}</td>
-                      <td className="p-3">
-                        <p className="font-bold text-slate-900">{d.donor_name}</p>
-                        <p className="text-[11px] text-slate-500">{[d.donor_mobile, d.donor_email].filter(Boolean).join(' · ') || '—'}</p>
-                        {(d.donor_pan || d.donor_type) && (
-                          <p className="mt-0.5 text-[10px] font-semibold text-emerald-700">
-                            {d.donor_pan ? `PAN: ${d.donor_pan}` : ''}{d.donor_pan && d.donor_type ? ' · ' : ''}{d.donor_type || ''}
-                          </p>
-                        )}
-                        {d.donor_address && (
-                          <p className="mt-0.5 max-w-[240px] truncate text-[10px] text-slate-400" title={d.donor_address}>
-                            {d.donor_address}
-                          </p>
-                        )}
-                      </td>
-                      <td className="p-3 text-slate-700">{d.purpose}</td>
-                      <td className="p-3 font-mono text-[11px] text-slate-600">
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 uppercase">{d.payment_gateway || 'upi_qr'}</span>{' '}
-                        {d.razorpay_payment_id || d.utr_number || '—'}
-                      </td>
-                      <td className="p-3 font-mono font-black text-[#087A35]">{formatInrFromPaise(d.amount_paise)}</td>
-                      <td className="p-3">
-                        <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
-                          d.status === 'verified' ? 'bg-emerald-100 text-emerald-800' : d.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {d.status.replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {donations.map((d) => {
+                    const isBusy = donationBusyId === d.id;
+                    return (
+                      <tr key={d.id}>
+                        <td className="p-3 font-mono font-bold text-[#102B55]">{d.donation_code}</td>
+                        <td className="p-3">
+                          <p className="font-bold text-slate-900">{d.donor_name}</p>
+                          <p className="text-[11px] text-slate-500">{[d.donor_mobile, d.donor_email].filter(Boolean).join(' · ') || '—'}</p>
+                          {(d.donor_pan || d.donor_type) && (
+                            <p className="mt-0.5 text-[10px] font-semibold text-emerald-700">
+                              {d.donor_pan ? `PAN: ${d.donor_pan}` : ''}{d.donor_pan && d.donor_type ? ' · ' : ''}{d.donor_type || ''}
+                            </p>
+                          )}
+                          {d.donor_address && (
+                            <p className="mt-0.5 max-w-[240px] truncate text-[10px] text-slate-400" title={d.donor_address}>
+                              {d.donor_address}
+                            </p>
+                          )}
+                        </td>
+                        <td className="p-3 text-slate-700">{d.purpose}</td>
+                        <td className="p-3 font-mono text-[11px] text-slate-600">
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 uppercase">{d.payment_gateway || 'upi_qr'}</span>{' '}
+                          {d.razorpay_payment_id || d.utr_number || '—'}
+                        </td>
+                        <td className="p-3 font-mono font-black text-[#087A35]">{formatInrFromPaise(d.amount_paise)}</td>
+                        <td className="p-3">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
+                            d.status === 'verified' ? 'bg-emerald-100 text-emerald-800' : d.status === 'rejected' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {d.status.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="p-3">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            {d.status !== 'verified' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDonationDecision(d.id, 'verified')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#087A35] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> {isBusy ? 'Saving…' : 'Verify'}
+                              </button>
+                            )}
+                            {d.status === 'pending_verification' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDonationDecision(d.id, 'rejected')}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                              >
+                                <XCircle className="h-3.5 w-3.5" /> Reject
+                              </button>
+                            )}
+                            {d.status !== 'rejected' && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleDownloadDonationSlip(d)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+                              >
+                                <Download className="h-3.5 w-3.5" /> 80G Slip
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

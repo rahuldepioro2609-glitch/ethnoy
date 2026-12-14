@@ -282,7 +282,7 @@ BEGIN
     ('ngo_volunteer_assignments',          'SELECT, INSERT',         ARRAY['status', 'hours_logged', 'activity_notes', 'updated_at']),
     ('ngo_certificates',                   'SELECT, INSERT',         NULL),
     ('ngo_notifications',                  'SELECT, INSERT',         ARRAY['is_read']),
-    ('ngo_donations',                      'SELECT, INSERT',         ARRAY['status', 'wallet_entry_id', 'verified_by', 'verified_at', 'review_notes', 'razorpay_payment_id', 'razorpay_signature', 'updated_at']),
+    ('ngo_donations',                      'SELECT, INSERT',         ARRAY['status', 'utr_number', 'wallet_entry_id', 'verified_by', 'verified_at', 'review_notes', 'razorpay_payment_id', 'razorpay_signature', 'updated_at']),
     ('ngo_scholarship_email_otps',         'SELECT, INSERT',         ARRAY['attempts', 'verified_at']),
     ('eltnoy_platform_wallet_entries',     'SELECT, INSERT',         NULL),
     ('ngo_team_members',                   'SELECT, INSERT',         ARRAY['full_name', 'designation', 'photo_url', 'bio', 'display_order', 'is_active', 'removed_at', 'updated_at']),

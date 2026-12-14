@@ -1179,6 +1179,8 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/ngo/admin/enquiries'),
   institution('PATCH', '/api/ngo/admin/enquiries/:id'),
   institution('GET', '/api/ngo/admin/donations'),
+  institution('PATCH', '/api/ngo/admin/donations/:id/status'),
+  institution('GET', '/api/ngo/admin/donations/:id/receipt-pdf'),
   institution('GET', '/api/ngo/admin/team'),
   institution('POST', '/api/ngo/admin/team'),
   institution('PATCH', '/api/ngo/admin/team/:id'),
