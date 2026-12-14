@@ -5,7 +5,7 @@
 CREATE TABLE IF NOT EXISTS institute_erp_lms_records (
   id text PRIMARY KEY,
   institute_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  org_type_code text NOT NULL CHECK (org_type_code IN ('ET-001', 'ET-005')),
+  org_type_code text NOT NULL CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005')),
   suite text NOT NULL CHECK (suite IN ('erp', 'lms')),
   module_id text NOT NULL CHECK (module_id IN (
     'erp-students',
@@ -14,9 +14,17 @@ CREATE TABLE IF NOT EXISTS institute_erp_lms_records (
     'erp-fees',
     'erp-faculty',
     'erp-notices',
+    'erp-timetable',
+    'erp-homework',
+    'erp-exams',
+    'erp-transport',
     'lms-courses',
     'lms-materials',
-    'lms-assignments'
+    'lms-assignments',
+    'school-banners',
+    'school-coupons',
+    'school-landing-pages',
+    'school-campaigns'
   )),
   col1 text NOT NULL,
   col2 text NOT NULL DEFAULT '—',
@@ -38,7 +46,7 @@ CREATE INDEX IF NOT EXISTS idx_institute_erp_lms_records_lookup
 -- Live E-Class: School (ET-001) & Academy (ET-005) fee settings & ELTNOY recording credit balance
 CREATE TABLE IF NOT EXISTS institute_eclass_settings (
   institute_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  org_type_code text NOT NULL CHECK (org_type_code IN ('ET-001', 'ET-005')),
+  org_type_code text NOT NULL CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005')),
   institute_name text NOT NULL,
   center_code text NOT NULL DEFAULT '',
   city text NOT NULL DEFAULT 'Indore, MP',
@@ -102,3 +110,37 @@ CREATE TABLE IF NOT EXISTS institute_eclass_enrollments (
 
 CREATE INDEX IF NOT EXISTS idx_institute_eclass_enrollments_inst
   ON institute_eclass_enrollments (institute_id, paid_at DESC);
+
+-- Idempotent constraint upgrades for existing databases
+ALTER TABLE institute_erp_lms_records
+  DROP CONSTRAINT IF EXISTS institute_erp_lms_records_org_type_code_check,
+  ADD CONSTRAINT institute_erp_lms_records_org_type_code_check
+    CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005'));
+
+ALTER TABLE institute_erp_lms_records
+  DROP CONSTRAINT IF EXISTS institute_erp_lms_records_module_id_check,
+  ADD CONSTRAINT institute_erp_lms_records_module_id_check
+    CHECK (module_id IN (
+      'erp-students',
+      'erp-batches',
+      'erp-attendance',
+      'erp-fees',
+      'erp-faculty',
+      'erp-notices',
+      'erp-timetable',
+      'erp-homework',
+      'erp-exams',
+      'erp-transport',
+      'lms-courses',
+      'lms-materials',
+      'lms-assignments',
+      'school-banners',
+      'school-coupons',
+      'school-landing-pages',
+      'school-campaigns'
+    ));
+
+ALTER TABLE institute_eclass_settings
+  DROP CONSTRAINT IF EXISTS institute_eclass_settings_org_type_code_check,
+  ADD CONSTRAINT institute_eclass_settings_org_type_code_check
+    CHECK (org_type_code IN ('ET-001', 'ET-004', 'ET-005'));

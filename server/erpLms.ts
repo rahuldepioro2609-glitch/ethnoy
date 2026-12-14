@@ -17,7 +17,7 @@ import {
   verifyAndFulfillRazorpayStorageOrder,
   type TransactionalPool,
 } from './lmsStoragePayments.js';
-import { buildWhatsAppReceiptUrl } from './registrationPdf.js';
+import { buildWhatsAppReceiptUrl, generateReceiptPdf } from './registrationPdf.js';
 
 type Row = Record<string, unknown>;
 
@@ -35,6 +35,10 @@ export const ERP_LMS_MODULE_SUITES = {
   'erp-fees': 'erp',
   'erp-faculty': 'erp',
   'erp-notices': 'erp',
+  'erp-timetable': 'erp',
+  'erp-homework': 'erp',
+  'erp-exams': 'erp',
+  'erp-transport': 'erp',
   'lms-courses': 'lms',
   'lms-materials': 'lms',
   'lms-assignments': 'lms',
@@ -481,6 +485,73 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     }
 
     response.json({ removed: true, id: String(rows[0].id) });
+  }));
+
+  router.get('/center/erp-lms/fees/:id/receipt-pdf', ...CENTER_ONLY, requireCenterPermission('erp:read'), asyncRoute(async (request, response) => {
+    const user = (request as AuthenticatedRequest).user!;
+    const meta = await resolveInstituteMeta(database, user.id);
+    if (!ALLOWED_ORG_TYPES.has(meta.orgTypeCode)) {
+      response.status(403).json({
+        error: 'Fee receipt generation is available exclusively for Schools and Academies.',
+        code: 'ERP_LMS_ORG_TYPE_FORBIDDEN',
+      });
+      return;
+    }
+
+    const recordId = String(request.params.id ?? '');
+    if (!UUID_RE.test(recordId)) {
+      response.status(400).json({ error: 'Invalid fee record ID.' });
+      return;
+    }
+
+    const { rows } = await database.query(
+      `SELECT id, col1, col2, col3, col4, col5, status, created_at
+         FROM institute_erp_lms_records
+        WHERE id = $1
+          AND institute_id = $2
+          AND module_id = 'erp-fees'
+          AND removed_at IS NULL
+        LIMIT 1`,
+      [recordId, user.id],
+    );
+
+    const row = rows[0];
+    if (!row) {
+      response.status(404).json({ error: 'Fee record not found.' });
+      return;
+    }
+
+    const refCode = `FEE-${String(row.id).slice(0, 8).toUpperCase()}`;
+    const amountText = String(row.col4 || '—').trim();
+    const modeAndRef = String(row.col5 || 'School Counter').trim();
+    const issuedDate = row.created_at
+      ? new Date(String(row.created_at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+      : new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+
+    const pdfBuffer = generateReceiptPdf({
+      receiptType: 'Live E-Class Enrollment',
+      referenceCode: refCode,
+      organizationName: meta.instituteName || user.name || 'School Campus',
+      organizationRegNo: meta.centerCode || undefined,
+      recipientName: String(row.col1 || 'Student'),
+      amountLabel: amountText,
+      paymentMode: modeAndRef,
+      paymentReference: refCode,
+      statusLabel: String(row.status || 'Paid').toUpperCase(),
+      details: [
+        { label: 'Class / Batch', value: String(row.col2 || '—') },
+        { label: 'Fee Term / Plan', value: String(row.col3 || 'Tuition Fee') },
+        { label: 'Center Code', value: meta.centerCode || '—' },
+      ],
+      issuedAt: issuedDate,
+    });
+
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="Fee-Receipt-${refCode}.pdf"`,
+      'Cache-Control': 'no-store',
+    });
+    response.send(pdfBuffer);
   }));
 
   // ===================== LIVE E-CLASS (AUTHENTICATED INSTITUTE DASHBOARD) =====================

@@ -819,6 +819,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/erp-lms/records'),
   institution('PATCH', '/api/center/erp-lms/records/:id'),
   institution('POST', '/api/center/erp-lms/records/:id/remove'),
+  institution('GET', '/api/center/erp-lms/fees/:id/receipt-pdf'),
   institution('GET', '/api/center/live-eclass'),
   institution('PUT', '/api/center/live-eclass/settings'),
   institution('POST', '/api/center/live-eclass/credits/recharge'),

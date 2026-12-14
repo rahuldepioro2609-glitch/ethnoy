@@ -3,6 +3,8 @@ import {
   Bell,
   BookOpen,
   Building2,
+  Bus,
+  Calendar,
   CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
@@ -14,6 +16,7 @@ import {
   GraduationCap,
   Layers,
   Loader2,
+  NotebookPen,
   Pencil,
   PlayCircle,
   Plus,
@@ -21,6 +24,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Trophy,
   UserCheck,
   Users,
   Video,
@@ -193,6 +197,79 @@ const SHARED_MODULES: ModuleTabDef[] = [
       { id: 'not-1', col1: 'Half-Yearly PTM & Live E-Class Orientation', col2: 'All Students & Parents', col3: 'CIR/2026/104', col4: '11 Dec 2026', col5: 'Important', status: 'Published', createdAt: '2026-12-11' },
     ],
   },
+  {
+    id: 'erp-timetable',
+    suite: 'erp',
+    label: 'Class Timetable',
+    description: 'Manage daily period-wise class schedules, room assignments, and subject teacher slots.',
+    icon: Calendar,
+    statuses: ['Active', 'Revised', 'Exam Mode'],
+    fields: [
+      { key: 'col1', label: 'Class & Section', placeholder: 'e.g. Class X — Section A' },
+      { key: 'col2', label: 'Day / Slot', placeholder: 'e.g. Mon–Sat · Period 1 (8:00 AM)' },
+      { key: 'col3', label: 'Subject', placeholder: 'e.g. Mathematics' },
+      { key: 'col4', label: 'Teacher', placeholder: 'e.g. Prof. Arvind Mishra' },
+      { key: 'col5', label: 'Room / Lab', placeholder: 'e.g. Room 204' },
+    ],
+    seed: [
+      { id: 'tt-1', col1: 'Class X — Section A', col2: 'Mon–Sat · Period 1 (8:00 AM)', col3: 'Mathematics', col4: 'Prof. Arvind Mishra', col5: 'Room 204', status: 'Active', createdAt: '2026-12-11' },
+      { id: 'tt-2', col1: 'Class XII — Science', col2: 'Mon–Sat · Period 2 (8:50 AM)', col3: 'Physics', col4: 'Mrs. Shalini Tiwari', col5: 'Physics Lab 1', status: 'Active', createdAt: '2026-12-11' },
+    ],
+  },
+  {
+    id: 'erp-homework',
+    suite: 'erp',
+    label: 'Homework & Diary',
+    description: 'Assign daily classwork, homework tasks, and parent diary notes with submission deadlines.',
+    icon: NotebookPen,
+    statuses: ['Assigned', 'Submitted', 'Checked', 'Overdue'],
+    fields: [
+      { key: 'col1', label: 'Homework Title', placeholder: 'e.g. Quadratic Equations Exercise 4.2' },
+      { key: 'col2', label: 'Class & Subject', placeholder: 'e.g. Class X-A · Mathematics' },
+      { key: 'col3', label: 'Assigned By', placeholder: 'e.g. Prof. Arvind Mishra' },
+      { key: 'col4', label: 'Due Date', placeholder: 'e.g. 16 Dec 2026' },
+      { key: 'col5', label: 'Diary Note', placeholder: 'e.g. Solve Q1–Q10 in fair notebook' },
+    ],
+    seed: [
+      { id: 'hw-1', col1: 'Quadratic Equations Exercise 4.2', col2: 'Class X-A · Mathematics', col3: 'Prof. Arvind Mishra', col4: '16 Dec 2026', col5: 'Solve Q1–Q10 in fair notebook', status: 'Assigned', createdAt: '2026-12-14' },
+    ],
+  },
+  {
+    id: 'erp-exams',
+    suite: 'erp',
+    label: 'Exams & Report Cards',
+    description: 'Record term exam schedules, student marks, grades, and report card verification status.',
+    icon: Trophy,
+    statuses: ['Published', 'Evaluated', 'Scheduled', 'Draft'],
+    fields: [
+      { key: 'col1', label: 'Exam / Student', placeholder: 'e.g. Half-Yearly · Aarav Sharma' },
+      { key: 'col2', label: 'Class & Subject', placeholder: 'e.g. Class X-A · All Subjects' },
+      { key: 'col3', label: 'Marks / Score', placeholder: 'e.g. 462 / 500 (92.4%)' },
+      { key: 'col4', label: 'Grade / Rank', placeholder: 'e.g. A1 · Rank 2' },
+      { key: 'col5', label: 'Exam Term', placeholder: 'e.g. Half-Yearly 2026' },
+    ],
+    seed: [
+      { id: 'exm-1', col1: 'Half-Yearly · Aarav Sharma', col2: 'Class X-A · All Subjects', col3: '462 / 500 (92.4%)', col4: 'A1 · Rank 2', col5: 'Half-Yearly 2026', status: 'Published', createdAt: '2026-12-10' },
+    ],
+  },
+  {
+    id: 'erp-transport',
+    suite: 'erp',
+    label: 'Transport & Bus Routes',
+    description: 'Manage school buses, route stops, driver/conductor contacts, and monthly transport passes.',
+    icon: Bus,
+    statuses: ['Active', 'Maintenance', 'Paused'],
+    fields: [
+      { key: 'col1', label: 'Route / Bus No.', placeholder: 'e.g. Route 04 · MP-09-FA-4412' },
+      { key: 'col2', label: 'Coverage Stops', placeholder: 'e.g. Vijay Nagar → Palasia → Campus' },
+      { key: 'col3', label: 'Driver & Contact', placeholder: 'e.g. Ramesh Yadav · 98260-11223' },
+      { key: 'col4', label: 'Pickup Timing', placeholder: 'e.g. 7:15 AM – 8:00 AM' },
+      { key: 'col5', label: 'Students / Fee', placeholder: 'e.g. 34 Students · ₹1,200/mo' },
+    ],
+    seed: [
+      { id: 'trn-1', col1: 'Route 04 · MP-09-FA-4412', col2: 'Vijay Nagar → Palasia → Campus', col3: 'Ramesh Yadav · 98260-11223', col4: '7:15 AM – 8:00 AM', col5: '34 Students · ₹1,200/mo', status: 'Active', createdAt: '2026-12-01' },
+    ],
+  },
 
   // ===================== LMS SUITE =====================
   {
@@ -343,6 +420,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ col1: '', col2: '', col3: '', col4: '', col5: '', status: '' });
+  const [downloadingFeeId, setDownloadingFeeId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
   const [dbEClassSessions, setDbEClassSessions] = useState<LiveEClassSession[] | null>(null);
@@ -642,6 +720,52 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
     }
   };
 
+  const handleDownloadFeeReceiptPdf = async (row: ModuleRecord) => {
+    if (typeof window === 'undefined') return;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      row.id,
+    );
+    if (syncState !== 'live' || !isUuid) {
+      showFlash(
+        'Save this fee record to PostgreSQL first (click Sync or Add Fee) to download an official PDF receipt.',
+        'error',
+        4000,
+      );
+      return;
+    }
+    setDownloadingFeeId(row.id);
+    try {
+      const response = await fetch(
+        `/api/center/erp-lms/fees/${encodeURIComponent(row.id)}/receipt-pdf`,
+        { credentials: 'include' },
+      );
+      if (!response.ok) {
+        let msg = `Failed to download fee receipt (${response.status}).`;
+        try {
+          const errJson = (await response.json()) as { error?: string };
+          if (errJson?.error) msg = errJson.error;
+        } catch {
+          // ignore non-JSON body
+        }
+        throw new Error(msg);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `Fee-Receipt-${row.id.slice(0, 8).toUpperCase()}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showFlash(`Downloaded official Fee Receipt PDF for ${row.col1}.`);
+    } catch (err) {
+      showFlash(err instanceof Error ? err.message : 'Could not download fee receipt PDF.', 'error');
+    } finally {
+      setDownloadingFeeId(null);
+    }
+  };
+
   const handleExportCsv = () => {
     if (!currentTabDef || typeof window === 'undefined') return;
     const headers = [...currentTabDef.fields.map((f) => f.label), 'Status', 'Created Date'];
@@ -676,7 +800,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
       <div
         className={`rounded-2xl p-6 text-white shadow-sm ${
           isSchool
-            ? 'bg-gradient-to-r from-[#0F3D2E] via-[#13513E] to-[#1D3557]'
+            ? 'bg-gradient-to-r from-[#1E1252] via-[#2563EB] to-[#4F46E5]'
             : 'bg-gradient-to-r from-indigo-700 via-violet-700 to-slate-900'
         }`}
       >
@@ -853,7 +977,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
               className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
                 active
                   ? isSchool
-                    ? 'bg-[#0F3D2E] text-white shadow-sm'
+                    ? 'bg-[#1E1252] text-white shadow-sm'
                     : 'bg-indigo-600 text-white shadow-sm'
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
@@ -1004,7 +1128,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
                     : openAddForm(currentTabDef)
                 }
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-sm transition ${
-                  isSchool ? 'bg-[#0F3D2E] hover:bg-[#0A2B20]' : 'bg-indigo-600 hover:bg-indigo-700'
+                  isSchool ? 'bg-[#1E1252] hover:bg-[#2563EB]' : 'bg-indigo-600 hover:bg-indigo-700'
                 }`}
               >
                 <Plus className="h-4 w-4" />
@@ -1071,7 +1195,7 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
                   type="submit"
                   disabled={saving}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-sm disabled:opacity-60 ${
-                    isSchool ? 'bg-[#0F3D2E] hover:bg-[#0A2B20]' : 'bg-indigo-600 hover:bg-indigo-700'
+                    isSchool ? 'bg-[#1E1252] hover:bg-[#2563EB]' : 'bg-indigo-600 hover:bg-indigo-700'
                   }`}
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -1144,6 +1268,23 @@ export const SharedErpLmsPortal: React.FC<SharedErpLmsPortalProps> = ({
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1">
+                          {currentTabDef.id === 'erp-fees' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadFeeReceiptPdf(row)}
+                              disabled={downloadingFeeId === row.id}
+                              title="Download Fee Receipt PDF"
+                              aria-label={`Download Fee Receipt PDF for ${row.col1}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 transition disabled:opacity-50"
+                            >
+                              {downloadingFeeId === row.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              Receipt PDF
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditForm(row)}
