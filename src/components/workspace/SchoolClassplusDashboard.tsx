@@ -25,6 +25,7 @@ import {
   Sparkles,
   TicketPercent,
   Tv,
+  UserPlus,
   Users,
   Video,
   Volume2,
@@ -269,20 +270,25 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
   return (
     <section
       id="institute-overview"
-      className="scroll-mt-28 space-y-5 rounded-3xl bg-[#F4FAFD] p-3 sm:p-5"
+      className="scroll-mt-28 space-y-5 rounded-3xl bg-[#F6F7FB] p-3 sm:p-5"
     >
-      {/* 1. Top Classplus Greeting Row */}
+      {/* 1. Top Greeting Row (ELTNOY Royal Navy-Indigo Theme) */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="truncate text-2xl font-extrabold tracking-tight text-[#0F172A] sm:text-[28px]">
-            Hi {instituteName},
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="truncate text-2xl font-extrabold tracking-tight text-[#1E1252] sm:text-[28px]">
+              Hi {instituteName},
+            </h2>
+            <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#4338CA]">
+              K-12 School · ET-001
+            </span>
+          </div>
           <div className="mt-1 flex flex-wrap items-center gap-2.5 text-sm">
-            <span className="font-medium text-slate-500">Welcome to your Dashboard</span>
+            <span className="font-medium text-slate-500">Welcome to your ELTNOY School Dashboard</span>
             <button
               type="button"
               onClick={() => setActiveModal('how-to-use')}
-              className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[#009EE3] transition hover:text-[#0284C7] hover:underline"
+              className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[#4338CA] transition hover:text-[#2563EB] hover:underline"
             >
               Learn how to use
               <ArrowRight className="h-3.5 w-3.5" />
@@ -291,28 +297,28 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
         </div>
 
         <div className="flex items-center gap-3">
-          {/* Circular Setup Progress Ring */}
+          {/* Circular Setup Progress Ring (ELTNOY Indigo) */}
           <button
             type="button"
             onClick={() => setActiveModal('how-to-use')}
             title="School setup progress — click to view checklist"
-            className="relative grid h-11 w-11 cursor-pointer place-items-center rounded-full bg-white shadow-2xs transition hover:scale-105"
+            className="relative grid h-11 w-11 cursor-pointer place-items-center rounded-full bg-white shadow-2xs ring-1 ring-slate-200/80 transition hover:scale-105"
           >
             <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-              <circle cx="22" cy="22" r={ringRadius} fill="none" stroke="#E2F1FA" strokeWidth="3.5" />
+              <circle cx="22" cy="22" r={ringRadius} fill="none" stroke="#E0E7FF" strokeWidth="3.5" />
               <circle
                 cx="22"
                 cy="22"
                 r={ringRadius}
                 fill="none"
-                stroke="#00A8E8"
+                stroke="#4F46E5"
                 strokeWidth="3.5"
                 strokeLinecap="round"
                 strokeDasharray={ringCircumference}
                 strokeDashoffset={ringOffset}
               />
             </svg>
-            <span className="absolute text-[10px] font-extrabold text-[#009EE3]">
+            <span className="absolute text-[10px] font-extrabold text-[#4338CA]">
               {loading && !stats ? '…' : `${setupPercent}%`}
             </span>
           </button>
@@ -321,20 +327,20 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
           <button
             type="button"
             onClick={() => onNavigateSection('institute-profile')}
-            className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#E6EFF8] bg-white px-3 py-1.5 shadow-2xs transition hover:border-[#00A8E8]/60"
+            className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 shadow-2xs transition hover:border-indigo-400"
           >
             {logoUrl ? (
               <img
                 src={logoUrl}
                 alt={instituteName}
-                className="h-8 w-8 rounded-full border border-slate-200 object-contain bg-white p-0.5"
+                className="h-8 w-8 rounded-full border border-slate-200 bg-white object-contain p-0.5"
               />
             ) : (
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#FEF3C7] text-xs font-extrabold text-[#B45309]">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#EEF2FF] text-xs font-extrabold text-[#4338CA]">
                 {getInitials(instituteName)}
               </span>
             )}
-            <span className="max-w-[150px] truncate text-sm font-bold text-[#0F172A]">{instituteName}</span>
+            <span className="max-w-[150px] truncate text-sm font-bold text-[#1E1252]">{instituteName}</span>
             <span className="relative flex items-center text-slate-500">
               <ChevronDown className="h-4 w-4" />
               <span className="absolute -right-0.5 -top-1 h-1.5 w-1.5 rounded-full bg-rose-500" />
@@ -343,21 +349,104 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
         </div>
       </div>
 
-      {/* 2. KYC Pending Alert Strip (Classplus Exact Card-in-Card Design) */}
-      <div className="rounded-2xl border border-[#E6EFF8] bg-white p-2.5 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA]/70 bg-[#FEF2F2] px-4 py-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#DC2626]/10 text-[#DC2626]">
+      {/* 2. Live KPI Command Strip (4 Real-Time Counters — Better Visibility than Classplus) */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          {
+            label: 'Total Students',
+            value: loading && !stats ? '…' : totalStudents,
+            sub: `${ongoingBatches} ongoing batches`,
+            icon: Users,
+            iconBg: 'bg-[#EEF2FF] text-[#4338CA]',
+            sec: 'institute-category-portal',
+          },
+          {
+            label: 'Teachers & Staff',
+            value: loading && !stats ? '…' : totalTeachers,
+            sub: 'Faculty directory',
+            icon: GraduationCap,
+            iconBg: 'bg-[#EFF6FF] text-[#1D4ED8]',
+            sec: 'institute-staff',
+          },
+          {
+            label: 'Published Courses',
+            value: loading && !stats ? '…' : totalCourses,
+            sub: `${recordedVideos.length} videos · ${pdfMaterials.length} PDFs`,
+            icon: BookOpen,
+            iconBg: 'bg-[#F5F3FF] text-[#6D28D9]',
+            sec: 'institute-live-eclass',
+          },
+          {
+            label: 'Active CBT Tests',
+            value: loading && !stats ? '…' : activeTests,
+            sub: `${today?.activeTestsToday ?? 0} scheduled today`,
+            icon: ClipboardCheck,
+            iconBg: 'bg-[#ECFDF5] text-[#047857]',
+            sec: 'institute-create-exam',
+          },
+        ].map((kpi) => {
+          const KpiIcon = kpi.icon;
+          return (
+            <button
+              key={kpi.label}
+              type="button"
+              onClick={() => onNavigateSection(kpi.sec)}
+              className="group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{kpi.label}</p>
+                <p className="mt-1 text-2xl font-black text-[#1E1252]">{kpi.value}</p>
+                <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500">{kpi.sub}</p>
+              </div>
+              <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${kpi.iconBg}`}>
+                <KpiIcon className="h-5 w-5" />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 3. One-Click School Quick Actions Bar */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 shadow-2xs">
+        <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wider text-[#1E1252]">Quick Actions:</span>
+        {[
+          { label: 'Add Student', icon: UserPlus, sec: 'institute-category-portal' },
+          { label: 'Schedule Live Class', icon: Video, sec: 'institute-live-eclass' },
+          { label: 'Create CBT Test', icon: ClipboardCheck, sec: 'institute-create-exam' },
+          { label: 'Upload Study PDF', icon: FileText, sec: 'institute-live-eclass' },
+          { label: 'Collect Fees', icon: Wallet, action: onOpenWallet },
+          { label: 'Publish Notice', icon: Volume2, action: () => setActiveModal('notices') },
+        ].map((qa) => {
+          const QaIcon = qa.icon;
+          return (
+            <button
+              key={qa.label}
+              type="button"
+              onClick={() => (qa.action ? qa.action() : onNavigateSection(qa.sec!))}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#1E1252] transition hover:border-indigo-300 hover:bg-[#EEF2FF] hover:text-[#4338CA]"
+            >
+              <QaIcon className="h-3.5 w-3.5 text-[#4F46E5]" />
+              {qa.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 4. KYC Pending Alert Strip (Card-in-Card with ELTNOY Indigo CTA) */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200/80 bg-rose-50/80 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-rose-600/10 text-rose-600">
               <AlertTriangle className="h-5 w-5" />
             </span>
-            <p className="text-xs font-semibold text-[#0F172A] sm:text-sm">
-              KYC Pending. Please complete your school KYC to continue receiving fee &amp; course settlements
+            <p className="text-xs font-semibold text-[#1E1252] sm:text-sm">
+              KYC Pending. Complete your school KYC to activate automated fee &amp; course settlements
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigateSection('institute-profile')}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#00A8E8] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#0284C7]"
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:brightness-110"
           >
             Complete KYC
             <ArrowRight className="h-3.5 w-3.5" />
@@ -374,92 +463,64 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
         </div>
       )}
 
-      {/* 3. Main Asymmetric 2-Column Classplus Workspace Grid */}
+      {/* 5. Main Asymmetric 2-Column Workspace Grid */}
       <div className="grid gap-5 lg:grid-cols-12">
         {/* LEFT COLUMN (8 cols) */}
         <div className="space-y-5 lg:col-span-8">
-          {/* 3A. Promotional Growth Banner ("We Run Admission Ads for YOU!") */}
-          <div className="rounded-2xl border border-[#E6EFF8] bg-white p-3 shadow-2xs">
-            <div
-              className="relative overflow-hidden rounded-xl border border-[#E6EFF8] px-5 py-6 sm:px-7"
-              style={{
-                background: 'linear-gradient(105deg, #FFFFFF 0%, #F7FCFF 55%, #E4F5FF 100%)',
-              }}
-            >
-              {/* Decorative rising green arrow & social pills on right */}
+          {/* 5A. ELTNOY Signature Royal Navy-Indigo Admissions & LMS Growth Banner */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-2.5 shadow-2xs">
+            <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#1E1252] via-[#271B6E] to-[#1D4ED8] px-5 py-6 text-white sm:px-7">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -right-4 bottom-0 hidden h-full w-64 sm:block"
+                className="pointer-events-none absolute -right-10 -top-10 h-52 w-52 rounded-full bg-indigo-400/20 blur-2xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-4 right-6 hidden flex-col items-end gap-2 sm:flex"
               >
-                <svg viewBox="0 0 260 180" className="h-full w-full">
-                  <path
-                    d="M35 168 L178 48 L158 44 L228 20 L212 90 L198 70 L78 175 Z"
-                    fill="#10B981"
-                    opacity="0.18"
-                  />
-                  <path
-                    d="M55 170 L185 56"
-                    stroke="#10B981"
-                    strokeWidth="6"
-                    strokeLinecap="round"
-                    opacity="0.55"
-                  />
-                </svg>
-                <div className="absolute right-8 top-6 rounded-2xl border border-sky-200 bg-white/95 px-3 py-2 shadow-sm">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-[#009EE3]">ELTNOY Advantage</p>
-                  <p className="mt-0.5 text-xs font-extrabold text-[#0F172A]">CBT + LMS + School ERP</p>
-                  <p className="text-[10px] font-semibold text-emerald-600">50 GB Cloud Included</p>
+                <div className="rounded-2xl border border-white/20 bg-white/10 px-3.5 py-2.5 backdrop-blur-xs">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-indigo-200">All-In-One School OS</p>
+                  <p className="mt-0.5 text-xs font-extrabold text-white">CBT Engine + LMS + School ERP</p>
+                  <p className="text-[10px] font-semibold text-emerald-300">50 GB Cloud Vault · YouTube 0 B</p>
                 </div>
-                <div className="absolute bottom-5 right-10 flex items-center gap-2">
-                  <span className="grid h-9 w-9 place-items-center rounded-full bg-[#0088FF] text-[10px] font-black text-white shadow-sm">
-                    Meta
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-bold text-white">
+                    Meta &amp; Google Ads
                   </span>
-                  <span className="grid h-9 w-9 place-items-center rounded-full bg-[#10B981] text-[10px] font-black text-white shadow-sm">
-                    WA
-                  </span>
-                  <span className="grid h-9 w-9 place-items-center rounded-full bg-[#EC4899] text-[10px] font-black text-white shadow-sm">
-                    IG
+                  <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-bold text-emerald-200">
+                    WhatsApp Leads
                   </span>
                 </div>
               </div>
 
               <div className="relative z-10 max-w-lg">
-                <div className="flex flex-wrap items-center gap-2.5 text-xs font-extrabold text-[#0F172A]">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-black tracking-tight text-[#0F172A]">
-                    <span className="grid h-5 w-5 place-items-center rounded-md bg-[#00A8E8] text-white">
-                      <Sparkles className="h-3 w-3" />
-                    </span>
-                    ELTNOY
-                  </span>
-                  <span className="text-slate-300">|</span>
-                  <span className="font-bold text-[#0088FF]">Meta &amp; Google Ads</span>
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-bold text-indigo-100">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+                  ELTNOY Growth Suite · Admissions &amp; Batches
                 </div>
 
-                <h3 className="mt-2.5 text-2xl font-black tracking-tight text-[#0F172A] sm:text-3xl">
-                  We Run Admission Ads{' '}
-                  <span className="text-[#0088FF] underline decoration-[#00A8E8]/50 decoration-4 underline-offset-4">
-                    for YOU!
-                  </span>
+                <h3 className="mt-3 text-2xl font-black tracking-tight text-white sm:text-3xl">
+                  Grow Your School Admissions{' '}
+                  <span className="text-amber-300">Faster with ELTNOY</span>
                 </h3>
 
-                <p className="mt-2 text-xs font-medium text-slate-600 sm:text-sm">
-                  Let ELTNOY handle your school admission &amp; course ads while you{' '}
-                  <strong className="font-bold text-[#0088FF]">focus on teaching!</strong>
+                <p className="mt-2 text-xs font-medium leading-relaxed text-indigo-100/90 sm:text-sm">
+                  Run targeted admission campaigns, publish branded websites, conduct proctored CBT tests, and manage fees from one unified workspace.
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={() => setActiveModal('ads-growth')}
-                    className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-[#0088FF] px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-sky-500/20 transition hover:bg-[#0284C7] sm:text-sm"
+                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-extrabold text-[#1E1252] shadow-md transition hover:bg-indigo-50 sm:text-sm"
                   >
-                    Click to Know More
-                    <ArrowRight className="h-4 w-4" />
+                    Explore Admission Growth
+                    <ArrowRight className="h-4 w-4 text-[#4F46E5]" />
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigateSection('institute-create-exam')}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#BAE6FD] bg-white px-4 py-2 text-xs font-bold text-[#009EE3] transition hover:bg-[#E6F7FF]"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
                   >
                     Launch CBT Test Portal
                   </button>
@@ -468,7 +529,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
             </div>
           </div>
 
-          {/* 3B. Two Equal Quick-Launch Cards: Create Website & Your App */}
+          {/* 5B. Two Equal Quick-Launch Cards: Create Website (+ Domain) & Your App */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* Create Website + Domain Integration */}
             <div
@@ -481,17 +542,17 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   onNavigateSection('institute-website');
                 }
               }}
-              className="group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#E6EFF8] bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#00A8E8]/60 hover:shadow-md"
+              className="group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#4338CA]">
                   <Layers className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-bold text-[#009EE3]">Create Website</span>
-                    <span className="rounded-md border border-amber-400 bg-amber-50/70 px-2 py-0.5 text-[11px] font-semibold text-amber-600">
-                      Premium
+                    <span className="text-base font-extrabold text-[#1E1252]">Create Website</span>
+                    <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-[#4338CA]">
+                      Branded
                     </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500">
@@ -502,7 +563,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         e.stopPropagation();
                         onNavigateSection('institute-website-publish');
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 text-[#009EE3] hover:underline"
+                      className="inline-flex cursor-pointer items-center gap-1 text-[#4338CA] hover:underline"
                     >
                       <Globe className="h-3.5 w-3.5" />
                       Domain Integration
@@ -510,7 +571,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   </div>
                 </div>
               </div>
-              <ChevronRight className="h-5 w-5 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
+              <ChevronRight className="h-5 w-5 shrink-0 text-[#4338CA] transition group-hover:translate-x-0.5" />
             </div>
 
             {/* Your App */}
@@ -524,15 +585,15 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   setActiveModal('share-app');
                 }
               }}
-              className="group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-[#E6EFF8] bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-[#00A8E8]/60 hover:shadow-md"
+              className="group flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 text-left shadow-2xs transition hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+              <div className="flex min-w-0 items-center gap-3.5">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
                   <Smartphone className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <span className="text-base font-bold text-[#009EE3]">Your App</span>
+                    <span className="text-base font-extrabold text-[#1E1252]">Your App</span>
                     {instituteCode && (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
                         {instituteCode}
@@ -546,7 +607,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         e.stopPropagation();
                         setActiveModal('share-app');
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1 hover:text-[#009EE3]"
+                      className="inline-flex cursor-pointer items-center gap-1 hover:text-[#4338CA]"
                     >
                       <Share2 className="h-3.5 w-3.5" />
                       Share
@@ -554,7 +615,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     <button
                       type="button"
                       onClick={handleCopyAppLink}
-                      className="inline-flex cursor-pointer items-center gap-1 hover:text-[#009EE3]"
+                      className="inline-flex cursor-pointer items-center gap-1 hover:text-[#4338CA]"
                     >
                       {copiedLink ? (
                         <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -566,29 +627,29 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   </div>
                 </div>
               </div>
-              <ChevronRight className="h-5 w-5 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
+              <ChevronRight className="h-5 w-5 shrink-0 text-[#4338CA] transition group-hover:translate-x-0.5" />
             </div>
           </div>
 
-          {/* 3C. "Our Offerings" White Container (Classplus 2-Column Cards + ELTNOY Advantages) */}
-          <section className="rounded-2xl border border-[#E6EFF8] bg-white p-5 shadow-2xs sm:p-6">
+          {/* 5C. "Our Offerings" White Container (ELTNOY Unified Palette) */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-base font-extrabold text-[#0F172A]">Our Offerings</h3>
-              <span className="rounded-full bg-[#E6F7FF] px-3 py-1 text-[11px] font-bold text-[#009EE3]">
+              <h3 className="text-base font-extrabold text-[#1E1252]">Our Offerings</h3>
+              <span className="rounded-full bg-[#EEF2FF] px-3 py-1 text-[11px] font-bold text-[#4338CA]">
                 LMS + Advanced CBT + School ERP
               </span>
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
               {/* 1. Course */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#E2ECF5] bg-white p-5 transition hover:border-[#00A8E8]/60 hover:shadow-xs">
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-indigo-300 hover:shadow-xs">
                 <div>
                   <div className="flex items-start gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#4338CA]">
                       <BookOpen className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
-                      <h4 className="text-base font-extrabold text-[#0F172A]">Course</h4>
+                      <h4 className="text-base font-extrabold text-[#1E1252]">Course</h4>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
                         {loading && !stats
                           ? 'Loading courses…'
@@ -603,25 +664,25 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                 <button
                   type="button"
                   onClick={() => onNavigateSection('institute-live-eclass')}
-                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
                 >
                   Create Course
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* 2. Landing Page (Premium) */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#E2ECF5] bg-white p-5 transition hover:border-[#00A8E8]/60 hover:shadow-xs">
+              {/* 2. Landing Page */}
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-indigo-300 hover:shadow-xs">
                 <div>
                   <div className="flex items-start gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#F5F3FF] text-[#6D28D9]">
                       <LayoutTemplate className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-extrabold text-[#0F172A]">Landing Page</h4>
-                        <span className="rounded-md border border-amber-400 bg-amber-50/70 px-2 py-0.5 text-[11px] font-semibold text-amber-600">
-                          Premium
+                        <h4 className="text-base font-extrabold text-[#1E1252]">Landing Page</h4>
+                        <span className="rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                          Growth
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -632,13 +693,13 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     </div>
                   </div>
                   <p className="mt-4 text-xs leading-relaxed text-slate-500 sm:text-[13px]">
-                    Boost your admission conversions with stand alone landing pages
+                    Boost your admission conversions with stand-alone admission &amp; scholarship pages
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveModal('landing-page')}
-                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
                 >
                   Create Landing Page
                   <ArrowRight className="h-4 w-4" />
@@ -646,16 +707,16 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
               </div>
 
               {/* 3. Test Portal (Flagship Advanced CBT) */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#BAE6FD] bg-gradient-to-br from-white to-[#F4FAFD] p-5 transition hover:border-[#00A8E8] hover:shadow-xs">
+              <div className="flex flex-col justify-between rounded-2xl border border-indigo-200 bg-gradient-to-br from-white to-[#EEF2FF]/70 p-5 transition hover:border-indigo-400 hover:shadow-xs">
                 <div>
                   <div className="flex items-start gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#2563EB] to-[#4F46E5] text-white shadow-xs">
                       <ClipboardCheck className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-extrabold text-[#0F172A]">Test Portal</h4>
-                        <span className="rounded-md border border-[#7DD3FC] bg-[#E6F7FF] px-2 py-0.5 text-[11px] font-bold text-[#009EE3]">
+                        <h4 className="text-base font-extrabold text-[#1E1252]">Test Portal</h4>
+                        <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-[#4338CA]">
                           Advanced CBT
                         </span>
                       </div>
@@ -674,7 +735,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   <button
                     type="button"
                     onClick={() => onNavigateSection('institute-create-exam')}
-                    className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                    className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
                   >
                     Create Test
                     <ArrowRight className="h-4 w-4" />
@@ -682,25 +743,25 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   <button
                     type="button"
                     onClick={() => onNavigateSection('institute-cbt-center')}
-                    className="cursor-pointer text-xs font-bold text-slate-500 hover:text-[#009EE3]"
+                    className="cursor-pointer text-xs font-bold text-slate-500 hover:text-[#4338CA]"
                   >
                     Open CBT Center
                   </button>
                 </div>
               </div>
 
-              {/* 4. Campaign (Premium) */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#E2ECF5] bg-white p-5 transition hover:border-[#00A8E8]/60 hover:shadow-xs">
+              {/* 4. Campaign */}
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-indigo-300 hover:shadow-xs">
                 <div>
                   <div className="flex items-start gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
                       <Megaphone className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-extrabold text-[#0F172A]">Campaign</h4>
-                        <span className="rounded-md border border-amber-400 bg-amber-50/70 px-2 py-0.5 text-[11px] font-semibold text-amber-600">
-                          Premium
+                        <h4 className="text-base font-extrabold text-[#1E1252]">Campaign</h4>
+                        <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
+                          Outreach
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -717,24 +778,24 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                 <button
                   type="button"
                   onClick={() => setActiveModal('campaign')}
-                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
                 >
                   Create Campaign
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* 5. School ERP & Batches (ELTNOY Advantage) */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#E2ECF5] bg-white p-5 transition hover:border-[#00A8E8]/60 hover:shadow-xs">
+              {/* 5. School ERP & Batches */}
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-indigo-300 hover:shadow-xs">
                 <div>
                   <div className="flex items-start gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#ECFDF5] text-[#047857]">
                       <GraduationCap className="h-5 w-5" />
                     </span>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-extrabold text-[#0F172A]">School ERP &amp; Batches</h4>
-                        <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                        <h4 className="text-base font-extrabold text-[#1E1252]">School ERP &amp; Batches</h4>
+                        <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                           Included
                         </span>
                       </div>
@@ -750,25 +811,25 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                 <button
                   type="button"
                   onClick={() => onNavigateSection('institute-category-portal')}
-                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                  className="mt-5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
                 >
                   Open School ERP
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* 6. 50 GB Free Cloud Vault (ELTNOY Advantage) */}
-              <div className="flex flex-col justify-between rounded-2xl border border-[#E2ECF5] bg-white p-5 transition hover:border-[#00A8E8]/60 hover:shadow-xs">
+              {/* 6. 50 GB Cloud Vault */}
+              <div className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 transition hover:border-indigo-300 hover:shadow-xs">
                 <div>
                   <div className="flex items-start gap-3.5">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[#E0F5FE] text-[#009EE3]">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#4338CA]">
                       <Cloud className="h-5 w-5" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="text-base font-extrabold text-[#0F172A]">50 GB Cloud Vault</h4>
-                        <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                          Free 1 Yr
+                        <h4 className="text-base font-extrabold text-[#1E1252]">50 GB Cloud Vault</h4>
+                        <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                          Included
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -779,9 +840,9 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       </p>
                     </div>
                   </div>
-                  <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-[#E6EFF8]">
+                  <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-indigo-100">
                     <div
-                      className="h-full rounded-full bg-[#00A8E8]"
+                      className="h-full rounded-full bg-gradient-to-r from-[#2563EB] to-[#4F46E5]"
                       style={{ width: `${Math.min(100, Math.max(0, storage?.usagePercent ?? 0))}%` }}
                     />
                   </div>
@@ -792,7 +853,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                 <button
                   type="button"
                   onClick={() => onNavigateSection('institute-live-eclass')}
-                  className="mt-4 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                  className="mt-4 inline-flex w-fit cursor-pointer items-center gap-1.5 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
                 >
                   Manage Storage
                   <ArrowRight className="h-4 w-4" />
@@ -801,19 +862,19 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
             </div>
           </section>
 
-          {/* 3D-Left. Flagship Advanced CBT Test Portal Command Strip (ELTNOY Edge over Classplus) */}
-          <section className="rounded-2xl border border-[#BAE6FD] bg-white p-5 shadow-2xs sm:p-6">
+          {/* 5D. Flagship Advanced CBT Test Portal Command Strip */}
+          <section className="rounded-2xl border border-indigo-200/80 bg-white p-5 shadow-2xs sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="flex items-center gap-2 text-base font-extrabold text-[#0F172A]">
-                  <ClipboardCheck className="h-5 w-5 text-[#009EE3]" />
+                <h3 className="flex items-center gap-2 text-base font-extrabold text-[#1E1252]">
+                  <ClipboardCheck className="h-5 w-5 text-[#4F46E5]" />
                   Advanced CBT Test Portal Suite
                 </h3>
                 <p className="mt-0.5 text-xs font-medium text-slate-500">
                   Auto-grading, negative marking, instant merit ranks, QR admit cards &amp; exam-day check-in
                 </p>
               </div>
-              <span className="rounded-full bg-[#E6F7FF] px-3 py-1 text-[11px] font-bold text-[#009EE3]">
+              <span className="rounded-full bg-[#EEF2FF] px-3 py-1 text-[11px] font-bold text-[#4338CA]">
                 {activeTests} Active Tests · {today?.checkinsToday ?? 0} Check-ins Today
               </span>
             </div>
@@ -830,13 +891,13 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   key={tile.sec}
                   type="button"
                   onClick={() => onNavigateSection(tile.sec)}
-                  className="group flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-3 text-left transition hover:border-[#00A8E8] hover:bg-[#E6F7FF]"
+                  className="group flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-3 text-left transition hover:border-indigo-300 hover:bg-[#EEF2FF]"
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-extrabold text-[#0F172A] group-hover:text-[#009EE3]">{tile.label}</p>
+                    <p className="truncate text-xs font-extrabold text-[#1E1252] group-hover:text-[#4338CA]">{tile.label}</p>
                     <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500">{tile.desc}</p>
                   </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-[#4338CA] transition group-hover:translate-x-0.5" />
                 </button>
               ))}
             </div>
@@ -845,14 +906,14 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
 
         {/* RIGHT COLUMN (4 cols) */}
         <div className="space-y-5 lg:col-span-4">
-          {/* 3D. Classes Card (Exact Classplus Right Top Card) */}
-          <section className="rounded-2xl border border-[#E6EFF8] bg-white p-5 shadow-2xs">
+          {/* 5E. Classes Card */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-extrabold text-[#0F172A]">Classes</h3>
+              <h3 className="text-base font-extrabold text-[#1E1252]">Classes</h3>
               <button
                 type="button"
                 onClick={() => onNavigateSection('institute-live-eclass')}
-                className="inline-flex cursor-pointer items-center gap-1 text-sm font-bold text-[#009EE3] transition hover:text-[#0284C7]"
+                className="inline-flex cursor-pointer items-center gap-1 text-sm font-bold text-[#4338CA] transition hover:text-[#2563EB]"
               >
                 Create
                 <Plus className="h-4 w-4" />
@@ -863,148 +924,105 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
               <button
                 type="button"
                 onClick={() => onNavigateSection('institute-live-eclass')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
+                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] px-4 py-3.5 text-left transition hover:border-indigo-200 hover:bg-[#EEF2FF]"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#4338CA]">
                     <Calendar className="h-4.5 w-4.5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">Upcoming Classes</p>
+                    <p className="text-sm font-bold text-[#1E1252] group-hover:text-[#4338CA]">Upcoming Classes</p>
                     <p className="text-[11px] font-medium text-slate-500">
                       {upcomingLiveCount} scheduled
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#4338CA] transition group-hover:translate-x-0.5" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigateSection('institute-live-eclass')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
+                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] px-4 py-3.5 text-left transition hover:border-indigo-200 hover:bg-[#EEF2FF]"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8]">
                     <Tv className="h-4.5 w-4.5" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">Live Classes</p>
+                    <p className="text-sm font-bold text-[#1E1252] group-hover:text-[#4338CA]">Live Classes</p>
                     <p className="text-[11px] font-medium text-slate-500">
                       {liveNowCount > 0 ? `${liveNowCount} Live Now` : `${liveClasses.length} Total`} · YouTube / Zoom / OBS
                     </p>
                   </div>
                 </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#4338CA] transition group-hover:translate-x-0.5" />
               </button>
             </div>
           </section>
 
-          {/* 3E. Additional Offerings Card (Exact Classplus Right Middle Card) */}
-          <section className="rounded-2xl border border-[#E6EFF8] bg-white p-5 shadow-2xs">
-            <h3 className="text-base font-extrabold text-[#0F172A]">Additional Offerings</h3>
+          {/* 5F. Additional Offerings Card */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
+            <h3 className="text-base font-extrabold text-[#1E1252]">Additional Offerings</h3>
 
-            <div className="mt-4 space-y-3">
-              <button
-                type="button"
-                onClick={() => setActiveModal('banners')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
-                    <ImageIcon className="h-4.5 w-4.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">Banners</p>
-                    <p className="text-[11px] font-medium text-slate-500">{banners.length} Live</p>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveModal('coupons')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
-                    <TicketPercent className="h-4.5 w-4.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">Coupons</p>
-                    <p className="text-[11px] font-medium text-slate-500">{coupons.length} Live</p>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveModal('notices')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
-                    <Volume2 className="h-4.5 w-4.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">Notice</p>
-                    <p className="text-[11px] font-medium text-slate-500">
-                      {recentNotices.length > 0 ? `${recentNotices.length} Published` : 'Publish school circular'}
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigateSection('institute-interviews')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
-                    <Users className="h-4.5 w-4.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">1:1 Sessions</p>
-                    <p className="text-[11px] font-medium text-slate-500">Parent-teacher &amp; doubt live</p>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveModal('integrations')}
-                className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl bg-[#F4FAFD] px-4 py-3.5 text-left transition hover:bg-[#E6F7FF]"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#DFF3FD] text-[#009EE3]">
-                    <Globe className="h-4.5 w-4.5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#009EE3]">Integrations</p>
-                    <p className="text-[11px] font-medium text-slate-500">YouTube, Zoom, Razorpay &amp; SSL</p>
-                  </div>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3] transition group-hover:translate-x-0.5" />
-              </button>
+            <div className="mt-4 space-y-2.5">
+              {[
+                { label: 'Banners', sub: `${banners.length} Live`, icon: ImageIcon, onClick: () => setActiveModal('banners') },
+                { label: 'Coupons', sub: `${coupons.length} Live`, icon: TicketPercent, onClick: () => setActiveModal('coupons') },
+                {
+                  label: 'Notice',
+                  sub: recentNotices.length > 0 ? `${recentNotices.length} Published` : 'Publish school circular',
+                  icon: Volume2,
+                  onClick: () => setActiveModal('notices'),
+                },
+                {
+                  label: '1:1 Sessions',
+                  sub: 'Parent-teacher & doubt live',
+                  icon: Users,
+                  onClick: () => onNavigateSection('institute-interviews'),
+                },
+                {
+                  label: 'Integrations',
+                  sub: 'YouTube, Zoom, Razorpay & SSL',
+                  icon: Globe,
+                  onClick: () => setActiveModal('integrations'),
+                },
+              ].map((item) => {
+                const ItemIcon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.onClick}
+                    className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-100 bg-[#F8FAFC] px-4 py-3 text-left transition hover:border-indigo-200 hover:bg-[#EEF2FF]"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#EEF2FF] text-[#4338CA]">
+                        <ItemIcon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#1E1252] group-hover:text-[#4338CA]">{item.label}</p>
+                        <p className="text-[11px] font-medium text-slate-500">{item.sub}</p>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#4338CA] transition group-hover:translate-x-0.5" />
+                  </button>
+                );
+              })}
             </div>
           </section>
 
-          {/* 3F. Live School Insights, Enrollment Sparkline & Fee Wallet */}
-          <section className="rounded-2xl border border-[#E6EFF8] bg-white p-5 shadow-2xs">
+          {/* 5G. Sales, Fees & School Pulse Card */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#0F172A]">
-                <BarChart3 className="h-4 w-4 text-[#009EE3]" />
+              <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-[#1E1252]">
+                <BarChart3 className="h-4 w-4 text-[#4F46E5]" />
                 Sales, Fees &amp; School Pulse
               </h3>
               <button
                 type="button"
                 onClick={() => onNavigateSection('institute-reports')}
-                className="cursor-pointer text-xs font-bold text-[#009EE3] hover:underline"
+                className="cursor-pointer text-xs font-bold text-[#4338CA] hover:underline"
               >
                 Analytics →
               </button>
@@ -1014,18 +1032,18 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
             <button
               type="button"
               onClick={onOpenWallet}
-              className="mt-3 flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#BAE6FD] bg-[#F4FAFD] px-3.5 py-3 text-left transition hover:bg-[#E6F7FF]"
+              className="mt-3 flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-[#EEF2FF]/70 px-3.5 py-3 text-left transition hover:bg-[#EEF2FF]"
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#00A8E8] text-white">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-r from-[#2563EB] to-[#4F46E5] text-white">
                   <Wallet className="h-4 w-4" />
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[11px] font-semibold text-slate-500">Fee Collection / Wallet</p>
-                  <p className="truncate text-base font-black text-[#0F172A]">{availableBalance}</p>
+                  <p className="text-[11px] font-semibold text-slate-600">Fee Collection / Wallet</p>
+                  <p className="truncate text-base font-black text-[#1E1252]">{availableBalance}</p>
                 </div>
               </div>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[#009EE3]" />
+              <ChevronRight className="h-4 w-4 shrink-0 text-[#4338CA]" />
             </button>
 
             {/* Today's Live Activity Counters */}
@@ -1042,11 +1060,11 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     key={row.label}
                     type="button"
                     onClick={() => onNavigateSection(row.sec)}
-                    className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E6EFF8] bg-white px-2.5 py-2 text-left transition hover:border-[#00A8E8]"
+                    className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 text-left transition hover:border-indigo-300"
                   >
-                    <RowIcon className="h-3.5 w-3.5 shrink-0 text-[#009EE3]" />
+                    <RowIcon className="h-3.5 w-3.5 shrink-0 text-[#4F46E5]" />
                     <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#0F172A]">{row.val}</p>
+                      <p className="text-xs font-extrabold text-[#1E1252]">{row.val}</p>
                       <p className="truncate text-[10px] font-medium text-slate-500">{row.label}</p>
                     </div>
                   </button>
@@ -1061,7 +1079,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                 <button
                   type="button"
                   onClick={() => onNavigateSection('institute-category-portal')}
-                  className="cursor-pointer text-[#009EE3] hover:underline"
+                  className="cursor-pointer text-[#4338CA] hover:underline"
                 >
                   ERP →
                 </button>
@@ -1069,9 +1087,9 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
               {enrollmentHasData && enrollmentMonths.length > 0 ? (
                 <svg viewBox="0 0 260 90" className="mt-2 h-24 w-full" role="img" aria-label="Student Enrollment Trend">
                   <defs>
-                    <linearGradient id="schoolCyanSpark" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#00A8E8" stopOpacity="0.3" />
-                      <stop offset="100%" stopColor="#00A8E8" stopOpacity="0.02" />
+                    <linearGradient id="schoolIndigoSpark" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#4F46E5" stopOpacity="0.3" />
+                      <stop offset="100%" stopColor="#4F46E5" stopOpacity="0.02" />
                     </linearGradient>
                   </defs>
                   {(() => {
@@ -1093,10 +1111,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       ` L${pts[pts.length - 1].x},72 L${pts[0].x},72 Z`;
                     return (
                       <>
-                        <path d={areaPath} fill="url(#schoolCyanSpark)" />
+                        <path d={areaPath} fill="url(#schoolIndigoSpark)" />
                         <polyline
                           fill="none"
-                          stroke="#00A8E8"
+                          stroke="#4F46E5"
                           strokeWidth="2.5"
                           strokeLinecap="round"
                           strokeLinejoin="round"
@@ -1104,7 +1122,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         />
                         {pts.map((p) => (
                           <g key={p.key}>
-                            <circle cx={p.x} cy={p.y} r="3" fill="#00A8E8" />
+                            <circle cx={p.x} cy={p.y} r="3" fill="#4F46E5" />
                             <text x={p.x} y="85" textAnchor="middle" fontSize="9" fontWeight="600" fill="#64748b">
                               {p.label}
                             </text>
@@ -1115,12 +1133,12 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   })()}
                 </svg>
               ) : (
-                <div className="mt-2 rounded-xl border border-dashed border-slate-200 bg-[#F4FAFD] px-3 py-3 text-center">
+                <div className="mt-2 rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] px-3 py-3 text-center">
                   <p className="text-[11px] font-semibold text-slate-600">No enrollments logged yet</p>
                   <button
                     type="button"
                     onClick={() => onNavigateSection('institute-category-portal')}
-                    className="mt-1 cursor-pointer text-[11px] font-bold text-[#009EE3] hover:underline"
+                    className="mt-1 cursor-pointer text-[11px] font-bold text-[#4338CA] hover:underline"
                   >
                     Add First Student →
                   </button>
@@ -1131,23 +1149,23 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
         </div>
       </div>
 
-      {/* INTERACTIVE MODALS */}
+      {/* INTERACTIVE MODALS (ELTNOY Unified Theme) */}
       {activeModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E1252]/50 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           onClick={() => setActiveModal(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-[#E6EFF8] bg-white p-5 shadow-2xl"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h4 className="text-base font-extrabold text-[#0F172A]">
+              <h4 className="text-base font-extrabold text-[#1E1252]">
                 {activeModal === 'how-to-use' && 'School Setup & Quick-Start Guide'}
                 {activeModal === 'share-app' && 'Share Your Branded School App'}
-                {activeModal === 'ads-growth' && 'ELTNOY Admission & Course Growth Ads'}
+                {activeModal === 'ads-growth' && 'ELTNOY Admission & Course Growth'}
                 {activeModal === 'landing-page' && 'Stand-Alone Admission Landing Pages'}
                 {activeModal === 'campaign' && 'Student & Parent Marketing Campaigns'}
                 {activeModal === 'banners' && 'Manage App & Portal Banners'}
@@ -1165,16 +1183,15 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
               </button>
             </div>
 
-            {/* Modal Body */}
             <div className="mt-4">
               {activeModal === 'how-to-use' && (
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between rounded-xl bg-[#F4FAFD] px-4 py-3">
+                  <div className="flex items-center justify-between rounded-xl bg-[#EEF2FF] px-4 py-3">
                     <div>
                       <p className="text-xs font-bold text-slate-600">Current Setup Completion</p>
-                      <p className="text-lg font-black text-[#009EE3]">{setupPercent}% Ready</p>
+                      <p className="text-lg font-black text-[#4338CA]">{setupPercent}% Ready</p>
                     </div>
-                    <span className="rounded-full bg-[#E6F7FF] px-3 py-1 text-xs font-bold text-[#009EE3]">
+                    <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#4338CA]">
                       {setupChecklist.filter((i) => i.done).length} / {setupChecklist.length} Steps
                     </span>
                   </div>
@@ -1182,7 +1199,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     {setupChecklist.map((item) => (
                       <li
                         key={item.label}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[#E6EFF8] px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2.5"
                       >
                         <span className="flex items-center gap-2 text-xs font-semibold text-slate-700">
                           <CheckCircle2
@@ -1197,7 +1214,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                               setActiveModal(null);
                               onNavigateSection(item.section);
                             }}
-                            className="cursor-pointer text-xs font-bold text-[#009EE3] hover:underline"
+                            className="cursor-pointer text-xs font-bold text-[#4338CA] hover:underline"
                           >
                             Setup →
                           </button>
@@ -1213,25 +1230,25 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                   <p className="text-xs leading-relaxed text-slate-600">
                     Share your dedicated school web app &amp; student portal link with parents and students for live classes, CBT tests, and fee receipts.
                   </p>
-                  <div className="flex items-center gap-2 rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] p-2.5">
-                    <Globe className="h-4 w-4 shrink-0 text-[#009EE3]" />
+                  <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5">
+                    <Globe className="h-4 w-4 shrink-0 text-[#4338CA]" />
                     <input
                       type="text"
                       readOnly
                       value={appPortalUrl}
-                      className="w-full bg-transparent text-xs font-mono font-semibold text-slate-700 focus:outline-none"
+                      className="w-full bg-transparent font-mono text-xs font-semibold text-slate-700 focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={handleCopyAppLink}
-                      className="shrink-0 cursor-pointer rounded-lg bg-[#00A8E8] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0284C7]"
+                      className="shrink-0 cursor-pointer rounded-lg bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-3 py-1.5 text-xs font-bold text-white hover:brightness-110"
                     >
                       {copiedLink ? 'Copied!' : 'Copy'}
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <a
-                      href={`https://wa.me/?text=${encodeURIComponent(`Join ${instituteName} on ELTNOY School App: ${appPortalUrl}`)}`}
+                      href={`https://wa.me/?text=${encodeURIComponent(`Join ${instituteName} on ELTNOY School Portal: ${appPortalUrl}`)}`}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
@@ -1245,7 +1262,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         if (onOpenPublicWebsite) onOpenPublicWebsite();
                         else onNavigateSection('institute-website');
                       }}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#BAE6FD] bg-[#E6F7FF] px-4 py-2 text-xs font-bold text-[#009EE3] hover:bg-[#D5F1FF]"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-[#EEF2FF] px-4 py-2 text-xs font-bold text-[#4338CA] hover:bg-indigo-100"
                     >
                       Open Public School Portal →
                     </button>
@@ -1255,11 +1272,11 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
 
               {activeModal === 'ads-growth' && (
                 <div className="space-y-3.5">
-                  <div className="rounded-xl bg-[#F4FAFD] p-4">
-                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#009EE3]">
+                  <div className="rounded-xl bg-[#EEF2FF] p-4">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-[#4338CA]">
                       Managed Admission &amp; Course Growth
                     </p>
-                    <p className="mt-1 text-sm font-bold text-[#0F172A]">
+                    <p className="mt-1 text-sm font-bold text-[#1E1252]">
                       Target local parents &amp; students on Meta, Instagram, YouTube &amp; Google Ads
                     </p>
                     <p className="mt-1.5 text-xs text-slate-600">
@@ -1273,7 +1290,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         setActiveModal(null);
                         onNavigateSection('institute-website');
                       }}
-                      className="cursor-pointer rounded-xl border border-[#BAE6FD] bg-white px-4 py-2 text-xs font-bold text-[#009EE3] hover:bg-[#F4FAFD]"
+                      className="cursor-pointer rounded-xl border border-indigo-200 bg-white px-4 py-2 text-xs font-bold text-[#4338CA] hover:bg-[#EEF2FF]"
                     >
                       Configure School Website
                     </button>
@@ -1283,7 +1300,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         setActiveModal(null);
                         onNavigateSection('institute-settings');
                       }}
-                      className="cursor-pointer rounded-xl bg-[#00A8E8] px-4 py-2 text-xs font-bold text-white hover:bg-[#0284C7]"
+                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
                     >
                       Request Growth Setup →
                     </button>
@@ -1299,11 +1316,11 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       value={newLandingTitle}
                       onChange={(e) => setNewLandingTitle(e.target.value)}
                       placeholder="e.g., Admissions Open 2026–27 or Scholarship Test"
-                      className="flex-1 rounded-xl border border-[#E2ECF5] px-3 py-2 text-xs text-slate-800 focus:border-[#00A8E8] focus:outline-none"
+                      className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#4F46E5] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="cursor-pointer rounded-xl bg-[#00A8E8] px-4 py-2 text-xs font-bold text-white hover:bg-[#0284C7]"
+                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
                     >
                       Create
                     </button>
@@ -1313,10 +1330,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {landingPages.map((lp) => (
                         <li
                           key={lp.id}
-                          className="flex items-center justify-between rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-bold text-[#0F172A]">{lp.title}</span>
-                          <span className="font-mono text-[11px] text-[#009EE3]">/{lp.slug}</span>
+                          <span className="font-bold text-[#1E1252]">{lp.title}</span>
+                          <span className="font-mono text-[11px] text-[#4338CA]">/{lp.slug}</span>
                         </li>
                       ))}
                     </ul>
@@ -1332,7 +1349,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         setActiveModal(null);
                         onNavigateSection('institute-website');
                       }}
-                      className="cursor-pointer text-xs font-bold text-[#009EE3] hover:underline"
+                      className="cursor-pointer text-xs font-bold text-[#4338CA] hover:underline"
                     >
                       Open Full Website Builder →
                     </button>
@@ -1348,13 +1365,13 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       value={newCampaignName}
                       onChange={(e) => setNewCampaignName(e.target.value)}
                       placeholder="Campaign title (e.g., Board Exam Crash Course)"
-                      className="w-full rounded-xl border border-[#E2ECF5] px-3 py-2 text-xs text-slate-800 focus:border-[#00A8E8] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#4F46E5] focus:outline-none"
                     />
                     <div className="flex gap-2">
                       <select
                         value={newCampaignChannel}
                         onChange={(e) => setNewCampaignChannel(e.target.value)}
-                        className="flex-1 rounded-xl border border-[#E2ECF5] bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#00A8E8] focus:outline-none"
+                        className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus:border-[#4F46E5] focus:outline-none"
                       >
                         <option value="WhatsApp & SMS">WhatsApp &amp; SMS</option>
                         <option value="Meta & Instagram Ads">Meta &amp; Instagram Ads</option>
@@ -1362,7 +1379,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       </select>
                       <button
                         type="submit"
-                        className="cursor-pointer rounded-xl bg-[#00A8E8] px-4 py-2 text-xs font-bold text-white hover:bg-[#0284C7]"
+                        className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
                       >
                         Launch
                       </button>
@@ -1373,10 +1390,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {campaigns.map((c) => (
                         <li
                           key={c.id}
-                          className="flex items-center justify-between rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-bold text-[#0F172A]">{c.name}</span>
-                          <span className="rounded-full bg-[#E6F7FF] px-2.5 py-0.5 text-[11px] font-bold text-[#009EE3]">
+                          <span className="font-bold text-[#1E1252]">{c.name}</span>
+                          <span className="rounded-full bg-[#EEF2FF] px-2.5 py-0.5 text-[11px] font-bold text-[#4338CA]">
                             {c.channel}
                           </span>
                         </li>
@@ -1396,7 +1413,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       value={newBannerTitle}
                       onChange={(e) => setNewBannerTitle(e.target.value)}
                       placeholder="Banner headline (e.g., New Batch Starting Monday)"
-                      className="w-full rounded-xl border border-[#E2ECF5] px-3 py-2 text-xs text-slate-800 focus:border-[#00A8E8] focus:outline-none"
+                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#4F46E5] focus:outline-none"
                     />
                     <div className="flex gap-2">
                       <input
@@ -1404,11 +1421,11 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         value={newBannerCta}
                         onChange={(e) => setNewBannerCta(e.target.value)}
                         placeholder="Button label"
-                        className="flex-1 rounded-xl border border-[#E2ECF5] px-3 py-2 text-xs text-slate-800 focus:border-[#00A8E8] focus:outline-none"
+                        className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#4F46E5] focus:outline-none"
                       />
                       <button
                         type="submit"
-                        className="cursor-pointer rounded-xl bg-[#00A8E8] px-4 py-2 text-xs font-bold text-white hover:bg-[#0284C7]"
+                        className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
                       >
                         Add Banner
                       </button>
@@ -1419,10 +1436,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {banners.map((b) => (
                         <li
                           key={b.id}
-                          className="flex items-center justify-between rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-bold text-[#0F172A]">{b.title}</span>
-                          <span className="rounded-md bg-[#E6F7FF] px-2 py-0.5 font-bold text-[#009EE3]">{b.cta}</span>
+                          <span className="font-bold text-[#1E1252]">{b.title}</span>
+                          <span className="rounded-md bg-[#EEF2FF] px-2 py-0.5 font-bold text-[#4338CA]">{b.cta}</span>
                         </li>
                       ))}
                     </ul>
@@ -1440,18 +1457,18 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       value={newCouponCode}
                       onChange={(e) => setNewCouponCode(e.target.value)}
                       placeholder="Code (e.g., EARLYBIRD)"
-                      className="flex-1 min-w-[140px] rounded-xl border border-[#E2ECF5] px-3 py-2 text-xs font-mono uppercase text-slate-800 focus:border-[#00A8E8] focus:outline-none"
+                      className="min-w-[140px] flex-1 rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs uppercase text-slate-800 focus:border-[#4F46E5] focus:outline-none"
                     />
                     <input
                       type="text"
                       value={newCouponDiscount}
                       onChange={(e) => setNewCouponDiscount(e.target.value)}
                       placeholder="Discount (e.g., 20% OFF)"
-                      className="w-32 rounded-xl border border-[#E2ECF5] px-3 py-2 text-xs text-slate-800 focus:border-[#00A8E8] focus:outline-none"
+                      className="w-32 rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 focus:border-[#4F46E5] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="cursor-pointer rounded-xl bg-[#00A8E8] px-4 py-2 text-xs font-bold text-white hover:bg-[#0284C7]"
+                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
                     >
                       Create
                     </button>
@@ -1461,9 +1478,9 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {coupons.map((cp) => (
                         <li
                           key={cp.id}
-                          className="flex items-center justify-between rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
-                          <span className="font-mono font-extrabold text-[#0F172A]">{cp.code}</span>
+                          <span className="font-mono font-extrabold text-[#1E1252]">{cp.code}</span>
                           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-bold text-emerald-700">
                             {cp.discount}
                           </span>
@@ -1483,10 +1500,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       {recentNotices.map((n) => (
                         <li
                           key={n.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-2.5 text-xs"
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                         >
                           <div className="min-w-0">
-                            <p className="truncate font-bold text-[#0F172A]">{n.title}</p>
+                            <p className="truncate font-bold text-[#1E1252]">{n.title}</p>
                             <p className="text-[11px] text-slate-500">{n.audience || 'All Students & Parents'}</p>
                           </div>
                           <span className="shrink-0 text-[11px] font-semibold text-slate-500">
@@ -1496,7 +1513,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                       ))}
                     </ul>
                   ) : (
-                    <p className="rounded-xl border border-dashed border-slate-200 bg-[#F4FAFD] px-4 py-6 text-center text-xs text-slate-500">
+                    <p className="rounded-xl border border-dashed border-slate-200 bg-[#F8FAFC] px-4 py-6 text-center text-xs text-slate-500">
                       No school notices published yet.
                     </p>
                   )}
@@ -1507,7 +1524,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                         setActiveModal(null);
                         onNavigateSection('institute-category-portal');
                       }}
-                      className="cursor-pointer rounded-xl bg-[#00A8E8] px-4 py-2 text-xs font-bold text-white hover:bg-[#0284C7]"
+                      className="cursor-pointer rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2 text-xs font-bold text-white hover:brightness-110"
                     >
                       Publish New Notice in ERP →
                     </button>
@@ -1518,7 +1535,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
               {activeModal === 'integrations' && (
                 <div className="space-y-3">
                   <p className="text-xs text-slate-600">
-                    Built-in ELTNOY integrations already ready for your school workspace:
+                    Built-in ELTNOY integrations ready for your school workspace:
                   </p>
                   <ul className="space-y-2">
                     {[
@@ -1530,10 +1547,10 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                     ].map((item) => (
                       <li
                         key={item.name}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-[#E6EFF8] bg-[#F4FAFD] px-3.5 py-2.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs"
                       >
                         <div className="min-w-0">
-                          <p className="font-bold text-[#0F172A]">{item.name}</p>
+                          <p className="font-bold text-[#1E1252]">{item.name}</p>
                           <p className="text-[11px] font-medium text-emerald-700">{item.status}</p>
                         </div>
                         <button
@@ -1542,7 +1559,7 @@ export const SchoolClassplusDashboard: React.FC<SchoolClassplusDashboardProps> =
                             setActiveModal(null);
                             onNavigateSection(item.sec);
                           }}
-                          className="shrink-0 cursor-pointer font-bold text-[#009EE3] hover:underline"
+                          className="shrink-0 cursor-pointer font-bold text-[#4338CA] hover:underline"
                         >
                           Open →
                         </button>

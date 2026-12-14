@@ -1686,8 +1686,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       const isChildActive = Boolean(group.children?.some((child) => child.sectionId === activeInstituteSection));
       const isActive = isDirectActive || isChildActive;
       const isExpanded = hasChildren && (schoolNavOpenGroup === group.id || isChildActive);
-      const activeCls = 'bg-[#E6F7FF] font-bold text-[#009EE3] border-r-[3px] border-[#009EE3] rounded-r-none';
-      const inactiveCls = 'font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900';
+      const activeCls = 'bg-gradient-to-r from-[#2563EB] to-[#4F46E5] font-bold text-white shadow-sm';
+      const inactiveCls = 'font-semibold text-indigo-100/90 hover:bg-white/10 hover:text-white';
       if (!hasChildren && group.targetSection) {
         return (
           <button
@@ -1695,7 +1695,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             type="button"
             aria-current={isActive ? 'page' : undefined}
             onClick={() => jumpToInstituteSection(group.targetSection!)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${isActive ? activeCls : inactiveCls}`}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${isActive ? activeCls : inactiveCls}`}
           >
             <Icon className="h-4 w-4 shrink-0" />
             <span className="min-w-0 flex-1">{t(group.label)}</span>
@@ -1720,14 +1720,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 jumpToInstituteSection(group.children[0].sectionId);
               }
             }}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${isActive ? activeCls : inactiveCls}`}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${isActive ? activeCls : inactiveCls}`}
           >
             <Icon className="h-4 w-4 shrink-0" />
             <span className="min-w-0 flex-1">{t(group.label)}</span>
-            <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isExpanded ? 'rotate-180 text-[#009EE3]' : 'text-slate-400'}`} />
+            <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isExpanded ? 'rotate-180 text-white' : 'text-indigo-200/70'}`} />
           </button>
           {isExpanded && group.children && (
-            <div className="ml-4 space-y-0.5 rounded-xl border border-[#E6EFF8] bg-[#F8FCFF] p-1.5 shadow-2xs">
+            <div className="ml-3.5 space-y-0.5 rounded-xl border border-white/15 bg-white/[0.06] p-1.5">
               {group.children.map((child) => {
                 const subActive = child.docTool
                   ? activeInstituteSection === child.sectionId && activeDocUtilityTool === child.docTool
@@ -1742,8 +1742,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     }}
                     className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
                       subActive
-                        ? 'bg-[#E6F7FF] font-bold text-[#009EE3]'
-                        : 'font-semibold text-slate-600 hover:bg-white hover:text-[#0F172A]'
+                        ? 'bg-white/20 font-bold text-white'
+                        : 'font-semibold text-indigo-100/80 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     <span className="truncate">{t(child.label)}</span>
@@ -2574,7 +2574,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     : [];
 
   return (
-    <main className={`min-h-screen text-slate-900 ${user.role === 'center' && instituteOrgTypeCode === 'ET-001' ? 'bg-[#F4FAFD]' : theme.shell}`}>
+    <main className={`min-h-screen text-slate-900 ${user.role === 'center' && instituteOrgTypeCode === 'ET-001' ? 'bg-[#F6F7FB]' : theme.shell}`}>
       {user.role === 'center' && import.meta.env.DEV && import.meta.env.VITE_ELTNOY_LIVE_PREVIEW === 'true' && (
         <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
           {t('Live institute data is connected. Changes are disabled in this local preview.')}
@@ -2610,9 +2610,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             ref={instituteMenuRef}
             id="institute-section-menu"
             aria-label={t('Institute sections')}
-            className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border p-3 shadow-2xl lg:hidden ${instituteOrgTypeCode === 'ET-001' ? 'border-[#E6EFF8] bg-white text-slate-800' : 'border-slate-200 bg-[#15083f] text-white'}`}
+            className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-[#15083f] p-3 text-white shadow-2xl lg:hidden`}
           >
-            <p className={`px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] ${instituteOrgTypeCode === 'ET-001' ? 'text-[#009EE3]' : 'text-[#7dd3fc]'}`}>{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
+            <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-indigo-300">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
             {instituteOrgTypeCode !== 'ET-001' && (
               <div className="mb-2">
                 <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
@@ -2621,12 +2621,12 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             <div className="space-y-1">
               {instituteOrgTypeCode === 'ET-001' ? renderSchoolClassplusNav('mobile') : renderInstituteNavItems('mobile')}
             </div>
-            <div className={`mt-2 border-t pt-2 ${instituteOrgTypeCode === 'ET-001' ? 'border-slate-200' : 'border-white/15'}`}>
-              <button type="button" onClick={openInstitutePublicWebsite} className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold ${instituteOrgTypeCode === 'ET-001' ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-200 hover:bg-white/10'}`}>
+            <div className="mt-2 border-t border-white/15 pt-2">
+              <button type="button" onClick={openInstitutePublicWebsite} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
                 <Home className="h-5 w-5 shrink-0" />
                 <span>{institutePublicWebsiteLabel || t('Public website')}</span>
               </button>
-              <button type="button" onClick={() => { setIsInstituteMenuOpen(false); void onLogout(); }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold ${instituteOrgTypeCode === 'ET-001' ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-200 hover:bg-white/10'}`}>
+              <button type="button" onClick={() => { setIsInstituteMenuOpen(false); void onLogout(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
                 <LogOut className="h-5 w-5 shrink-0" />
                 <span>{t('Sign out')}</span>
               </button>
@@ -2757,7 +2757,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           </aside>
         )}
         {user.role === 'center' && (
-          <aside aria-label={t('Institute sections')} className={`sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl lg:flex ${instituteOrgTypeCode === 'ET-001' ? 'border border-[#E6EFF8] bg-white text-slate-800 shadow-sm' : `bg-gradient-to-b ${instituteOrgTypeCode === 'ET-003' ? 'from-[#3B1178] via-[#4C1D95] to-[#5E24B8]' : 'from-[#1e1252] via-[#1b0f45] to-[#120934]'} text-white shadow-xl`}`}>
+          <aside aria-label={t('Institute sections')} className={`sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b ${instituteOrgTypeCode === 'ET-003' ? 'from-[#3B1178] via-[#4C1D95] to-[#5E24B8]' : 'from-[#1e1252] via-[#1b0f45] to-[#120934]'} text-white shadow-xl lg:flex`}>
             {/* Top Fixed Brand Header */}
             {instituteOrgTypeCode === 'ET-002' ? (
               <div className="shrink-0 border-b border-white/15 px-3.5 py-3">
@@ -2781,16 +2781,16 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <p className="truncate text-center text-[11px] font-medium text-purple-100/80">{instituteDisplayName}</p>
               </div>
             ) : instituteOrgTypeCode === 'ET-001' ? (
-              <div className="shrink-0 border-b border-[#E6EFF8] px-4 py-3.5">
+              <div className="shrink-0 border-b border-white/15 px-4 py-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-8 w-8 shrink-0 rounded-lg bg-[#E6F7FF] object-contain p-1" />
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-8 w-8 shrink-0 rounded-lg bg-white/15 object-contain p-1" />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-black tracking-tight text-[#0F172A]">ELTNOY<span className="align-top text-[10px] text-[#009EE3]">®</span></p>
-                      <p className="truncate text-[10px] font-semibold text-slate-500">{instituteDisplayName}</p>
+                      <p className="truncate text-sm font-black tracking-wide text-white">ELTNOY<span className="align-top text-[10px] text-indigo-300">®</span></p>
+                      <p className="truncate text-[10px] font-medium text-indigo-200/80">{instituteDisplayName}</p>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-[#E6F7FF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#009EE3]">School</span>
+                  <span className="shrink-0 rounded-full border border-indigo-400/40 bg-indigo-500/25 px-2 py-0.5 font-mono text-[10px] font-bold text-indigo-100">ET-001</span>
                 </div>
               </div>
             ) : (
@@ -2834,11 +2834,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 </div>
               </div>
             ) : instituteOrgTypeCode === 'ET-001' ? (
-              <div className="shrink-0 border-t border-[#E6EFF8] p-3">
+              <div className="shrink-0 border-t border-white/15 p-3">
                 <button
                   type="button"
                   onClick={() => jumpToInstituteSection('institute-settings')}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00A8E8] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0284C7]"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] px-4 py-2.5 text-sm font-bold text-white shadow-md transition hover:brightness-110"
                 >
                   <LifeBuoy className="h-4 w-4 shrink-0" />
                   <span>{t('Help & Support')}</span>
