@@ -67,6 +67,7 @@ export const MIGRATION_FILES = [
   'erpLmsMigration.sql',
   'ngoRevenueAdsMigration.sql',
   'lmsStoragePaymentsMigration.sql',
+  'hospitalMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

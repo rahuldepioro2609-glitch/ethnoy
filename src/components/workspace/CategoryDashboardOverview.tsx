@@ -41,6 +41,8 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../api';
 import { formatStorageBytes, type LmsHubPayload } from './InstituteLmsHubPanel';
+import { HospitalDashboardOverview } from './HospitalDashboardOverview';
+import { SchoolClassplusDashboard } from './SchoolClassplusDashboard';
 import { ORG_TYPE_BY_CODE, type OrgTypeCode } from '../../utils/websiteBuilder';
 import { formatInrFromPaise } from '../../utils/subscription';
 import {
@@ -472,7 +474,7 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   }, [orgTypeCode]);
 
   useEffect(() => {
-    if (!['ET-001', 'ET-004', 'ET-005'].includes(orgTypeCode)) return;
+    if (!['ET-004', 'ET-005'].includes(orgTypeCode)) return;
     let active = true;
     setDashboardStatsLoading(true);
     setDashboardStatsError(null);
@@ -505,8 +507,38 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
   const totalCampaignRaisedInr = ngoCampaigns.reduce((sum, c) => sum + (c.raisedInr || 0), 0);
   const liveMeetingsNow = ngoLiveMeets.filter((m) => m.status === 'live');
 
-  // ── ET-001 (School), ET-004 (College), ET-005 (Academy) Database-Backed Dashboard ──
-  if (orgTypeCode === 'ET-001' || orgTypeCode === 'ET-004' || orgTypeCode === 'ET-005') {
+  // ── ET-003 (Hospital) Dedicated Professional Hospital Management System Dashboard ──
+  if (orgTypeCode === 'ET-003') {
+    return (
+      <HospitalDashboardOverview
+        instituteName={instituteName}
+        instituteCode={instituteCode}
+        logoUrl={logoUrl}
+        availableBalance={availableBalance}
+        onNavigateSection={onNavigateSection}
+        onOpenWallet={onOpenWallet}
+        onOpenPublicWebsite={onOpenPublicWebsite}
+      />
+    );
+  }
+
+  // ── ET-001 (School) Dedicated Classplus-Style App Dashboard ──
+  if (orgTypeCode === 'ET-001') {
+    return (
+      <SchoolClassplusDashboard
+        instituteName={instituteName}
+        instituteCode={instituteCode}
+        logoUrl={logoUrl}
+        availableBalance={availableBalance}
+        onNavigateSection={onNavigateSection}
+        onOpenWallet={onOpenWallet}
+        onOpenPublicWebsite={onOpenPublicWebsite}
+      />
+    );
+  }
+
+  // ── ET-004 (College), ET-005 (Academy) Database-Backed Dashboard ──
+  if (orgTypeCode === 'ET-004' || orgTypeCode === 'ET-005') {
     const totalStudents = dashboardStats?.totalStudents ?? 0;
     const totalTeachers = dashboardStats?.totalTeachers ?? 0;
     const totalClasses = dashboardStats?.totalClasses ?? 0;
@@ -1589,16 +1621,16 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
     );
   }
 
-  // Category-specific 4 KPI cards for non-NGO/non-school/college/academy org types
+  // Category-specific 4 KPI cards for remaining org types (ET-006 Industry, ET-007 Govt, ET-008 PSU)
   const kpiCards = useMemo(() => {
-    if (orgTypeCode === 'ET-003' || orgTypeCode === 'ET-006') {
+    if (orgTypeCode === 'ET-006') {
       return [
         {
-          label: orgTypeCode === 'ET-003' ? 'Hospital ERP Hub' : 'Industry ERP Hub',
+          label: 'Industry ERP Hub',
           value: 'Active',
-          note: orgTypeCode === 'ET-003' ? 'OPD, Wards, Doctors & Lab' : 'Products, B2B Orders & QA',
-          icon: orgTypeCode === 'ET-003' ? HeartPulse : Factory,
-          tone: orgTypeCode === 'ET-003' ? 'bg-sky-100 text-sky-700' : 'bg-slate-200 text-slate-800',
+          note: 'Products, B2B Orders & QA',
+          icon: Factory,
+          tone: 'bg-slate-200 text-slate-800',
           onClick: () => onNavigateSection('institute-category-portal'),
         },
         {
@@ -1610,12 +1642,12 @@ export const CategoryDashboardOverview: React.FC<CategoryDashboardOverviewProps>
           onClick: () => (onOpenPublicWebsite ? onOpenPublicWebsite() : onNavigateSection('institute-website')),
         },
         {
-          label: orgTypeCode === 'ET-003' ? 'Clinical & Admin Staff' : 'HR & Online Interviews',
+          label: 'HR & Online Interviews',
           value: 'Manage',
-          note: orgTypeCode === 'ET-003' ? 'Assign doctor & desk roles' : 'Conduct interviews & training',
+          note: 'Conduct interviews & training',
           icon: Users,
           tone: 'bg-violet-100 text-violet-700',
-          onClick: () => onNavigateSection(orgTypeCode === 'ET-003' ? 'institute-staff' : 'institute-interviews'),
+          onClick: () => onNavigateSection('institute-interviews'),
         },
         {
           label: 'Wallet Available',

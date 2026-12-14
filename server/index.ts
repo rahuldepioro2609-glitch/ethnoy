@@ -96,6 +96,7 @@ import { createNgoPortalRouter, runMembershipExpiryRenewalSweep } from './ngoPor
 import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js';
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
 import { createErpLmsRouter } from './erpLms.js';
+import { createHospitalRouter } from './hospital.js';
 import { createDocUtilityRouter } from './docUtility.js';
 import { createCsrFundingRouter } from './csrFunding.js';
 import { createLaunchPortalRouter } from './launchPortal.js';
@@ -4166,6 +4167,8 @@ app.use('/api', createSuperAdminInstituteHubRouter());
 app.use('/api', createMarketingEnquiriesRouter());
 // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
 app.use('/api', createErpLmsRouter());
+// Hospital Management System (ET-003) API.
+app.use('/api', createHospitalRouter());
 app.use('/api', createDocUtilityRouter());
 app.use('/api', createCsrFundingRouter());
 app.use('/api', createLaunchPortalRouter());

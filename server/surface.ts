@@ -843,6 +843,23 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('DELETE', '/api/center/lms-hub/tests/:id'),
   entry('POST', '/api/public/lms-hub/storage/webhooks/razorpay', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   superAdmin('POST', '/api/admin/lms-hub/storage/orders/:orderId/decision'),
+  // Hospital Management System (ET-003) API (server/hospital.ts).
+  institution('GET', '/api/center/hospital/dashboard'),
+  institution('GET', '/api/center/hospital/doctors'),
+  institution('POST', '/api/center/hospital/doctors'),
+  institution('PATCH', '/api/center/hospital/doctors/:id'),
+  institution('GET', '/api/center/hospital/wards'),
+  institution('POST', '/api/center/hospital/wards'),
+  institution('PATCH', '/api/center/hospital/wards/:id'),
+  institution('GET', '/api/center/hospital/patients'),
+  institution('POST', '/api/center/hospital/patients'),
+  institution('PATCH', '/api/center/hospital/patients/:id'),
+  institution('GET', '/api/center/hospital/opd'),
+  institution('POST', '/api/center/hospital/opd'),
+  institution('PATCH', '/api/center/hospital/opd/:id'),
+  institution('GET', '/api/center/hospital/labs'),
+  institution('POST', '/api/center/hospital/labs'),
+  institution('PATCH', '/api/center/hospital/labs/:id'),
 
   // Institution submission capability flow (Institution surface; no portal session).
   capability('POST', '/api/institution-document-submission/reissue'),

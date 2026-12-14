@@ -875,6 +875,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const [utilityHoverOpen, setUtilityHoverOpen] = useState(false);
   const [activeMarketingChannel, setActiveMarketingChannel] = useState<MarketingChannelId>('instagram');
   const [marketingHoverOpen, setMarketingHoverOpen] = useState(false);
+  const [schoolNavOpenGroup, setSchoolNavOpenGroup] = useState<string | null>(null);
   const [isInstituteMenuOpen, setIsInstituteMenuOpen] = useState(false);
   const instituteMenuRef = useRef<HTMLElement>(null);
   const instituteMenuButtonRef = useRef<HTMLButtonElement>(null);
@@ -1377,7 +1378,16 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'ET-008': new Set(['institute-overview', 'institute-category-portal', 'institute-csr-funding', 'institute-launch-portal', 'institute-profile', 'institute-create-exam', 'institute-exam-management', 'institute-applications', 'institute-interviews', 'institute-wallet', 'institute-staff', 'institute-website', 'institute-website-publish', 'institute-doc-utility', 'institute-subscription', 'institute-reports', 'institute-settings']),
   };
   const categoryLabelOverrides: Partial<Record<OrgTypeCode, Partial<Record<string, string>>>> = {
-    'ET-001': { 'institute-profile': 'My School Profile', 'institute-website': 'My School Website', 'institute-wallet': 'Fees & Wallet' },
+    'ET-001': {
+      'institute-overview': 'Dashboard',
+      'institute-category-portal': 'Batches & School ERP',
+      'institute-live-eclass': 'Courses, Live & Test Portal',
+      'institute-website': 'Website',
+      'institute-profile': 'My School Profile',
+      'institute-wallet': 'Fees & Wallet',
+      'institute-reports': 'Analytics & Reports',
+      'institute-staff': 'People & Staff',
+    },
     'ET-002': { 'institute-profile': 'My NGO Profile', 'institute-website': 'My NGO Website', 'institute-wallet': 'Donations & Wallet', 'institute-staff': 'Staff Management' },
     'ET-003': { 'institute-profile': 'My Hospital Profile', 'institute-website': 'My Hospital Website', 'institute-wallet': 'Billing & Wallet', 'institute-staff': 'Doctors & Staff' },
     'ET-004': { 'institute-profile': 'My College Profile', 'institute-website': 'My College Website', 'institute-wallet': 'Fees & Wallet' },
@@ -1472,6 +1482,17 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const renderInstituteNavItems = (variant: 'desktop' | 'mobile') => instituteNavItems.map((item) => {
     const Icon = item.icon;
     const active = activeInstituteSection === item.id;
+    const isLightSchoolSidebar = instituteOrgTypeCode === 'ET-001';
+    const activeNavCls = isLightSchoolSidebar
+      ? 'bg-[#E6F7FF] font-bold text-[#009EE3] border-r-[3px] border-[#009EE3] rounded-r-none'
+      : 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm';
+    const inactiveNavCls = isLightSchoolSidebar
+      ? 'font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+      : 'font-semibold text-slate-200 hover:bg-white/10';
+    const subBorderCls = isLightSchoolSidebar ? 'border-slate-200' : 'border-white/20';
+    const subInactiveCls = isLightSchoolSidebar
+      ? 'font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+      : 'font-semibold text-blue-100 hover:bg-white/10 hover:text-white';
     if (item.id === 'institute-doc-utility') {
       const showSubTabs = active || utilityHoverOpen;
       return (
@@ -1485,14 +1506,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             type="button"
             aria-current={active ? 'page' : undefined}
             onClick={() => jumpToInstituteSection(item.id)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? activeNavCls : inactiveNavCls}`}
           >
-            <Icon className="h-4 w-4 shrink-0 text-amber-300" />
+            <Icon className={`h-4 w-4 shrink-0 ${isLightSchoolSidebar ? 'text-amber-500' : 'text-amber-300'}`} />
             <span className="min-w-0 flex-1">{t(item.label)}</span>
             <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${showSubTabs ? 'rotate-180' : ''}`} />
           </button>
           {showSubTabs && (
-            <div className="ml-4 space-y-0.5 border-l border-white/20 pl-2.5">
+            <div className={`ml-4 space-y-0.5 border-l ${subBorderCls} pl-2.5`}>
               {DOC_UTILITY_TOOL_META.map((tool) => {
                 const subActive = active && activeDocUtilityTool === tool.kind;
                 return (
@@ -1506,7 +1527,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
                       subActive
                         ? 'bg-amber-400 font-extrabold text-[#0B224B]'
-                        : 'font-semibold text-blue-100 hover:bg-white/10 hover:text-white'
+                        : subInactiveCls
                     }`}
                   >
                     <span className="truncate">{tool.shortLabel}</span>
@@ -1531,14 +1552,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             type="button"
             aria-current={active ? 'page' : undefined}
             onClick={() => jumpToInstituteSection(item.id)}
-            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? activeNavCls : inactiveNavCls}`}
           >
-            <Icon className="h-4 w-4 shrink-0 text-emerald-300" />
+            <Icon className={`h-4 w-4 shrink-0 ${isLightSchoolSidebar ? 'text-emerald-600' : 'text-emerald-300'}`} />
             <span className="min-w-0 flex-1">{t(item.label)}</span>
             <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${showChannels ? 'rotate-180' : ''}`} />
           </button>
           {showChannels && (
-            <div className="ml-4 space-y-0.5 border-l border-white/20 pl-2.5">
+            <div className={`ml-4 space-y-0.5 border-l ${subBorderCls} pl-2.5`}>
               {MARKETING_CHANNELS.map((ch) => {
                 const subActive = active && activeMarketingChannel === ch.id;
                 return (
@@ -1552,7 +1573,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
                       subActive
                         ? 'bg-emerald-400 font-extrabold text-[#0B224B]'
-                        : 'font-semibold text-blue-100 hover:bg-white/10 hover:text-white'
+                        : subInactiveCls
                     }`}
                   >
                     <span className="truncate">{ch.shortLabel}</span>
@@ -1570,7 +1591,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         type="button"
         aria-current={active ? 'page' : undefined}
         onClick={() => jumpToInstituteSection(item.id)}
-        className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? 'bg-gradient-to-r from-[#0ea5e9] to-[#2563eb] font-bold text-white shadow-sm' : 'font-semibold text-slate-200 hover:bg-white/10'}`}
+        className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${active ? activeNavCls : inactiveNavCls}`}
       >
         <Icon className="h-4 w-4 shrink-0" />
         <span className="min-w-0 flex-1">{t(item.label)}</span>
@@ -1578,6 +1599,163 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       </button>
     );
   });
+  const renderSchoolClassplusNav = (variant: 'desktop' | 'mobile') => {
+    type SchoolNavGroup = {
+      id: string;
+      label: string;
+      icon: LucideIcon;
+      targetSection?: string;
+      children?: Array<{ label: string; sectionId: string; docTool?: DocUtilityConversionKind }>;
+    };
+    const groups: SchoolNavGroup[] = [
+      { id: 'school-dashboard', label: 'Dashboard', icon: LayoutDashboard, targetSection: 'institute-overview' },
+      {
+        id: 'school-website',
+        label: 'Website',
+        icon: Globe,
+        children: [
+          { label: 'Create Website', sectionId: 'institute-website' },
+          { label: 'Domain Integration', sectionId: 'institute-website-publish' },
+        ],
+      },
+      {
+        id: 'school-courses',
+        label: 'Courses',
+        icon: BookOpen,
+        children: [
+          { label: 'My Courses & Live Classes', sectionId: 'institute-live-eclass' },
+          { label: 'Online Training', sectionId: 'institute-training' },
+          { label: 'Fees & Wallet', sectionId: 'institute-wallet' },
+        ],
+      },
+      {
+        id: 'school-batches',
+        label: 'Batches',
+        icon: GraduationCap,
+        children: [
+          { label: 'Manage Batch & School ERP', sectionId: 'institute-category-portal' },
+          { label: 'Exam Attendance', sectionId: 'institute-attendance' },
+          { label: 'Applicants & Verification', sectionId: 'institute-applications' },
+          { label: 'Exam-Day Check-In', sectionId: 'institute-checkins' },
+        ],
+      },
+      {
+        id: 'school-content',
+        label: 'Content & Test Portal',
+        icon: ClipboardCheck,
+        children: [
+          { label: 'Test Portal (Create CBT)', sectionId: 'institute-create-exam' },
+          { label: 'Manage Tests & Exams', sectionId: 'institute-exam-management' },
+          { label: 'CBT Exam Center', sectionId: 'institute-cbt-center' },
+          { label: 'Question Bank', sectionId: 'institute-question-bank' },
+          { label: 'Results & Merit List', sectionId: 'institute-results' },
+          { label: 'Admit Cards', sectionId: 'institute-admit-cards' },
+          { label: 'Free Material & 50 GB Vault', sectionId: 'institute-live-eclass' },
+        ],
+      },
+      {
+        id: 'school-app',
+        label: 'Your App',
+        icon: Store,
+        children: [
+          { label: 'Configure App & Profile', sectionId: 'institute-profile' },
+          { label: 'Scholarships & Jobs', sectionId: 'institute-launch-portal' },
+          { label: 'CSR & Grants', sectionId: 'institute-csr-funding' },
+        ],
+      },
+      { id: 'school-1to1', label: '1:1 Sessions', icon: Video, targetSection: 'institute-interviews' },
+      { id: 'school-analytics', label: 'Analytics', icon: BarChart3, targetSection: 'institute-reports' },
+      { id: 'school-people', label: 'People', icon: UserRound, targetSection: 'institute-staff' },
+      {
+        id: 'school-docs',
+        label: 'Document Utility',
+        icon: FileText,
+        children: DOC_UTILITY_TOOL_META.map((tool) => ({
+          label: tool.shortLabel,
+          sectionId: 'institute-doc-utility',
+          docTool: tool.kind,
+        })),
+      },
+      { id: 'school-plans', label: 'Subscription & Plans', icon: CreditCard, targetSection: 'institute-subscription' },
+      { id: 'school-settings', label: 'Settings', icon: Settings, targetSection: 'institute-settings' },
+    ];
+    return groups.map((group) => {
+      const Icon = group.icon;
+      const hasChildren = Boolean(group.children?.length);
+      const isDirectActive = Boolean(group.targetSection && activeInstituteSection === group.targetSection);
+      const isChildActive = Boolean(group.children?.some((child) => child.sectionId === activeInstituteSection));
+      const isActive = isDirectActive || isChildActive;
+      const isExpanded = hasChildren && (schoolNavOpenGroup === group.id || isChildActive);
+      const activeCls = 'bg-[#E6F7FF] font-bold text-[#009EE3] border-r-[3px] border-[#009EE3] rounded-r-none';
+      const inactiveCls = 'font-semibold text-slate-600 hover:bg-slate-50 hover:text-slate-900';
+      if (!hasChildren && group.targetSection) {
+        return (
+          <button
+            key={group.id}
+            type="button"
+            aria-current={isActive ? 'page' : undefined}
+            onClick={() => jumpToInstituteSection(group.targetSection!)}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${isActive ? activeCls : inactiveCls}`}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1">{t(group.label)}</span>
+            {!isActive && variant === 'mobile' && <ArrowRight className="h-4 w-4 shrink-0" />}
+          </button>
+        );
+      }
+      return (
+        <div
+          key={group.id}
+          onMouseEnter={() => variant === 'desktop' && setSchoolNavOpenGroup(group.id)}
+          onMouseLeave={() => variant === 'desktop' && setSchoolNavOpenGroup((prev) => (prev === group.id ? null : prev))}
+          className="space-y-1"
+        >
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            onClick={() => {
+              if (variant === 'mobile') {
+                setSchoolNavOpenGroup((prev) => (prev === group.id ? null : group.id));
+              } else if (group.children?.[0]) {
+                jumpToInstituteSection(group.children[0].sectionId);
+              }
+            }}
+            className={`flex w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition ${variant === 'desktop' ? 'py-2.5' : 'py-3'} ${isActive ? activeCls : inactiveCls}`}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1">{t(group.label)}</span>
+            <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isExpanded ? 'rotate-180 text-[#009EE3]' : 'text-slate-400'}`} />
+          </button>
+          {isExpanded && group.children && (
+            <div className="ml-4 space-y-0.5 rounded-xl border border-[#E6EFF8] bg-[#F8FCFF] p-1.5 shadow-2xs">
+              {group.children.map((child) => {
+                const subActive = child.docTool
+                  ? activeInstituteSection === child.sectionId && activeDocUtilityTool === child.docTool
+                  : activeInstituteSection === child.sectionId;
+                return (
+                  <button
+                    key={`${group.id}-${child.label}`}
+                    type="button"
+                    onClick={() => {
+                      if (child.docTool) setActiveDocUtilityTool(child.docTool);
+                      jumpToInstituteSection(child.sectionId);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition ${
+                      subActive
+                        ? 'bg-[#E6F7FF] font-bold text-[#009EE3]'
+                        : 'font-semibold text-slate-600 hover:bg-white hover:text-[#0F172A]'
+                    }`}
+                  >
+                    <span className="truncate">{t(child.label)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    });
+  };
   const openCandidateSection = (sectionId: string) => {
     setActiveCandidateSection(sectionId);
     setIsCandidateMenuOpen(false);
@@ -2396,7 +2574,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     : [];
 
   return (
-    <main className={`min-h-screen text-slate-900 ${theme.shell}`}>
+    <main className={`min-h-screen text-slate-900 ${user.role === 'center' && instituteOrgTypeCode === 'ET-001' ? 'bg-[#F4FAFD]' : theme.shell}`}>
       {user.role === 'center' && import.meta.env.DEV && import.meta.env.VITE_ELTNOY_LIVE_PREVIEW === 'true' && (
         <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
           {t('Live institute data is connected. Changes are disabled in this local preview.')}
@@ -2432,21 +2610,23 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             ref={instituteMenuRef}
             id="institute-section-menu"
             aria-label={t('Institute sections')}
-            className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-[#15083f] p-3 text-white shadow-2xl lg:hidden`}
+            className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border p-3 shadow-2xl lg:hidden ${instituteOrgTypeCode === 'ET-001' ? 'border-[#E6EFF8] bg-white text-slate-800' : 'border-slate-200 bg-[#15083f] text-white'}`}
           >
-            <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-[#7dd3fc]">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
-            <div className="mb-2">
-              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
-            </div>
+            <p className={`px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] ${instituteOrgTypeCode === 'ET-001' ? 'text-[#009EE3]' : 'text-[#7dd3fc]'}`}>{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
+            {instituteOrgTypeCode !== 'ET-001' && (
+              <div className="mb-2">
+                <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
+              </div>
+            )}
             <div className="space-y-1">
-              {renderInstituteNavItems('mobile')}
+              {instituteOrgTypeCode === 'ET-001' ? renderSchoolClassplusNav('mobile') : renderInstituteNavItems('mobile')}
             </div>
-            <div className="mt-2 border-t border-white/15 pt-2">
-              <button type="button" onClick={openInstitutePublicWebsite} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
+            <div className={`mt-2 border-t pt-2 ${instituteOrgTypeCode === 'ET-001' ? 'border-slate-200' : 'border-white/15'}`}>
+              <button type="button" onClick={openInstitutePublicWebsite} className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold ${instituteOrgTypeCode === 'ET-001' ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-200 hover:bg-white/10'}`}>
                 <Home className="h-5 w-5 shrink-0" />
                 <span>{institutePublicWebsiteLabel || t('Public website')}</span>
               </button>
-              <button type="button" onClick={() => { setIsInstituteMenuOpen(false); void onLogout(); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold text-slate-200 hover:bg-white/10">
+              <button type="button" onClick={() => { setIsInstituteMenuOpen(false); void onLogout(); }} className={`flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-sm font-semibold ${instituteOrgTypeCode === 'ET-001' ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-200 hover:bg-white/10'}`}>
                 <LogOut className="h-5 w-5 shrink-0" />
                 <span>{t('Sign out')}</span>
               </button>
@@ -2577,7 +2757,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           </aside>
         )}
         {user.role === 'center' && (
-          <aside aria-label={t('Institute sections')} className="sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b from-[#1e1252] via-[#1b0f45] to-[#120934] text-white shadow-xl lg:flex">
+          <aside aria-label={t('Institute sections')} className={`sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl lg:flex ${instituteOrgTypeCode === 'ET-001' ? 'border border-[#E6EFF8] bg-white text-slate-800 shadow-sm' : `bg-gradient-to-b ${instituteOrgTypeCode === 'ET-003' ? 'from-[#3B1178] via-[#4C1D95] to-[#5E24B8]' : 'from-[#1e1252] via-[#1b0f45] to-[#120934]'} text-white shadow-xl`}`}>
             {/* Top Fixed Brand Header */}
             {instituteOrgTypeCode === 'ET-002' ? (
               <div className="shrink-0 border-b border-white/15 px-3.5 py-3">
@@ -2592,6 +2772,27 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <span className="shrink-0 rounded-full bg-white/15 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">{instituteOrgMeta.code}</span>
                 </div>
               </div>
+            ) : instituteOrgTypeCode === 'ET-003' ? (
+              <div className="shrink-0 border-b border-white/15 px-4 py-4 space-y-2.5">
+                <div className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white shadow-inner">
+                  <HeartPulse className="h-3.5 w-3.5 shrink-0 text-purple-200" />
+                  <span className="truncate">Hospital Management • ET-003</span>
+                </div>
+                <p className="truncate text-center text-[11px] font-medium text-purple-100/80">{instituteDisplayName}</p>
+              </div>
+            ) : instituteOrgTypeCode === 'ET-001' ? (
+              <div className="shrink-0 border-b border-[#E6EFF8] px-4 py-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-8 w-8 shrink-0 rounded-lg bg-[#E6F7FF] object-contain p-1" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-black tracking-tight text-[#0F172A]">ELTNOY<span className="align-top text-[10px] text-[#009EE3]">®</span></p>
+                      <p className="truncate text-[10px] font-semibold text-slate-500">{instituteDisplayName}</p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-[#E6F7FF] px-2.5 py-0.5 text-[10px] font-extrabold text-[#009EE3]">School</span>
+                </div>
+              </div>
             ) : (
               <div className="shrink-0 border-b border-white/10 px-4 py-4">
                 <div className="flex items-center justify-between gap-2">
@@ -2602,12 +2803,14 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </div>
             )}
 
-            {/* 1:1 Square New Launch / Monetization Ads Box (All Institute Dashboards) */}
-            <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
+            {/* 1:1 Square New Launch / Monetization Ads Box (Non-School Institute Dashboards) */}
+            {instituteOrgTypeCode !== 'ET-001' && (
+              <NgoSidebarPromoBox onNavigateSection={jumpToInstituteSection} orgTypeCode={instituteOrgTypeCode} />
+            )}
 
             {/* Middle Vertically Scrollable Navigation */}
             <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin" aria-label={t('Institute navigation')}>
-              {renderInstituteNavItems('desktop')}
+              {instituteOrgTypeCode === 'ET-001' ? renderSchoolClassplusNav('desktop') : renderInstituteNavItems('desktop')}
             </nav>
 
             {/* Bottom Fixed ELTNOY Support Card */}
@@ -2629,6 +2832,17 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     </div>
                   </div>
                 </div>
+              </div>
+            ) : instituteOrgTypeCode === 'ET-001' ? (
+              <div className="shrink-0 border-t border-[#E6EFF8] p-3">
+                <button
+                  type="button"
+                  onClick={() => jumpToInstituteSection('institute-settings')}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00A8E8] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#0284C7]"
+                >
+                  <LifeBuoy className="h-4 w-4 shrink-0" />
+                  <span>{t('Help & Support')}</span>
+                </button>
               </div>
             ) : (
               <div className="shrink-0 border-t border-white/10 px-4 py-3">
@@ -2657,7 +2871,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         <Suspense fallback={PanelLoadingFallback}>
         {/* One page heading per section. The Create Examination wizard brings its own heading (it is the same wizard as
             Exam Management's), so the shell header is not repeated above it. */}
-        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && !(user.role === 'center' && activeInstituteSection === 'institute-overview' && ['ET-001', 'ET-002', 'ET-004', 'ET-005'].includes(instituteOrgTypeCode)) && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
+        {user.role !== 'official' && !(user.role === 'center' && activeInstituteSection === 'institute-create-exam') && !(user.role === 'center' && activeInstituteSection === 'institute-overview' && ['ET-001', 'ET-002', 'ET-003', 'ET-004', 'ET-005'].includes(instituteOrgTypeCode)) && <div className={`${user.role === 'center' && SELF_HEADED_INSTITUTE_SECTIONS.has(activeInstituteSection) ? 'mb-3' : 'mb-6'} flex flex-wrap items-end justify-between gap-4`}>
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className={`text-xs font-bold uppercase tracking-[0.16em] ${

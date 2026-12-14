@@ -307,6 +307,12 @@ BEGIN
     ('institute_lms_hub',                    'SELECT, INSERT',         ARRAY['state_json', 'updated_at']),
     ('institute_lms_storage_orders',         'SELECT, INSERT',         ARRAY['status', 'gateway_payment_id', 'verification_source', 'failure_reason', 'refund_reason', 'verified_by', 'verified_at', 'fulfilled_at', 'refunded_at', 'expires_at', 'updated_at']),
     ('institute_lms_storage_webhook_events', 'SELECT, INSERT',         NULL),
+    -- Hospital Management System ET-003 (hospitalMigration.sql, 5 tables).
+    ('hospital_doctors',                     'SELECT, INSERT',         ARRAY['full_name', 'department', 'specialization', 'assignment', 'duty_status', 'phone', 'email', 'updated_at', 'removed_at']),
+    ('hospital_wards',                       'SELECT, INSERT',         ARRAY['ward_name', 'ward_type', 'total_beds', 'occupied_beds', 'notes', 'updated_at', 'removed_at']),
+    ('hospital_patients',                    'SELECT, INSERT',         ARRAY['full_name', 'age', 'gender', 'phone', 'blood_group', 'address', 'updated_at', 'removed_at']),
+    ('hospital_opd_visits',                  'SELECT, INSERT',         ARRAY['doctor_id', 'department', 'visit_category', 'service_type', 'status', 'visit_at', 'notes', 'updated_at', 'removed_at']),
+    ('hospital_lab_orders',                  'SELECT, INSERT',         ARRAY['doctor_id', 'department', 'test_name', 'lab_category', 'priority', 'status', 'result_summary', 'updated_at', 'removed_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),
