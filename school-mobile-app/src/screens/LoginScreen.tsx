@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { getCurrentApiBaseUrl, schoolApi, setApiBaseUrl } from '../api/client';
+import { schoolApi } from '../api/client';
 import { ROLE_META, THEME } from '../theme';
 import type { AuthSession, SchoolAppRole, SchoolBranding } from '../types';
 
@@ -24,6 +24,7 @@ const ROLES: SchoolAppRole[] = ['student', 'parent', 'teacher', 'school_admin'];
 export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
   const [schoolCode, setSchoolCode] = useState('');
   const [verifiedSchool, setVerifiedSchool] = useState<SchoolBranding | null>(null);
+  const [availableSchools, setAvailableSchools] = useState<SchoolBranding[]>([]);
   const [role, setRole] = useState<SchoolAppRole>('student');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -32,20 +33,22 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
   const [lookingUp, setLookingUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [showServerBox, setShowServerBox] = useState(false);
-  const [serverUrl, setServerUrl] = useState(getCurrentApiBaseUrl());
-  const [serverSaved, setServerSaved] = useState(false);
-
   useEffect(() => {
-    setServerUrl(getCurrentApiBaseUrl());
+    let active = true;
+    (async () => {
+      try {
+        const res = await schoolApi.listInstitutes();
+        if (active && Array.isArray(res.institutes)) {
+          setAvailableSchools(res.institutes);
+        }
+      } catch {
+        // User can still type School Code manually
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
-
-  async function handleSaveServer() {
-    const clean = await setApiBaseUrl(serverUrl);
-    setServerUrl(clean);
-    setServerSaved(true);
-    setTimeout(() => setServerSaved(false), 2000);
-  }
 
   async function handleVerifySchool() {
     if (!schoolCode.trim()) {
@@ -63,6 +66,12 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
     } finally {
       setLookingUp(false);
     }
+  }
+
+  function handleSelectSchool(school: SchoolBranding) {
+    setSchoolCode(school.instituteCode);
+    setVerifiedSchool(school);
+    setError(null);
   }
 
   async function handleSignIn() {
@@ -108,14 +117,8 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.brandTitle}>ELTNOY School</Text>
-              <Text style={styles.brandSub}>Student · Parent · Teacher · Admin</Text>
+              <Text style={styles.brandSub}>Dedicated School App · Student · Parent · Teacher</Text>
             </View>
-            <Pressable
-              style={styles.serverToggle}
-              onPress={() => setShowServerBox((prev) => !prev)}
-            >
-              <Ionicons name="settings-outline" size={20} color="#E0E7FF" />
-            </Pressable>
           </View>
 
           {verifiedSchool ? (
@@ -123,38 +126,18 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
               <Ionicons name="checkmark-circle" size={18} color="#34D399" />
               <View style={{ flex: 1 }}>
                 <Text style={styles.verifiedName}>{verifiedSchool.instituteName}</Text>
-                <Text style={styles.verifiedCode}>Code: {verifiedSchool.instituteCode}</Text>
+                <Text style={styles.verifiedCode}>School Code: {verifiedSchool.instituteCode}</Text>
               </View>
             </View>
           ) : (
             <Text style={styles.heroHint}>
-              Enter your School Code and choose your role to sign in.
+              Select your school or enter your School Code, then sign in with your role.
             </Text>
           )}
         </View>
 
-        {showServerBox && (
-          <View style={styles.card}>
-            <Text style={styles.sectionLabel}>API Server URL</Text>
-            <TextInput
-              style={styles.input}
-              value={serverUrl}
-              onChangeText={setServerUrl}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Enter backend origin URL"
-              placeholderTextColor={THEME.textMuted}
-            />
-            <Pressable style={styles.secondaryBtn} onPress={handleSaveServer}>
-              <Text style={styles.secondaryBtnText}>
-                {serverSaved ? 'Server URL Saved' : 'Save Server URL'}
-              </Text>
-            </Pressable>
-          </View>
-        )}
-
         <View style={styles.card}>
-          <Text style={styles.sectionLabel}>1. School Code (Org Code)</Text>
+          <Text style={styles.sectionLabel}>1. School Code</Text>
           <View style={styles.codeRow}>
             <TextInput
               style={[styles.input, { flex: 1, marginBottom: 0 }]}
@@ -165,7 +148,7 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
               }}
               autoCapitalize="characters"
               autoCorrect={false}
-              placeholder="e.g. ELT-SCH-001 or School Login ID"
+              placeholder="Enter School Code"
               placeholderTextColor={THEME.textMuted}
             />
             <Pressable
@@ -181,7 +164,34 @@ export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
             </Pressable>
           </View>
 
-          <Text style={[styles.sectionLabel, { marginTop: 18 }]}>2. Select Login Role</Text>
+          {availableSchools.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ marginTop: 10 }}
+              contentContainerStyle={{ gap: 8 }}
+            >
+              {availableSchools.map((sch) => {
+                const selected = verifiedSchool?.instituteId === sch.instituteId;
+                return (
+                  <Pressable
+                    key={sch.instituteId}
+                    style={[styles.schoolChip, selected && styles.schoolChipActive]}
+                    onPress={() => handleSelectSchool(sch)}
+                  >
+                    <Text
+                      style={[styles.schoolChipText, selected && { color: THEME.white }]}
+                      numberOfLines={1}
+                    >
+                      {sch.instituteName}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          ) : null}
+
+          <Text style={[styles.sectionLabel, { marginTop: 18 }]}>2. Login As</Text>
           <View style={styles.roleGrid}>
             {ROLES.map((item) => {
               const meta = ROLE_META[item];
@@ -298,14 +308,6 @@ const styles = StyleSheet.create({
   },
   brandTitle: { color: THEME.white, fontSize: 22, fontWeight: '800' },
   brandSub: { color: '#C7D2FE', fontSize: 12, marginTop: 2 },
-  serverToggle: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   heroHint: { color: '#E0E7FF', fontSize: 13, marginTop: 16, lineHeight: 19 },
   verifiedPill: {
     marginTop: 16,
@@ -336,6 +338,24 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   codeRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  schoolChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: THEME.indigoLight,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    maxWidth: 210,
+  },
+  schoolChipActive: {
+    backgroundColor: THEME.navy,
+    borderColor: THEME.navy,
+  },
+  schoolChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.navy,
+  },
   input: {
     borderWidth: 1,
     borderColor: THEME.border,
@@ -402,11 +422,4 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryBtnText: { color: THEME.white, fontWeight: '700', fontSize: 15 },
-  secondaryBtn: {
-    backgroundColor: THEME.indigoLight,
-    borderRadius: 12,
-    paddingVertical: 11,
-    alignItems: 'center',
-  },
-  secondaryBtnText: { color: THEME.indigo, fontWeight: '700', fontSize: 13 },
 });

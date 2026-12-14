@@ -106,6 +106,11 @@ async function resolveSchoolBranding(
   return { instituteId, instituteCode, instituteName, tagline };
 }
 
+const SCHOOL_ONLY_SQL_PREDICATE = `(
+  upper(coalesce(nullif(iw.organization_type_code, ''), nullif(ii.organization_type_code, ''), nullif(iip.institute_type, ''))) = 'ET-001'
+  OR lower(coalesce(iw.site_template, '')) = 'school'
+)`;
+
 async function resolveInstituteByCode(
   database: SchoolMobileQueryClient,
   rawCode: string,
@@ -120,8 +125,10 @@ async function resolveInstituteByCode(
        FROM users u
        LEFT JOIN institute_identifiers ii ON ii.institute_id = u.id
        LEFT JOIN institute_websites iw ON iw.institute_id = u.id
+       LEFT JOIN institute_identity_profiles iip ON iip.institute_id = u.id
       WHERE u.role = 'center'
         AND u.account_status = 'approved'
+        AND ${SCHOOL_ONLY_SQL_PREDICATE}
         AND (
           lower(coalesce(ii.institute_code, '')) = lower($1)
           OR lower(u.login_id) = lower($1)
@@ -481,7 +488,7 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
     if (code) {
       const institute = await resolveInstituteByCode(database, code);
       if (!institute) {
-        response.status(404).json({ error: 'No approved school found for this School Code.' });
+        response.status(404).json({ error: 'No approved ELTNOY School (ET-001) found for this School Code.' });
         return;
       }
       response.json({ institute });
@@ -495,7 +502,10 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
          FROM users u
          LEFT JOIN institute_identifiers ii ON ii.institute_id = u.id
          LEFT JOIN institute_websites iw ON iw.institute_id = u.id
-        WHERE u.role = 'center' AND u.account_status = 'approved'
+         LEFT JOIN institute_identity_profiles iip ON iip.institute_id = u.id
+        WHERE u.role = 'center'
+          AND u.account_status = 'approved'
+          AND ${SCHOOL_ONLY_SQL_PREDICATE}
         ORDER BY u.created_at DESC
         LIMIT 50`,
     );
