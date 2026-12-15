@@ -885,6 +885,11 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                 src={logoSrc}
                 alt={orgName}
                 className="w-10 h-10 rounded-full bg-white p-0.5 object-contain border border-purple-200"
+                onError={(e) => {
+                  if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) {
+                    e.currentTarget.src = '/assets/grow-india-logo.svg';
+                  }
+                }}
               />
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#FDE047]">

@@ -1321,7 +1321,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
         <header className="bg-gradient-to-r from-[#0B2847] via-[#0D3B5E] to-[#0B2847] border-b border-white/15 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="bg-white rounded-xl px-3 py-1.5 flex items-center gap-2 shadow-sm">
-              <img src={org.logoSrc} alt={org.orgName} className="w-9 h-9 object-contain" />
+              <img src={org.logoSrc} alt={org.orgName} className="w-9 h-9 object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
               <div className="leading-tight">
                 <p className="text-xs sm:text-sm font-black text-[#087A35] tracking-tight">{org.orgName.toUpperCase()}</p>
                 <p className="text-[9px] font-bold text-[#0B2545] hidden sm:block">{org.tagline}</p>
@@ -1540,7 +1540,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                       ) : (
                         <div className="flex flex-col items-center justify-center text-center p-6 gap-3">
                           <div className="w-24 h-24 rounded-full bg-white/10 border-2 border-emerald-400 flex items-center justify-center">
-                            <img src={org.logoSrc} alt={org.orgName} className="w-16 h-16 object-contain" />
+                            <img src={org.logoSrc} alt={org.orgName} className="w-16 h-16 object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
                           </div>
                           <div>
                             <p className="text-lg font-black text-white">{orgSessionUser.name}</p>
@@ -2286,7 +2286,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
         <header className="bg-gradient-to-r from-[#2D146B] via-[#3F1A8A] to-[#231059] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b-4 border-amber-400">
           <div className="flex items-center gap-3">
             <div className="bg-white rounded-xl px-3 py-1.5 flex items-center gap-2 shadow">
-              <img src={org.logoSrc} alt={org.orgName} className="w-9 h-9 object-contain" />
+              <img src={org.logoSrc} alt={org.orgName} className="w-9 h-9 object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
               <div className="leading-tight">
                 <p className="text-xs sm:text-sm font-black text-[#087A35]">{org.orgName.toUpperCase()}</p>
                 <p className="text-[9px] font-bold text-[#0B2545] hidden sm:block">{org.tagline}</p>
@@ -2384,7 +2384,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
               <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-gradient-to-br from-[#1B2A4A] to-[#0E172E] min-h-[260px] flex flex-col items-center justify-center p-6 text-center text-white">
                 <div className="w-20 h-20 rounded-full bg-white p-2 shadow-lg flex items-center justify-center mb-3">
-                  <img src={org.logoSrc} alt={org.orgName} className="w-full h-full object-contain" />
+                  <img src={org.logoSrc} alt={org.orgName} className="w-full h-full object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
                 </div>
                 <p className="text-base font-black">{activeMeeting.hostName || org.managerName || org.orgName}</p>
                 <p className="text-xs text-emerald-300 font-bold mt-0.5">Organization Host • {org.orgName}</p>
@@ -2794,7 +2794,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       <div className="bg-white border-b border-emerald-100">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <img src={org.logoSrc} alt={org.orgName} className="w-12 h-12 object-contain" />
+            <img src={org.logoSrc} alt={org.orgName} className="w-12 h-12 object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
             <div>
               <h1 className="text-lg sm:text-2xl font-black text-[#087A35] leading-tight">
                 {org.orgName.toUpperCase()}
@@ -3040,7 +3040,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
         {/* CENTER COLUMN: NGO Branding + Live Status Board */}
         <div className="lg:col-span-4 flex flex-col items-center text-center pt-2 space-y-4">
-          <img src={org.logoSrc} alt={org.orgName} className="w-20 h-20 object-contain" />
+          <img src={org.logoSrc} alt={org.orgName} className="w-20 h-20 object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
           <div>
             <h2 className="text-2xl sm:text-3xl font-black text-[#0B2545] tracking-tight">
               {org.orgName.toUpperCase()}

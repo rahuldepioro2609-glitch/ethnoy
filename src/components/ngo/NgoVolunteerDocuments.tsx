@@ -262,7 +262,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 
               <div className="px-5 pt-4 pb-2 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={org.logoSrc} alt={org.orgName} className="w-11 h-11 object-contain rounded-md" />
+                  <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-11 h-11 object-contain rounded-md" />
                   <div className="text-left">
                     <p className="text-base sm:text-lg font-black text-[#087A35] leading-tight">
                       {org.orgName.toUpperCase()}
@@ -376,7 +376,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 
               <div className="px-5 pt-4 pb-2 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={org.logoSrc} alt={org.orgName} className="w-10 h-10 object-contain rounded-md" />
+                  <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-10 h-10 object-contain rounded-md" />
                   <div className="text-left">
                     <p className="text-base font-black text-[#087A35] leading-tight">{org.orgName.toUpperCase()}</p>
                     <p className="text-[9px] font-bold text-[#0B2545] mt-0.5">{org.tagline}</p>
@@ -538,7 +538,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <img src={org.logoSrc} alt={org.orgName} className="w-14 h-14 object-contain rounded-lg" />
+                    <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-14 h-14 object-contain rounded-lg" />
                     <div className="text-center">
                       <h2 className="text-xl sm:text-2xl font-black text-[#087A35] leading-tight">
                         {org.orgName.toUpperCase()}
@@ -671,7 +671,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                           </textPath>
                         </text>
                       </svg>
-                      <img src={org.logoSrc} alt={`${org.orgName} Seal`} className="absolute w-10 h-10 object-contain rounded-full" />
+                      <img src={org.logoSrc} alt={`${org.orgName} Seal`} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="absolute w-10 h-10 object-contain rounded-full" />
                     </div>
                   </div>
 

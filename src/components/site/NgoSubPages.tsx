@@ -775,6 +775,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <div className="flex flex-wrap items-center gap-3">
                 <img
                   src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                   alt={name}
                   className="h-14 w-14 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                 />
@@ -1085,6 +1086,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <div className="flex items-center gap-3">
                 <img
                   src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                   alt={name}
                   className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                 />
@@ -1307,6 +1309,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                 <div className="flex items-center gap-3">
                   <img
                     src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                     alt={name}
                     className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                   />
@@ -1428,6 +1431,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -1613,6 +1617,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -1861,6 +1866,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -2076,6 +2082,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -2754,6 +2761,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -3092,6 +3100,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -3730,6 +3739,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -4116,6 +4126,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -4692,6 +4703,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -5128,6 +5140,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
               <div className="flex items-center gap-3">
                 <img
                   src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                   alt={name}
                   className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
                 />
@@ -5523,6 +5536,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             <div className="flex items-center gap-3">
               <img
                 src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                 alt={name}
                 className="h-14 w-14 shrink-0 rounded-2xl border border-emerald-100 bg-white object-contain p-1 shadow-xs"
               />
@@ -5848,7 +5862,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         <section className="relative overflow-hidden rounded-3xl border border-emerald-200 bg-gradient-to-br from-[#F0FDF4] via-white to-[#EFF6FF] p-5 shadow-md sm:p-8">
           <div className="flex flex-col items-center text-center">
             <div className="flex items-center gap-3">
-              <img src={logoSrc} alt={name} className="h-12 w-12 rounded-xl border border-emerald-100 bg-white object-contain p-1 shadow-xs" />
+              <img src={logoSrc} alt={name} className="h-12 w-12 rounded-xl border border-emerald-100 bg-white object-contain p-1 shadow-xs" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
               <div className="text-left">
                 <p className="text-lg font-black leading-tight text-[#0B2545]">Grow India</p>
                 <p className="text-[11px] font-bold text-[#087A35]">Education and Social Welfare Foundation</p>

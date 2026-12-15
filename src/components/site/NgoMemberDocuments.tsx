@@ -247,7 +247,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <img src={logoSrc} alt={orgName} className="w-14 h-14 object-contain rounded-lg" />
+                    <img src={logoSrc} alt={orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-14 h-14 object-contain rounded-lg" />
                     <div className="text-center">
                       <h2
                         className="text-xl sm:text-2xl font-black tracking-tight leading-tight"
@@ -439,6 +439,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                       <img
                         src={logoSrc}
                         alt={`${orgName} Seal`}
+                        onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }}
                         className="absolute w-10 h-10 object-contain rounded-full"
                       />
                     </div>
@@ -547,7 +548,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
               <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={logoSrc} alt={orgName} className="w-11 h-11 object-contain rounded-md" />
+                  <img src={logoSrc} alt={orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-11 h-11 object-contain rounded-md" />
                   <div className="text-left">
                     <p className="text-base sm:text-lg font-black leading-tight" style={{ color: theme.outerBorder }}>
                       {orgName.toUpperCase()}
@@ -692,7 +693,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
               <div className="h-1" style={{ backgroundColor: theme.innerBorder }} />
               <div className="px-5 pt-4 pb-3 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={logoSrc} alt={orgName} className="w-10 h-10 object-contain rounded-md" />
+                  <img src={logoSrc} alt={orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-10 h-10 object-contain rounded-md" />
                   <div className="text-left">
                     <p className="text-base sm:text-lg font-black leading-tight" style={{ color: theme.outerBorder }}>
                       {orgName.toUpperCase()}

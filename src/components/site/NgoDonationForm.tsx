@@ -265,21 +265,24 @@ export const NgoDonationForm: React.FC<{
 
   const lookupReceiptByCode = async (codeToLookup: string) => {
     if (!siteSlug) return;
-    const cleaned = codeToLookup.trim().toUpperCase();
+    const cleaned = codeToLookup.trim().replace(/\s+/g, '').toUpperCase();
     if (cleaned.length < 6) {
-      setVerifyError('Enter a valid Receipt Code (e.g. DON-2026-XXXXXX) or UPI UTR.');
+      setVerifyError('Enter a valid Receipt Code (e.g. DON-2026-XXXXXX), UPI UTR, or Payment ID.');
       return;
     }
     setVerifyBusy(true);
     setVerifyError(null);
+    setError(null);
+    setNotice(null);
     try {
       const res = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/donations/verify?code=${encodeURIComponent(cleaned)}`);
       const body = (await res.json().catch(() => ({}))) as { receipt?: DonationReceiptData; error?: string };
       if (!res.ok || !body.receipt) {
-        throw new Error(body.error || 'No donation receipt found for this code or UTR.');
+        throw new Error(body.error || 'No donation receipt found for this Receipt Code, UTR, or Payment ID.');
       }
       setReceipt(body.receipt);
       setVerifyInput(cleaned);
+      window.setTimeout(() => receiptCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     } catch (caught) {
       setVerifyError(caught instanceof Error ? caught.message : 'Receipt verification failed.');
     } finally {
@@ -686,7 +689,7 @@ export const NgoDonationForm: React.FC<{
                       void lookupReceiptByCode(verifyInput);
                     }
                   }}
-                  placeholder="Enter Receipt Code (DON-...) or UPI UTR"
+                  placeholder="Receipt Code (DON-...), UPI UTR, or Payment ID"
                   className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs font-bold focus:border-purple-600 focus:outline-hidden"
                 />
                 <button
@@ -716,6 +719,10 @@ export const NgoDonationForm: React.FC<{
                   <img
                     src={receipt.orgLogoUrl || logoSrc}
                     alt={receipt.instituteName}
+                    onError={(e) => {
+                      const img = e.currentTarget as HTMLImageElement;
+                      if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg';
+                    }}
                     className="h-12 w-12 rounded-xl bg-white p-1 object-contain"
                   />
                   <div>

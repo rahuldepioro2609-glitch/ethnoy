@@ -610,7 +610,16 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             {organizationLogoUrl ? (
-              <img src={organizationLogoUrl} alt={organizationName} className="h-12 w-12 rounded-xl border border-slate-200 bg-white object-contain p-1" />
+              <img
+                src={organizationLogoUrl}
+                alt={organizationName}
+                className="h-12 w-12 rounded-xl border border-slate-200 bg-white object-contain p-1"
+                onError={(e) => {
+                  if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) {
+                    e.currentTarget.src = '/assets/grow-india-logo.svg';
+                  }
+                }}
+              />
             ) : (
               <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#15803D] to-[#2E1065] text-sm font-black text-white">
                 {organizationName.slice(0, 2).toUpperCase()}
