@@ -1044,18 +1044,19 @@ export function generateReceiptPdf(payload: GenericReceiptPdfPayload): Buffer {
   lines.push('Q');
 
   // Header bar
+  const orgTitleSize = payload.organizationName.length > 38 ? 14 : 17;
   lines.push('0.208 0.063 0.471 rg 36 742 523 68 re f');
-  lines.push(`1 1 1 rg BT /F2 17 Tf 52 782 Tm (${pdfEscape(payload.organizationName)}) Tj ET`);
-  lines.push(`0.88 0.86 0.98 rg BT /F1 10 Tf 52 764 Tm (${pdfEscape(payload.receiptType)}  |  Powered by ${pdfEscape(companyName)}) Tj ET`);
-  lines.push(`0.88 0.86 0.98 rg BT /F1 9 Tf 52 750 Tm (${pdfEscape(companyEmail)}${payload.organizationRegNo ? `  |  Reg: ${pdfEscape(payload.organizationRegNo)}` : ''}) Tj ET`);
+  lines.push(`1 1 1 rg BT /F2 ${orgTitleSize} Tf 1 0 0 1 52 782 Tm (${pdfEscape(payload.organizationName)}) Tj ET`);
+  lines.push(`0.88 0.86 0.98 rg BT /F1 10 Tf 1 0 0 1 52 764 Tm (${pdfEscape(payload.receiptType)}  |  Powered by ${pdfEscape(companyName)}) Tj ET`);
+  lines.push(`0.88 0.86 0.98 rg BT /F1 9 Tf 1 0 0 1 52 750 Tm (${pdfEscape(companyEmail)}${payload.organizationRegNo ? `  |  Reg: ${pdfEscape(payload.organizationRegNo)}` : ''}) Tj ET`);
 
   // Reference & Amount highlight box
   lines.push('0.95 0.97 0.96 rg 36 664 523 64 re f');
   lines.push('0.80 0.88 0.83 RG 1 w 36 664 523 64 re S');
-  lines.push(`0.05 0.48 0.21 rg BT /F2 10 Tf 52 708 Tm (REFERENCE / RECEIPT NO.) Tj ET`);
-  lines.push(`0.06 0.14 0.30 rg BT /F2 16 Tf 52 686 Tm (${pdfEscape(payload.referenceCode)}) Tj ET`);
-  lines.push(`0.05 0.48 0.21 rg BT /F2 10 Tf 360 708 Tm (AMOUNT / FEE) Tj ET`);
-  lines.push(`0.06 0.14 0.30 rg BT /F2 16 Tf 360 686 Tm (${pdfEscape(payload.amountLabel)}) Tj ET`);
+  lines.push(`0.05 0.48 0.21 rg BT /F2 10 Tf 1 0 0 1 52 708 Tm (REFERENCE / RECEIPT NO.) Tj ET`);
+  lines.push(`0.06 0.14 0.30 rg BT /F2 16 Tf 1 0 0 1 52 686 Tm (${pdfEscape(payload.referenceCode)}) Tj ET`);
+  lines.push(`0.05 0.48 0.21 rg BT /F2 10 Tf 1 0 0 1 360 708 Tm (AMOUNT / FEE) Tj ET`);
+  lines.push(`0.06 0.14 0.30 rg BT /F2 16 Tf 1 0 0 1 360 686 Tm (${pdfEscape(payload.amountLabel)}) Tj ET`);
 
   // Details table
   const rows: Array<{ label: string; value: string }> = [
@@ -1072,10 +1073,10 @@ export function generateReceiptPdf(payload: GenericReceiptPdfPayload): Buffer {
   let cursorY = 632;
   for (const row of rows.slice(0, 14)) {
     lines.push(`0.92 0.94 0.96 RG 0.5 w 36 ${cursorY - 8} m 559 ${cursorY - 8} l S`);
-    lines.push(`0.35 0.40 0.48 rg BT /F2 10 Tf 48 ${cursorY} Tm (${pdfEscape(row.label)}) Tj ET`);
+    lines.push(`0.35 0.40 0.48 rg BT /F2 10 Tf 1 0 0 1 48 ${cursorY} Tm (${pdfEscape(row.label)}) Tj ET`);
     const wrapped = wrapText(row.value || '-', 54).slice(0, 2);
     wrapped.forEach((line, idx) => {
-      lines.push(`0.08 0.12 0.20 rg BT /F1 10 Tf 210 ${cursorY - idx * 13} Tm (${pdfEscape(line)}) Tj ET`);
+      lines.push(`0.08 0.12 0.20 rg BT /F1 10 Tf 1 0 0 1 210 ${cursorY - idx * 13} Tm (${pdfEscape(line)}) Tj ET`);
     });
     cursorY -= wrapped.length > 1 ? 36 : 26;
     if (cursorY < 110) break;
@@ -1083,8 +1084,8 @@ export function generateReceiptPdf(payload: GenericReceiptPdfPayload): Buffer {
 
   // Footer
   lines.push('0.85 0.88 0.92 RG 0.8 w 36 86 m 559 86 l S');
-  lines.push(`0.40 0.45 0.52 rg BT /F1 8.5 Tf 48 68 Tm (This is a system-generated digital receipt issued via ${pdfEscape(companyName)} (${pdfEscape(companyEmail)}).) Tj ET`);
-  lines.push(`0.40 0.45 0.52 rg BT /F1 8.5 Tf 48 54 Tm (Keep Reference No. ${pdfEscape(payload.referenceCode)} safely for verification and future records.) Tj ET`);
+  lines.push(`0.40 0.45 0.52 rg BT /F1 8.5 Tf 1 0 0 1 48 68 Tm (This is a system-generated digital receipt issued via ${pdfEscape(companyName)} - ${pdfEscape(companyEmail)}.) Tj ET`);
+  lines.push(`0.40 0.45 0.52 rg BT /F1 8.5 Tf 1 0 0 1 48 54 Tm (Keep Reference No. ${pdfEscape(payload.referenceCode)} safely for verification and future records.) Tj ET`);
 
   const stream = lines.join('\n');
   const objects: string[] = [
