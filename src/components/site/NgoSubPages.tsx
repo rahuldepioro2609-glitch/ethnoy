@@ -4910,7 +4910,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         <div id="escholarship-portal" className="scroll-mt-24">
           <NgoScholarshipPortal
             organizationName={name}
-            organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+            organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
             tagline={tagline}
             contactEmail={contactEmail}
             contactPhone={contactPhone}
@@ -4971,7 +4971,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
         />
         <NgoScholarshipPortal
           organizationName={name}
-          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
           tagline={tagline}
           contactEmail={contactEmail}
           contactPhone={contactPhone}

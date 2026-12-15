@@ -20,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { NgoOfficialEmblems } from '../site/NgoOfficialEmblems';
 
 export interface VolunteerDocData {
   volunteerCode: string;
@@ -262,7 +263,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 
               <div className="px-5 pt-4 pb-2 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-11 h-11 object-contain rounded-md" />
+                  <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-11 h-11 object-contain rounded-md bg-white p-0.5" />
                   <div className="text-left">
                     <p className="text-base sm:text-lg font-black text-[#087A35] leading-tight">
                       {org.orgName.toUpperCase()}
@@ -280,9 +281,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                   )}
                 </div>
 
-                <div className="mt-1.5 flex items-center justify-center gap-2 text-[9px] font-bold text-slate-600">
-                  <span>Govt. of India</span> • <span>NITI Aayog</span> • <span>MSME</span> • <span>NGO Darpan</span>
-                </div>
+                <NgoOfficialEmblems variant="idcard" />
 
                 <div className="mt-2.5">
                   <span className="inline-flex items-center gap-1.5 px-7 py-1.5 rounded-full bg-gradient-to-r from-[#064E23] via-[#087A35] to-[#15803D] border-2 border-[#D4AF37] text-white text-sm font-black tracking-wider shadow-xs">
@@ -376,7 +375,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
 
               <div className="px-5 pt-4 pb-2 text-center">
                 <div className="flex items-center justify-center gap-2.5">
-                  <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-10 h-10 object-contain rounded-md" />
+                  <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-10 h-10 object-contain rounded-md bg-white p-0.5" />
                   <div className="text-left">
                     <p className="text-base font-black text-[#087A35] leading-tight">{org.orgName.toUpperCase()}</p>
                     <p className="text-[9px] font-bold text-[#0B2545] mt-0.5">{org.tagline}</p>
@@ -532,13 +531,10 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
               <div className="rounded-xl bg-white px-7 py-6 relative overflow-hidden border-[3px] border-[#D4AF37]">
                 {/* Top Header */}
                 <div className="flex items-center justify-between gap-4 border-b border-slate-200 pb-3">
-                  <div className="text-center text-[10px] font-bold text-slate-700 leading-tight px-2">
-                    <p className="text-xs font-extrabold text-[#0B2545]">भारत सरकार</p>
-                    <p>Government of India</p>
-                  </div>
+                  <NgoOfficialEmblems variant="certificate-left" />
 
                   <div className="flex items-center gap-3">
-                    <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-14 h-14 object-contain rounded-lg" />
+                    <img src={org.logoSrc} alt={org.orgName} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="w-14 h-14 object-contain rounded-lg bg-white p-0.5" />
                     <div className="text-center">
                       <h2 className="text-xl sm:text-2xl font-black text-[#087A35] leading-tight">
                         {org.orgName.toUpperCase()}
@@ -547,17 +543,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 text-[9px] font-bold text-slate-700">
-                    <div className="px-2 py-1 rounded border border-amber-200 bg-amber-50/70 text-center">
-                      <p className="font-extrabold text-[#0B2545]">NITI Aayog</p>
-                    </div>
-                    <div className="px-2 py-1 rounded border border-blue-200 bg-blue-50/70 text-center">
-                      <p className="font-extrabold text-[#0B2545]">MSME</p>
-                    </div>
-                    <div className="px-2 py-1 rounded border border-orange-200 bg-orange-50/70 text-center">
-                      <p className="font-extrabold text-[#EA580C]">NGO DARPAN</p>
-                    </div>
-                  </div>
+                  <NgoOfficialEmblems variant="certificate-right" />
                 </div>
 
                 {/* Registration Strip */}
@@ -671,7 +657,7 @@ export const NgoVolunteerDocuments: React.FC<NgoVolunteerDocumentsProps> = ({
                           </textPath>
                         </text>
                       </svg>
-                      <img src={org.logoSrc} alt={`${org.orgName} Seal`} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="absolute w-10 h-10 object-contain rounded-full" />
+                      <img src={org.logoSrc} alt={`${org.orgName} Seal`} onError={(e) => { const img = e.currentTarget as HTMLImageElement; if (!img.src.endsWith('/assets/grow-india-logo.svg')) img.src = '/assets/grow-india-logo.svg'; }} className="absolute w-10 h-10 object-contain rounded-full bg-white p-0.5" />
                     </div>
                   </div>
 

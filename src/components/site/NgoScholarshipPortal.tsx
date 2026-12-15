@@ -609,22 +609,16 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
       <div className="border-b border-purple-100 bg-gradient-to-r from-white via-purple-50/60 to-white px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            {organizationLogoUrl ? (
-              <img
-                src={organizationLogoUrl}
-                alt={organizationName}
-                className="h-12 w-12 rounded-xl border border-slate-200 bg-white object-contain p-1"
-                onError={(e) => {
-                  if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) {
-                    e.currentTarget.src = '/assets/grow-india-logo.svg';
-                  }
-                }}
-              />
-            ) : (
-              <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-[#15803D] to-[#2E1065] text-sm font-black text-white">
-                {organizationName.slice(0, 2).toUpperCase()}
-              </span>
-            )}
+            <img
+              src={organizationLogoUrl || '/assets/grow-india-logo.svg'}
+              alt={organizationName}
+              className="h-12 w-12 rounded-xl border border-slate-200 bg-white object-contain p-1"
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) {
+                  e.currentTarget.src = '/assets/grow-india-logo.svg';
+                }
+              }}
+            />
             <div>
               <p className="text-base font-black leading-tight text-[#1E1B4B] sm:text-lg">{organizationName}</p>
               {tagline && <p className="text-[11px] font-bold text-[#15803D]">{tagline}</p>}

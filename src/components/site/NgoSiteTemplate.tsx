@@ -2574,9 +2574,17 @@ export const NgoSiteTemplate: React.FC<{
           {/* Col 1: Brand & Mission Tagline */}
           <div className="space-y-4 lg:col-span-4">
             <div className="flex items-center gap-3">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-white/10 text-[#FF8A00]">
-                <Leaf className="h-7 w-7" />
-              </span>
+              <img
+                src={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
+                alt={`${name} logo`}
+                onError={(e) => {
+                  const img = e.currentTarget as HTMLImageElement;
+                  if (!img.src.endsWith('/assets/grow-india-logo.svg')) {
+                    img.src = '/assets/grow-india-logo.svg';
+                  }
+                }}
+                className="h-12 w-12 shrink-0 rounded-xl bg-white object-contain p-1 shadow-xs"
+              />
               <div>
                 <p className="text-xl font-black tracking-tight text-white">{name}</p>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">
@@ -2794,7 +2802,7 @@ export const NgoSiteTemplate: React.FC<{
           siteSlug={siteSlug}
           preview={preview}
           organizationName={name}
-          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : null}
+          organizationLogoUrl={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
           organizationTagline={tagline}
           organizationAddress={address}
           organizationRegCode={data.institute?.registrationNumber}
