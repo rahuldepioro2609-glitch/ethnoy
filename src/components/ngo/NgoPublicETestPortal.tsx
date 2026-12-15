@@ -113,34 +113,34 @@ function downloadCertificatePng(result: SubmitResultPayload) {
   ctx.strokeRect(50, 50, 1100, 780);
 
   ctx.fillStyle = '#0B2E59';
-  ctx.fillRect(52, 52, 1096, 122);
+  ctx.fillRect(52, 52, 1096, 118);
   ctx.fillStyle = '#FCD34D';
   ctx.font = 'bold 19px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('OFFICIAL E-TEST MERIT CERTIFICATE', 600, 96);
+  ctx.fillText('OFFICIAL E-TEST MERIT CERTIFICATE', 600, 94);
   ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 32px sans-serif';
-  ctx.fillText(result.ngo.instituteName.toUpperCase().slice(0, 48), 600, 144);
+  ctx.fillText(result.ngo.instituteName.toUpperCase().slice(0, 48), 600, 142);
+
+  // Companies Act Legal Line + CIN Banner (Directly under Org Name)
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0C2352';
+  ctx.font = 'bold 14.5px sans-serif';
+  ctx.fillText('[Pursuant to sub-section (2) of section 7 and sub-section (1) of section 8 of the Companies Act, 2013 (18 of 2013)', 600, 198);
+  ctx.fillText('and rule 18 of the Companies (Incorporation) Rules, 2014]', 600, 218);
+  ctx.fillStyle = '#0C2352';
+  ctx.fillRect(405, 228, 390, 30);
+  ctx.fillStyle = '#FDE047';
+  ctx.font = 'bold 17px monospace';
+  ctx.fillText(`CIN : ${NGO_CERTIFICATE_CIN}`, 600, 249);
 
   // Top-Left Certificate ID & Top-Right Issue Date
   ctx.textAlign = 'left';
   ctx.fillStyle = '#0B2E59';
   ctx.font = 'bold 17px monospace';
-  ctx.fillText(`Certificate ID: ${certId}`, 84, 206);
+  ctx.fillText(`Certificate ID: ${certId}`, 84, 290);
   ctx.textAlign = 'right';
-  ctx.fillText(`Issue Date: ${issueDateText}`, 1116, 206);
-
-  // Companies Act Legal Line + CIN Banner
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#0C2352';
-  ctx.font = 'bold 14.5px sans-serif';
-  ctx.fillText('[Pursuant to sub-section (2) of section 7 and sub-section (1) of section 8 of the Companies Act, 2013 (18 of 2013)', 600, 238);
-  ctx.fillText('and rule 18 of the Companies (Incorporation) Rules, 2014]', 600, 258);
-  ctx.fillStyle = '#0C2352';
-  ctx.fillRect(405, 268, 390, 30);
-  ctx.fillStyle = '#FDE047';
-  ctx.font = 'bold 17px monospace';
-  ctx.fillText(`CIN : ${NGO_CERTIFICATE_CIN}`, 600, 289);
+  ctx.fillText(`Issue Date: ${issueDateText}`, 1116, 290);
 
   ctx.fillStyle = '#475569';
   ctx.font = '600 20px sans-serif';
