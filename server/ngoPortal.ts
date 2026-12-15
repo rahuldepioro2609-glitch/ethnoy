@@ -377,9 +377,15 @@ const publicDirectFormApplySchema = z.object({
   gender: z.enum(['', 'Male', 'Female', 'Other']).optional().default(''),
   category: z.string().trim().max(40).optional().default(''),
   tenthMarks: z.string().trim().max(40).optional().default(''),
+  tenthBoard: z.string().trim().max(140).optional().default(''),
+  tenthPassingYear: z.string().trim().max(10).optional().default(''),
   twelfthMarks: z.string().trim().max(40).optional().default(''),
+  twelfthBoard: z.string().trim().max(140).optional().default(''),
+  twelfthPassingYear: z.string().trim().max(10).optional().default(''),
   diplomaItiType: z.string().trim().max(60).optional().default(''),
   diplomaItiDetails: z.string().trim().max(160).optional().default(''),
+  diplomaItiBoard: z.string().trim().max(140).optional().default(''),
+  diplomaItiPassingYear: z.string().trim().max(10).optional().default(''),
   qualification: z.string().trim().max(160).optional().default(''),
   experienceCategory: z.string().trim().max(80).optional().default(''),
   experience: z.string().trim().max(200).optional().default(''),
@@ -1742,9 +1748,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
       const normalizedCat = d.category.trim().toUpperCase();
-      // TEMP TEST FEE: ₹1 (100 paise) for live testing — revert to (SC/ST ? 35000 : 40000) after verification
-      void normalizedCat;
-      computedFeePaise = 100;
+      computedFeePaise = normalizedCat === 'SC' || normalizedCat === 'ST' ? 35000 : 40000;
 
       const rzpEnabled = isRazorpayAllowedForSlug(institute.slug)
         && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
@@ -1789,7 +1793,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
 
     const prefix = d.programType === 'scholarship' ? 'SCH' : d.programType === 'free_education' ? 'EDU' : 'JOB';
     const applicationCode = isJobApplication
-      ? `EL-NGO-${randomInt(10000, 100000)}`
+      ? `EL-GROWNGO-${randomInt(100000000, 1000000000)}`
       : generateUniqueCode(prefix);
 
     const formData = {
@@ -1807,9 +1811,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       gender: d.gender,
       category: d.category,
       tenthMarks: d.tenthMarks || '',
+      tenthBoard: d.tenthBoard || '',
+      tenthPassingYear: d.tenthPassingYear || '',
       twelfthMarks: d.twelfthMarks || '',
+      twelfthBoard: d.twelfthBoard || '',
+      twelfthPassingYear: d.twelfthPassingYear || '',
       diplomaItiType: d.diplomaItiType || '',
       diplomaItiDetails: d.diplomaItiDetails || '',
+      diplomaItiBoard: d.diplomaItiBoard || '',
+      diplomaItiPassingYear: d.diplomaItiPassingYear || '',
       qualification: d.qualification,
       experienceCategory: d.experienceCategory || '',
       experience: d.experience,

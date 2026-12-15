@@ -22,9 +22,15 @@ export interface JobApplicationReceipt {
   alternateMobile: string;
   aadhaarNumber: string;
   tenthMarks: string;
+  tenthBoard: string;
+  tenthPassingYear: string;
   twelfthMarks: string;
+  twelfthBoard: string;
+  twelfthPassingYear: string;
   diplomaItiType: string;
   diplomaItiDetails: string;
+  diplomaItiBoard: string;
+  diplomaItiPassingYear: string;
   qualification: string;
   experienceCategory: string;
   experience: string;
@@ -190,25 +196,29 @@ export function printJobApplicationForm(
       <table class="edu-table">
         <thead>
           <tr>
-            <th style="width:26%">Qualification</th>
-            <th style="width:34%">Category / Type</th>
-            <th>Marks / Percentage / Trade Details</th>
+            <th style="width:22%">Qualification</th>
+            <th style="width:34%">Board / Institution / University</th>
+            <th style="width:14%">Year of Passing</th>
+            <th>Marks / Percentage / Details</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><strong>10th (High School)</strong></td>
-            <td>Secondary / Metric</td>
+            <td>${esc(receipt.tenthBoard || '—')}</td>
+            <td>${esc(receipt.tenthPassingYear || '—')}</td>
             <td>${esc(receipt.tenthMarks)}</td>
           </tr>
           <tr>
             <td><strong>12th (Higher Secondary)</strong></td>
-            <td>Senior Secondary</td>
+            <td>${esc(receipt.twelfthBoard || '—')}</td>
+            <td>${esc(receipt.twelfthPassingYear || '—')}</td>
             <td>${esc(receipt.twelfthMarks)}</td>
           </tr>
           <tr>
-            <td><strong>Diploma / Polytechnic / ITI</strong></td>
-            <td>${esc(receipt.diplomaItiType === 'None' ? 'Not Applicable' : receipt.diplomaItiType)}</td>
+            <td><strong>${esc(receipt.diplomaItiType === 'None' ? 'Diploma / Polytechnic / ITI' : receipt.diplomaItiType)}</strong></td>
+            <td>${esc(receipt.diplomaItiType === 'None' ? 'Not Applicable' : (receipt.diplomaItiBoard || '—'))}</td>
+            <td>${esc(receipt.diplomaItiType === 'None' ? '—' : (receipt.diplomaItiPassingYear || '—'))}</td>
             <td>${esc(receipt.diplomaItiType === 'None' ? '—' : receipt.diplomaItiDetails)}</td>
           </tr>
         </tbody>
@@ -395,24 +405,34 @@ export const NgoJobApplicationReceiptSheet: React.FC<NgoJobApplicationReceiptShe
                 <thead>
                   <tr className="bg-slate-100 text-left text-[#0B2545]">
                     <th className="border border-slate-400 px-3 py-2 font-black">Qualification</th>
-                    <th className="border border-slate-400 px-3 py-2 font-black">Category / Type</th>
-                    <th className="border border-slate-400 px-3 py-2 font-black">Marks / Percentage / Trade Details</th>
+                    <th className="border border-slate-400 px-3 py-2 font-black">Board / Institution / University</th>
+                    <th className="border border-slate-400 px-3 py-2 font-black">Year of Passing</th>
+                    <th className="border border-slate-400 px-3 py-2 font-black">Marks / Percentage / Details</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr>
                     <td className="border border-slate-400 px-3 py-2 font-bold">10th (High School)</td>
-                    <td className="border border-slate-400 px-3 py-2">Secondary / Metric</td>
+                    <td className="border border-slate-400 px-3 py-2">{receipt.tenthBoard || '—'}</td>
+                    <td className="border border-slate-400 px-3 py-2">{receipt.tenthPassingYear || '—'}</td>
                     <td className="border border-slate-400 px-3 py-2 font-bold">{receipt.tenthMarks}</td>
                   </tr>
                   <tr>
                     <td className="border border-slate-400 px-3 py-2 font-bold">12th (Higher Secondary)</td>
-                    <td className="border border-slate-400 px-3 py-2">Senior Secondary</td>
+                    <td className="border border-slate-400 px-3 py-2">{receipt.twelfthBoard || '—'}</td>
+                    <td className="border border-slate-400 px-3 py-2">{receipt.twelfthPassingYear || '—'}</td>
                     <td className="border border-slate-400 px-3 py-2 font-bold">{receipt.twelfthMarks}</td>
                   </tr>
                   <tr>
-                    <td className="border border-slate-400 px-3 py-2 font-bold">Diploma / Polytechnic / ITI</td>
-                    <td className="border border-slate-400 px-3 py-2">{receipt.diplomaItiType === 'None' ? 'Not Applicable' : receipt.diplomaItiType}</td>
+                    <td className="border border-slate-400 px-3 py-2 font-bold">
+                      {receipt.diplomaItiType === 'None' ? 'Diploma / Polytechnic / ITI' : receipt.diplomaItiType}
+                    </td>
+                    <td className="border border-slate-400 px-3 py-2">
+                      {receipt.diplomaItiType === 'None' ? 'Not Applicable' : (receipt.diplomaItiBoard || '—')}
+                    </td>
+                    <td className="border border-slate-400 px-3 py-2">
+                      {receipt.diplomaItiType === 'None' ? '—' : (receipt.diplomaItiPassingYear || '—')}
+                    </td>
                     <td className="border border-slate-400 px-3 py-2 font-bold">
                       {receipt.diplomaItiType === 'None' ? '—' : receipt.diplomaItiDetails}
                     </td>

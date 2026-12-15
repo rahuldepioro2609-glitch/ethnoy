@@ -78,13 +78,12 @@ const JOB_POSTS: Array<{ value: JobPostOption; subtitle: string }> = [
   { value: 'Block Coordinator', subtitle: 'Block/Tehsil field coordination, outreach & camps' },
 ];
 
-// TEMP TEST FEE: ₹1 for live testing — revert to Gen/OBC/EWS ₹400 & SC/ST ₹350 after verification
 const JOB_CATEGORIES: Array<{ value: JobCategoryOption; label: string; feeInr: number }> = [
-  { value: 'General', label: 'General (UR)', feeInr: 1 },
-  { value: 'OBC-NCL', label: 'OBC / OBC-NCL', feeInr: 1 },
-  { value: 'Gen-EWS', label: 'EWS / Gen-EWS', feeInr: 1 },
-  { value: 'SC', label: 'SC', feeInr: 1 },
-  { value: 'ST', label: 'ST', feeInr: 1 },
+  { value: 'General', label: 'General (UR)', feeInr: 400 },
+  { value: 'OBC-NCL', label: 'OBC / OBC-NCL', feeInr: 400 },
+  { value: 'Gen-EWS', label: 'EWS / Gen-EWS', feeInr: 400 },
+  { value: 'SC', label: 'SC', feeInr: 350 },
+  { value: 'ST', label: 'ST', feeInr: 350 },
 ];
 
 const DIPLOMA_ITI_OPTIONS: Array<{ value: DiplomaItiOption; label: string }> = [
@@ -103,9 +102,9 @@ const EXPERIENCE_CATEGORIES: ExperienceCategoryOption[] = [
   '5+ Years',
 ];
 
-function computeFeeInr(_category: JobCategoryOption | ''): number {
-  // TEMP TEST FEE: ₹1 — revert to (category === 'SC' || category === 'ST' ? 350 : 400) after testing
-  return 1;
+function computeFeeInr(category: JobCategoryOption | ''): number {
+  if (category === 'SC' || category === 'ST') return 350;
+  return 400;
 }
 
 function formatFileSize(bytes: number): string {
@@ -155,9 +154,15 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
 
   // Education & Experience
   const [tenthMarks, setTenthMarks] = useState('');
+  const [tenthBoard, setTenthBoard] = useState('');
+  const [tenthPassingYear, setTenthPassingYear] = useState('');
   const [twelfthMarks, setTwelfthMarks] = useState('');
+  const [twelfthBoard, setTwelfthBoard] = useState('');
+  const [twelfthPassingYear, setTwelfthPassingYear] = useState('');
   const [diplomaItiType, setDiplomaItiType] = useState<DiplomaItiOption>('None');
   const [diplomaItiDetails, setDiplomaItiDetails] = useState('');
+  const [diplomaItiBoard, setDiplomaItiBoard] = useState('');
+  const [diplomaItiPassingYear, setDiplomaItiPassingYear] = useState('');
   const [qualification, setQualification] = useState('');
   const [experienceCategory, setExperienceCategory] = useState<ExperienceCategoryOption | ''>('');
   const [experience, setExperience] = useState('');
@@ -299,9 +304,15 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
     setMotherName('');
     setCategory('');
     setTenthMarks('');
+    setTenthBoard('');
+    setTenthPassingYear('');
     setTwelfthMarks('');
+    setTwelfthBoard('');
+    setTwelfthPassingYear('');
     setDiplomaItiType('None');
     setDiplomaItiDetails('');
+    setDiplomaItiBoard('');
+    setDiplomaItiPassingYear('');
     setQualification('');
     setExperienceCategory('');
     setExperience('');
@@ -339,10 +350,20 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Please enter a valid Email Address.';
     if (!/^\d{12}$/.test(aadhaarNumber.replace(/\D/g, ''))) return 'Please enter a valid 12-digit Aadhaar Number.';
     if (!tenthMarks.trim()) return 'Please enter your 10th Marks / Percentage.';
+    if (tenthBoard.trim().length < 2) return 'Please enter your 10th Board / University Name.';
+    if (!/^(19|20)\d{2}$/.test(tenthPassingYear.trim())) return 'Please enter a valid 4-digit 10th Year of Passing.';
     if (!twelfthMarks.trim()) return 'Please enter your 12th Marks / Percentage.';
+    if (twelfthBoard.trim().length < 2) return 'Please enter your 12th Board / University Name.';
+    if (!/^(19|20)\d{2}$/.test(twelfthPassingYear.trim())) return 'Please enter a valid 4-digit 12th Year of Passing.';
     if (qualification.trim().length < 2) return 'Please enter your Highest Qualification.';
     if (diplomaItiType !== 'None' && !diplomaItiDetails.trim()) {
       return `Please enter trade/branch and marks for your ${diplomaItiType}.`;
+    }
+    if (diplomaItiType !== 'None' && diplomaItiBoard.trim().length < 2) {
+      return `Please enter Board / University / Institute Name for your ${diplomaItiType}.`;
+    }
+    if (diplomaItiType !== 'None' && !/^(19|20)\d{2}$/.test(diplomaItiPassingYear.trim())) {
+      return `Please enter a valid 4-digit Year of Passing for your ${diplomaItiType}.`;
     }
     if (!experienceCategory) return 'Please select your Experience Category.';
     if (!stateName) return 'Please select your Present State.';
@@ -382,9 +403,15 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
         gender,
         category,
         tenthMarks: tenthMarks.trim(),
+        tenthBoard: tenthBoard.trim(),
+        tenthPassingYear: tenthPassingYear.trim(),
         twelfthMarks: twelfthMarks.trim(),
+        twelfthBoard: twelfthBoard.trim(),
+        twelfthPassingYear: twelfthPassingYear.trim(),
         diplomaItiType,
         diplomaItiDetails: diplomaItiType === 'None' ? '' : diplomaItiDetails.trim(),
+        diplomaItiBoard: diplomaItiType === 'None' ? '' : diplomaItiBoard.trim(),
+        diplomaItiPassingYear: diplomaItiType === 'None' ? '' : diplomaItiPassingYear.trim(),
         qualification: qualification.trim(),
         experienceCategory,
         experience: experience.trim(),
@@ -444,9 +471,15 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
       alternateMobile: alternateMobile.replace(/\D/g, ''),
       aadhaarNumber: aadhaarNumber.replace(/\D/g, ''),
       tenthMarks: tenthMarks.trim(),
+      tenthBoard: tenthBoard.trim(),
+      tenthPassingYear: tenthPassingYear.trim(),
       twelfthMarks: twelfthMarks.trim(),
+      twelfthBoard: twelfthBoard.trim(),
+      twelfthPassingYear: twelfthPassingYear.trim(),
       diplomaItiType,
       diplomaItiDetails: diplomaItiType === 'None' ? '' : diplomaItiDetails.trim(),
+      diplomaItiBoard: diplomaItiType === 'None' ? '' : diplomaItiBoard.trim(),
+      diplomaItiPassingYear: diplomaItiType === 'None' ? '' : diplomaItiPassingYear.trim(),
       qualification: qualification.trim(),
       experienceCategory,
       experience: experience.trim(),
@@ -618,7 +651,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                 <p className="mt-0.5 text-sm font-black text-[#0B2545]">{receipt ? receipt.jobPost : jobPost}</p>
                 <p className="mt-0.5 text-xs font-black text-[#1D4ED8]">
                   Application Fee: ₹{receipt ? Math.round(receipt.feePaise / 100) : feeInr}{' '}
-                  {(receipt ? receipt.category : category) ? `(${receipt ? receipt.category : category})` : '(Test Fee ₹1)'}
+                  {(receipt ? receipt.category : category) ? `(${receipt ? receipt.category : category})` : '(Gen/OBC ₹400 · SC/ST ₹350)'}
                 </p>
                 {deadline && !receipt && <p className="mt-0.5 text-[10px] font-bold text-slate-600">Last Date: {deadline}</p>}
               </div>
@@ -736,9 +769,9 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                     </div>
 
                     <label className="text-xs font-extrabold text-slate-800">
-                      <span className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-[#087A35]" /> Category <span className="text-rose-600">*</span></span>
+                      <span className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-[#087A35]" /> Category (Fee Auto-Set) <span className="text-rose-600">*</span></span>
                       <select required value={category} onChange={(e) => setCategory(e.target.value as JobCategoryOption)} className={`mt-1 ${inputCls}`}>
-                        <option value="">Select Category (Test Fee ₹1)</option>
+                        <option value="">Select Category (Gen/OBC ₹400 · SC/ST ₹350)</option>
                         {JOB_CATEGORIES.map((c) => (
                           <option key={c.value} value={c.value}>{c.label} — ₹{c.feeInr}</option>
                         ))}
@@ -773,51 +806,105 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                     <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#0B2545] text-xs font-black text-white">3</span>
                     <h2 className="text-sm font-black text-[#0B2545]">Education (10th / 12th / Diploma / Polytechnic / ITI) &amp; Experience</h2>
                   </div>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    <label className="text-xs font-extrabold text-slate-800">
-                      <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 10th Marks / Percentage <span className="text-rose-600">*</span></span>
-                      <input required value={tenthMarks} onChange={(e) => setTenthMarks(e.target.value)} placeholder="e.g. 76% or 456/600 (MP Board)" className={`mt-1 ${inputCls}`} />
-                    </label>
+                  <div className="space-y-4">
+                    {/* 10th Details */}
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 md:grid-cols-3">
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 10th Board / University <span className="text-rose-600">*</span></span>
+                        <input required value={tenthBoard} onChange={(e) => setTenthBoard(e.target.value)} placeholder="e.g. MPBSE Bhopal / CBSE" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#087A35]" /> 10th Year of Passing <span className="text-rose-600">*</span></span>
+                        <input required maxLength={4} value={tenthPassingYear} onChange={(e) => setTenthPassingYear(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="e.g. 2018" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 10th Marks / Percentage <span className="text-rose-600">*</span></span>
+                        <input required value={tenthMarks} onChange={(e) => setTenthMarks(e.target.value)} placeholder="e.g. 76% or 456/600" className={`mt-1 ${inputCls}`} />
+                      </label>
+                    </div>
 
-                    <label className="text-xs font-extrabold text-slate-800">
-                      <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 12th Marks / Percentage <span className="text-rose-600">*</span></span>
-                      <input required value={twelfthMarks} onChange={(e) => setTwelfthMarks(e.target.value)} placeholder="e.g. 81% or 405/500 (Maths/Bio)" className={`mt-1 ${inputCls}`} />
-                    </label>
+                    {/* 12th Details */}
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 md:grid-cols-3">
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 12th Board / University <span className="text-rose-600">*</span></span>
+                        <input required value={twelfthBoard} onChange={(e) => setTwelfthBoard(e.target.value)} placeholder="e.g. MPBSE Bhopal / CBSE" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#087A35]" /> 12th Year of Passing <span className="text-rose-600">*</span></span>
+                        <input required maxLength={4} value={twelfthPassingYear} onChange={(e) => setTwelfthPassingYear(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="e.g. 2020" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 12th Marks / Percentage <span className="text-rose-600">*</span></span>
+                        <input required value={twelfthMarks} onChange={(e) => setTwelfthMarks(e.target.value)} placeholder="e.g. 81% or 405/500" className={`mt-1 ${inputCls}`} />
+                      </label>
+                    </div>
 
+                    {/* Diploma / Polytechnic / ITI Details */}
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3 md:grid-cols-2 lg:grid-cols-4">
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Award className="h-3.5 w-3.5 text-[#1D4ED8]" /> Diploma / Polytechnic / ITI</span>
+                        <select
+                          value={diplomaItiType}
+                          onChange={(e) => {
+                            const next = e.target.value as DiplomaItiOption;
+                            setDiplomaItiType(next);
+                            if (next === 'None') {
+                              setDiplomaItiDetails('');
+                              setDiplomaItiBoard('');
+                              setDiplomaItiPassingYear('');
+                            }
+                          }}
+                          className={`mt-1 ${inputCls}`}
+                        >
+                          {DIPLOMA_ITI_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5">
+                          <Award className="h-3.5 w-3.5 text-[#1D4ED8]" /> Board / University {diplomaItiType !== 'None' && <span className="text-rose-600">*</span>}
+                        </span>
+                        <input
+                          disabled={diplomaItiType === 'None'}
+                          value={diplomaItiBoard}
+                          onChange={(e) => setDiplomaItiBoard(e.target.value)}
+                          placeholder={diplomaItiType === 'None' ? 'Not applicable' : 'e.g. RGPV / NCVT / Makhanlal Univ'}
+                          className={`mt-1 ${inputCls} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400`}
+                        />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 text-[#1D4ED8]" /> Year of Passing {diplomaItiType !== 'None' && <span className="text-rose-600">*</span>}
+                        </span>
+                        <input
+                          disabled={diplomaItiType === 'None'}
+                          maxLength={4}
+                          value={diplomaItiPassingYear}
+                          onChange={(e) => setDiplomaItiPassingYear(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                          placeholder={diplomaItiType === 'None' ? '—' : 'e.g. 2022'}
+                          className={`mt-1 ${inputCls} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400`}
+                        />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5">
+                          <Award className="h-3.5 w-3.5 text-[#1D4ED8]" /> Trade &amp; Marks {diplomaItiType !== 'None' && <span className="text-rose-600">*</span>}
+                        </span>
+                        <input
+                          disabled={diplomaItiType === 'None'}
+                          value={diplomaItiDetails}
+                          onChange={(e) => setDiplomaItiDetails(e.target.value)}
+                          placeholder={diplomaItiType === 'None' ? 'Select type first' : `e.g. COPA / Mech — 78%`}
+                          className={`mt-1 ${inputCls} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400`}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                     <label className="text-xs font-extrabold text-slate-800">
                       <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> Highest Qualification <span className="text-rose-600">*</span></span>
                       <input required value={qualification} onChange={(e) => setQualification(e.target.value)} placeholder="e.g. Graduate, B.Tech, MBA, 12th Pass" className={`mt-1 ${inputCls}`} />
-                    </label>
-
-                    <label className="text-xs font-extrabold text-slate-800">
-                      <span className="flex items-center gap-1.5"><Award className="h-3.5 w-3.5 text-[#1D4ED8]" /> Diploma / Polytechnic / ITI</span>
-                      <select
-                        value={diplomaItiType}
-                        onChange={(e) => {
-                          const next = e.target.value as DiplomaItiOption;
-                          setDiplomaItiType(next);
-                          if (next === 'None') setDiplomaItiDetails('');
-                        }}
-                        className={`mt-1 ${inputCls}`}
-                      >
-                        {DIPLOMA_ITI_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>{opt.label}</option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="text-xs font-extrabold text-slate-800 lg:col-span-2">
-                      <span className="flex items-center gap-1.5">
-                        <Award className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                        Diploma / Polytechnic / ITI Trade &amp; Marks {diplomaItiType !== 'None' && <span className="text-rose-600">*</span>}
-                      </span>
-                      <input
-                        disabled={diplomaItiType === 'None'}
-                        value={diplomaItiDetails}
-                        onChange={(e) => setDiplomaItiDetails(e.target.value)}
-                        placeholder={diplomaItiType === 'None' ? 'Select ITI / Polytechnic / Diploma above if applicable' : `Enter ${diplomaItiType} trade/branch, institute & marks %`}
-                        className={`mt-1 ${inputCls} disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400`}
-                      />
                     </label>
 
                     <label className="text-xs font-extrabold text-slate-800">
@@ -1061,7 +1148,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                         Post: {jobPost} · Category: {category || 'Select Category'}
                       </p>
                       <p className="text-xs font-semibold text-slate-600">
-                        Live Testing Mode: <strong>₹1</strong> (all categories)
+                        General / OBC / EWS: <strong>₹400</strong> · SC / ST: <strong>₹350</strong>
                       </p>
                     </div>
                     <div className="rounded-xl border-2 border-emerald-300 bg-white px-4 py-2 text-right">
@@ -1087,7 +1174,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                           <input
                             value={utrNumber}
                             onChange={(e) => setUtrNumber(e.target.value.replace(/[^a-zA-Z0-9-]/g, '').toUpperCase().slice(0, 40))}
-                            placeholder="Enter 12-digit UPI UTR after paying ₹1"
+                            placeholder="Enter 12-digit UPI UTR after paying ₹400 / ₹350"
                             className={`mt-1.5 font-mono ${inputCls}`}
                           />
                         </label>
