@@ -19,6 +19,11 @@ import {
 } from 'lucide-react';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import {
+  getRegisteredRazorpayHost,
+  openNgoRazorpayCheckout,
+  type NgoRazorpayConfig,
+} from '../../utils/razorpayCheckout';
+import {
   buildUpiUri,
   calculateFormFeeWithPlatformFee,
   formatInrFromPaise,
@@ -59,6 +64,7 @@ interface DirectExamApplicationFormProps {
   organizationRegCode?: string;
   brandingRemoved?: boolean;
   paymentGateway?: { upiId: string; upiPayeeName: string };
+  razorpayConfig?: NgoRazorpayConfig;
   studentLoginHref: string;
   onSwitchToOtr?: (prefill: OtrPrefillData) => void;
   onClose: () => void;
@@ -96,8 +102,10 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
   siteSlug,
   preview = false,
   organizationName,
+  organizationLogoUrl,
   brandingRemoved = false,
   paymentGateway,
+  razorpayConfig,
   studentLoginHref,
   onSwitchToOtr,
   onClose,
@@ -122,6 +130,32 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const razorpayEnabled = Boolean(razorpayConfig?.enabled && siteSlug);
+
+  // Open Grow India scholarship form on Grow India's registered domain so Grow India Razorpay Checkout works
+  useEffect(() => {
+    if (preview || typeof window === 'undefined' || !siteSlug) return;
+    const registeredHost = getRegisteredRazorpayHost(siteSlug);
+    const currentHost = window.location.hostname.toLowerCase();
+    if (registeredHost && (currentHost === 'eltnoy.com' || currentHost === 'www.eltnoy.com')) {
+      const redirectUrl = new URL(window.location.href);
+      redirectUrl.protocol = 'https:';
+      redirectUrl.hostname = `www.${registeredHost}`;
+      redirectUrl.pathname = '/';
+      redirectUrl.search = `?page=scholarship&openExam=${encodeURIComponent(target.examCode)}`;
+      window.location.assign(redirectUrl.toString());
+    }
+  }, [preview, siteSlug, target.examCode]);
+
+  useEffect(() => {
+    if (razorpayEnabled) {
+      setFormData((prev) =>
+        prev.paymentMethod === 'upi' && !prev.utrNumber
+          ? { ...prev, paymentMethod: 'razorpay' }
+          : prev,
+      );
+    }
+  }, [razorpayEnabled]);
 
   // Restore saved draft if present
   useEffect(() => {
@@ -160,7 +194,7 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
   );
   const isPaidExam = feeBreakdown.totalPayablePaise > 0;
   const upiId = (target.upiId || paymentGateway?.upiId || '8816876007@jio').trim();
-  const upiPayeeName = (target.upiPayeeName || paymentGateway?.upiPayeeName || 'ELTNOY').trim();
+  const upiPayeeName = (target.upiPayeeName || paymentGateway?.upiPayeeName || organizationName || 'Grow India').trim();
 
   const upiUri = useMemo(() => {
     if (!isPaidExam) return '';
@@ -325,6 +359,26 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
         : '/api/public/apply-exam';
 
       const cleanPhone = formData.phone.replace(/\D/g, '').slice(-10);
+      let razorpayOrderId = '';
+      let razorpayPaymentId = '';
+      if (isPaidExam && formData.paymentMethod === 'razorpay' && razorpayEnabled && siteSlug) {
+        const payRes = await openNgoRazorpayCheckout({
+          siteSlug,
+          orgName: organizationName,
+          amountInr: Math.max(1, Math.round(feeBreakdown.totalPayablePaise / 100)),
+          purpose: `Scholarship Exam Fee: ${target.examCode}`.slice(0, 120),
+          donorName: formData.candidateName.trim(),
+          email: formData.email.trim().toLowerCase(),
+          mobile: cleanPhone,
+          donorAddress: `${formData.permanentAddress.trim()}, ${formData.city.trim()}, ${formData.district.trim()}, ${formData.state.trim()} - ${formData.pinCode.trim()}`.slice(0, 320),
+          donorType: 'Individual',
+          want80G: false,
+          themeColor: '#087A35',
+        });
+        razorpayOrderId = payRes.orderId;
+        razorpayPaymentId = payRes.paymentId;
+      }
+
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -340,7 +394,9 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
           firstCityPreference: formData.firstCityPreference,
           secondCityPreference: formData.secondCityPreference,
           languageMedium: formData.languageMedium,
-          utrNumber: isPaidExam ? normalizeUtr(formData.utrNumber) : '',
+          utrNumber: isPaidExam && !razorpayPaymentId ? normalizeUtr(formData.utrNumber) : '',
+          razorpayOrderId,
+          razorpayPaymentId,
         }),
       });
 
@@ -380,28 +436,31 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
     <div
       ref={scrollContainerRef}
       role="region"
-      aria-label="ELTNOY Online Examination Application Portal"
-      className="fixed inset-0 z-50 overflow-y-auto bg-[#F7F8FC] text-[#201A3B] antialiased"
+      aria-label={`${organizationName} Scholarship Examination Application Portal`}
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#EEF4F0] text-[#0B2545] antialiased"
     >
       {/* 1. GLOBAL HEADER */}
-      <header className="sticky top-0 z-30 border-b border-[#E4E1EF] bg-white/95 backdrop-blur-sm print:hidden">
+      <header className="sticky top-0 z-30 border-b border-emerald-200 bg-white/95 backdrop-blur-sm print:hidden">
         <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <img
-              src="/assets/eltnoy-logo.png"
-              alt="ELTNOY"
-              className="h-8 w-auto shrink-0 object-contain"
+              src={organizationLogoUrl || '/assets/grow-india-logo.svg'}
+              alt={organizationName}
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) {
+                  e.currentTarget.src = '/assets/grow-india-logo.svg';
+                }
+              }}
+              className="h-10 w-10 shrink-0 rounded-lg border border-emerald-200 bg-white object-contain p-0.5"
             />
-            <div className="hidden h-6 w-px bg-[#E4E1EF] sm:block" />
+            <div className="hidden h-6 w-px bg-slate-200 sm:block" />
             <div className="min-w-0">
-              <p className="truncate text-sm font-extrabold tracking-tight text-[#201A3B]">
-                ELTNOY Examination Portal
+              <p className="truncate text-sm font-extrabold tracking-tight text-[#0B2545]">
+                {organizationName}
               </p>
-              {organizationName && organizationName !== 'ELTNOY Examination Portal' && (
-                <p className="truncate text-[11px] font-medium text-slate-500">
-                  {organizationName}
-                </p>
-              )}
+              <p className="truncate text-[11px] font-bold text-[#087A35]">
+                Official Scholarship &amp; Examination Application Portal
+              </p>
             </div>
           </div>
 
@@ -494,40 +553,47 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
         </div>
 
         {/* 2. COMPACT APPLICATION INFORMATION STRIP */}
-        <div className="border-t border-[#E4E1EF] bg-[#351078] text-white">
+        <div className="border-t border-emerald-700/30 bg-gradient-to-r from-[#0B2545] via-[#0D4A3E] to-[#087A35] text-white">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-1.5 px-4 py-2 text-xs sm:px-6 lg:px-8">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <span className="inline-flex items-center gap-1.5 font-extrabold">
-                <FileText className="h-3.5 w-3.5 text-[#15945B]" />
+                <FileText className="h-3.5 w-3.5 text-[#FACC15]" />
                 {target.title}
                 <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px]">
                   {target.examCode}
                 </span>
               </span>
-              <span className="text-purple-200">
+              <span className="text-emerald-100">
                 {receipt ? 'Application No:' : 'Draft ID:'}{' '}
                 <strong className="font-mono text-white">{receipt ? receipt.applicationNumber : draftId}</strong>
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-purple-100">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-emerald-100">
               {target.mode && <span>Mode: <strong className="text-white">{target.mode}</strong></span>}
-              {target.deadline && (
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="h-3 w-3" /> Last Date: <strong className="text-white">{target.deadline}</strong>
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="h-3 w-3 text-[#FACC15]" /> Last Date: <strong className="text-white">25-01-2027</strong>
+              </span>
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
                   receipt
-                    ? 'bg-[#15945B] text-white'
+                    ? 'bg-[#087A35] text-white'
                     : draftSavedAt
-                      ? 'bg-emerald-500/20 text-emerald-200'
+                      ? 'bg-emerald-400/25 text-emerald-100'
                       : 'bg-white/15 text-white'
                 }`}
               >
                 {receipt ? 'Submitted' : draftSavedAt ? `Draft Saved · ${draftSavedAt}` : 'In Progress'}
               </span>
+            </div>
+          </div>
+          <div className="border-t border-white/10 bg-[#081C36]/80 px-4 py-1.5 text-[11px] text-emerald-100 sm:px-6 lg:px-8">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-4 gap-y-1">
+              <span><strong>Start:</strong> 15-12-2026</span>
+              <span><strong>Final Last Date:</strong> 25-01-2027</span>
+              <span><strong>Admit Card:</strong> 30/01/2027</span>
+              <span><strong>Exam Date:</strong> 07/02/2027</span>
+              <span><strong>Result:</strong> 15/02/2027</span>
             </div>
           </div>
         </div>
@@ -699,6 +765,8 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
                   draftId={draftId}
                   examTitle={target.title}
                   examCode={target.examCode}
+                  organizationName={organizationName}
+                  razorpayEnabled={razorpayEnabled}
                   feeBreakdown={feeBreakdown}
                   isPaidExam={isPaidExam}
                   upiId={upiId}
@@ -748,7 +816,7 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
                     type="button"
                     disabled={step === 6 && !formData.declarationAccepted}
                     onClick={handleNextStep}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#351078] px-6 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#5126A5] disabled:cursor-not-allowed disabled:opacity-45"
+                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2545] to-[#087A35] px-6 py-2.5 text-xs font-extrabold text-white shadow-xs transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <span>
                       {step === 6
@@ -762,9 +830,9 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
                 ) : (
                   <button
                     type="button"
-                    disabled={busy || (isPaidExam && formData.paymentMethod !== 'upi')}
+                    disabled={busy || (isPaidExam && formData.paymentMethod !== 'upi' && formData.paymentMethod !== 'razorpay')}
                     onClick={() => void handleSubmitFinal()}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#15945B] px-7 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#117A4B] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#087A35] px-7 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#065F2A] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {busy ? (
                       <>
@@ -773,7 +841,9 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
                       </>
                     ) : isPaidExam ? (
                       <>
-                        Pay Now {formatInrFromPaise(feeBreakdown.totalPayablePaise)} &amp; Submit
+                        {formData.paymentMethod === 'razorpay' && razorpayEnabled
+                          ? `Pay Now ${formatInrFromPaise(feeBreakdown.totalPayablePaise)} via Razorpay & Submit`
+                          : `Pay Now ${formatInrFromPaise(feeBreakdown.totalPayablePaise)} & Submit`}
                         <ArrowRight className="h-4 w-4" />
                       </>
                     ) : (
@@ -791,14 +861,14 @@ export const DirectExamApplicationForm: React.FC<DirectExamApplicationFormProps>
 
         {/* Footer */}
         {!brandingRemoved && (
-          <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500">
+          <footer className="mt-6 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-600">
             <div className="flex items-center gap-2">
-              <img src="/assets/eltnoy-logo.png" alt="ELTNOY" className="h-5 w-auto object-contain opacity-80" />
-              <span className="font-bold text-[#201A3B]">ELTNOY Examination Portal</span>
-              <span>· Official Online Examination Application System</span>
+              <img src={organizationLogoUrl || '/assets/grow-india-logo.svg'} alt={organizationName} className="h-5 w-5 object-contain" />
+              <span className="font-bold text-[#0B2545]">{organizationName}</span>
+              <span>· Official Scholarship &amp; Examination Portal</span>
             </div>
-            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              eltnoy.com · Secured Application Portal
+            <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              growindiango.org · Secured Application Portal
             </span>
           </footer>
         )}

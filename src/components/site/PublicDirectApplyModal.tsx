@@ -261,6 +261,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
         organizationRegCode={organizationRegCode}
         brandingRemoved={brandingRemoved}
         paymentGateway={paymentGateway}
+        razorpayConfig={razorpayConfig}
         studentLoginHref={studentLoginHref}
         onSwitchToOtr={handleSwitchFromExamToOtr}
         onClose={onClose}

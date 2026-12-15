@@ -269,7 +269,7 @@ export interface ExamApplicationFormData {
   declarationAccepted: boolean;
 
   // Step 7: Payment
-  paymentMethod: 'upi' | 'card' | 'netbanking';
+  paymentMethod: 'razorpay' | 'upi' | 'card' | 'netbanking';
   utrNumber: string;
 }
 
@@ -415,7 +415,7 @@ export function validateStep(
     if (!data.declarationAccepted) errors.declarationAccepted = 'You must read and agree to the declaration to proceed.';
   }
 
-  if (step === 7 && isPaidExam) {
+  if (step === 7 && isPaidExam && data.paymentMethod !== 'razorpay') {
     const utrClean = data.utrNumber.trim();
     if (!/^[A-Za-z0-9]{6,40}$/.test(utrClean)) {
       errors.utrNumber = 'Scan the UPI QR code and enter a valid 6–40 character UPI UTR / Transaction ID.';

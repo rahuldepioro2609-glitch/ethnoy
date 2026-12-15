@@ -134,8 +134,8 @@ const DEFAULT_STORIES: HomepageStory[] = [
 
 const DEFAULT_UPDATES: HomepageUpdate[] = [
   { id: 'u-1', title: 'Job Vacancy – Block Coordinator & District Coordinator', category: 'Recruitment', badgeText: 'New', publishedDate: '2026-12-09' },
-  { id: 'u-2', title: 'Pratibha Pariksha – Feb 2027 Registrations Open', category: 'Scholarship', badgeText: 'New', publishedDate: '2026-12-07' },
-  { id: 'u-3', title: 'Scholarship Test – Apply Now (Last Date: 31 Dec 2026)', category: 'Scholarship', badgeText: '', publishedDate: '2026-12-05' },
+  { id: 'u-2', title: 'Scholarship Exam – Start: 15 Dec 2026 · Final Last Date: 25 Jan 2027', category: 'Scholarship', badgeText: 'New', publishedDate: '2026-12-15' },
+  { id: 'u-3', title: 'Admit Card: 30 Jan 2027 · Exam: 07 Feb 2027 · Result: 15 Feb 2027', category: 'Scholarship', badgeText: '', publishedDate: '2026-12-15' },
 ];
 
 const GROW_INDIA_FOCUS_CARDS = [
@@ -355,6 +355,22 @@ export const NgoSiteTemplate: React.FC<{
       const params = new URLSearchParams(window.location.search);
       if (params.get('openJobForm') === '1') {
         return { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' };
+      }
+      const openExamCode = params.get('openExam')?.trim().toUpperCase();
+      if (openExamCode) {
+        const matched = data.examinations.find((e) => e.code.toUpperCase() === openExamCode);
+        if (matched) {
+          return {
+            kind: 'exam',
+            examCode: matched.code,
+            title: matched.title,
+            category: matched.category,
+            mode: matched.mode,
+            deadline: matched.applicationCloses ? dateText(matched.applicationCloses) : '25-01-2027',
+            feeRupees: matched.feeRupees,
+            feePaise: matched.feeRupees * 100,
+          };
+        }
       }
     }
     return null;

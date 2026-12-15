@@ -159,6 +159,14 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
   const [twelfthMarks, setTwelfthMarks] = useState('');
   const [twelfthBoard, setTwelfthBoard] = useState('');
   const [twelfthPassingYear, setTwelfthPassingYear] = useState('');
+  const [ugDegree, setUgDegree] = useState('');
+  const [ugUniversity, setUgUniversity] = useState('');
+  const [ugPassingYear, setUgPassingYear] = useState('');
+  const [ugMarks, setUgMarks] = useState('');
+  const [pgDegree, setPgDegree] = useState('');
+  const [pgUniversity, setPgUniversity] = useState('');
+  const [pgPassingYear, setPgPassingYear] = useState('');
+  const [pgMarks, setPgMarks] = useState('');
   const [diplomaItiType, setDiplomaItiType] = useState<DiplomaItiOption>('None');
   const [diplomaItiDetails, setDiplomaItiDetails] = useState('');
   const [diplomaItiBoard, setDiplomaItiBoard] = useState('');
@@ -309,6 +317,14 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
     setTwelfthMarks('');
     setTwelfthBoard('');
     setTwelfthPassingYear('');
+    setUgDegree('');
+    setUgUniversity('');
+    setUgPassingYear('');
+    setUgMarks('');
+    setPgDegree('');
+    setPgUniversity('');
+    setPgPassingYear('');
+    setPgMarks('');
     setDiplomaItiType('None');
     setDiplomaItiDetails('');
     setDiplomaItiBoard('');
@@ -355,6 +371,12 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
     if (!twelfthMarks.trim()) return 'Please enter your 12th Marks / Percentage.';
     if (twelfthBoard.trim().length < 2) return 'Please enter your 12th Board / University Name.';
     if (!/^(19|20)\d{2}$/.test(twelfthPassingYear.trim())) return 'Please enter a valid 4-digit 12th Year of Passing.';
+    if (ugPassingYear.trim() && !/^(19|20)\d{2}$/.test(ugPassingYear.trim())) {
+      return 'Please enter a valid 4-digit UG (Under Graduation) Year of Passing (or leave it blank).';
+    }
+    if (pgPassingYear.trim() && !/^(19|20)\d{2}$/.test(pgPassingYear.trim())) {
+      return 'Please enter a valid 4-digit PG (Post Graduation) Year of Passing (or leave it blank).';
+    }
     if (qualification.trim().length < 2) return 'Please enter your Highest Qualification.';
     if (diplomaItiType !== 'None' && !diplomaItiDetails.trim()) {
       return `Please enter trade/branch and marks for your ${diplomaItiType}.`;
@@ -408,6 +430,14 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
         twelfthMarks: twelfthMarks.trim(),
         twelfthBoard: twelfthBoard.trim(),
         twelfthPassingYear: twelfthPassingYear.trim(),
+        ugDegree: ugDegree.trim(),
+        ugUniversity: ugUniversity.trim(),
+        ugPassingYear: ugPassingYear.trim(),
+        ugMarks: ugMarks.trim(),
+        pgDegree: pgDegree.trim(),
+        pgUniversity: pgUniversity.trim(),
+        pgPassingYear: pgPassingYear.trim(),
+        pgMarks: pgMarks.trim(),
         diplomaItiType,
         diplomaItiDetails: diplomaItiType === 'None' ? '' : diplomaItiDetails.trim(),
         diplomaItiBoard: diplomaItiType === 'None' ? '' : diplomaItiBoard.trim(),
@@ -476,6 +506,14 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
       twelfthMarks: twelfthMarks.trim(),
       twelfthBoard: twelfthBoard.trim(),
       twelfthPassingYear: twelfthPassingYear.trim(),
+      ugDegree: ugDegree.trim(),
+      ugUniversity: ugUniversity.trim(),
+      ugPassingYear: ugPassingYear.trim(),
+      ugMarks: ugMarks.trim(),
+      pgDegree: pgDegree.trim(),
+      pgUniversity: pgUniversity.trim(),
+      pgPassingYear: pgPassingYear.trim(),
+      pgMarks: pgMarks.trim(),
       diplomaItiType,
       diplomaItiDetails: diplomaItiType === 'None' ? '' : diplomaItiDetails.trim(),
       diplomaItiBoard: diplomaItiType === 'None' ? '' : diplomaItiBoard.trim(),
@@ -800,11 +838,11 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                   </div>
                 </div>
 
-                {/* Step 3: Education (10th, 12th, Diploma/Polytechnic/ITI) & Experience */}
+                {/* Step 3: Education (10th, 12th, UG, PG, Diploma/Polytechnic/ITI) & Experience */}
                 <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
                   <div className="mb-3 flex items-center gap-2">
                     <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#0B2545] text-xs font-black text-white">3</span>
-                    <h2 className="text-sm font-black text-[#0B2545]">Education (10th / 12th / Diploma / Polytechnic / ITI) &amp; Experience</h2>
+                    <h2 className="text-sm font-black text-[#0B2545]">Education (10th / 12th / UG / PG / Diploma / ITI) &amp; Experience</h2>
                   </div>
                   <div className="space-y-4">
                     {/* 10th Details */}
@@ -836,6 +874,46 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
                       <label className="text-xs font-extrabold text-slate-800">
                         <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> 12th Marks / Percentage <span className="text-rose-600">*</span></span>
                         <input required value={twelfthMarks} onChange={(e) => setTwelfthMarks(e.target.value)} placeholder="e.g. 81% or 405/500" className={`mt-1 ${inputCls}`} />
+                      </label>
+                    </div>
+
+                    {/* UG (Under Graduation) Details */}
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-emerald-200/80 bg-emerald-50/35 p-3 md:grid-cols-2 lg:grid-cols-4">
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> UG Degree / Course (Optional)</span>
+                        <input value={ugDegree} onChange={(e) => setUgDegree(e.target.value)} placeholder="e.g. B.A. / B.Sc. / B.Com / B.Tech / BCA" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5 text-[#087A35]" /> UG University / College</span>
+                        <input value={ugUniversity} onChange={(e) => setUgUniversity(e.target.value)} placeholder="e.g. Jiwaji Univ / DAVV / RGPV" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#087A35]" /> UG Year of Passing</span>
+                        <input maxLength={4} value={ugPassingYear} onChange={(e) => setUgPassingYear(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="e.g. 2023" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#087A35]" /> UG Marks / Percentage / CGPA</span>
+                        <input value={ugMarks} onChange={(e) => setUgMarks(e.target.value)} placeholder="e.g. 72% or 7.6 CGPA" className={`mt-1 ${inputCls}`} />
+                      </label>
+                    </div>
+
+                    {/* PG (Post Graduation) Details */}
+                    <div className="grid grid-cols-1 gap-3 rounded-xl border border-sky-200/80 bg-sky-50/35 p-3 md:grid-cols-2 lg:grid-cols-4">
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#1D4ED8]" /> PG Degree / Course (Optional)</span>
+                        <input value={pgDegree} onChange={(e) => setPgDegree(e.target.value)} placeholder="e.g. M.A. / M.Sc. / M.Com / MBA / MCA" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5 text-[#1D4ED8]" /> PG University / College</span>
+                        <input value={pgUniversity} onChange={(e) => setPgUniversity(e.target.value)} placeholder="e.g. Jiwaji Univ / Barkatullah Univ" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5 text-[#1D4ED8]" /> PG Year of Passing</span>
+                        <input maxLength={4} value={pgPassingYear} onChange={(e) => setPgPassingYear(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="e.g. 2025" className={`mt-1 ${inputCls}`} />
+                      </label>
+                      <label className="text-xs font-extrabold text-slate-800">
+                        <span className="flex items-center gap-1.5"><GraduationCap className="h-3.5 w-3.5 text-[#1D4ED8]" /> PG Marks / Percentage / CGPA</span>
+                        <input value={pgMarks} onChange={(e) => setPgMarks(e.target.value)} placeholder="e.g. 74% or 7.8 CGPA" className={`mt-1 ${inputCls}`} />
                       </label>
                     </div>
 

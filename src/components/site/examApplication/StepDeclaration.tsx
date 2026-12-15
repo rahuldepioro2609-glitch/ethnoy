@@ -19,53 +19,71 @@ export const StepDeclaration: React.FC<StepDeclarationProps> = ({
 }) => {
   return (
     <div className="space-y-6">
-      <div className="flex items-start gap-3 border-b border-[#E4E1EF] pb-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#351078]/10 text-[#351078]">
+      <div className="flex items-start gap-3 border-b border-slate-200 pb-4">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#087A35]/10 text-[#087A35]">
           <ShieldCheck className="h-5 w-5" />
         </div>
         <div>
-          <h2 className="text-lg font-extrabold tracking-tight text-[#201A3B]">Candidate Declaration</h2>
+          <h2 className="text-lg font-extrabold tracking-tight text-[#0B2545]">Candidate Declaration &amp; Terms &amp; Conditions</h2>
           <p className="text-xs font-medium text-slate-500">
-            Please read all terms carefully and confirm your agreement before proceeding to the final step.
+            Please review the important examination schedule and terms &amp; conditions carefully before proceeding to payment.
           </p>
         </div>
       </div>
 
-      {/* Scrollable Formal Declaration Card */}
-      <div className="max-h-72 overflow-y-auto rounded-2xl border border-[#E4E1EF] bg-[#F7F8FC]/70 p-5 text-xs leading-relaxed text-[#201A3B] space-y-4">
+      {/* Important Scholarship Examination Schedule */}
+      <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+        <p className="text-xs font-extrabold uppercase tracking-wider text-[#087A35]">
+          Important Scholarship Dates
+        </p>
+        <div className="mt-2.5 grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-5">
+          {[
+            ['Start Date', '15-12-2026'],
+            ['Final Last Date', '25-01-2027'],
+            ['Admit Card', '30/01/2027'],
+            ['Exam Date', '07/02/2027'],
+            ['Result Date', '15/02/2027'],
+          ].map(([label, val]) => (
+            <div key={label} className="rounded-xl border border-emerald-200/80 bg-white px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
+              <p className="mt-0.5 font-mono text-xs font-black text-[#0B2545]">{val}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Scrollable Formal Declaration & Terms Card */}
+      <div className="max-h-72 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/70 p-5 text-xs leading-relaxed text-[#0B2545] space-y-4">
         <div>
-          <h3 className="font-extrabold text-[#351078]">1. Candidate Information Accuracy Statement</h3>
+          <h3 className="font-extrabold text-[#087A35]">1. Candidate Information Accuracy Statement</h3>
           <p className="mt-1 text-slate-600">
-            I hereby declare that all personal, educational, contact, and category details submitted in this online examination application for <strong>{examTitle}</strong> are true, complete, and correct to the best of my knowledge and belief, and match my official records.
+            I hereby declare that all personal, educational, contact, and category details submitted in this online scholarship examination application for <strong>{examTitle}</strong> are true, complete, and correct to the best of my knowledge and belief, and match my official records.
           </p>
         </div>
 
         <div>
-          <h3 className="font-extrabold text-[#351078]">2. Eligibility Declaration</h3>
+          <h3 className="font-extrabold text-[#087A35]">2. Eligibility &amp; Important Schedule</h3>
           <p className="mt-1 text-slate-600">
-            I confirm that I fulfill all prescribed eligibility conditions (age limit, educational qualification, and category criteria) notified by <strong>{organizationName}</strong> and ELTNOY Examination Portal for this examination.
+            I confirm that I fulfill all prescribed eligibility conditions notified by <strong>{organizationName}</strong>. I note the official schedule: Application Window <strong>15-12-2026 to 25-01-2027 (Final)</strong>, Admit Card Download from <strong>30/01/2027</strong>, Examination on <strong>07/02/2027</strong>, and Result Declaration on <strong>15/02/2027</strong>.
           </p>
         </div>
 
         <div>
-          <h3 className="font-extrabold text-[#351078]">3. Document Verification Consent</h3>
+          <h3 className="font-extrabold text-[#087A35]">3. Document Verification Consent</h3>
           <p className="mt-1 text-slate-600">
-            I authorize {organizationName} and ELTNOY Examination Portal to verify my uploaded photograph, signature, marksheets, and supporting certificates at any stage of the examination or admission process.
+            I authorize <strong>{organizationName}</strong> to verify my uploaded photograph, signature, marksheets, and supporting certificates at any stage of the examination or scholarship award process.
           </p>
         </div>
 
         <div>
-          <h3 className="font-extrabold text-[#351078]">4. Examination Rules &amp; Regulations</h3>
-          <p className="mt-1 text-slate-600">
-            I agree to strictly abide by all examination conduct guidelines, reporting schedules, CBT/OMR instructions, and invigilation policies. Any use of unfair means or impersonation will lead to immediate disqualification.
-          </p>
-        </div>
-
-        <div>
-          <h3 className="font-extrabold text-[#351078]">5. False Information Policy &amp; Terms</h3>
-          <p className="mt-1 text-slate-600">
-            I understand that if any information or document furnished by me is found to be false, forged, or misleading at any stage, my candidature and result shall be cancelled automatically without refund of fees, and appropriate action may be taken.
-          </p>
+          <h3 className="font-extrabold text-[#087A35]">4. Terms &amp; Conditions (Fee, Admit Card &amp; Conduct)</h3>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-slate-600">
+            <li>Application fees once paid through the official {organizationName} payment gateway are strictly <strong>non-refundable and non-transferable</strong> under any circumstances.</li>
+            <li>Only one application per candidate is permitted; duplicate submissions may be rejected without refund.</li>
+            <li>Candidates must download the Admit Card from <strong>30/01/2027</strong> onwards and carry a valid Photo ID to the examination centre on <strong>07/02/2027</strong>.</li>
+            <li>Any use of unfair means, impersonation, or submission of false/forged documents will lead to immediate disqualification and cancellation of scholarship benefits.</li>
+            <li>{organizationName} reserves the right to modify exam centres, schedules, or guidelines in case of administrative exigencies; all decisions of the Examination Committee shall be final.</li>
+          </ul>
         </div>
       </div>
 
@@ -76,18 +94,18 @@ export const StepDeclaration: React.FC<StepDeclarationProps> = ({
             errors.declarationAccepted
               ? 'border-rose-500 bg-rose-50/60'
               : data.declarationAccepted
-                ? 'border-[#15945B] bg-[#15945B]/[0.05]'
-                : 'border-[#E4E1EF] bg-white hover:border-[#5126A5]/40'
+                ? 'border-[#087A35] bg-[#087A35]/[0.05]'
+                : 'border-slate-200 bg-white hover:border-[#087A35]/40'
           }`}
         >
           <input
             type="checkbox"
             checked={data.declarationAccepted}
             onChange={(e) => onChange('declarationAccepted', e.target.checked)}
-            className="mt-0.5 h-5 w-5 rounded accent-[#15945B]"
+            className="mt-0.5 h-5 w-5 rounded accent-[#087A35]"
           />
-          <span className="font-bold text-[#201A3B]">
-            I have read and agree to the above declaration. <span className="text-rose-600">*</span>
+          <span className="font-bold text-[#0B2545]">
+            I have read and agree to the above Candidate Declaration, Important Dates, and Terms &amp; Conditions of {organizationName}. <span className="text-rose-600">*</span>
           </span>
         </label>
         {errors.declarationAccepted && (

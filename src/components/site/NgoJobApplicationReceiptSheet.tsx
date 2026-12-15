@@ -27,6 +27,14 @@ export interface JobApplicationReceipt {
   twelfthMarks: string;
   twelfthBoard: string;
   twelfthPassingYear: string;
+  ugDegree?: string;
+  ugUniversity?: string;
+  ugPassingYear?: string;
+  ugMarks?: string;
+  pgDegree?: string;
+  pgUniversity?: string;
+  pgPassingYear?: string;
+  pgMarks?: string;
   diplomaItiType: string;
   diplomaItiDetails: string;
   diplomaItiBoard: string;
@@ -215,6 +223,18 @@ export function printJobApplicationForm(
             <td>${esc(receipt.twelfthPassingYear || '—')}</td>
             <td>${esc(receipt.twelfthMarks)}</td>
           </tr>
+          ${receipt.ugDegree || receipt.ugUniversity || receipt.ugMarks ? `<tr>
+            <td><strong>UG (${esc(receipt.ugDegree || 'Under Graduation')})</strong></td>
+            <td>${esc(receipt.ugUniversity || '—')}</td>
+            <td>${esc(receipt.ugPassingYear || '—')}</td>
+            <td>${esc(receipt.ugMarks || '—')}</td>
+          </tr>` : ''}
+          ${receipt.pgDegree || receipt.pgUniversity || receipt.pgMarks ? `<tr>
+            <td><strong>PG (${esc(receipt.pgDegree || 'Post Graduation')})</strong></td>
+            <td>${esc(receipt.pgUniversity || '—')}</td>
+            <td>${esc(receipt.pgPassingYear || '—')}</td>
+            <td>${esc(receipt.pgMarks || '—')}</td>
+          </tr>` : ''}
           <tr>
             <td><strong>${esc(receipt.diplomaItiType === 'None' ? 'Diploma / Polytechnic / ITI' : receipt.diplomaItiType)}</strong></td>
             <td>${esc(receipt.diplomaItiType === 'None' ? 'Not Applicable' : (receipt.diplomaItiBoard || '—'))}</td>
@@ -423,6 +443,22 @@ export const NgoJobApplicationReceiptSheet: React.FC<NgoJobApplicationReceiptShe
                     <td className="border border-slate-400 px-3 py-2">{receipt.twelfthPassingYear || '—'}</td>
                     <td className="border border-slate-400 px-3 py-2 font-bold">{receipt.twelfthMarks}</td>
                   </tr>
+                  {(receipt.ugDegree || receipt.ugUniversity || receipt.ugMarks) && (
+                    <tr>
+                      <td className="border border-slate-400 px-3 py-2 font-bold">UG ({receipt.ugDegree || 'Under Graduation'})</td>
+                      <td className="border border-slate-400 px-3 py-2">{receipt.ugUniversity || '—'}</td>
+                      <td className="border border-slate-400 px-3 py-2">{receipt.ugPassingYear || '—'}</td>
+                      <td className="border border-slate-400 px-3 py-2 font-bold">{receipt.ugMarks || '—'}</td>
+                    </tr>
+                  )}
+                  {(receipt.pgDegree || receipt.pgUniversity || receipt.pgMarks) && (
+                    <tr>
+                      <td className="border border-slate-400 px-3 py-2 font-bold">PG ({receipt.pgDegree || 'Post Graduation'})</td>
+                      <td className="border border-slate-400 px-3 py-2">{receipt.pgUniversity || '—'}</td>
+                      <td className="border border-slate-400 px-3 py-2">{receipt.pgPassingYear || '—'}</td>
+                      <td className="border border-slate-400 px-3 py-2 font-bold">{receipt.pgMarks || '—'}</td>
+                    </tr>
+                  )}
                   <tr>
                     <td className="border border-slate-400 px-3 py-2 font-bold">
                       {receipt.diplomaItiType === 'None' ? 'Diploma / Polytechnic / ITI' : receipt.diplomaItiType}

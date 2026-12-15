@@ -37,6 +37,7 @@ import {
   NGO_SCHOLARSHIP_FORM_FEE_PAISE,
 } from '../../utils/subscription';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
+import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import type { NgoPaymentGatewayConfig } from './NgoSubPages';
 import type { DirectApplyTarget } from './PublicDirectApplyModal';
 
@@ -145,6 +146,7 @@ export interface NgoScholarshipPortalProps {
   brandingRemoved?: boolean;
   initialView?: 'home' | 'login' | 'otr-register';
   paymentGateway?: NgoPaymentGatewayConfig;
+  razorpayConfig?: NgoRazorpayConfig;
   customFeeInr?: number;
   onContactClick?: () => void;
   onOpenDirectApply?: (target: DirectApplyTarget) => void;
@@ -170,6 +172,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
   brandingRemoved = false,
   initialView = 'home',
   paymentGateway,
+  razorpayConfig,
   customFeeInr,
   onContactClick,
   onOpenDirectApply,
@@ -248,7 +251,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
       categoryCertificate: '',
     },
     declarationAccepted: false,
-    paymentMethod: 'UPI' as 'UPI' | 'Card' | 'NetBanking',
+    paymentMethod: 'UPI' as 'Razorpay' | 'UPI' | 'Card' | 'NetBanking',
     utrNumber: '',
   });
   const [receipt, setReceipt] = useState<{
@@ -269,12 +272,23 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
+  const razorpayEnabled = Boolean(razorpayConfig?.enabled && siteSlug);
+  useEffect(() => {
+    if (razorpayEnabled) {
+      setAppForm((prev) =>
+        prev.paymentMethod === 'UPI' && !prev.utrNumber
+          ? { ...prev, paymentMethod: 'Razorpay' }
+          : prev,
+      );
+    }
+  }, [razorpayEnabled]);
+
   const effectiveFeePaise = typeof customFeeInr === 'number' && Number.isFinite(customFeeInr) && customFeeInr >= 0
     ? Math.round(customFeeInr * 100)
     : NGO_SCHOLARSHIP_FORM_FEE_PAISE;
   const feeSplit = useMemo(() => calculateNgoScholarshipFeeSplit(effectiveFeePaise), [effectiveFeePaise]);
   const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
-  const activeUpiPayee = paymentGateway?.upiPayeeName || 'ELTNOY';
+  const activeUpiPayee = paymentGateway?.upiPayeeName || organizationName || 'Grow India';
   const scholarshipUpiUri = useMemo(
     () =>
       buildUpiUri({
@@ -509,12 +523,32 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
       setError('Please sign in first on the live organization website.');
       return;
     }
-    if (!isValidUtr(appForm.utrNumber)) {
+    const useRazorpay = appForm.paymentMethod === 'Razorpay' && razorpayEnabled;
+    if (!useRazorpay && !isValidUtr(appForm.utrNumber)) {
       setError('Enter a valid 6–40 character alphanumeric 12-digit UPI UTR / Transaction ID.');
       return;
     }
     setBusy(true);
     try {
+      let razorpayOrderId = '';
+      let razorpayPaymentId = '';
+      if (useRazorpay) {
+        const payRes = await openNgoRazorpayCheckout({
+          siteSlug,
+          orgName: organizationName,
+          amountInr: Math.max(1, Math.round(feeSplit.grossFeePaise / 100)),
+          purpose: `Scholarship Exam Fee (${appForm.selectedClasses.join(', ')})`.slice(0, 120),
+          donorName: appForm.candidateName.trim(),
+          email: candidate.email,
+          mobile: (candidate.mobile || '').replace(/\D/g, ''),
+          donorAddress: `${appForm.address.trim()}, ${appForm.city.trim()}, ${appForm.district.trim()}, ${appForm.state} - ${appForm.pinCode.trim()}`.slice(0, 320),
+          donorType: 'Individual',
+          want80G: false,
+          themeColor: '#087A35',
+        });
+        razorpayOrderId = payRes.orderId;
+        razorpayPaymentId = payRes.paymentId;
+      }
       const res = await fetch(`/api/public/sites/${encodeURIComponent(siteSlug)}/scholarship-apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -547,8 +581,10 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
           examCentreSecond: appForm.examCentreSecond,
           examMedium: appForm.examMedium,
           documents: appForm.documents,
-          paymentMethod: appForm.paymentMethod,
-          utrNumber: appForm.utrNumber.trim().toUpperCase(),
+          paymentMethod: useRazorpay ? 'Razorpay' : appForm.paymentMethod,
+          utrNumber: useRazorpay ? '' : appForm.utrNumber.trim().toUpperCase(),
+          razorpayOrderId,
+          razorpayPaymentId,
           declarationAccepted: true,
         }),
       });
@@ -800,12 +836,22 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-6 text-slate-700">
                 <h3 className="text-sm font-black text-[#1E1B4B]">Eligibility &amp; Classes Covered</h3>
                 <p className="mt-1">Students studying in <strong>Class 3, Class 4, Class 5, Class 6, Class 7, Class 8, Class 9, and Class 10</strong> in any recognized Government, Private, or Aided school across India can apply.</p>
-                <p className="mt-2"><strong>Examination Fee:</strong> ₹400 (payable online via ELTNOY UPI QR Payment Gateway after reviewing your 7-step application).</p>
+                <p className="mt-2"><strong>Examination Fee:</strong> {formatInrFromPaise(feeSplit.grossFeePaise)} (payable online via {organizationName} Razorpay / UPI Payment Gateway after reviewing your 7-step application).</p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-6 text-slate-700">
-                <h3 className="text-sm font-black text-[#1E1B4B]">Exam Pattern &amp; Paper Medium</h3>
+                <h3 className="text-sm font-black text-[#1E1B4B]">Exam Pattern, Dates &amp; Paper Medium</h3>
                 <p className="mt-1">Available in both <strong>Online (CBT)</strong> and <strong>Offline (OMR)</strong> modes. Question papers are automatically delivered in the candidate&apos;s selected language (English, Hindi, Marathi, Bengali, Kannada, or Regional Bilingual).</p>
+                <p className="mt-2"><strong>Key Dates:</strong> Start <strong>15-12-2026</strong> · Final Last Date <strong>25-01-2027</strong> · Admit Card <strong>30/01/2027</strong> · Exam <strong>07/02/2027</strong> · Result <strong>15/02/2027</strong>.</p>
               </div>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-xs leading-6 text-slate-700">
+              <h3 className="text-sm font-black text-[#0B2545]">Terms &amp; Conditions</h3>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5">
+                <li>Application fees once paid through {organizationName}&apos;s official payment gateway are <strong>non-refundable and non-transferable</strong>.</li>
+                <li>Only one application per student is permitted; duplicate or incorrect entries may be cancelled without refund.</li>
+                <li>Admit Cards will be available for download from <strong>30/01/2027</strong>; carrying the Admit Card and a valid Photo ID on <strong>07/02/2027</strong> is mandatory.</li>
+                <li>Any unfair means, impersonation, or forged documents will lead to immediate disqualification. All decisions of {organizationName} Examination Committee shall be final.</li>
+              </ul>
             </div>
             <button
               type="button"
@@ -820,7 +866,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                 }
                 setView('instructions');
               }}
-              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] to-[#6D28D9] px-6 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#087A35] px-6 py-2.5 text-xs font-black text-white shadow-sm hover:brightness-110"
             >
               Proceed to New Registration (OTR) <ArrowRight className="h-4 w-4" />
             </button>
@@ -829,18 +875,21 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
 
         {view === 'dates' && (
           <div className="space-y-4">
-            <h2 className="text-xl font-black text-[#2E1065]">Important Dates</h2>
+            <h2 className="text-xl font-black text-[#0B2545]">Important Dates — Scholarship Examination 2026–27</h2>
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white text-sm">
               {[
-                ['One Time Registration (OTR) & Application Open', 'Open Now'],
-                ['Application Form Fee', '₹400 (Single Payment via UPI QR)'],
+                ['Application Start Date', '15-12-2026 (15 Dec 2026)'],
+                ['Application End Date (Final Last Date)', '25-01-2027 (25 Jan 2027)'],
+                ['Admit Card Download Date', '30/01/2027 (30 Jan 2027)'],
+                ['Scholarship Examination Date', '07/02/2027 (07 Feb 2027)'],
+                ['Result Declaration Date', '15/02/2027 (15 Feb 2027)'],
+                ['Application Form Fee', `${formatInrFromPaise(feeSplit.grossFeePaise)} (Grow India Razorpay / UPI)`],
                 ['Eligible Classes', 'Class 3 to Class 10'],
-                ['Admit Card Release', 'Published on Candidate Dashboard prior to Exam'],
                 ['Examination Mode', 'Online (CBT) / Offline (OMR)'],
               ].map(([k, v]) => (
                 <div key={k} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                   <span className="font-semibold text-slate-700">{k}</span>
-                  <span className="font-extrabold text-[#5B21B6]">{v}</span>
+                  <span className="font-extrabold text-[#087A35]">{v}</span>
                 </div>
               ))}
             </div>
@@ -901,20 +950,21 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                     <li>Class (Class 3 to Class 10) and school/educational details</li>
                     <li>Scanned photograph, signature, income certificate, and last marksheet (PDF/JPG)</li>
                     <li>Scholarship Scheme (Class 3–10), Test Type, Exam Centre, and Paper Medium</li>
-                    <li>Application Form Fee: <strong>₹400</strong> via UPI QR</li>
+                    <li>Important Dates: Start <strong>15-12-2026</strong> · Final Last Date <strong>25-01-2027</strong> · Admit Card <strong>30/01/2027</strong> · Exam <strong>07/02/2027</strong> · Result <strong>15/02/2027</strong></li>
+                    <li>Application Form Fee: <strong>{formatInrFromPaise(feeSplit.grossFeePaise)}</strong> via {organizationName} Razorpay / UPI (Non-refundable)</li>
                   </ul>
                 </div>
               </div>
             </div>
 
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-purple-200 bg-white p-3.5 text-sm font-bold text-[#1E1B4B]">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-emerald-200 bg-white p-3.5 text-sm font-bold text-[#0B2545]">
               <input
                 type="checkbox"
                 checked={instructionsAccepted}
                 onChange={(e) => setInstructionsAccepted(e.target.checked)}
-                className="h-4 w-4 rounded border-purple-400 text-[#5B21B6] focus:ring-[#5B21B6]"
+                className="h-4 w-4 rounded border-emerald-400 text-[#087A35] focus:ring-[#087A35]"
               />
-              <span>I have read and understood the instructions.</span>
+              <span>I have read and understood the instructions, important dates, and Terms &amp; Conditions.</span>
             </label>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1814,36 +1864,42 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                           ))}
                         </dl>
 
-                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-purple-200 bg-purple-50/40 p-3.5 text-xs font-bold text-[#1E1B4B]">
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 text-[11px] leading-relaxed text-slate-700 space-y-1">
+                          <p className="font-black text-[#0B2545]">Terms &amp; Conditions ({organizationName}):</p>
+                          <p>• Schedule: Start <strong>15-12-2026</strong> · Final Last Date <strong>25-01-2027</strong> · Admit Card <strong>30/01/2027</strong> · Exam <strong>07/02/2027</strong> · Result <strong>15/02/2027</strong>.</p>
+                          <p>• Examination fee once paid is strictly <strong>non-refundable and non-transferable</strong>. Any false details or unfair means will result in cancellation of candidature.</p>
+                        </div>
+
+                        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5 text-xs font-bold text-[#0B2545]">
                           <input
                             type="checkbox"
                             checked={appForm.declarationAccepted}
                             onChange={(e) => setAppForm((f) => ({ ...f, declarationAccepted: e.target.checked }))}
-                            className="mt-0.5 h-4 w-4 rounded border-purple-400 text-[#5B21B6]"
+                            className="mt-0.5 h-4 w-4 rounded border-emerald-400 text-[#087A35]"
                           />
-                          <span>I hereby declare that all the information provided by me is true, complete and correct.</span>
+                          <span>I hereby declare that all the information provided by me is true, complete and correct, and I accept all Scholarship Terms &amp; Conditions of {organizationName}.</span>
                         </label>
 
                         <div className="flex flex-wrap justify-between gap-3 pt-2">
-                          <button type="button" onClick={() => setAppStep(1)} className="inline-flex items-center gap-1.5 rounded-full border border-purple-300 bg-purple-50 px-5 py-2.5 text-xs font-extrabold text-[#5B21B6] hover:bg-purple-100">
+                          <button type="button" onClick={() => setAppStep(1)} className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-5 py-2.5 text-xs font-extrabold text-[#0B2545] hover:bg-slate-100">
                             <Edit3 className="h-3.5 w-3.5" /> Edit Details
                           </button>
                           <button
                             type="button"
                             onClick={() => validateAndAdvanceStep(8)}
-                            className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#7E22CE] px-7 py-2.5 text-xs font-black text-white shadow-md hover:brightness-110"
+                            className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#087A35] px-7 py-2.5 text-xs font-black text-white shadow-md hover:brightness-110"
                           >
-                            Final Submit &amp; Proceed to ₹400 Payment <ArrowRight className="h-4 w-4" />
+                            Final Submit &amp; Proceed to {formatInrFromPaise(feeSplit.grossFeePaise)} Payment <ArrowRight className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
                     )}
 
-                    {/* STEP 8 (SCREEN 11): FEE PAYMENT (₹400) */}
+                    {/* STEP 8 (SCREEN 11): FEE PAYMENT (Grow India Razorpay / UPI) */}
                     {appStep === 8 && (
                       <form onSubmit={(e) => void handleFinalPaySubmit(e)} className="space-y-5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-lg font-black text-[#2E1065]">Application Fee Payment</h3>
+                          <h3 className="text-lg font-black text-[#0B2545]">{organizationName} — Application Fee Payment</h3>
                           <button type="button" onClick={() => setAppStep(7)} className="text-xs font-bold text-slate-600 hover:underline">
                             ← Back to Review
                           </button>
@@ -1852,7 +1908,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                         <div className="overflow-hidden rounded-xl border border-slate-200 text-xs">
                           <div className="flex justify-between bg-white px-4 py-2.5">
                             <span className="font-semibold text-slate-600">Application Fee (Class 3–10 Scholarship)</span>
-                            <span className="font-mono font-bold text-slate-900">₹400.00</span>
+                            <span className="font-mono font-bold text-slate-900">{formatInrFromPaise(feeSplit.grossFeePaise)}</span>
                           </div>
                           <div className="flex justify-between border-t border-slate-100 bg-white px-4 py-2.5">
                             <span className="font-semibold text-slate-600">Convenience Fee</span>
@@ -1860,25 +1916,29 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                           </div>
                           <div className="flex justify-between border-t border-emerald-200 bg-emerald-50 px-4 py-3 text-sm">
                             <span className="font-black text-[#14532D]">Total Payable Amount</span>
-                            <span className="font-mono font-black text-[#15803D]">₹400.00</span>
+                            <span className="font-mono font-black text-[#087A35]">{formatInrFromPaise(feeSplit.grossFeePaise)}</span>
                           </div>
                         </div>
 
                         <div className="space-y-2">
-                          <p className="text-xs font-black text-[#1E1B4B]">Payment Method</p>
-                          <div className="grid gap-2 sm:grid-cols-3">
-                            {(
-                              [
-                                { id: 'UPI', label: 'UPI (GPay / PhonePe / Paytm)' },
-                                { id: 'Card', label: 'Debit Card / Credit Card' },
-                                { id: 'NetBanking', label: 'Net Banking' },
-                              ] as const
+                          <p className="text-xs font-black text-[#0B2545]">Payment Method</p>
+                          <div className={`grid gap-2 ${razorpayEnabled ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+                            {(razorpayEnabled
+                              ? [
+                                  { id: 'Razorpay' as const, label: 'Grow India Razorpay (UPI / Card / NetBanking)' },
+                                  { id: 'UPI' as const, label: 'Direct UPI QR & UTR' },
+                                ]
+                              : [
+                                  { id: 'UPI' as const, label: 'UPI (GPay / PhonePe / Paytm)' },
+                                  { id: 'Card' as const, label: 'Debit Card / Credit Card' },
+                                  { id: 'NetBanking' as const, label: 'Net Banking' },
+                                ]
                             ).map((pm) => (
                               <label
                                 key={pm.id}
                                 className={`flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-xs font-bold ${
                                   appForm.paymentMethod === pm.id
-                                    ? 'border-[#5B21B6] bg-purple-50 text-[#2E1065]'
+                                    ? 'border-[#087A35] bg-emerald-50 text-[#0B2545]'
                                     : 'border-slate-200 bg-white text-slate-600'
                                 }`}
                               >
@@ -1893,49 +1953,66 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
                           </div>
                         </div>
 
-                        {/* Live ELTNOY UPI QR Gateway locked to ₹400 */}
-                        <div className="flex flex-col items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:flex-row">
-                          <div
-                            className="h-40 w-40 shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs"
-                            dangerouslySetInnerHTML={{ __html: scholarshipQrSvg }}
-                          />
-                          <div className="flex-1 space-y-2 text-xs text-slate-700">
-                            <p className="flex items-center gap-1.5 text-sm font-black text-[#14532D]">
-                              <QrCode className="h-4 w-4" /> Scan &amp; Pay Exact ₹400.00
+                        {appForm.paymentMethod === 'Razorpay' && razorpayEnabled ? (
+                          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-slate-700 space-y-1.5">
+                            <p className="flex items-center gap-1.5 text-sm font-black text-[#065F2A]">
+                              <ShieldCheck className="h-4 w-4 text-[#087A35]" /> Official {organizationName} Razorpay Checkout
                             </p>
                             <p>
-                              Scan using PhonePe, Google Pay, Paytm, or BHIM. Official UPI ID:{' '}
-                              <strong className="font-mono text-[#2E1065]">{activeUpiId}</strong> ({activeUpiPayee}).
+                              Click the button below to pay <strong>{formatInrFromPaise(feeSplit.grossFeePaise)}</strong> securely via UPI, Debit/Credit Card, or NetBanking. Your scholarship application will submit automatically right after verified payment.
                             </p>
-                            <a
-                              href={scholarshipUpiUri}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E1065] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#3B1E8C]"
-                            >
-                              <Smartphone className="h-3.5 w-3.5" /> Open UPI App &amp; Pay ₹400
-                            </a>
                           </div>
-                        </div>
+                        ) : (
+                          <>
+                            {/* Direct UPI QR Gateway Fallback */}
+                            <div className="flex flex-col items-center gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 sm:flex-row">
+                              <div
+                                className="h-40 w-40 shrink-0 rounded-xl border border-slate-200 bg-white p-2 shadow-2xs"
+                                dangerouslySetInnerHTML={{ __html: scholarshipQrSvg }}
+                              />
+                              <div className="flex-1 space-y-2 text-xs text-slate-700">
+                                <p className="flex items-center gap-1.5 text-sm font-black text-[#14532D]">
+                                  <QrCode className="h-4 w-4" /> Scan &amp; Pay Exact {formatInrFromPaise(feeSplit.grossFeePaise)}
+                                </p>
+                                <p>
+                                  Scan using PhonePe, Google Pay, Paytm, or BHIM. Official UPI ID:{' '}
+                                  <strong className="font-mono text-[#087A35]">{activeUpiId}</strong> ({activeUpiPayee}).
+                                </p>
+                                <a
+                                  href={scholarshipUpiUri}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#087A35] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#065F2A]"
+                                >
+                                  <Smartphone className="h-3.5 w-3.5" /> Open UPI App &amp; Pay {formatInrFromPaise(feeSplit.grossFeePaise)}
+                                </a>
+                              </div>
+                            </div>
 
-                        <label className="block text-xs font-bold text-slate-800">
-                          UPI Transaction ID / 12-Digit UTR *
-                          <input
-                            required
-                            minLength={6}
-                            maxLength={40}
-                            value={appForm.utrNumber}
-                            onChange={(e) => setAppForm((f) => ({ ...f, utrNumber: e.target.value.toUpperCase() }))}
-                            placeholder="Enter 12-digit UPI UTR after paying ₹400"
-                            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm uppercase"
-                          />
-                        </label>
+                            <label className="block text-xs font-bold text-slate-800">
+                              UPI Transaction ID / 12-Digit UTR *
+                              <input
+                                required
+                                minLength={6}
+                                maxLength={40}
+                                value={appForm.utrNumber}
+                                onChange={(e) => setAppForm((f) => ({ ...f, utrNumber: e.target.value.toUpperCase() }))}
+                                placeholder="Enter 12-digit UPI UTR after completing payment"
+                                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-sm uppercase"
+                              />
+                            </label>
+                          </>
+                        )}
 
                         <button
                           type="submit"
                           disabled={busy}
-                          className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#2E1065] via-[#5B21B6] to-[#15803D] px-6 py-3.5 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
+                          className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#087A35] px-6 py-3.5 text-sm font-black text-white shadow-md transition hover:brightness-110 disabled:opacity-60"
                         >
                           <CreditCard className="h-4 w-4" />
-                          {busy ? 'Recording Payment & Submitting…' : 'Confirm ₹400 Payment & Submit Application →'}
+                          {busy
+                            ? 'Processing Payment & Submitting…'
+                            : appForm.paymentMethod === 'Razorpay' && razorpayEnabled
+                              ? `Pay ${formatInrFromPaise(feeSplit.grossFeePaise)} via Grow India Razorpay & Submit →`
+                              : `Confirm ${formatInrFromPaise(feeSplit.grossFeePaise)} Payment & Submit Application →`}
                         </button>
                       </form>
                     )}

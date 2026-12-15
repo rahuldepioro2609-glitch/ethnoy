@@ -4917,6 +4917,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             siteSlug={siteSlug}
             brandingRemoved={Boolean(data.site.brandingRemoved)}
             paymentGateway={paymentGateway}
+            razorpayConfig={razorpayConfig}
             customFeeInr={portalControls.fees.scholarshipFeeInr ?? undefined}
             onContactClick={() => onNavigatePage('contact')}
             onOpenDirectApply={onOpenDirectApply}
@@ -4979,6 +4980,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           brandingRemoved={Boolean(data.site.brandingRemoved)}
           initialView="login"
           paymentGateway={paymentGateway}
+          razorpayConfig={razorpayConfig}
           customFeeInr={portalControls.fees.scholarshipFeeInr ?? undefined}
           onContactClick={() => onNavigatePage('contact')}
           onOpenDirectApply={onOpenDirectApply}

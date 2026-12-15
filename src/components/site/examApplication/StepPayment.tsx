@@ -25,6 +25,8 @@ interface StepPaymentProps {
   draftId: string;
   examTitle: string;
   examCode: string;
+  organizationName?: string;
+  razorpayEnabled?: boolean;
   feeBreakdown: FeeBreakdown;
   isPaidExam: boolean;
   upiId: string;
@@ -42,6 +44,8 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
   draftId,
   examTitle,
   examCode,
+  organizationName = 'Growindia Education and Social Welfare Foundation',
+  razorpayEnabled = false,
   feeBreakdown,
   isPaidExam,
   upiId,
@@ -56,18 +60,20 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
 }) => {
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-3 border-b border-[#E4E1EF] pb-4">
+      <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#351078]/10 text-[#351078]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#087A35]/10 text-[#087A35]">
             <CreditCard className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-lg font-extrabold tracking-tight text-[#201A3B]">
-              {isPaidExam ? 'Payment & Final Submission' : 'Fee Summary & Final Submission'}
+            <h2 className="text-lg font-extrabold tracking-tight text-[#0B2545]">
+              {isPaidExam ? `${organizationName} — Payment & Final Submission` : 'Fee Summary & Final Submission'}
             </h2>
             <p className="text-xs font-medium text-slate-500">
               {isPaidExam
-                ? 'Review your application fee summary and complete verified UPI payment to submit.'
+                ? razorpayEnabled
+                  ? `Complete your scholarship fee securely via ${organizationName} Razorpay Checkout (UPI, Cards, NetBanking) or Direct UPI QR.`
+                  : `Review your application fee summary and complete verified ${organizationName} UPI payment to submit.`
                 : 'Review your application summary and submit — no application fee is required for this exam.'}
             </p>
           </div>
@@ -174,12 +180,18 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-3 gap-2.5">
-                {[
-                  { id: 'upi' as const, label: 'UPI / GPay / PhonePe', icon: QrCode, active: true },
-                  { id: 'card' as const, label: 'Debit / Credit Card', icon: CreditCard, active: false },
-                  { id: 'netbanking' as const, label: 'Net Banking', icon: Building2, active: false },
-                ].map((m) => {
+              <div className={`grid gap-2.5 ${razorpayEnabled ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                {(razorpayEnabled
+                  ? [
+                      { id: 'razorpay' as const, label: 'Grow India Razorpay (UPI / Card / NetBanking)', icon: CreditCard },
+                      { id: 'upi' as const, label: 'Direct UPI QR & UTR', icon: QrCode },
+                    ]
+                  : [
+                      { id: 'upi' as const, label: 'UPI / GPay / PhonePe', icon: QrCode },
+                      { id: 'card' as const, label: 'Debit / Credit Card', icon: CreditCard },
+                      { id: 'netbanking' as const, label: 'Net Banking', icon: Building2 },
+                    ]
+                ).map((m) => {
                   const Icon = m.icon;
                   const selected = data.paymentMethod === m.id;
                   return (
@@ -189,25 +201,38 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
                       onClick={() => onChange('paymentMethod', m.id)}
                       className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl border p-3 text-center transition ${
                         selected
-                          ? 'border-[#5126A5] bg-[#351078]/[0.04] text-[#351078] shadow-2xs'
-                          : 'border-[#E4E1EF] bg-white text-slate-600 hover:border-[#5126A5]/40'
+                          ? 'border-[#087A35] bg-[#087A35]/[0.06] text-[#0B2545] shadow-2xs'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-[#087A35]/40'
                       }`}
                     >
                       {selected && (
-                        <CheckCircle2 className="absolute right-2 top-2 h-3.5 w-3.5 text-[#15945B]" />
+                        <CheckCircle2 className="absolute right-2 top-2 h-3.5 w-3.5 text-[#087A35]" />
                       )}
-                      <Icon className="h-5 w-5" />
+                      <Icon className="h-5 w-5 text-[#087A35]" />
                       <span className="text-[11px] font-bold leading-tight">{m.label}</span>
                     </button>
                   );
                 })}
               </div>
 
-              {data.paymentMethod === 'upi' ? (
-                <div className="rounded-2xl border border-[#E4E1EF] bg-[#F7F8FC]/60 p-4 space-y-4">
+              {data.paymentMethod === 'razorpay' && razorpayEnabled ? (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center gap-2 font-extrabold text-[#065F2A]">
+                    <ShieldCheck className="h-4 w-4 text-[#087A35]" />
+                    Official {organizationName} Razorpay Gateway Ready
+                  </div>
+                  <p className="leading-relaxed text-slate-700">
+                    Pay <strong>{formatInrFromPaise(feeBreakdown.totalPayablePaise)}</strong> directly via <strong>{organizationName}</strong> Razorpay Checkout using UPI, Debit/Credit Card, Net Banking, or Wallets. No manual UTR entry is required — your application submits automatically upon verified payment.
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#0B2545]">
+                    Click <strong>Pay Now {formatInrFromPaise(feeBreakdown.totalPayablePaise)} via Razorpay &amp; Submit</strong> below to open the payment window.
+                  </p>
+                </div>
+              ) : data.paymentMethod === 'upi' ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
                   <div className="flex flex-col items-center gap-4 sm:flex-row">
                     {qrSvgMarkup && (
-                      <div className="shrink-0 rounded-xl border border-[#E4E1EF] bg-white p-2.5 shadow-2xs">
+                      <div className="shrink-0 rounded-xl border border-slate-200 bg-white p-2.5 shadow-2xs">
                         <div
                           className="h-32 w-32"
                           dangerouslySetInnerHTML={{ __html: qrSvgMarkup }}
@@ -215,16 +240,16 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
                       </div>
                     )}
                     <div className="flex-1 space-y-2 text-xs">
-                      <p className="font-extrabold text-[#201A3B]">
+                      <p className="font-extrabold text-[#0B2545]">
                         Scan &amp; Pay {formatInrFromPaise(feeBreakdown.totalPayablePaise)} via any UPI App
                       </p>
                       <p className="text-slate-600">
-                        UPI ID: <span className="font-mono font-bold text-[#351078]">{upiId}</span> ({upiPayeeName})
+                        UPI ID: <span className="font-mono font-bold text-[#087A35]">{upiId}</span> ({upiPayeeName})
                       </p>
                       {upiUri && (
                         <a
                           href={upiUri}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#351078] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#5126A5]"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#065F2A]"
                         >
                           <Smartphone className="h-3.5 w-3.5" /> Open UPI App
                         </a>
@@ -233,7 +258,7 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
                   </div>
 
                   <div>
-                    <label htmlFor="pay-utr" className="mb-1.5 block text-xs font-bold text-[#201A3B]">
+                    <label htmlFor="pay-utr" className="mb-1.5 block text-xs font-bold text-[#0B2545]">
                       UPI Transaction ID / 12-Digit UTR <span className="text-rose-600">*</span>
                     </label>
                     <input
@@ -243,10 +268,10 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
                       value={data.utrNumber}
                       onChange={(e) => onChange('utrNumber', e.target.value.toUpperCase())}
                       placeholder="Enter 12-digit UPI UTR after completing payment"
-                      className={`w-full rounded-xl border bg-white px-3.5 py-2.5 font-mono text-sm uppercase text-[#201A3B] focus:outline-hidden focus:ring-2 ${
+                      className={`w-full rounded-xl border bg-white px-3.5 py-2.5 font-mono text-sm uppercase text-[#0B2545] focus:outline-hidden focus:ring-2 ${
                         errors.utrNumber
                           ? 'border-rose-500 ring-1 ring-rose-500/20 focus:ring-rose-500/25'
-                          : 'border-[#E4E1EF] focus:border-[#5126A5] focus:ring-[#5126A5]/15'
+                          : 'border-slate-300 focus:border-[#087A35] focus:ring-[#087A35]/15'
                       }`}
                     />
                     {errors.utrNumber && (
@@ -269,7 +294,7 @@ export const StepPayment: React.FC<StepPaymentProps> = ({
                   <button
                     type="button"
                     onClick={() => onChange('paymentMethod', 'upi')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#351078] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#5126A5]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#087A35] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#065F2A]"
                   >
                     Switch to UPI Payment
                   </button>

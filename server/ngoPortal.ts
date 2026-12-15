@@ -352,7 +352,9 @@ const publicDirectExamApplySchema = z.object({
   firstCityPreference: z.string().trim().min(2).max(100).default('New Delhi'),
   secondCityPreference: z.string().trim().min(2).max(100).default('Noida / Greater Noida'),
   languageMedium: z.string().trim().min(2).max(60).default('English'),
-  utrNumber: z.string().trim().max(40).optional().default(''),
+  utrNumber: z.string().trim().max(60).optional().default(''),
+  razorpayOrderId: z.string().trim().max(80).optional().default(''),
+  razorpayPaymentId: z.string().trim().max(80).optional().default(''),
 }).strict();
 
 const uploadedJobDocSchema = z.object({
@@ -382,6 +384,14 @@ const publicDirectFormApplySchema = z.object({
   twelfthMarks: z.string().trim().max(40).optional().default(''),
   twelfthBoard: z.string().trim().max(140).optional().default(''),
   twelfthPassingYear: z.string().trim().max(10).optional().default(''),
+  ugDegree: z.string().trim().max(120).optional().default(''),
+  ugUniversity: z.string().trim().max(160).optional().default(''),
+  ugPassingYear: z.string().trim().max(10).optional().default(''),
+  ugMarks: z.string().trim().max(40).optional().default(''),
+  pgDegree: z.string().trim().max(120).optional().default(''),
+  pgUniversity: z.string().trim().max(160).optional().default(''),
+  pgPassingYear: z.string().trim().max(10).optional().default(''),
+  pgMarks: z.string().trim().max(40).optional().default(''),
   diplomaItiType: z.string().trim().max(60).optional().default(''),
   diplomaItiDetails: z.string().trim().max(160).optional().default(''),
   diplomaItiBoard: z.string().trim().max(140).optional().default(''),
@@ -714,8 +724,10 @@ const scholarshipApplySchema = z.object({
     lastMarksheet: z.string().trim().max(200).optional().default(''),
     categoryCertificate: z.string().trim().max(200).optional().default(''),
   }).optional().default({ photograph: '', signature: '', incomeCertificate: '', lastMarksheet: '', categoryCertificate: '' }),
-  paymentMethod: z.enum(['UPI', 'Card', 'NetBanking']).default('UPI'),
-  utrNumber: z.string().trim().min(6, 'Enter a valid 12-digit UPI UTR / Transaction ID.').max(40),
+  paymentMethod: z.enum(['Razorpay', 'UPI', 'Card', 'NetBanking']).default('UPI'),
+  utrNumber: z.string().trim().max(60).optional().default(''),
+  razorpayOrderId: z.string().trim().max(80).optional().default(''),
+  razorpayPaymentId: z.string().trim().max(80).optional().default(''),
   declarationAccepted: z.literal(true, { error: 'Please accept the declaration.' }),
 }).strict();
 
@@ -1512,10 +1524,35 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
 
     const feeBreakdown = calculateFormFeeWithPlatformFee(baseFeePaise);
     const rawUtr = (input.utrNumber ?? '').trim();
+    const razorpayOrderId = (input.razorpayOrderId ?? '').trim();
+    const razorpayPaymentId = (input.razorpayPaymentId ?? '').trim();
     const requiresUpiPayment = feeBreakdown.totalPayablePaise > 0;
-    if (requiresUpiPayment && !isValidUtr(rawUtr)) {
-      response.status(400).json({ error: 'Scan the UPI QR code and enter a valid UPI Transaction ID / UTR to submit this form.' });
-      return;
+    let isRazorpayPayment = false;
+    let normalizedPaymentRef = '';
+    if (requiresUpiPayment) {
+      if (razorpayOrderId && razorpayPaymentId) {
+        if (!examInstituteId) {
+          response.status(400).json({ error: 'Razorpay payment verification requires a valid organization context.' });
+          return;
+        }
+        const rzpCheck = await database.query(
+          `SELECT amount_paise FROM ngo_donations
+            WHERE institute_id = $1 AND razorpay_order_id = $2 AND razorpay_payment_id = $3 AND status = 'verified'
+            LIMIT 1`,
+          [examInstituteId, razorpayOrderId, razorpayPaymentId],
+        );
+        if (!rzpCheck.rows[0] || Number(rzpCheck.rows[0].amount_paise ?? 0) < feeBreakdown.totalPayablePaise) {
+          response.status(400).json({ error: 'Razorpay payment could not be verified or amount is insufficient.' });
+          return;
+        }
+        isRazorpayPayment = true;
+        normalizedPaymentRef = razorpayPaymentId;
+      } else if (isValidUtr(rawUtr)) {
+        normalizedPaymentRef = normalizeUtr(rawUtr);
+      } else {
+        response.status(400).json({ error: 'Complete payment via Grow India Razorpay Checkout or scan the UPI QR code and enter a valid UPI UTR to submit this form.' });
+        return;
+      }
     }
 
     const client = await database.connect();
@@ -1571,8 +1608,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       }
 
       if (examInstituteId && requiresUpiPayment && feeBreakdown.baseFeePaise > 0) {
-        const normalizedUtr = normalizeUtr(rawUtr);
-        const paymentRef = `APP-UPI-${normalizedUtr}`;
+        const paymentRef = isRazorpayPayment
+          ? `APP-RZP-${normalizedPaymentRef}`
+          : `APP-UPI-${normalizedPaymentRef}`;
+        const refTag = isRazorpayPayment ? `Razorpay ${normalizedPaymentRef}` : `UTR ${normalizedPaymentRef}`;
         const walletRes = await client.query(
           `INSERT INTO institute_wallet_entries
            (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
@@ -1583,13 +1622,13 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
             randomUUID(),
             examInstituteId,
             feeBreakdown.baseFeePaise,
-            `Direct form fee (${examCode} · ${String(inserted.application_number)} · UTR ${normalizedUtr})`,
+            `Direct form fee (${examCode} · ${String(inserted.application_number)} · ${refTag})`,
             paymentRef,
           ],
         );
         if (!walletRes.rows[0]) {
           await client.query('ROLLBACK');
-          response.status(409).json({ error: 'This UPI Transaction ID / UTR has already been used for another form payment.' });
+          response.status(409).json({ error: 'This payment reference has already been used for another form payment.' });
           return;
         }
         if (feeBreakdown.platformFeePaise > 0) {
@@ -1611,7 +1650,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
               feeBreakdown.platformFeeBps,
               feeBreakdown.platformFeePaise,
               feeBreakdown.baseFeePaise,
-              `ELTNOY-EXAM-${normalizedUtr}`,
+              `ELTNOY-EXAM-${normalizedPaymentRef}`,
               `Platform fee (${feeBreakdown.platformFeePercent}%) on direct exam form ${examCode} (${String(inserted.application_number)})`,
             ],
           );
@@ -1628,7 +1667,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
 
     const feeLabel = requiresUpiPayment
-      ? `${formatInrFromPaise(feeBreakdown.totalPayablePaise)} (UTR ${normalizeUtr(rawUtr)})`
+      ? `${formatInrFromPaise(feeBreakdown.totalPayablePaise)} (${isRazorpayPayment ? 'Razorpay' : 'UTR'} ${normalizedPaymentRef})`
       : 'Free / ₹0';
     const createdAtIso = committedRow.created_at instanceof Date
       ? committedRow.created_at.toISOString()
@@ -1649,9 +1688,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       feeLabel,
       feeStatus: 'standard' as const,
       couponCode: null,
-      paymentChannel: null,
+      paymentChannel: isRazorpayPayment ? 'Razorpay' : (requiresUpiPayment ? 'UPI' : null),
       submittedAt: createdAtIso,
-      companyName: 'ELTNOY Technology',
+      companyName: institute?.instituteName || 'ELTNOY Technology',
       companyEmail: process.env.RESEND_FROM_EMAIL?.trim() || 'support@eltnoy.com',
     };
     const pdfBuffer = generateRegistrationConfirmationPdf(pdfPayload);
@@ -1816,6 +1855,14 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       twelfthMarks: d.twelfthMarks || '',
       twelfthBoard: d.twelfthBoard || '',
       twelfthPassingYear: d.twelfthPassingYear || '',
+      ugDegree: d.ugDegree || '',
+      ugUniversity: d.ugUniversity || '',
+      ugPassingYear: d.ugPassingYear || '',
+      ugMarks: d.ugMarks || '',
+      pgDegree: d.pgDegree || '',
+      pgUniversity: d.pgUniversity || '',
+      pgPassingYear: d.pgPassingYear || '',
+      pgMarks: d.pgMarks || '',
       diplomaItiType: d.diplomaItiType || '',
       diplomaItiDetails: d.diplomaItiDetails || '',
       diplomaItiBoard: d.diplomaItiBoard || '',
@@ -2376,8 +2423,28 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const d = parsed.data;
-    if (!isValidUtr(d.utrNumber)) {
-      response.status(400).json({ error: 'Enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
+    const split = calculateNgoScholarshipFeeSplit(NGO_SCHOLARSHIP_FORM_FEE_PAISE);
+    const razorpayOrderId = (d.razorpayOrderId ?? '').trim();
+    const razorpayPaymentId = (d.razorpayPaymentId ?? '').trim();
+    let isRazorpayPayment = false;
+    let paymentRef = '';
+    if (razorpayOrderId && razorpayPaymentId) {
+      const rzpCheck = await database.query(
+        `SELECT amount_paise FROM ngo_donations
+          WHERE institute_id = $1 AND razorpay_order_id = $2 AND razorpay_payment_id = $3 AND status = 'verified'
+          LIMIT 1`,
+        [institute.instituteId, razorpayOrderId, razorpayPaymentId],
+      );
+      if (!rzpCheck.rows[0] || Number(rzpCheck.rows[0].amount_paise ?? 0) < split.grossFeePaise) {
+        response.status(400).json({ error: 'Razorpay payment could not be verified or amount is insufficient.' });
+        return;
+      }
+      isRazorpayPayment = true;
+      paymentRef = razorpayPaymentId;
+    } else if (isValidUtr(d.utrNumber)) {
+      paymentRef = normalizeUtr(d.utrNumber);
+    } else {
+      response.status(400).json({ error: 'Complete payment via Razorpay or enter a valid 6-40 character alphanumeric UPI UTR / Transaction ID.' });
       return;
     }
     const emailLower = d.email.toLowerCase();
@@ -2389,8 +2456,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(limitCheck.status).json({ error: limitCheck.error });
       return;
     }
-    const normalizedUtr = normalizeUtr(d.utrNumber);
-    const split = calculateNgoScholarshipFeeSplit(NGO_SCHOLARSHIP_FORM_FEE_PAISE);
     const aadhaarDigits = (d.aadhaarNumber || '').replace(/[^0-9]/g, '');
     const aadhaarLast4 = aadhaarDigits.length === 12 ? aadhaarDigits.slice(-4) : '';
     const aadhaarHash = aadhaarDigits.length === 12 ? createHash('sha256').update(aadhaarDigits).digest('hex') : '';
@@ -2437,14 +2502,18 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         examCentreSecond: d.examCentreSecond,
         examMedium: d.examMedium,
         documents: d.documents,
-        paymentMethod: d.paymentMethod,
-        utrNumber: normalizedUtr,
+        paymentMethod: isRazorpayPayment ? 'Razorpay' : d.paymentMethod,
+        utrNumber: paymentRef,
+        paymentRef,
+        razorpayOrderId: isRazorpayPayment ? razorpayOrderId : null,
+        razorpayPaymentId: isRazorpayPayment ? razorpayPaymentId : null,
         feeSplit: split,
         submissionMode: 'ngo_scholarship_portal',
       };
 
-      // 1. Credit Client / NGO Wallet with Net Share (₹272 on ₹400) — UNIQUE payment_reference blocks UTR reuse
-      const clientPaymentRef = `SCH-UPI-${normalizedUtr}`;
+      // 1. Credit Client / NGO Wallet with Net Share (₹272 on ₹400) — UNIQUE payment_reference blocks reuse
+      const clientPaymentRef = isRazorpayPayment ? `SCH-RZP-${paymentRef}` : `SCH-UPI-${paymentRef}`;
+      const paymentTag = isRazorpayPayment ? `Razorpay ${paymentRef}` : `UTR ${paymentRef}`;
       const clientWalletRes = await client.query(
         `INSERT INTO institute_wallet_entries
          (id, institute_id, entry_type, amount_paise, description, payment_reference, created_by)
@@ -2455,18 +2524,18 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           randomUUID(),
           institute.instituteId,
           split.clientNetPaise,
-          `Scholarship form net share (${applicationCode} · ${schemeSummary} · Gross ${formatInrFromPaise(split.grossFeePaise)} - ELTNOY ${formatInrFromPaise(split.totalEltnoyFeePaise)} · UTR ${normalizedUtr})`.slice(0, 295),
+          `Scholarship form net share (${applicationCode} · ${schemeSummary} · Gross ${formatInrFromPaise(split.grossFeePaise)} - ELTNOY ${formatInrFromPaise(split.totalEltnoyFeePaise)} · ${paymentTag})`.slice(0, 295),
           clientPaymentRef,
         ],
       );
       if (!clientWalletRes.rows[0]) {
         await client.query('ROLLBACK');
-        response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been used for another payment.' });
+        response.status(409).json({ error: 'This payment reference has already been used for another payment.' });
         return;
       }
 
       // 2. Credit ELTNOY Platform Wallet (Super Admin) with 7% commission (₹28) + ₹100 Exam Conduct = ₹128
-      const eltnoyPaymentRef = `ELTNOY-SCH-${normalizedUtr}`;
+      const eltnoyPaymentRef = `ELTNOY-SCH-${paymentRef}`;
       const eltnoyWalletRes = await client.query(
         `INSERT INTO eltnoy_platform_wallet_entries
          (id, institute_id, source_type, application_id, application_code, exam_or_scheme, candidate_name,
@@ -2489,12 +2558,12 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           split.totalEltnoyFeePaise,
           split.clientNetPaise,
           eltnoyPaymentRef,
-          `7% Commission (${formatInrFromPaise(split.commissionPaise)}) + Exam Conduct (${formatInrFromPaise(split.examConductFeePaise)}) on ${formatInrFromPaise(split.grossFeePaise)} NGO Scholarship Form (${applicationCode} · UTR ${normalizedUtr})`,
+          `7% Commission (${formatInrFromPaise(split.commissionPaise)}) + Exam Conduct (${formatInrFromPaise(split.examConductFeePaise)}) on ${formatInrFromPaise(split.grossFeePaise)} NGO Scholarship Form (${applicationCode} · ${paymentTag})`,
         ],
       );
       if (!eltnoyWalletRes.rows[0]) {
         await client.query('ROLLBACK');
-        response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been recorded.' });
+        response.status(409).json({ error: 'This payment reference has already been recorded.' });
         return;
       }
 
@@ -2516,7 +2585,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           d.mobile,
           JSON.stringify(formData),
           split.grossFeePaise,
-          normalizedUtr,
+          paymentRef,
         ],
       );
       insertedApp = appRes.rows[0];
