@@ -79,10 +79,14 @@ const REGISTERED_RAZORPAY_DOMAINS: Record<string, string> = {
   growindiango: 'growindiango.org',
 };
 
+export function getRegisteredRazorpayHost(siteSlug: string): string | null {
+  const slug = siteSlug.trim().toLowerCase();
+  return REGISTERED_RAZORPAY_DOMAINS[slug] ?? null;
+}
+
 export function ensureRegisteredRazorpayDomain(siteSlug: string): void {
   if (typeof window === 'undefined') return;
-  const slug = siteSlug.trim().toLowerCase();
-  const requiredHost = REGISTERED_RAZORPAY_DOMAINS[slug];
+  const requiredHost = getRegisteredRazorpayHost(siteSlug);
   if (!requiredHost) return;
   const currentHost = window.location.hostname.toLowerCase();
   if (currentHost === 'eltnoy.com' || currentHost === 'www.eltnoy.com') {

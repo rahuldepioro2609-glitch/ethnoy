@@ -350,7 +350,15 @@ export const NgoSiteTemplate: React.FC<{
   const teamRailRef = useRef<HTMLDivElement | null>(null);
 
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(null);
+  const [directApplyTarget, setDirectApplyTarget] = useState<DirectApplyTarget | null>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('openJobForm') === '1') {
+        return { kind: 'program', programType: 'job', title: 'Job & Recruitment Application' };
+      }
+    }
+    return null;
+  });
   const [activeStoryIndex, setActiveStoryIndex] = useState(0);
   const [storyModal, setStoryModal] = useState<HomepageStory | null>(null);
   const [selectedTeamMember, setSelectedTeamMember] = useState<HomepageTeamMember | null>(null);

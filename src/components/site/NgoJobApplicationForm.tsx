@@ -29,7 +29,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
+import { getRegisteredRazorpayHost, openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { buildUpiUri, formatInrFromPaise, isValidUtr } from '../../utils/subscription';
 
@@ -168,6 +168,20 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const signatureInputRef = useRef<HTMLInputElement | null>(null);
   const resumeInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (preview || typeof window === 'undefined' || !siteSlug) return;
+    const registeredHost = getRegisteredRazorpayHost(siteSlug);
+    const currentHost = window.location.hostname.toLowerCase();
+    if (registeredHost && (currentHost === 'eltnoy.com' || currentHost === 'www.eltnoy.com')) {
+      const target = new URL(window.location.href);
+      target.protocol = 'https:';
+      target.hostname = `www.${registeredHost}`;
+      target.pathname = '/';
+      target.search = '?page=apply-job&openJobForm=1';
+      window.location.assign(target.toString());
+    }
+  }, [preview, siteSlug]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
