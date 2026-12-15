@@ -219,6 +219,9 @@ services:
       # Settings & Support (2026-11-29): empty or "disabled" keeps Institute document uploads and support
       # attachments off; "enabled" turns them on (10 MB, PDF/JPEG/PNG, versioned re-upload). Any other value stops the API.
       INSTITUTION_DOCUMENT_UPLOADS: ${INSTITUTION_DOCUMENT_UPLOADS:-}
+      # Mandatory TOTP encryption key for Official / Super Admin sign-in (server/adminMfa.ts).
+      # Mounted read-only from ADMIN_MFA_ENCRYPTION_KEY_FILE (defaults to /dev/null which fails closed).
+      ADMIN_MFA_ENCRYPTION_KEY_FILE: /run/secrets/admin_mfa_encryption_key
     command:
       - sh
       - -ec
@@ -227,6 +230,7 @@ services:
       - eltnoy_app_password
     volumes:
       - ${POSTGRES_CA_FILE:?Set POSTGRES_CA_FILE in .env.production}:/run/postgresql-ca/ca.crt:ro
+      - ${ADMIN_MFA_ENCRYPTION_KEY_FILE:-/dev/null}:/run/secrets/admin_mfa_encryption_key:ro
       # Read-write for now: the Admin content path runs ensurePrivateDirectories(), whose recursive
       # mkdir on a read-only mount is not established statically (open hardening item, P1-F).
       - institution_documents:/var/lib/eltnoy/documents
