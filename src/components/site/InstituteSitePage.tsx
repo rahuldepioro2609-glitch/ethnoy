@@ -7,12 +7,42 @@ import { PublicLaunchPortalOverlay } from './PublicLaunchPortalOverlay';
 
 type State = { kind: 'loading' } | { kind: 'found'; data: SiteData } | { kind: 'not_found' } | { kind: 'error'; message: string };
 
+function setPageFavicon(href: string) {
+  if (typeof document === 'undefined') return;
+  const rels = ['icon', 'shortcut icon', 'apple-touch-icon'];
+  const isSvg = href.toLowerCase().endsWith('.svg');
+  for (const rel of rels) {
+    let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = rel;
+      document.head.appendChild(link);
+    }
+    if (rel !== 'apple-touch-icon') {
+      link.type = isSvg ? 'image/svg+xml' : 'image/png';
+    }
+    link.href = href;
+  }
+}
+
 export const InstituteSitePage: React.FC<{ username: string; onHome: () => void }> = ({ username, onHome }) => {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [candidatePortal, setCandidatePortal] = useState(() => (
     typeof window !== 'undefined' ? `${window.location.origin}/login/candidate` : '/login/candidate'
   ));
   const check = checkUsername(username);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (customSiteSlugForHostname(window.location.hostname) === 'growindiango') {
+      setPageFavicon('/assets/grow-india-logo.svg');
+      document.title = 'Growindia Education and Social Welfare Foundation';
+    }
+    return () => {
+      if (customSiteSlugForHostname(window.location.hostname) !== 'growindiango') {
+        setPageFavicon('/assets/eltnoy-logo.png');
+      }
+    };
+  }, []);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
@@ -48,6 +78,10 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
         document.title = onCustomDomain
           ? (data.site.title || data.institute?.name || 'Website')
           : `${data.site.title || data.institute?.name || 'Institute'} | ELTNOY`;
+        const faviconHref = data.media.logo
+          ? `/api/public/sites/${encodeURIComponent(data.site.username)}/media/${encodeURIComponent(data.media.logo)}`
+          : (data.site.username === 'growindiango' ? '/assets/grow-india-logo.svg' : '/assets/eltnoy-logo.png');
+        setPageFavicon(faviconHref);
         setState({ kind: 'found', data });
       })
       .catch((error: unknown) => { if (active) setState({ kind: 'error', message: error instanceof Error ? error.message : 'The website could not be loaded.' }); });

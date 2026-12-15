@@ -4205,7 +4205,11 @@ function injectDynamicSiteMeta(
     .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
     .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`);
   if (meta.imageUrl) {
-    out = out.replace(/<link\s+rel="icon"[^>]*>/i, `<link rel="icon" href="${escapeHtmlMeta(meta.imageUrl)}" />`);
+    const safeIcon = escapeHtmlMeta(meta.imageUrl);
+    out = out.replace(
+      /<link\s+rel="icon"[^>]*>/i,
+      `<link rel="icon" href="${safeIcon}" />\n    <link rel="shortcut icon" href="${safeIcon}" />\n    <link rel="apple-touch-icon" href="${safeIcon}" />`,
+    );
   }
   const extraTags = [
     `<meta property="og:url" content="${safeUrl}" />`,
@@ -4221,14 +4225,23 @@ function injectDynamicSiteMeta(
 }
 
 const resolveSeoOrigin = (request: express.Request): { origin: string; isGrowIndia: boolean } => {
-  const rawHost = String(
-    request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com',
-  ).split(',')[0].trim();
-  const hostLower = rawHost.split(':')[0].toLowerCase();
+  const candidateHosts = [
+    request.get('x-forwarded-host'),
+    request.get('host'),
+    request.get('x-eltnoy-original-host'),
+  ]
+    .flatMap((v) => String(v || '').split(','))
+    .map((v) => v.trim())
+    .filter(Boolean);
+  const growHost = candidateHosts.find((h) => {
+    const lower = h.split(':')[0].toLowerCase();
+    return lower === 'growindiango.org' || lower === 'www.growindiango.org';
+  });
+  const rawHost = growHost || candidateHosts[0] || 'eltnoy.com';
   const proto = request.protocol === 'https' || request.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
   return {
-    origin: `${proto}://${rawHost || 'eltnoy.com'}`,
-    isGrowIndia: hostLower === 'growindiango.org' || hostLower === 'www.growindiango.org',
+    origin: `${proto}://${rawHost}`,
+    isGrowIndia: Boolean(growHost),
   };
 };
 
@@ -4304,11 +4317,8 @@ if (existsSync(builtClient)) {
       return;
     }
     const siteMatch = PUBLIC_SITE_PATH_RE.exec(request.path);
-    const reqHost = String(request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || '')
-      .split(':')[0]
-      .trim()
-      .toLowerCase();
-    const customDomainSlug = (reqHost === 'growindiango.org' || reqHost === 'www.growindiango.org') ? 'growindiango' : null;
+    const seoInfo = resolveSeoOrigin(request);
+    const customDomainSlug = seoInfo.isGrowIndia ? 'growindiango' : null;
     const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
     const baseHtml = resolvedSlug ? readIndexHtml() : null;
     if (!resolvedSlug || !baseHtml) {
@@ -4338,14 +4348,12 @@ if (existsSync(builtClient)) {
         if (site) {
           const siteName = String(site.title || site.display_name || 'ELTNOY Partner').trim();
           const tagline = String(site.tagline || site.about || `Official portal of ${siteName} powered by ELTNOY Technology.`).trim().slice(0, 180);
-          const proto = request.protocol === 'https' || request.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-          const host = request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com';
-          const origin = `${proto}://${host}`;
+          const origin = seoInfo.origin;
           const imageUrl = site.logo_media_id
             ? `${origin}/api/public/sites/${encodeURIComponent(slug)}/media/${encodeURIComponent(String(site.logo_media_id))}`
             : (customDomainSlug ? `${origin}/assets/grow-india-logo.svg` : `${origin}/assets/eltnoy-logo.png`);
           const rendered = injectDynamicSiteMeta(baseHtml, {
-            title: `${siteName} — Official Portal`,
+            title: customDomainSlug ? siteName : `${siteName} — Official Portal`,
             description: tagline,
             url: customDomainSlug ? `${origin}/` : `${origin}/i/${encodeURIComponent(slug)}`,
             imageUrl,
