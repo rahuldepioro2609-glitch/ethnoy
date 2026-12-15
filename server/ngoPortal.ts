@@ -369,16 +369,23 @@ const publicDirectFormApplySchema = z.object({
   fullName: z.string().trim().min(2, 'Full name is required.').max(160),
   email: z.string().trim().email('A valid email address is mandatory.').max(254),
   mobile: z.string().trim().regex(/^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.'),
+  alternateMobile: z.string().trim().max(25).optional().default(''),
   fatherName: z.string().trim().max(120).optional().default(''),
   motherName: z.string().trim().max(120).optional().default(''),
   aadhaarNumber: z.string().trim().max(20).optional().default(''),
   dateOfBirth: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().default(''),
   gender: z.enum(['', 'Male', 'Female', 'Other']).optional().default(''),
   category: z.string().trim().max(40).optional().default(''),
+  tenthMarks: z.string().trim().max(40).optional().default(''),
+  twelfthMarks: z.string().trim().max(40).optional().default(''),
+  diplomaItiType: z.string().trim().max(60).optional().default(''),
+  diplomaItiDetails: z.string().trim().max(160).optional().default(''),
   qualification: z.string().trim().max(160).optional().default(''),
+  experienceCategory: z.string().trim().max(80).optional().default(''),
   experience: z.string().trim().max(200).optional().default(''),
   city: z.string().trim().max(80).optional().default(''),
   district: z.string().trim().max(80).optional().default(''),
+  block: z.string().trim().max(100).optional().default(''),
   state: z.string().trim().max(80).optional().default(''),
   pinCode: z.string().trim().max(10).optional().default(''),
   address: z.string().trim().max(500).optional().default(''),
@@ -1156,13 +1163,13 @@ async function assertProgramFormAllowed(
     };
   }
 
-  if (evaluation.onePerApplicant) {
+  if (evaluation.onePerApplicant || programType === 'job') {
     const emailLower = (applicant.email ?? '').trim().toLowerCase();
     const mobile10 = (applicant.mobile ?? '').replace(/[^0-9]/g, '').slice(-10);
     const userId = (applicant.userId ?? '').trim();
     if (emailLower || mobile10 || userId) {
       const dupRes = await database.query(
-        `SELECT id FROM ngo_program_applications
+        `SELECT id, application_code FROM ngo_program_applications
          WHERE institute_id = $1
            AND program_type = $2
            AND status <> 'rejected'
@@ -1175,10 +1182,13 @@ async function assertProgramFormAllowed(
         [instituteId, programType, emailLower, mobile10, userId],
       ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
       if (dupRes.rows.length > 0) {
+        const existingCode = String(dupRes.rows[0]?.application_code ?? '').trim();
         return {
           allowed: false,
           status: 409,
-          error: 'You have already submitted an application for this form (1 application per applicant limit is active).',
+          error: existingCode
+            ? `This Email ID or Mobile Number has already been used for Application No. ${existingCode}. Only one application is allowed per email or mobile number.`
+            : 'This Email ID or Mobile Number has already been used to submit an application. Only one application is allowed per email or mobile number.',
         };
       }
     }
@@ -1670,6 +1680,28 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     await handleDirectExamApply(request, response, institute);
   }));
 
+  router.post('/public/sites/:username/apply-form/check-eligibility', donateLimiter, asyncRoute(async (request, response) => {
+    const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
+    if (!institute) {
+      response.status(404).json({ error: 'Organization website not found.' });
+      return;
+    }
+    const rawBody = (request.body ?? {}) as Record<string, unknown>;
+    const programTypeRaw = String(rawBody.programType ?? 'job');
+    const programType = programTypeRaw === 'scholarship' || programTypeRaw === 'free_education' ? programTypeRaw : 'job';
+    const email = String(rawBody.email ?? '').trim().toLowerCase();
+    const mobile = normalizeTenDigitMobile(String(rawBody.mobile ?? ''));
+    const limitCheck = await assertProgramFormAllowed(database, institute.instituteId, programType, {
+      email,
+      mobile,
+    });
+    if (!limitCheck.allowed) {
+      response.status(limitCheck.status).json({ allowed: false, error: limitCheck.error });
+      return;
+    }
+    response.json({ allowed: true });
+  }));
+
   router.post('/public/sites/:username/apply-form', donateLimiter, asyncRoute(async (request, response) => {
     const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
     if (!institute) {
@@ -1710,7 +1742,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         return;
       }
       const normalizedCat = d.category.trim().toUpperCase();
-      computedFeePaise = normalizedCat === 'SC' || normalizedCat === 'ST' ? 35000 : 40000;
+      // TEMP TEST FEE: ₹1 (100 paise) for live testing — revert to (SC/ST ? 35000 : 40000) after verification
+      void normalizedCat;
+      computedFeePaise = 100;
 
       const rzpEnabled = isRazorpayAllowedForSlug(institute.slug)
         && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
@@ -1765,16 +1799,23 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       fullName: d.fullName,
       email: d.email.toLowerCase(),
       mobile: d.mobile,
+      alternateMobile: d.alternateMobile || '',
       fatherName: d.fatherName,
       motherName: d.motherName,
       aadhaarNumber: d.aadhaarNumber ? d.aadhaarNumber.replace(/\s+/g, '') : '',
       dateOfBirth: d.dateOfBirth,
       gender: d.gender,
       category: d.category,
+      tenthMarks: d.tenthMarks || '',
+      twelfthMarks: d.twelfthMarks || '',
+      diplomaItiType: d.diplomaItiType || '',
+      diplomaItiDetails: d.diplomaItiDetails || '',
       qualification: d.qualification,
+      experienceCategory: d.experienceCategory || '',
       experience: d.experience,
       city: d.city,
       district: d.district,
+      block: d.block || '',
       state: d.state,
       pinCode: d.pinCode,
       address: d.address,
