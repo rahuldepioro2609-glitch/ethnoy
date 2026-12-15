@@ -47,6 +47,8 @@ import {
   validateOtrClientForm,
 } from '../../utils/otrValidation';
 import { DirectExamApplicationForm } from './DirectExamApplicationForm';
+import { NgoJobApplicationForm } from './NgoJobApplicationForm';
+import type { NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 
 export type DirectApplyTarget =
   | {
@@ -97,6 +99,7 @@ interface PublicDirectApplyModalProps {
   organizationRegCode?: string;
   brandingRemoved?: boolean;
   paymentGateway?: { upiId: string; upiPayeeName: string };
+  razorpayConfig?: NgoRazorpayConfig;
   studentLoginHref: string;
   onOpenStudentLogin?: (regNumber?: string) => void;
   onClose: () => void;
@@ -167,6 +170,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
   organizationRegCode,
   brandingRemoved = false,
   paymentGateway,
+  razorpayConfig,
   studentLoginHref,
   onOpenStudentLogin,
   onClose,
@@ -259,6 +263,26 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
         paymentGateway={paymentGateway}
         studentLoginHref={studentLoginHref}
         onSwitchToOtr={handleSwitchFromExamToOtr}
+        onClose={onClose}
+      />
+    );
+  }
+
+  if (activeTarget.kind === 'program' && activeTarget.programType === 'job') {
+    return (
+      <NgoJobApplicationForm
+        title={activeTarget.title}
+        deadline={activeTarget.deadline}
+        siteSlug={siteSlug}
+        preview={preview}
+        organizationName={organizationName}
+        organizationLogoUrl={organizationLogoUrl}
+        organizationTagline={organizationTagline}
+        organizationAddress={organizationAddress}
+        organizationRegCode={organizationRegCode}
+        brandingRemoved={brandingRemoved}
+        paymentGateway={paymentGateway}
+        razorpayConfig={razorpayConfig}
         onClose={onClose}
       />
     );
@@ -615,6 +639,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                   <img
                     src={organizationLogoUrl}
                     alt={`${organizationName} logo`}
+                    onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }}
                     className="h-16 w-16 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-1 shadow-xs sm:h-20 sm:w-20"
                   />
                 ) : (

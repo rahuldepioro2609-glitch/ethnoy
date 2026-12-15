@@ -355,22 +355,40 @@ const publicDirectExamApplySchema = z.object({
   utrNumber: z.string().trim().max(40).optional().default(''),
 }).strict();
 
+const uploadedJobDocSchema = z.object({
+  fileName: z.string().trim().min(1).max(160),
+  mimeType: z.string().trim().min(1).max(120),
+  dataBase64: z.string().min(20).max(7_500_000),
+}).nullable().optional();
+
 const publicDirectFormApplySchema = z.object({
   programType: z.enum(['scholarship', 'free_education', 'job']),
   formTitle: z.string().trim().max(160).optional().default(''),
   formId: z.string().trim().max(80).optional().default(''),
+  jobPost: z.enum(['', 'District Coordinator', 'Block Coordinator']).optional().default(''),
   fullName: z.string().trim().min(2, 'Full name is required.').max(160),
   email: z.string().trim().email('A valid email address is mandatory.').max(254),
   mobile: z.string().trim().regex(/^[0-9+\-\s]{7,25}$/, 'Enter a valid mobile number.'),
   fatherName: z.string().trim().max(120).optional().default(''),
+  motherName: z.string().trim().max(120).optional().default(''),
+  aadhaarNumber: z.string().trim().max(20).optional().default(''),
   dateOfBirth: z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional().default(''),
   gender: z.enum(['', 'Male', 'Female', 'Other']).optional().default(''),
   category: z.string().trim().max(40).optional().default(''),
   qualification: z.string().trim().max(160).optional().default(''),
+  experience: z.string().trim().max(200).optional().default(''),
   city: z.string().trim().max(80).optional().default(''),
+  district: z.string().trim().max(80).optional().default(''),
   state: z.string().trim().max(80).optional().default(''),
+  pinCode: z.string().trim().max(10).optional().default(''),
   address: z.string().trim().max(500).optional().default(''),
   notes: z.string().trim().max(1000).optional().default(''),
+  utrNumber: z.string().trim().max(60).optional().default(''),
+  razorpayOrderId: z.string().trim().max(80).optional().default(''),
+  razorpayPaymentId: z.string().trim().max(80).optional().default(''),
+  photo: uploadedJobDocSchema,
+  signature: uploadedJobDocSchema,
+  resume: uploadedJobDocSchema,
 }).strict();
 
 interface ValidatedOtrImage {
@@ -1673,24 +1691,106 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const id = randomUUID();
+    const isJobApplication = d.programType === 'job';
+    let computedFeePaise = 0;
+    let verifiedPaymentRef: string | null = null;
+    let verifiedGateway: 'razorpay' | 'upi_qr' | null = null;
+
+    if (isJobApplication) {
+      if (!d.jobPost) {
+        response.status(400).json({ error: 'Please select a post: District Coordinator or Block Coordinator.' });
+        return;
+      }
+      if (!d.category) {
+        response.status(400).json({ error: 'Please select your category (General / OBC / SC / ST / EWS).' });
+        return;
+      }
+      if (!d.photo?.dataBase64 || !d.signature?.dataBase64 || !d.resume?.dataBase64) {
+        response.status(400).json({ error: 'Passport Photo, Signature, and Resume are mandatory for job applications.' });
+        return;
+      }
+      const normalizedCat = d.category.trim().toUpperCase();
+      computedFeePaise = normalizedCat === 'SC' || normalizedCat === 'ST' ? 35000 : 40000;
+
+      const rzpEnabled = isRazorpayAllowedForSlug(institute.slug)
+        && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
+
+      if (d.razorpayOrderId && d.razorpayPaymentId) {
+        const payCheck = await database.query(
+          `SELECT id, amount_paise, razorpay_payment_id, status
+           FROM ngo_donations
+           WHERE institute_id = $1
+             AND razorpay_order_id = $2
+             AND razorpay_payment_id = $3
+             AND status = 'verified'
+           LIMIT 1`,
+          [institute.instituteId, d.razorpayOrderId, d.razorpayPaymentId],
+        );
+        if (payCheck.rows.length === 0) {
+          response.status(402).json({ error: 'Razorpay payment could not be verified. Please complete payment before submitting.' });
+          return;
+        }
+        const paidPaise = Number(payCheck.rows[0].amount_paise || 0);
+        if (paidPaise < computedFeePaise) {
+          response.status(402).json({
+            error: `Paid amount (₹${Math.round(paidPaise / 100)}) is less than the required application fee (₹${Math.round(computedFeePaise / 100)}).`,
+          });
+          return;
+        }
+        verifiedPaymentRef = d.razorpayPaymentId;
+        verifiedGateway = 'razorpay';
+      } else if (rzpEnabled) {
+        response.status(402).json({ error: 'Please complete the application fee payment via Razorpay to submit your job application.' });
+        return;
+      } else {
+        const cleanedUtr = d.utrNumber.trim().toUpperCase();
+        if (cleanedUtr.length < 6 || cleanedUtr.length > 40) {
+          response.status(400).json({ error: 'Please enter a valid 6–40 character UPI UTR / Transaction Reference.' });
+          return;
+        }
+        verifiedPaymentRef = cleanedUtr;
+        verifiedGateway = 'upi_qr';
+      }
+    }
+
     const prefix = d.programType === 'scholarship' ? 'SCH' : d.programType === 'free_education' ? 'EDU' : 'JOB';
-    const applicationCode = generateUniqueCode(prefix);
+    const applicationCode = isJobApplication
+      ? `EL-NGO-${randomInt(10000, 100000)}`
+      : generateUniqueCode(prefix);
+
     const formData = {
       formId: d.formId || null,
       formTitle: d.formTitle || d.programType.replace(/_/g, ' '),
+      jobPost: d.jobPost || null,
       fullName: d.fullName,
       email: d.email.toLowerCase(),
       mobile: d.mobile,
       fatherName: d.fatherName,
+      motherName: d.motherName,
+      aadhaarNumber: d.aadhaarNumber ? d.aadhaarNumber.replace(/\s+/g, '') : '',
       dateOfBirth: d.dateOfBirth,
       gender: d.gender,
       category: d.category,
       qualification: d.qualification,
+      experience: d.experience,
       city: d.city,
+      district: d.district,
       state: d.state,
+      pinCode: d.pinCode,
       address: d.address,
       notes: d.notes,
-      submissionMode: 'direct_public_form',
+      feeRupees: Math.round(computedFeePaise / 100),
+      paymentGateway: verifiedGateway,
+      razorpayOrderId: d.razorpayOrderId || null,
+      razorpayPaymentId: d.razorpayPaymentId || null,
+      documents: isJobApplication
+        ? {
+            photo: d.photo ? { fileName: d.photo.fileName, mimeType: d.photo.mimeType, dataBase64: d.photo.dataBase64 } : null,
+            signature: d.signature ? { fileName: d.signature.fileName, mimeType: d.signature.mimeType, dataBase64: d.signature.dataBase64 } : null,
+            resume: d.resume ? { fileName: d.resume.fileName, mimeType: d.resume.mimeType, dataBase64: d.resume.dataBase64 } : null,
+          }
+        : undefined,
+      submissionMode: isJobApplication ? 'job_recruitment_portal' : 'direct_public_form',
     };
     const existingCandidateId = await findExistingCandidateUserId(
       database,
@@ -1700,13 +1800,14 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const { rows } = await database.query(
       `INSERT INTO ngo_program_applications
        (id, application_code, institute_id, user_id, program_type, sub_category,
-        applicant_name, applicant_email, applicant_mobile, form_data, fee_paise)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, 0)
-       RETURNING id, application_code, program_type, sub_category, status, created_at`,
+        applicant_name, applicant_email, applicant_mobile, form_data, fee_paise, utr_number)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12)
+       RETURNING id, application_code, program_type, sub_category, status, fee_paise, utr_number, created_at`,
       [
         id, applicationCode, institute.instituteId, existingCandidateId, d.programType,
-        (d.formTitle || d.programType).slice(0, 80),
+        (d.jobPost || d.formTitle || d.programType).slice(0, 80),
         d.fullName, d.email.toLowerCase(), d.mobile, JSON.stringify(formData),
+        computedFeePaise, verifiedPaymentRef,
       ],
     );
     response.status(201).json({
@@ -1714,11 +1815,17 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         id: String(rows[0].id),
         applicationNumber: String(rows[0].application_code),
         programType: String(rows[0].program_type),
+        jobPost: d.jobPost || undefined,
+        category: d.category || undefined,
+        feePaise: Number(rows[0].fee_paise || 0),
+        paymentReference: rows[0].utr_number ? String(rows[0].utr_number) : undefined,
         formTitle: d.formTitle || d.programType.replace(/_/g, ' '),
         status: String(rows[0].status),
         createdAt: rows[0].created_at,
       },
-      message: 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
+      message: isJobApplication
+        ? `Job application submitted! Your Application ID is ${String(rows[0].application_code)}.`
+        : 'Application submitted successfully! You can create a Student Account anytime later using the same email and mobile number.',
     });
   }));
 

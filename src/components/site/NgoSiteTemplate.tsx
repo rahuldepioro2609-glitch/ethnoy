@@ -2792,6 +2792,7 @@ export const NgoSiteTemplate: React.FC<{
           organizationRegCode={data.institute?.registrationNumber}
           brandingRemoved={brandingRemoved}
           paymentGateway={paymentGateway}
+          razorpayConfig={razorpayConfig}
           studentLoginHref={studentLoginHref}
           onOpenStudentLogin={() => {
             setDirectApplyTarget(null);
