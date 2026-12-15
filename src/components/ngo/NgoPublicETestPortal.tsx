@@ -7,6 +7,12 @@ import {
   Flag, Send, Trophy, UserCheck,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
+import {
+  formatCertificateId,
+  formatMembershipDate,
+  NGO_CERTIFICATE_ADDRESS,
+  NGO_CERTIFICATE_CIN,
+} from '../../utils/ngoMembership';
 import { NGO_ETEST_CATEGORIES, type NgoETestCategory, type NgoETestOptionKey } from '../../utils/ngoETest';
 
 interface PublicExamSummary {
@@ -89,81 +95,109 @@ function formatTimer(seconds: number): string {
 
 function downloadCertificatePng(result: SubmitResultPayload) {
   const a = result.attempt;
+  const certId = formatCertificateId(a.certificateCode || a.rollNumber);
+  const issueDateText = formatMembershipDate(a.submittedAt);
   const canvas = document.createElement('canvas');
   canvas.width = 1200;
-  canvas.height = 850;
+  canvas.height = 880;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, 1200, 850);
+  ctx.fillRect(0, 0, 1200, 880);
   ctx.strokeStyle = '#0B2E59';
   ctx.lineWidth = 18;
-  ctx.strokeRect(28, 28, 1144, 794);
+  ctx.strokeRect(28, 28, 1144, 824);
   ctx.strokeStyle = '#D97706';
   ctx.lineWidth = 4;
-  ctx.strokeRect(50, 50, 1100, 750);
+  ctx.strokeRect(50, 50, 1100, 780);
 
   ctx.fillStyle = '#0B2E59';
-  ctx.fillRect(52, 52, 1096, 130);
+  ctx.fillRect(52, 52, 1096, 122);
   ctx.fillStyle = '#FCD34D';
-  ctx.font = 'bold 20px sans-serif';
+  ctx.font = 'bold 19px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('OFFICIAL E-TEST MERIT CERTIFICATE', 600, 100);
+  ctx.fillText('OFFICIAL E-TEST MERIT CERTIFICATE', 600, 96);
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 34px sans-serif';
-  ctx.fillText(result.ngo.instituteName.toUpperCase().slice(0, 48), 600, 148);
+  ctx.font = 'bold 32px sans-serif';
+  ctx.fillText(result.ngo.instituteName.toUpperCase().slice(0, 48), 600, 144);
+
+  // Top-Left Certificate ID & Top-Right Issue Date
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#0B2E59';
+  ctx.font = 'bold 17px monospace';
+  ctx.fillText(`Certificate ID: ${certId}`, 84, 206);
+  ctx.textAlign = 'right';
+  ctx.fillText(`Issue Date: ${issueDateText}`, 1116, 206);
+
+  // Companies Act Legal Line + CIN Banner
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#0C2352';
+  ctx.font = 'bold 14.5px sans-serif';
+  ctx.fillText('[Pursuant to sub-section (2) of section 7 and sub-section (1) of section 8 of the Companies Act, 2013 (18 of 2013)', 600, 238);
+  ctx.fillText('and rule 18 of the Companies (Incorporation) Rules, 2014]', 600, 258);
+  ctx.fillStyle = '#0C2352';
+  ctx.fillRect(405, 268, 390, 30);
+  ctx.fillStyle = '#FDE047';
+  ctx.font = 'bold 17px monospace';
+  ctx.fillText(`CIN : ${NGO_CERTIFICATE_CIN}`, 600, 289);
 
   ctx.fillStyle = '#475569';
-  ctx.font = '600 22px sans-serif';
-  ctx.fillText('THIS IS TO CERTIFY THAT', 600, 250);
+  ctx.font = '600 20px sans-serif';
+  ctx.fillText('THIS IS TO CERTIFY THAT', 600, 342);
 
   ctx.fillStyle = '#0B2E59';
-  ctx.font = 'bold 48px Georgia, serif';
-  ctx.fillText(a.candidateName.slice(0, 40), 600, 320);
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.fillText(a.candidateName.slice(0, 40), 600, 404);
 
   ctx.strokeStyle = '#CBD5E1';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(280, 342);
-  ctx.lineTo(920, 342);
+  ctx.moveTo(280, 424);
+  ctx.lineTo(920, 424);
   ctx.stroke();
 
   ctx.fillStyle = '#334155';
-  ctx.font = '24px sans-serif';
-  ctx.fillText('has successfully qualified the Online Computer-Based E-Test', 600, 398);
+  ctx.font = '23px sans-serif';
+  ctx.fillText('has successfully qualified the Online Computer-Based E-Test', 600, 472);
 
   ctx.fillStyle = '#0F4C81';
-  ctx.font = 'bold 30px sans-serif';
-  ctx.fillText(a.examTitle.slice(0, 56), 600, 448);
+  ctx.font = 'bold 28px sans-serif';
+  ctx.fillText(a.examTitle.slice(0, 56), 600, 516);
 
   ctx.fillStyle = '#F0FDF4';
   ctx.strokeStyle = '#16A34A';
   ctx.lineWidth = 2;
-  ctx.fillRect(250, 490, 700, 86);
-  ctx.strokeRect(250, 490, 700, 86);
+  ctx.fillRect(250, 548, 700, 78);
+  ctx.strokeRect(250, 548, 700, 78);
 
   ctx.fillStyle = '#166534';
-  ctx.font = 'bold 26px sans-serif';
-  ctx.fillText(`SCORE: ${a.score} / ${a.maxScore}  (${a.percentage}%)  ·  RANK #${a.rank}`, 600, 542);
+  ctx.font = 'bold 25px sans-serif';
+  ctx.fillText(`SCORE: ${a.score} / ${a.maxScore}  (${a.percentage}%)  ·  RANK #${a.rank}`, 600, 596);
 
   ctx.textAlign = 'left';
   ctx.fillStyle = '#475569';
   ctx.font = '18px monospace';
-  ctx.fillText(`Roll Number : ${a.rollNumber}`, 110, 650);
-  ctx.fillText(`Exam Code   : ${a.examCode}`, 110, 682);
-  ctx.fillText(`Issued Date : ${a.submittedAt.slice(0, 10)}`, 110, 714);
+  ctx.fillText(`Roll Number : ${a.rollNumber}`, 110, 682);
+  ctx.fillText(`Exam Code   : ${a.examCode}`, 110, 712);
+  ctx.fillText(`Issued Date : ${issueDateText}`, 110, 742);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#0B2E59';
-  ctx.font = 'bold 20px monospace';
-  ctx.fillText(`Cert ID: ${a.certificateCode}`, 1090, 666);
+  ctx.font = 'bold 19px monospace';
+  ctx.fillText(`Cert ID: ${certId}`, 1090, 696);
   ctx.fillStyle = '#64748B';
   ctx.font = '17px sans-serif';
-  ctx.fillText('Authorized E-Test Controller', 1090, 714);
+  ctx.fillText('Authorized E-Test Controller', 1090, 742);
+
+  // Registered Office Address Footer
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#334155';
+  ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(`Registered Office: ${NGO_CERTIFICATE_ADDRESS}`, 600, 800);
 
   const link = document.createElement('a');
-  link.download = `NGO-Certificate-${a.certificateCode || a.rollNumber}.png`;
+  link.download = `NGO-Certificate-${certId.replace(/[^A-Za-z0-9-]/g, '_')}.png`;
   link.href = canvas.toDataURL('image/png');
   link.click();
 }

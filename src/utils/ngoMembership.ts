@@ -276,6 +276,33 @@ export function formatMembershipDate(input: string | Date | null | undefined): s
   return `${day} ${month} ${year}`;
 }
 
+export const NGO_CERTIFICATE_LEGAL_LINE =
+  '[Pursuant to sub-section (2) of section 7 and sub-section (1) of section 8 of the Companies Act, 2013 (18 of 2013) and rule 18 of the Companies (Incorporation) Rules, 2014]';
+export const NGO_CERTIFICATE_CIN = 'U85500MP2026NPL082938';
+export const NGO_CERTIFICATE_ADDRESS =
+  'Chhorpura Konda, Kailaras, District Morena, Madhya Pradesh - 476228';
+
+export function formatCertificateId(code: string | null | undefined): string {
+  const raw = String(code || '').trim().toUpperCase();
+  if (!raw) return 'SWF/CRT/GIESWF-001';
+  if (/^SWF\/CRT\/GIESWF-\d+$/.test(raw)) return raw;
+
+  const trailingDigits = raw.match(/(\d+)$/);
+  if (trailingDigits) {
+    const seq = Number.parseInt(trailingDigits[1], 10);
+    if (Number.isFinite(seq) && seq > 0) {
+      return `SWF/CRT/GIESWF-${String(seq).padStart(3, '0')}`;
+    }
+  }
+
+  let hash = 0;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash = (hash * 31 + raw.charCodeAt(i)) % 999;
+  }
+  const fallbackSeq = (hash % 999) + 1;
+  return `SWF/CRT/GIESWF-${String(fallbackSeq).padStart(3, '0')}`;
+}
+
 export function buildMemberVerifyUrl(
   siteSlug: string,
   membershipCode: string,

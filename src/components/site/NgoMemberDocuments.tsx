@@ -17,8 +17,12 @@ import { generateQrSvgMarkup } from '../../utils/qrCode';
 import { NgoOfficialEmblems } from './NgoOfficialEmblems';
 import {
   buildMemberVerifyUrl,
+  formatCertificateId,
   formatMembershipDate,
   getMembershipCategory,
+  NGO_CERTIFICATE_ADDRESS,
+  NGO_CERTIFICATE_CIN,
+  NGO_CERTIFICATE_LEGAL_LINE,
   type NgoMemberRecord,
 } from '../../utils/ngoMembership';
 
@@ -101,6 +105,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
   const qrSvg = useMemo(() => generateQrSvgMarkup(verifyUrl, 120), [verifyUrl]);
   const qrSvgSmall = useMemo(() => generateQrSvgMarkup(verifyUrl, 86), [verifyUrl]);
 
+  const certificateId = useMemo(() => formatCertificateId(member.membershipCode), [member.membershipCode]);
   const issueDateText = formatMembershipDate(member.issuedAt);
   const validUptoText = member.isLifetime ? 'Lifetime' : formatMembershipDate(member.expiresAt);
   const dobText = member.dateOfBirth ? formatMembershipDate(member.dateOfBirth) : '—';
@@ -185,7 +190,7 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 </span>
               </h3>
               <p className="text-xs text-slate-600">
-                Membership No. <span className="font-mono font-bold" style={{ color: theme.accentText }}>{member.membershipCode}</span> • {member.categoryLabel} ({categoryConfig.feeDisplay})
+                Certificate ID <span className="font-mono font-bold" style={{ color: theme.accentText }}>{certificateId}</span> • Membership No. <span className="font-mono font-bold" style={{ color: theme.accentText }}>{member.membershipCode}</span> • {member.categoryLabel} ({categoryConfig.feeDisplay})
               </p>
             </div>
             {isPreview ? (
@@ -262,16 +267,38 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   <NgoOfficialEmblems variant="certificate-right" />
                 </div>
 
-                {/* Registered NGO Pill + Registration Strip */}
-                <div className="text-center mt-2.5">
-                  <span
-                    className="inline-block px-5 py-1 rounded-full text-[11px] font-bold tracking-wide shadow-xs"
-                    style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
-                  >
-                    A Registered Non-Profit Organization
-                  </span>
-                  <p className="text-[11px] font-semibold text-slate-700 mt-1.5">
-                    Reg. No.: <span className="font-bold text-slate-900">{regNo}</span> &nbsp;|&nbsp; 12A &nbsp;|&nbsp; 80G &nbsp;|&nbsp; MSME Registered &nbsp;|&nbsp; NITI Aayog (NGO Darpan)
+                {/* Top Certificate ID (Left) & Issue Date (Right) Strip */}
+                <div className="flex items-center justify-between gap-4 mt-2 text-[11px]">
+                  <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50/90 px-2.5 py-1">
+                    <span className="font-bold text-slate-600">Certificate ID:</span>
+                    <span className="font-mono font-extrabold tracking-tight" style={{ color: theme.outerBorder }}>
+                      {certificateId}
+                    </span>
+                  </div>
+                  <div className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50/90 px-2.5 py-1">
+                    <span className="font-bold text-slate-600">Issue Date:</span>
+                    <span className="font-extrabold text-[#0B2545]">{issueDateText}</span>
+                  </div>
+                </div>
+
+                {/* Official Companies Act Legal Line + CIN Banner + Registration Strip */}
+                <div className="text-center mt-2">
+                  <p className="text-[10.5px] font-bold text-[#0C2352] leading-snug max-w-2xl mx-auto">
+                    {NGO_CERTIFICATE_LEGAL_LINE}
+                  </p>
+                  <div className="mt-1.5 flex items-center justify-center gap-2 flex-wrap">
+                    <span className="inline-block px-5 py-0.5 rounded-full bg-[#0C2352] text-[#FDE047] font-mono text-[11.5px] font-black tracking-wider shadow-xs">
+                      CIN : {/^U\d+/.test(regNo) ? regNo : NGO_CERTIFICATE_CIN}
+                    </span>
+                    <span
+                      className="inline-block px-4 py-0.5 rounded-full text-[10.5px] font-bold tracking-wide shadow-xs"
+                      style={{ backgroundColor: theme.pillBg, color: theme.pillText }}
+                    >
+                      A Registered Non-Profit Organization
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] font-semibold text-slate-700 mt-1">
+                    12A &nbsp;|&nbsp; 80G &nbsp;|&nbsp; MSME Registered &nbsp;|&nbsp; NITI Aayog (NGO Darpan)
                   </p>
                 </div>
 
@@ -371,6 +398,11 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                 <div className="grid grid-cols-12 items-end gap-4 mt-5 pt-2">
                   <div className="col-span-5 space-y-1 text-xs">
                     <div className="flex items-center gap-2">
+                      <Award className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
+                      <span className="w-28 font-bold text-slate-600">Certificate ID</span>
+                      <span className="font-extrabold font-mono" style={{ color: theme.outerBorder }}>: {certificateId}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 shrink-0" style={{ color: theme.outerBorder }} />
                       <span className="w-28 font-bold text-slate-600">Membership No.</span>
                       <span className="font-extrabold font-mono text-[#0B2545]">: {member.membershipCode}</span>
@@ -444,8 +476,8 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   </div>
                 </div>
 
-                {/* Footer Slogan Bar */}
-                <div className="mt-5 flex justify-center">
+                {/* Footer Slogan Bar + Registered Office Address */}
+                <div className="mt-4 flex flex-col items-center gap-1.5">
                   <div
                     className="px-8 py-1.5 rounded-full text-xs font-serif font-semibold tracking-wide shadow-xs"
                     style={{
@@ -456,6 +488,10 @@ export const NgoMemberDocuments: React.FC<NgoMemberDocumentsProps> = ({
                   >
                     Together for an Educated, Empowered and Inclusive India
                   </div>
+                  <p className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold text-slate-700 text-center">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: theme.outerBorder }} />
+                    <span>Registered Office: {NGO_CERTIFICATE_ADDRESS}</span>
+                  </p>
                 </div>
               </div>
             </div>
