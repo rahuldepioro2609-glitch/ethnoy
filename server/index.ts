@@ -4194,9 +4194,19 @@ function escapeHtmlMeta(value: string): string {
 
 function injectDynamicSiteMeta(
   html: string,
-  meta: { title: string; description: string; url: string; imageUrl?: string },
+  meta: {
+    title: string;
+    siteName?: string;
+    description: string;
+    url: string;
+    imageUrl?: string;
+    faviconPngUrl?: string;
+    faviconSvgUrl?: string;
+    jsonLd?: Record<string, unknown>;
+  },
 ): string {
   const safeTitle = escapeHtmlMeta(meta.title);
+  const safeSiteName = escapeHtmlMeta(meta.siteName || meta.title);
   const safeDesc = escapeHtmlMeta(meta.description);
   const safeUrl = escapeHtmlMeta(meta.url);
   let out = html
@@ -4204,19 +4214,37 @@ function injectDynamicSiteMeta(
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${safeDesc}" />`)
     .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${safeTitle}" />`)
     .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${safeDesc}" />`);
-  if (meta.imageUrl) {
-    const safeIcon = escapeHtmlMeta(meta.imageUrl);
-    out = out.replace(
-      /<link\s+rel="icon"[^>]*>/i,
-      `<link rel="icon" href="${safeIcon}" />\n    <link rel="shortcut icon" href="${safeIcon}" />\n    <link rel="apple-touch-icon" href="${safeIcon}" />`,
-    );
+  const iconTags: string[] = [];
+  if (meta.faviconPngUrl) {
+    const safePng = escapeHtmlMeta(meta.faviconPngUrl);
+    iconTags.push(`<link rel="icon" type="image/png" sizes="192x192" href="${safePng}" />`);
+    iconTags.push(`<link rel="shortcut icon" type="image/png" href="${safePng}" />`);
+    iconTags.push(`<link rel="apple-touch-icon" href="${safePng}" />`);
   }
+  if (meta.faviconSvgUrl) {
+    const safeSvg = escapeHtmlMeta(meta.faviconSvgUrl);
+    iconTags.push(`<link rel="icon" type="image/svg+xml" href="${safeSvg}" />`);
+  }
+  if (iconTags.length === 0 && meta.imageUrl) {
+    const safeIcon = escapeHtmlMeta(meta.imageUrl);
+    iconTags.push(`<link rel="icon" href="${safeIcon}" />`);
+    iconTags.push(`<link rel="shortcut icon" href="${safeIcon}" />`);
+    iconTags.push(`<link rel="apple-touch-icon" href="${safeIcon}" />`);
+  }
+  if (iconTags.length > 0) {
+    out = out.replace(/<link\s+rel="icon"[^>]*>/i, iconTags.join('\n    '));
+  }
+  const ogImage = meta.imageUrl || meta.faviconPngUrl;
   const extraTags = [
+    `<link rel="canonical" href="${safeUrl}" />`,
+    `<meta property="og:site_name" content="${safeSiteName}" />`,
     `<meta property="og:url" content="${safeUrl}" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
     `<meta name="twitter:title" content="${safeTitle}" />`,
     `<meta name="twitter:description" content="${safeDesc}" />`,
-    meta.imageUrl ? `<meta property="og:image" content="${escapeHtmlMeta(meta.imageUrl)}" />` : '',
-    meta.imageUrl ? `<meta name="twitter:image" content="${escapeHtmlMeta(meta.imageUrl)}" />` : '',
+    ogImage ? `<meta property="og:image" content="${escapeHtmlMeta(ogImage)}" />` : '',
+    ogImage ? `<meta name="twitter:image" content="${escapeHtmlMeta(ogImage)}" />` : '',
+    meta.jsonLd ? `<script type="application/ld+json">${JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c')}</script>` : '',
   ].filter(Boolean).join('\n    ');
   if (extraTags) {
     out = out.replace(/<\/head>/i, `    ${extraTags}\n  </head>`);
@@ -4253,6 +4281,7 @@ app.use('/robots.txt', (request, response, next) => {
   const { origin } = resolveSeoOrigin(request);
   response.setHeader('Content-Type', 'text/plain; charset=utf-8');
   response.setHeader('Cache-Control', 'public, max-age=3600');
+  response.setHeader('Vary', 'Host, X-Forwarded-Host');
   response.send(`User-agent: *
 Allow: /
 Disallow: /api/
@@ -4295,8 +4324,40 @@ app.use('/sitemap.xml', (request, response, next) => {
   ].join('\n');
   response.setHeader('Content-Type', 'application/xml; charset=utf-8');
   response.setHeader('Cache-Control', 'public, max-age=3600');
+  response.setHeader('Vary', 'Host, X-Forwarded-Host');
   response.send(xmlBody);
 });
+
+app.use('/favicon.ico', (request, response, next) => {
+  if ((request.method !== 'GET' && request.method !== 'HEAD') || (request.path !== '/' && request.path !== '')) {
+    next();
+    return;
+  }
+  const { isGrowIndia } = resolveSeoOrigin(request);
+  const candidates = isGrowIndia
+    ? [
+        resolve(builtClient, 'assets/grow-india-favicon.png'),
+        resolve(serverDirectory, '../public/assets/grow-india-favicon.png'),
+        resolve(builtClient, 'assets/grow-india-logo.svg'),
+        resolve(serverDirectory, '../public/assets/grow-india-logo.svg'),
+      ]
+    : [
+        resolve(builtClient, 'assets/eltnoy-logo.png'),
+        resolve(serverDirectory, '../public/assets/eltnoy-logo.png'),
+      ];
+  const filePath = candidates.find((candidate) => existsSync(candidate));
+  if (!filePath) {
+    response.status(404).end();
+    return;
+  }
+  response.setHeader('Content-Type', filePath.endsWith('.svg') ? 'image/svg+xml' : 'image/png');
+  response.setHeader('Cache-Control', 'public, max-age=86400');
+  response.setHeader('Vary', 'Host, X-Forwarded-Host');
+  response.sendFile(filePath);
+});
+
+const GROW_INDIA_DEFAULT_NAME = 'Growindia Education and Social Welfare Foundation';
+const GROW_INDIA_DEFAULT_DESC = 'Official portal of Growindia Education and Social Welfare Foundation — Section 8 NGO in Morena, Madhya Pradesh dedicated to scholarships, free education, skill development, health camps, jobs, and community welfare.';
 
 if (existsSync(builtClient)) {
   const builtIndexPath = resolve(builtClient, 'index.html');
@@ -4316,6 +4377,7 @@ if (existsSync(builtClient)) {
       next();
       return;
     }
+    response.setHeader('Vary', 'Host, X-Forwarded-Host');
     const siteMatch = PUBLIC_SITE_PATH_RE.exec(request.path);
     const seoInfo = resolveSeoOrigin(request);
     const customDomainSlug = seoInfo.isGrowIndia ? 'growindiango' : null;
@@ -4327,6 +4389,7 @@ if (existsSync(builtClient)) {
     }
     const slug = resolvedSlug;
     void (async () => {
+      let site: Record<string, unknown> | undefined;
       try {
         const { rows } = await pool.query(
           `SELECT w.slug, w.title, w.tagline, w.about, w.site_template, w.organization_type_code,
@@ -4344,26 +4407,75 @@ if (existsSync(builtClient)) {
             LIMIT 1`,
           [slug],
         );
-        const site = rows[0];
-        if (site) {
-          const siteName = String(site.title || site.display_name || 'ELTNOY Partner').trim();
-          const tagline = String(site.tagline || site.about || `Official portal of ${siteName} powered by ELTNOY Technology.`).trim().slice(0, 180);
-          const origin = seoInfo.origin;
-          const imageUrl = site.logo_media_id
-            ? `${origin}/api/public/sites/${encodeURIComponent(slug)}/media/${encodeURIComponent(String(site.logo_media_id))}`
-            : (customDomainSlug ? `${origin}/assets/grow-india-logo.svg` : `${origin}/assets/eltnoy-logo.png`);
-          const rendered = injectDynamicSiteMeta(baseHtml, {
-            title: customDomainSlug ? siteName : `${siteName} — Official Portal`,
-            description: tagline,
-            url: customDomainSlug ? `${origin}/` : `${origin}/i/${encodeURIComponent(slug)}`,
-            imageUrl,
-          });
-          response.setHeader('Content-Type', 'text/html; charset=utf-8');
-          response.send(rendered);
-          return;
-        }
+        site = rows[0];
       } catch {
-        // Fall back cleanly to static index.html
+        // Fall through: custom domain still gets clean branded meta below
+      }
+      if (site || customDomainSlug) {
+        const origin = seoInfo.origin;
+        const siteName = String(
+          site?.title
+          || site?.display_name
+          || (customDomainSlug ? GROW_INDIA_DEFAULT_NAME : 'ELTNOY Partner'),
+        ).trim();
+        const rawDesc = String(site?.tagline || site?.about || '').trim();
+        const tagline = (
+          rawDesc
+          || (customDomainSlug ? GROW_INDIA_DEFAULT_DESC : `Official portal of ${siteName} powered by ELTNOY Technology.`)
+        ).slice(0, 180);
+        const canonicalUrl = customDomainSlug ? `${origin}/` : `${origin}/i/${encodeURIComponent(slug)}`;
+        const hasGrowPng = existsSync(resolve(builtClient, 'assets/grow-india-favicon.png'))
+          || existsSync(resolve(serverDirectory, '../public/assets/grow-india-favicon.png'));
+        const mediaLogoUrl = site?.logo_media_id
+          ? `${origin}/api/public/sites/${encodeURIComponent(slug)}/media/${encodeURIComponent(String(site.logo_media_id))}`
+          : undefined;
+        const faviconPngUrl = customDomainSlug
+          ? (hasGrowPng ? `${origin}/assets/grow-india-favicon.png` : (mediaLogoUrl || `${origin}/assets/grow-india-logo.svg`))
+          : (mediaLogoUrl || `${origin}/assets/eltnoy-logo.png`);
+        const faviconSvgUrl = customDomainSlug ? `${origin}/assets/grow-india-logo.svg` : undefined;
+        const imageUrl = mediaLogoUrl || faviconPngUrl;
+        const jsonLd = customDomainSlug
+          ? {
+              '@context': 'https://schema.org/',
+              '@graph': [
+                {
+                  '@type': 'WebSite',
+                  name: siteName,
+                  alternateName: ['Grow India NGO', 'Growindia Foundation', 'growindiango.org'],
+                  url: `${origin}/`,
+                },
+                {
+                  '@type': 'NGO',
+                  name: siteName,
+                  url: `${origin}/`,
+                  logo: faviconPngUrl,
+                  description: tagline,
+                  address: {
+                    '@type': 'PostalAddress',
+                    streetAddress: 'Chhorpura Konda, Kailaras',
+                    addressLocality: 'Morena',
+                    addressRegion: 'Madhya Pradesh',
+                    postalCode: '476228',
+                    addressCountry: 'IN',
+                  },
+                },
+              ],
+            }
+          : undefined;
+        const rendered = injectDynamicSiteMeta(baseHtml, {
+          title: customDomainSlug ? siteName : `${siteName} — Official Portal`,
+          siteName,
+          description: tagline,
+          url: canonicalUrl,
+          imageUrl,
+          faviconPngUrl,
+          faviconSvgUrl,
+          jsonLd,
+        });
+        response.setHeader('Content-Type', 'text/html; charset=utf-8');
+        response.setHeader('Cache-Control', 'no-cache');
+        response.send(rendered);
+        return;
       }
       if (!response.headersSent) {
         response.sendFile(builtIndexPath);

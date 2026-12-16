@@ -1459,7 +1459,7 @@ export function decideRequest(surface: unknown, method: unknown, target: unknown
   }
 
   if (!SAFE_METHODS.includes(verb)) return { outcome: 'deny', status: 404, category: 'unknown_path', reason: 'non-API paths are read-only' };
-  if (STATIC_ASSET_PREFIXES.some((prefix) => path.startsWith(prefix) && path.length > prefix.length && !path.endsWith('/')) || path === STATIC_SHELL_FILE || (surface === 'marketing' && (path === '/robots.txt' || path === '/sitemap.xml'))) {
+  if (STATIC_ASSET_PREFIXES.some((prefix) => path.startsWith(prefix) && path.length > prefix.length && !path.endsWith('/')) || path === STATIC_SHELL_FILE || path === '/favicon.ico' || (surface === 'marketing' && (path === '/robots.txt' || path === '/sitemap.xml'))) {
     return { outcome: 'allow', status: 200, category: 'static_asset', auth: 'anonymous' };
   }
   const shellPath = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
