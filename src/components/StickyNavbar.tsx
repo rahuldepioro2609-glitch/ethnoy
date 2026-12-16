@@ -7,20 +7,16 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Search,
   ChevronDown,
-  User,
-  Building2,
-  LayoutDashboard,
-  LogOut,
-  Users,
-  School,
-  Code2,
-  ClipboardCheck,
+  ArrowRight,
+  Menu,
+  X,
+  Wrench,
   Video,
   GraduationCap,
-  Home,
-  Briefcase,
-  Wrench,
   Sparkles,
+  Building2,
+  User,
+  LayoutDashboard,
 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { BrandLogo } from './BrandLogo';
@@ -45,10 +41,6 @@ interface StickyNavbarProps {
   onOpenUtility?: (tool?: DocUtilityConversionKind) => void;
   onOpenLiveMeet?: () => void;
   onOpenLiveEClass?: () => void;
-  /**
-   * Shown under the logo when this browser is signed in on a sibling portal (display-only hint,
-   * utils/portalHint.ts). `href` always points at that portal's dashboard.
-   */
   instituteReturn?: { name: string; role?: 'center' | 'candidate'; href: string; signOutHref: string } | null;
   examinations: ExamItem[];
   activeNavTab: string;
@@ -63,8 +55,6 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onOpenSearch,
   onOpenLogin,
   account,
-  authLoading,
-  onSignOut,
   onSelectExamFilter,
   onOpenInstituteDashboard,
   onOpenPricing,
@@ -77,11 +67,12 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
 }) => {
   const { t } = useLanguage();
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
         setActiveDropdown(null);
       }
     };
@@ -93,239 +84,74 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
     setActiveDropdown((prev) => (prev === name ? null : name));
   };
 
-  const quickPlatforms = [
-    { label: 'NGO ERP', icon: Users, color: 'text-emerald-600', target: 'eltnoy-solutions' },
-    { label: 'School ERP', icon: School, color: 'text-blue-700', target: 'eltnoy-solutions' },
-    { label: 'Web Designing', icon: Code2, color: 'text-amber-600', target: 'eltnoy-solutions' },
-    { label: 'Exam Management', icon: ClipboardCheck, color: 'text-rose-600', target: 'eltnoy-solutions' },
-    { label: 'Live Meet', icon: Video, color: 'text-violet-600', target: 'eltnoy-solutions' },
-    { label: 'Live E-Class', icon: GraduationCap, color: 'text-emerald-600', target: 'eltnoy-solutions' },
-  ];
-
-  const mobileLinks: { label: string; activeTab?: string; onClick: () => void }[] = [
-    {
-      label: 'Home',
-      activeTab: 'Home',
-      onClick: () => {
-        setActiveNavTab('Home');
-        onSelectExamFilter(undefined);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      },
-    },
-    {
-      label: 'Solutions',
-      activeTab: 'Solutions',
-      onClick: () => {
-        setActiveNavTab('Solutions');
-        scrollToSection('eltnoy-solutions');
-      },
-    },
-    {
-      label: 'ERP Modules',
-      activeTab: 'ERP Modules',
-      onClick: () => {
-        setActiveNavTab('ERP Modules');
-        scrollToSection('eltnoy-modules');
-      },
-    },
-    {
-      label: 'Utility',
-      activeTab: 'Utility',
-      onClick: () => {
-        setActiveNavTab('Utility');
-        if (onOpenUtility) onOpenUtility();
-        else onOpenInstituteDashboard();
-      },
-    },
-    {
-      label: 'Careers (Eltnoy Team)',
-      activeTab: 'Careers',
-      onClick: () => {
-        setActiveNavTab('Careers');
-        scrollToSection('eltnoy-careers');
-      },
-    },
-    {
-      label: 'Partner With Us',
-      activeTab: 'Partner',
-      onClick: () => {
-        setActiveNavTab('Partner');
-        scrollToSection('eltnoy-partner');
-      },
-    },
-    {
-      label: 'Contact Us',
-      activeTab: 'Contact Us',
-      onClick: () => {
-        setActiveNavTab('Contact Us');
-        scrollToSection('footer-contact');
-      },
-    },
-    {
-      label: 'Live Meet',
-      activeTab: 'Live Meet',
-      onClick: () => {
-        setActiveNavTab('Live Meet');
-        if (onOpenLiveMeet) onOpenLiveMeet();
-        else scrollToSection('eltnoy-solutions');
-      },
-    },
-    {
-      label: 'Live E-Class',
-      activeTab: 'Live E-Class',
-      onClick: () => {
-        setActiveNavTab('Live E-Class');
-        if (onOpenLiveEClass) onOpenLiveEClass();
-        else scrollToSection('eltnoy-solutions');
-      },
-    },
-  ];
+  const handleRequestDemo = () => {
+    setActiveDropdown(null);
+    setMobileMenuOpen(false);
+    if (onOpenPricing) onOpenPricing();
+    else onOpenInstituteDashboard();
+  };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-200/90 bg-white shadow-xs">
-      {/* Row 1: White Brand Header + 5 Quick Platform Icons + Search + Account/Login */}
+    <header
+      ref={navRef}
+      className="sticky top-0 z-40 border-b border-purple-100/90 bg-white/95 backdrop-blur-md shadow-[0_2px_16px_rgba(35,16,89,0.06)]"
+    >
       <div className="mx-auto max-w-[1440px] px-4 md:px-8">
-        <div className="flex min-h-[72px] items-center justify-between gap-3 py-2 sm:min-h-[76px]">
-          <div className="flex min-w-0 items-center gap-3 xl:gap-5">
-            <div className="flex min-w-0 shrink-0 flex-col items-start gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveNavTab('Home');
-                  onSelectExamFilter(undefined);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="flex shrink-0 items-center rounded-lg p-0.5 text-left focus-visible:outline-[#13429A]"
-                aria-label="ELTNOY Technology Home"
-              >
-                <BrandLogo />
-              </button>
-              {account ? (
-                <button
-                  type="button"
-                  onClick={onOpenLogin}
-                  title={`${account.name} · ${account.role === 'center' ? 'Institute' : account.role === 'candidate' ? 'Student' : 'Admin'}`}
-                  aria-label={`${account.name}, open dashboard`}
-                  className="inline-flex max-w-[140px] items-center gap-1.5 overflow-hidden rounded-full border border-blue-200 bg-blue-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-[#0B224B] transition hover:bg-blue-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#13429A] sm:max-w-[260px]"
-                >
-                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${account.role === 'center' ? 'bg-sky-700' : account.role === 'candidate' ? 'bg-[#13429A]' : 'bg-blue-800'}`}>
-                    {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
-                  </span>
-                  <span className="truncate">{account.name}</span>
-                  <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">
-                    {account.role === 'center' ? 'Institute' : account.role === 'candidate' ? 'Student' : 'Admin'}
-                  </span>
-                  <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-[#13429A]" />
-                </button>
-              ) : instituteReturn ? (
-                <a
-                  href={instituteReturn.href}
-                  title={`${instituteReturn.role === 'candidate' ? 'Return to student dashboard' : t('Return to the institute dashboard')}: ${instituteReturn.name}`}
-                  aria-label={`${instituteReturn.role === 'candidate' ? 'Return to student dashboard' : t('Return to the institute dashboard')}: ${instituteReturn.name}`}
-                  className={`inline-flex max-w-[140px] items-center gap-1.5 overflow-hidden rounded-full border py-1 pl-1.5 pr-2.5 text-[11px] font-bold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:max-w-[260px] ${
-                    instituteReturn.role === 'candidate'
-                      ? 'border-blue-200 bg-blue-50 text-[#0B224B] hover:bg-blue-100 focus-visible:outline-[#13429A]'
-                      : 'border-sky-200 bg-sky-50 text-sky-900 hover:bg-sky-100 focus-visible:outline-sky-700'
-                  }`}
-                >
-                  <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-white ${instituteReturn.role === 'candidate' ? 'bg-[#13429A]' : 'bg-sky-700'}`}>
-                    {instituteReturn.role === 'candidate' ? <User className="h-3 w-3" /> : <Building2 className="h-3 w-3" />}
-                  </span>
-                  <span className="truncate">{instituteReturn.name}</span>
-                  <span className="shrink-0 text-[9px] font-extrabold uppercase tracking-wide text-slate-500">
-                    {instituteReturn.role === 'candidate' ? 'Student' : 'Institute'}
-                  </span>
-                  <LayoutDashboard className={`h-3.5 w-3.5 shrink-0 ${instituteReturn.role === 'candidate' ? 'text-[#13429A]' : 'text-sky-700'}`} />
-                </a>
-              ) : null}
-            </div>
-
-            {/* 5 Quick Platform Icons (Desktop) */}
-            <div className="hidden items-center divide-x divide-slate-200 border-l border-slate-200 pl-2 xl:flex">
-              {quickPlatforms.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => {
-                      if (item.label === 'Live Meet' && onOpenLiveMeet) {
-                        setActiveNavTab('Live Meet');
-                        onOpenLiveMeet();
-                      } else if (item.label === 'Live E-Class' && onOpenLiveEClass) {
-                        setActiveNavTab('Live E-Class');
-                        onOpenLiveEClass();
-                      } else {
-                        setActiveNavTab('Solutions');
-                        scrollToSection(item.target);
-                      }
-                    }}
-                    className="group flex flex-col items-center justify-center gap-1 px-3.5 py-1 text-center transition hover:bg-slate-50 rounded-md"
-                  >
-                    <Icon className={`h-5 w-5 ${item.color} transition-transform group-hover:scale-110`} />
-                    <span className="text-[11px] font-bold text-[#0B224B] whitespace-nowrap">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Right Controls: Search + Login / Sign out */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <div className="flex min-h-[68px] items-center justify-between gap-3 py-2">
+          {/* Left: ELTNOY Brand + Vertical Divider + Subtitle */}
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={onOpenSearch}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:h-auto sm:w-56 sm:justify-start sm:gap-2 sm:rounded-full sm:border sm:border-slate-300 sm:bg-slate-50 sm:px-3.5 sm:py-2 sm:text-left"
-              title="Search (Ctrl+K)"
-              aria-label="Search Solutions, Features, Pricing"
+              onClick={() => {
+                setActiveNavTab('Home');
+                onSelectExamFilter(undefined);
+                setActiveDropdown(null);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="flex shrink-0 items-center rounded-lg p-0.5 text-left focus-visible:outline-purple-700 cursor-pointer"
+              aria-label="ELTNOY Technology Home"
             >
-              <Search className="h-4 w-4 shrink-0 text-slate-500" />
-              <span className="hidden truncate text-xs text-slate-500 sm:inline">Search Solutions, Features...</span>
+              <BrandLogo />
             </button>
 
-            {authLoading ? (
-              <span role="status" aria-label={t('Checking sign-in')} className="h-10 w-10 animate-pulse rounded-lg bg-slate-100" />
-            ) : account ? (
-              <button
-                type="button"
-                onClick={onSignOut}
-                className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-700 sm:px-4 sm:text-sm"
-                aria-label={t('Sign out')}
-              >
-                <LogOut className="h-4 w-4" />
-                <span>{t('Sign out')}</span>
-              </button>
-            ) : instituteReturn ? (
-              <a
-                href={instituteReturn.signOutHref}
-                className="flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-700 sm:px-4 sm:text-sm"
-                aria-label={t('Sign out of institute account')}
-              >
-                <LogOut className="h-4 w-4" />
-                <span>{t('Sign out')}</span>
-              </a>
-            ) : (
+            <div className="hidden xl:flex items-center gap-3 pl-1">
+              <span className="h-8 w-px bg-slate-200" aria-hidden="true" />
+              <span className="max-w-[165px] text-[11px] font-bold leading-tight text-[#2A195E]">
+                Digital Solutions for Education &amp; Social Impact
+              </span>
+            </div>
+
+            {/* Active Session Quick Return Chip (when signed in) */}
+            {account ? (
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#12429E] to-[#1D63D8] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:from-[#0E347E] hover:to-[#1751B5] sm:px-4 sm:text-sm"
-                aria-label={t('Login')}
+                className="hidden sm:inline-flex xl:hidden max-w-[180px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-[#231059] hover:bg-purple-100 transition cursor-pointer"
               >
-                <User className="h-4 w-4 stroke-[2.2]" />
-                <span>{t('Login')}</span>
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
+                  {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
+                </span>
+                <span className="truncate">{account.name}</span>
+                <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-purple-700" />
               </button>
-            )}
+            ) : instituteReturn ? (
+              <a
+                href={instituteReturn.href}
+                className="hidden sm:inline-flex xl:hidden max-w-[180px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-[#231059] hover:bg-purple-100 transition"
+              >
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
+                  <Building2 className="h-3 w-3" />
+                </span>
+                <span className="truncate">{instituteReturn.name}</span>
+                <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-purple-700" />
+              </a>
+            ) : null}
           </div>
-        </div>
-      </div>
 
-      {/* Row 2: Blue Gradient Primary Navbar (Desktop) */}
-      <div className="hidden bg-gradient-to-r from-[#0B2A6B] via-[#13429A] to-[#0A255E] text-white lg:block">
-        <div className="mx-auto flex min-h-[46px] max-w-[1440px] items-center justify-between px-4 md:px-8">
+          {/* Center: Clean Desktop Navigation matching mockup */}
           <nav
-            ref={dropdownRef}
             aria-label="Primary Navigation"
-            className="flex w-full items-center justify-between gap-2 text-[13px] font-semibold"
+            className="hidden lg:flex items-center gap-1 xl:gap-1.5 text-[13.5px] font-bold text-[#1E1048]"
           >
             {/* 1. Home */}
             <button
@@ -333,16 +159,16 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               onClick={() => {
                 setActiveNavTab('Home');
                 onSelectExamFilter(undefined);
+                setActiveDropdown(null);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 transition ${
+              className={`rounded-lg px-4 py-1.5 transition cursor-pointer ${
                 activeNavTab === 'Home'
-                  ? 'bg-[#2998F2] text-white shadow-sm font-bold'
-                  : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                  ? 'bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white shadow-sm shadow-purple-700/25'
+                  : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
               }`}
             >
-              <Home className="h-3.5 w-3.5" />
-              <span>{t('Home')}</span>
+              {t('Home')}
             </button>
 
             {/* 2. Solutions Dropdown */}
@@ -350,36 +176,37 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={() => toggleDropdown('solutions')}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 transition ${
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
                   activeDropdown === 'solutions' || activeNavTab === 'Solutions'
-                    ? 'bg-white/15 text-white font-bold'
-                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                    ? 'bg-purple-50 text-[#5B21B6]'
+                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
                 }`}
                 aria-expanded={activeDropdown === 'solutions'}
               >
                 <span>Solutions</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
               </button>
               {activeDropdown === 'solutions' && (
-                <div className="absolute left-0 mt-2 w-64 rounded-xl border border-slate-200 bg-white py-2 text-slate-800 shadow-xl z-50">
+                <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
                   {[
-                    { label: 'NGO Digital Solution', desc: 'Membership, Projects, CSR & Donations' },
-                    { label: 'School Digital Solution', desc: 'Admissions, Fees, LMS & Attendance' },
-                    { label: 'Coaching / Institute Solution', desc: 'Batches, Online Tests & Portals' },
-                    { label: 'College / University Solution', desc: 'Campus ERP, Exams & Results' },
-                    { label: 'CSR & Project Solution', desc: 'Impact Tracking, Donations & Reports' },
+                    { label: 'NGO ERP', desc: 'Projects, volunteers, donations & impact', action: () => scrollToSection('eltnoy-solutions') },
+                    { label: 'School ERP', desc: 'Admissions, fees, academics & staff', action: () => scrollToSection('eltnoy-solutions') },
+                    { label: 'LMS (Learning Management)', desc: 'Online courses, assignments & tracking', action: () => scrollToSection('eltnoy-solutions') },
+                    { label: 'Live Meet', desc: 'Interactive online classes & meetings', action: () => (onOpenLiveMeet ? onOpenLiveMeet() : scrollToSection('eltnoy-solutions')) },
+                    { label: 'Live E-Class', desc: 'Virtual classrooms & scheduled batches', action: () => (onOpenLiveEClass ? onOpenLiveEClass() : scrollToSection('eltnoy-solutions')) },
+                    { label: 'Online Exam Suite', desc: 'CBT exams, auto-evaluation & results', action: () => scrollToSection('eltnoy-solutions') },
                   ].map((item) => (
                     <button
                       key={item.label}
                       type="button"
                       onClick={() => {
                         setActiveNavTab('Solutions');
-                        scrollToSection('eltnoy-solutions');
                         setActiveDropdown(null);
+                        item.action();
                       }}
-                      className="flex w-full flex-col px-4 py-2 text-left hover:bg-blue-50"
+                      className="flex w-full flex-col px-4 py-2 text-left hover:bg-purple-50 transition-colors cursor-pointer"
                     >
-                      <span className="text-xs font-bold text-[#0B224B]">{item.label}</span>
+                      <span className="text-xs font-extrabold text-[#1E1048]">{item.label}</span>
                       <span className="text-[11px] text-slate-500">{item.desc}</span>
                     </button>
                   ))}
@@ -387,238 +214,305 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               )}
             </div>
 
-            {/* 3. ERP Modules */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNavTab('ERP Modules');
-                scrollToSection('eltnoy-modules');
-              }}
-              className={`rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'ERP Modules' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              ERP Modules
-            </button>
-
-            {/* 4. LMS (e-Learning) */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNavTab('LMS');
-                scrollToSection('eltnoy-modules');
-              }}
-              className={`rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'LMS' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              LMS (e-Learning)
-            </button>
-
-            {/* 5. Exam & Assessment */}
-            <button
-              type="button"
-              onClick={() => {
-                setActiveNavTab('Exam & Assessment');
-                scrollToSection('eltnoy-solutions');
-              }}
-              className={`rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'Exam & Assessment' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              Exam &amp; Assessment
-            </button>
-
-            {/* 6. Utility Rollover Dropdown (JPG↔PDF, Word↔PDF, Merge, Image Compressor) */}
-            <div
-              className="relative"
-              onMouseEnter={() => setActiveDropdown('utility')}
-              onMouseLeave={() => setActiveDropdown((prev) => (prev === 'utility' ? null : prev))}
-            >
+            {/* 3. Features Dropdown */}
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => {
-                  setActiveNavTab('Utility');
-                  if (onOpenUtility) onOpenUtility();
-                  else toggleDropdown('utility');
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition ${
-                  activeDropdown === 'utility' || activeNavTab === 'Utility'
-                    ? 'bg-white/15 text-white font-bold'
-                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                onClick={() => toggleDropdown('features')}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  activeDropdown === 'features' || activeNavTab === 'Features'
+                    ? 'bg-purple-50 text-[#5B21B6]'
+                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
                 }`}
-                aria-expanded={activeDropdown === 'utility'}
-                aria-haspopup="menu"
+                aria-expanded={activeDropdown === 'features'}
               >
-                <Wrench className="h-3.5 w-3.5 text-amber-300" />
-                <span>Utility</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                <span>Features</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
               </button>
-              {activeDropdown === 'utility' && (
-                <div className="absolute left-1/2 top-full z-50 w-[440px] -translate-x-1/2 pt-2">
-                  <div
-                    role="menu"
-                    className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl"
-                  >
-                    <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-indigo-50 via-blue-50 to-sky-50 px-4 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#13429A] text-white">
-                          <Wrench className="h-3.5 w-3.5" />
-                        </span>
-                        <div>
-                          <div className="text-xs font-extrabold text-[#0B224B]">Document &amp; Image Utility</div>
-                          <div className="text-[10px] font-medium text-slate-500">All-in-one PDF, Word &amp; Image Converters</div>
-                        </div>
-                      </div>
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
-                        ₹199 / 6m · ₹300 / 1yr
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1 p-2">
-                      {DOC_UTILITY_TOOL_META.map((tool) => (
-                        <button
-                          key={tool.kind}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setActiveNavTab('Utility');
-                            setActiveDropdown(null);
-                            if (onOpenUtility) onOpenUtility(tool.kind);
-                            else onOpenInstituteDashboard();
-                          }}
-                          className="flex flex-col rounded-xl px-3 py-2 text-left transition hover:bg-blue-50"
-                        >
-                          <span className="text-xs font-bold text-[#0B224B]">{tool.label}</span>
-                          <span className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{tool.description}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2.5">
-                      <div className="text-[11px] font-semibold text-slate-600">
-                        One-time activation · Unlimited runs
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveNavTab('Utility');
-                          setActiveDropdown(null);
-                          if (onOpenUtility) onOpenUtility();
-                          else onOpenInstituteDashboard();
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-[#13429A] to-[#2563EB] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition hover:brightness-110"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Activate Now</span>
-                      </button>
-                    </div>
-                  </div>
+              {activeDropdown === 'features' && (
+                <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
+                  {[
+                    { label: '12+ Core ERP Modules', desc: 'Members, students, fees, ID cards & reports', action: () => scrollToSection('eltnoy-modules') },
+                    { label: 'AI Assistant & Live Chat', desc: '24×7 AI mentor for NGOs & institutions', action: () => window.dispatchEvent(new CustomEvent('eltnoy:open-ai-chat')) },
+                    { label: 'Multi-Tenant Architecture', desc: 'Dedicated domain & isolated data per org', action: () => scrollToSection('about-eltnoy') },
+                    { label: 'Document & Image Utility', desc: 'PDF, Word & Image converter suite', action: () => (onOpenUtility ? onOpenUtility() : onOpenInstituteDashboard()) },
+                  ].map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      onClick={() => {
+                        setActiveNavTab('Features');
+                        setActiveDropdown(null);
+                        item.action();
+                      }}
+                      className="flex w-full flex-col px-4 py-2 text-left hover:bg-purple-50 transition-colors cursor-pointer"
+                    >
+                      <span className="text-xs font-extrabold text-[#1E1048]">{item.label}</span>
+                      <span className="text-[11px] text-slate-500">{item.desc}</span>
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* 7. Pricing / Partner */}
+            {/* 4. Pricing */}
             <button
               type="button"
               onClick={() => {
                 setActiveNavTab('Pricing');
-                if (onOpenPricing) onOpenPricing();
-                else onOpenInstituteDashboard();
+                setActiveDropdown(null);
+                handleRequestDemo();
               }}
-              className={`rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'Pricing' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                activeNavTab === 'Pricing'
+                  ? 'bg-purple-50 text-[#5B21B6]'
+                  : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
               }`}
             >
               Pricing
             </button>
 
-            {/* 7. Careers (Eltnoy Employees Only) */}
+            {/* 5. Partner With Us Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleDropdown('partner')}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  activeDropdown === 'partner' || activeNavTab === 'Partner'
+                    ? 'bg-purple-50 text-[#5B21B6]'
+                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                }`}
+                aria-expanded={activeDropdown === 'partner'}
+              >
+                <span>Partner With Us</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </button>
+              {activeDropdown === 'partner' && (
+                <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveNavTab('Partner');
+                      setActiveDropdown(null);
+                      scrollToSection('eltnoy-partners');
+                    }}
+                    className="flex w-full flex-col px-4 py-2 text-left hover:bg-purple-50 cursor-pointer"
+                  >
+                    <span className="text-xs font-extrabold text-[#1E1048]">Trusted Partner Portals</span>
+                    <span className="text-[11px] text-slate-500">Explore live NGO, school &amp; academy sites</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveNavTab('Partner');
+                      setActiveDropdown(null);
+                      onOpenInstituteDashboard();
+                    }}
+                    className="flex w-full flex-col px-4 py-2 text-left hover:bg-purple-50 cursor-pointer"
+                  >
+                    <span className="text-xs font-extrabold text-[#1E1048]">Onboard Your Institution</span>
+                    <span className="text-[11px] text-slate-500">Launch your own digital portal today</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveNavTab('Careers');
+                      setActiveDropdown(null);
+                      scrollToSection('eltnoy-careers');
+                    }}
+                    className="flex w-full flex-col px-4 py-2 text-left hover:bg-purple-50 cursor-pointer"
+                  >
+                    <span className="text-xs font-extrabold text-[#1E1048]">Careers at ELTNOY</span>
+                    <span className="text-[11px] text-slate-500">Join the ELTNOY Technology team</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 6. Resources Dropdown (Utility Tools + Live Meet + Live E-Class) */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => toggleDropdown('resources')}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                  activeDropdown === 'resources' || activeNavTab === 'Utility'
+                    ? 'bg-purple-50 text-[#5B21B6]'
+                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                }`}
+                aria-expanded={activeDropdown === 'resources'}
+              >
+                <span>Resources</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </button>
+              {activeDropdown === 'resources' && (
+                <div className="absolute right-0 mt-2 w-[420px] overflow-hidden rounded-2xl border border-purple-100 bg-white text-slate-800 shadow-2xl z-50">
+                  <div className="flex items-center justify-between border-b border-purple-100 bg-gradient-to-r from-purple-50 via-indigo-50 to-white px-4 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#5B21B6] text-white">
+                        <Wrench className="h-3.5 w-3.5" />
+                      </span>
+                      <div>
+                        <p className="text-xs font-extrabold text-[#1E1048]">ELTNOY Tools &amp; Live Platforms</p>
+                        <p className="text-[10px] text-slate-500">Live Meet, Live E-Class &amp; Document Utilities</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 border-b border-slate-100 p-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onOpenLiveMeet?.();
+                      }}
+                      className="flex items-center gap-2 rounded-xl border border-orange-100 bg-orange-50/70 px-3 py-2 text-left hover:bg-orange-100/70 cursor-pointer"
+                    >
+                      <Video className="h-4 w-4 text-orange-600 shrink-0" />
+                      <div>
+                        <p className="text-xs font-extrabold text-orange-950">Live Meet</p>
+                        <p className="text-[10px] text-orange-700">HD Virtual Meetings</p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onOpenLiveEClass?.();
+                      }}
+                      className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2 text-left hover:bg-emerald-100/70 cursor-pointer"
+                    >
+                      <GraduationCap className="h-4 w-4 text-emerald-700 shrink-0" />
+                      <div>
+                        <p className="text-xs font-extrabold text-emerald-950">Live E-Class</p>
+                        <p className="text-[10px] text-emerald-700">Interactive Classrooms</p>
+                      </div>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 p-2">
+                    {DOC_UTILITY_TOOL_META.slice(0, 6).map((tool) => (
+                      <button
+                        key={tool.kind}
+                        type="button"
+                        onClick={() => {
+                          setActiveNavTab('Utility');
+                          setActiveDropdown(null);
+                          if (onOpenUtility) onOpenUtility(tool.kind);
+                          else onOpenInstituteDashboard();
+                        }}
+                        className="flex flex-col rounded-xl px-3 py-1.5 text-left hover:bg-purple-50 cursor-pointer"
+                      >
+                        <span className="text-xs font-bold text-[#1E1048]">{tool.label}</span>
+                        <span className="line-clamp-1 text-[10px] text-slate-500">{tool.description}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2">
+                    <span className="text-[11px] font-semibold text-slate-600">All PDF &amp; Image Converters</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveNavTab('Utility');
+                        setActiveDropdown(null);
+                        onOpenUtility?.();
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#5B21B6] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#4C1D95] cursor-pointer"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Open Utility</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 7. Contact Us */}
             <button
               type="button"
               onClick={() => {
-                setActiveNavTab('Careers');
-                scrollToSection('eltnoy-careers');
+                setActiveNavTab('Contact Us');
+                setActiveDropdown(null);
+                scrollToSection('footer-contact');
               }}
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition ${
-                activeNavTab === 'Careers' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
+              className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                activeNavTab === 'Contact Us'
+                  ? 'bg-purple-50 text-[#5B21B6]'
+                  : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
               }`}
             >
-              <Briefcase className="h-3.5 w-3.5 text-amber-300" />
-              <span>Careers (Eltnoy Team)</span>
+              {t('Contact Us')}
+            </button>
+          </nav>
+
+          {/* Right: Circular Purple Search Icon + Gradient Request Demo CTA + Mobile Menu Toggle */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              title="Search (Ctrl+K)"
+              aria-label="Search Solutions, Features, Pricing"
+              className="grid h-9 w-9 place-items-center rounded-full bg-[#EFE9FF] text-[#4C1D95] transition hover:bg-[#E2D6FF] hover:scale-105 cursor-pointer"
+            >
+              <Search className="h-4 w-4 stroke-[2.3]" />
             </button>
 
-            {/* 8. Contact Us + Live Meet & Live E-Class Buttons right beside it */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveNavTab('Contact Us');
-                  scrollToSection('footer-contact');
-                }}
-                className={`rounded-full px-3 py-1.5 transition ${
-                  activeNavTab === 'Contact Us' ? 'bg-white/15 text-white font-bold' : 'text-blue-100 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                {t('Contact Us')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveNavTab('Live Meet');
-                  if (onOpenLiveMeet) onOpenLiveMeet();
-                  else scrollToSection('eltnoy-solutions');
-                }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
-              >
-                <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                <Video className="h-3.5 w-3.5" />
-                <span>Live Meet</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveNavTab('Live E-Class');
-                  if (onOpenLiveEClass) onOpenLiveEClass();
-                  else scrollToSection('eltnoy-solutions');
-                }}
-                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl bg-gradient-to-r from-[#059669] to-[#0D9488] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-110"
-              >
-                <GraduationCap className="h-3.5 w-3.5" />
-                <span>Live E-Class</span>
-              </button>
-            </div>
-          </nav>
+            <button
+              type="button"
+              onClick={handleRequestDemo}
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#8B5CF6] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-purple-700/25 transition hover:brightness-110 sm:px-5 sm:text-[13px] cursor-pointer"
+            >
+              <span>Request Demo</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-purple-200 text-[#231059] hover:bg-purple-50 lg:hidden cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Mobile Quick Navigation */}
-      <nav aria-label={t('Mobile quick navigation')} className="border-t border-slate-100 px-3 py-2 lg:hidden">
-        <div className="flex flex-wrap items-center gap-2">
-          {mobileLinks.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              onClick={item.onClick}
-              aria-current={item.activeTab === activeNavTab ? 'page' : undefined}
-              className={
-                item.label === 'Live Meet'
-                  ? 'inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs'
-                  : item.label === 'Live E-Class'
-                    ? 'inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#059669] to-[#0D9488] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs'
-                    : `rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                        item.activeTab === activeNavTab
-                          ? 'border-blue-300 bg-blue-50 text-[#0B224B]'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50'
-                      }`
-              }
-            >
-              {item.label === 'Live Meet' && <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />}
-              {item.label === 'Live Meet' && <Video className="h-3.5 w-3.5" />}
-              {item.label === 'Live E-Class' && <GraduationCap className="h-3.5 w-3.5" />}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-      </nav>
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <nav
+          aria-label={t('Mobile quick navigation')}
+          className="border-t border-purple-100 bg-white px-4 py-3 shadow-lg lg:hidden"
+        >
+          <div className="flex flex-wrap gap-2">
+            {[
+              { label: 'Home', onClick: () => { setActiveNavTab('Home'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
+              { label: 'Solutions', onClick: () => { setActiveNavTab('Solutions'); scrollToSection('eltnoy-solutions'); } },
+              { label: 'Features', onClick: () => { setActiveNavTab('Features'); scrollToSection('eltnoy-modules'); } },
+              { label: 'Pricing', onClick: handleRequestDemo },
+              { label: 'Partner With Us', onClick: () => { setActiveNavTab('Partner'); scrollToSection('eltnoy-partners'); } },
+              { label: 'Live Meet', onClick: () => onOpenLiveMeet?.() },
+              { label: 'Live E-Class', onClick: () => onOpenLiveEClass?.() },
+              { label: 'Utility Tools', onClick: () => onOpenUtility?.() },
+              { label: 'Careers', onClick: () => scrollToSection('eltnoy-careers') },
+              { label: 'Contact Us', onClick: () => scrollToSection('footer-contact') },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  item.onClick();
+                }}
+                className={`rounded-full border px-3.5 py-1.5 text-xs font-bold transition ${
+                  item.label === activeNavTab
+                    ? 'border-[#5B21B6] bg-[#5B21B6] text-white'
+                    : 'border-purple-200 bg-purple-50/50 text-[#1E1048] hover:bg-purple-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </nav>
+      )}
     </header>
   );
 };

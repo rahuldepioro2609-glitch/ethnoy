@@ -90,6 +90,12 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
     }
   }, [messages, isOpen, sending]);
 
+  useEffect(() => {
+    const handleOpenChat = () => setIsOpen(true);
+    window.addEventListener('eltnoy:open-ai-chat', handleOpenChat);
+    return () => window.removeEventListener('eltnoy:open-ai-chat', handleOpenChat);
+  }, []);
+
   const sendMessage = async (textOverride?: string) => {
     const trimmed = (textOverride ?? input).trim();
     if (!trimmed || sending) return;

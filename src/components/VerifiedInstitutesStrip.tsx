@@ -1,5 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Building2, Globe, Search, ShieldCheck, X } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Building2,
+  Globe,
+  Handshake,
+  Search,
+  X,
+} from 'lucide-react';
 import type { HomepageVerifiedInstitute } from '../utils/subscription';
 
 const ORG_CATEGORY_BADGE: Record<string, { label: string; badgeClass: string }> = {
@@ -35,18 +43,18 @@ function resolvePartnerBadge(inst: HomepageVerifiedInstitute): { label: string; 
   const tpl = (inst.siteTemplate || '').trim().toLowerCase();
   const mapped = TEMPLATE_TO_CODE[tpl];
   if (mapped && ORG_CATEGORY_BADGE[mapped]) return ORG_CATEGORY_BADGE[mapped];
-  return { label: 'Verified Partner', badgeClass: 'bg-sky-50 text-[#0B224B] border-sky-200' };
+  return { label: 'Verified Partner', badgeClass: 'bg-purple-50 text-[#231059] border-purple-200' };
 }
 
 /**
- * Partner With Us — Live Partner Organizations Showcase.
- * Displays verified partner organizations (including live NGO & Academy websites)
- * with category filters, live search, and direct links to their ELTNOY portal (/i/<slug>).
+ * Trusted by Our Partners — Mockup-aligned purple curved banner + gold-bordered partner pill strip,
+ * backed by live verified organizations from /api/public/homepage-institutes.
  */
 export const VerifiedInstitutesStrip: React.FC = () => {
   const [institutes, setInstitutes] = useState<HomepageVerifiedInstitute[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showDirectory, setShowDirectory] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -93,150 +101,200 @@ export const VerifiedInstitutesStrip: React.FC = () => {
 
   return (
     <section
-      aria-label="Partner Organizations on ELTNOY Technology"
-      className="py-12 bg-gradient-to-b from-[#F0F7FF] to-white border-t border-sky-100"
+      id="eltnoy-partners"
+      aria-label="Trusted Partner Organizations on ELTNOY Technology"
+      className="scroll-mt-24 border-t border-purple-100 bg-gradient-to-b from-[#F5F1FF] to-white py-6"
     >
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center mb-6">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100 text-[#0B224B] text-xs font-extrabold mb-2">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#15803D]" />
-            Partner With Us · {institutes.length} Live {institutes.length === 1 ? 'Website' : 'Websites'}
-          </span>
-          <h2 className="text-2xl sm:text-3xl font-black text-[#0B224B] tracking-tight">
-            Trusted Partner Organizations
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1.5 max-w-2xl mx-auto">
-            Explore live NGOs, academies, schools, and partner websites powered by ELTNOY Technology.
-          </p>
-        </div>
-
-        {/* Category Filter Pills + Live Search */}
-        <div className="mb-7 flex flex-col sm:flex-row items-center justify-between gap-3 max-w-5xl mx-auto">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('ALL')}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold border transition ${
-                selectedCategory === 'ALL'
-                  ? 'bg-[#0B224B] text-white border-[#0B224B] shadow-xs'
-                  : 'bg-white text-slate-700 border-sky-200 hover:bg-sky-50'
-              }`}
-            >
-              All ({institutes.length})
-            </button>
-            {categoryCounts.map(([label, count]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setSelectedCategory(label)}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold border transition ${
-                  selectedCategory === label
-                    ? 'bg-[#0B224B] text-white border-[#0B224B] shadow-xs'
-                    : 'bg-white text-slate-700 border-sky-200 hover:bg-sky-50'
-                }`}
-              >
-                {label} ({count})
-              </button>
-            ))}
+      {/* Featured Mockup Strip: Curved Royal Purple Banner + Gold-Bordered Partner Pill Tray */}
+      <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
+        <div className="flex flex-col items-stretch gap-4 lg:flex-row lg:items-center">
+          {/* Left Curved Purple Banner */}
+          <div className="flex shrink-0 items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-[#341282] via-[#531DB3] to-[#6D28D9] px-6 py-4 text-white shadow-md lg:rounded-r-full lg:rounded-l-2xl lg:pr-8">
+            <div className="leading-tight">
+              <p className="text-base font-black tracking-tight sm:text-lg">Trusted by</p>
+              <p className="text-base font-black tracking-tight text-amber-300 sm:text-lg">Our Partners</p>
+            </div>
+            <ArrowRight className="h-5 w-5 text-white/90 shrink-0" aria-hidden="true" />
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search partner name or city..."
-              aria-label="Search partner organizations"
-              className="w-full rounded-full border border-sky-200 bg-white pl-8 pr-8 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {filteredInstitutes.length === 0 ? (
-          <div className="max-w-md mx-auto rounded-2xl border border-dashed border-sky-200 bg-white p-6 text-center">
-            <p className="text-sm font-bold text-slate-700">No partner website matches your filter.</p>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedCategory('ALL');
-                setSearchQuery('');
-              }}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#0B224B] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#1D4ED8] transition"
-            >
-              Reset Filters
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-stretch justify-center gap-5">
-            {filteredInstitutes.map((inst) => {
+          {/* Right Gold/Purple-Bordered White Pill Container */}
+          <div className="flex flex-1 flex-wrap items-center gap-2.5 rounded-2xl border border-amber-200/90 bg-white p-2.5 shadow-[0_8px_28px_rgba(59,25,153,0.08)]">
+            {institutes.slice(0, 5).map((inst) => {
               const badge = resolvePartnerBadge(inst);
               return (
                 <a
                   key={inst.instituteId}
                   href={inst.portalPath}
-                  className="group w-full sm:w-[340px] rounded-2xl border border-sky-100 bg-white p-5 shadow-sm hover:shadow-lg hover:border-sky-300 transition-all flex flex-col justify-between gap-4 text-left"
+                  className="group flex min-w-[200px] flex-1 items-center gap-3 rounded-xl border border-purple-100/90 bg-[#FCF9FF] px-3.5 py-2.5 transition hover:border-purple-300 hover:bg-white hover:shadow-sm"
                 >
-                  <div className="flex items-start gap-4">
-                    <div className="h-16 w-16 shrink-0 rounded-2xl border-2 border-sky-100 bg-slate-50 p-1.5 shadow-sm flex items-center justify-center overflow-hidden">
-                      {inst.logoUrl ? (
-                        <img
-                          src={inst.logoUrl}
-                          alt={inst.name}
-                          loading="lazy"
-                          className="h-full w-full rounded-xl object-contain"
-                        />
-                      ) : (
-                        <div className="h-full w-full rounded-xl bg-gradient-to-br from-[#0B224B] to-[#1D4ED8] text-white flex items-center justify-center font-black text-lg">
-                          {inst.name.slice(0, 2).toUpperCase() || <Building2 className="w-6 h-6" />}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${badge.badgeClass}`}
-                        >
-                          {badge.label}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                          Live
-                        </span>
-                      </div>
-                      <h3 className="text-base font-extrabold text-[#0B224B] group-hover:text-[#1D4ED8] transition-colors line-clamp-2">
-                        {inst.name}
-                      </h3>
-                      {inst.tagline ? (
-                        <p className="text-xs text-slate-600 mt-1 line-clamp-2">{inst.tagline}</p>
-                      ) : null}
-                    </div>
+                  <div className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-purple-100 bg-white p-1 shadow-2xs">
+                    {inst.logoUrl ? (
+                      <img
+                        src={inst.logoUrl}
+                        alt={inst.name}
+                        loading="lazy"
+                        className="h-full w-full object-contain"
+                      />
+                    ) : (
+                      <span className="grid h-full w-full place-items-center rounded-lg bg-gradient-to-br from-[#341282] to-[#6D28D9] text-xs font-black text-white">
+                        {inst.name.slice(0, 2).toUpperCase() || <Building2 className="h-4 w-4" />}
+                      </span>
+                    )}
                   </div>
-
-                  <div className="flex items-center justify-between pt-3 border-t border-slate-100">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 truncate">
-                      <Globe className="w-3.5 h-3.5 shrink-0 text-sky-600" />
-                      <span className="truncate">{inst.portalPath}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#1D4ED8] group-hover:translate-x-0.5 transition-transform shrink-0">
-                      Visit Website
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-black text-[#1B0C47] group-hover:text-[#5B21B6]">
+                      {inst.name}
+                    </p>
+                    <p className="truncate text-[11px] font-semibold text-slate-500">
+                      {inst.tagline || badge.label}
+                    </p>
                   </div>
                 </a>
               );
             })}
+
+            {/* More Partners Toggle Pill */}
+            <button
+              type="button"
+              onClick={() => setShowDirectory((prev) => !prev)}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-purple-200 bg-gradient-to-r from-[#FAF8FF] to-[#F2ECFF] px-4 py-3 text-xs font-extrabold text-[#231059] shadow-2xs transition hover:border-purple-400 hover:bg-purple-100/60 cursor-pointer"
+            >
+              <Handshake className="h-4 w-4 text-[#5B21B6]" />
+              <span>{showDirectory ? 'Hide Directory' : 'More Partners'}</span>
+              <ArrowRight className="h-3.5 w-3.5 text-[#5B21B6]" />
+            </button>
+          </div>
+        </div>
+
+        {/* Expandable Full Searchable Partner Directory */}
+        {showDirectory && (
+          <div className="mt-6 rounded-3xl border border-purple-100 bg-white p-5 shadow-sm sm:p-6">
+            <div className="mb-5 flex flex-col items-center justify-between gap-3 sm:flex-row">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 sm:justify-start">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('ALL')}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+                    selectedCategory === 'ALL'
+                      ? 'border-[#5B21B6] bg-[#5B21B6] text-white shadow-xs'
+                      : 'border-purple-200 bg-white text-slate-700 hover:bg-purple-50'
+                  }`}
+                >
+                  All ({institutes.length})
+                </button>
+                {categoryCounts.map(([label, count]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => setSelectedCategory(label)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
+                      selectedCategory === label
+                        ? 'border-[#5B21B6] bg-[#5B21B6] text-white shadow-xs'
+                        : 'border-purple-200 bg-white text-slate-700 hover:bg-purple-50'
+                    }`}
+                  >
+                    {label} ({count})
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search partner name..."
+                  aria-label="Search partner organizations"
+                  className="w-full rounded-full border border-purple-200 bg-white py-1.5 pl-8 pr-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-purple-500 focus:outline-none focus:ring-2 focus:ring-purple-100"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredInstitutes.length === 0 ? (
+              <div className="mx-auto max-w-md rounded-2xl border border-dashed border-purple-200 bg-purple-50/30 p-6 text-center">
+                <p className="text-sm font-bold text-slate-700">No partner website matches your filter.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory('ALL');
+                    setSearchQuery('');
+                  }}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#5B21B6] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#4C1D95] transition"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {filteredInstitutes.map((inst) => {
+                  const badge = resolvePartnerBadge(inst);
+                  return (
+                    <a
+                      key={inst.instituteId}
+                      href={inst.portalPath}
+                      className="group flex flex-col justify-between gap-4 rounded-2xl border border-purple-100 bg-[#FAF8FF] p-4 text-left transition hover:border-purple-300 hover:bg-white hover:shadow-md"
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-purple-100 bg-white p-1.5 shadow-xs">
+                          {inst.logoUrl ? (
+                            <img
+                              src={inst.logoUrl}
+                              alt={inst.name}
+                              loading="lazy"
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center rounded-lg bg-gradient-to-br from-[#341282] to-[#6D28D9] text-sm font-black text-white">
+                              {inst.name.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${badge.badgeClass}`}
+                            >
+                              {badge.label}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700">
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                              Live
+                            </span>
+                          </div>
+                          <h3 className="line-clamp-2 text-sm font-extrabold text-[#160B3B] group-hover:text-[#5B21B6]">
+                            {inst.name}
+                          </h3>
+                          {inst.tagline ? (
+                            <p className="mt-1 line-clamp-2 text-xs text-slate-600">{inst.tagline}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-purple-100 pt-2.5">
+                        <span className="inline-flex items-center gap-1.5 truncate text-xs font-medium text-slate-500">
+                          <Globe className="h-3.5 w-3.5 shrink-0 text-purple-600" />
+                          <span className="truncate">{inst.portalPath}</span>
+                        </span>
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-extrabold text-[#5B21B6] group-hover:translate-x-0.5 transition-transform">
+                          Visit Website
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

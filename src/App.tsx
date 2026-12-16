@@ -11,7 +11,7 @@ import { FooterValueProp } from './components/FooterValueProp';
 import { VerifiedInstitutesStrip } from './components/VerifiedInstitutesStrip';
 import type { DirectApplyTarget } from './components/site/PublicDirectApplyModal';
 import { ExamItem, NoticeItem } from './data/portalData';
-import { ArrowRight, Bell, CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Clock, LayoutDashboard, LogOut, ShieldAlert } from 'lucide-react';
 import { ApiError, apiRequest, apiRequestWithMeta } from './api';
 import type { PortalRole } from './components/RolePortal';
 
@@ -885,16 +885,22 @@ export default function App() {
         highContrast ? 'bg-black text-amber-300' : 'bg-eltnoy-surface-muted text-slate-900'
       }`}
     >
-      {/* Top Utility Bar (Dark Navy #0B2E59): Welcome | Helpdesk | Phone | Email | Language */}
+      {/* Top Utility Bar (Royal Purple): Phone | Email | 24x7 Support | Trusted Badge | Language | AI Assistant | Client Login */}
       <TopUtilityBar
         fontSizeLevel={fontSizeLevel}
         onFontSizeChange={setFontSizeLevel}
         highContrast={highContrast}
         onToggleHighContrast={() => setHighContrast((prev) => !prev)}
         onOpenGrievance={handleOpenGrievance}
+        onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        onNavigate={navigate}
+        account={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole } : null}
+        authLoading={authLoading}
+        onSignOut={() => void handleLogout()}
+        instituteReturn={activeRemoteSession}
       />
 
-      {/* Sticky Navbar: ELTNOY Logo, navigation links, search, and account action */}
+      {/* Sticky Navbar: ELTNOY Logo, navigation links, search, and Request Demo CTA */}
       <StickyNavbar
         onOpenSearch={() => setIsSearchOpen(true)}
         onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
@@ -921,44 +927,6 @@ export default function App() {
         activeNavTab={activeNavTab}
         setActiveNavTab={setActiveNavTab}
       />
-
-      {/* ELTNOY Technology Latest Updates Strip (Platform announcements only — zero client notices/exams) */}
-      <div role="region" aria-label="ELTNOY Technology Latest Updates" className="border-b border-blue-200/80 bg-white">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-2 md:px-8">
-          <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-[#0B2A6B] px-3 py-1 text-[11px] font-bold tracking-wide text-white shadow-2xs">
-            <Bell className="h-3.5 w-3.5 text-sky-300" />
-            <span>Latest Updates</span>
-          </span>
-          <div className="min-w-0 flex-1 overflow-hidden">
-            <div className="portal-news-track flex w-max items-center gap-6 whitespace-nowrap text-xs font-semibold text-[#0B224B]">
-              {[
-                { badge: 'New', badgeBg: 'bg-rose-600', text: 'ELTNOY ERP v3.0 — NGO, School & Exam Suite Launched' },
-                { badge: 'Update', badgeBg: 'bg-emerald-600', text: 'Live Meet with Virtual Classroom — Now Available' },
-                { badge: 'Offer', badgeBg: 'bg-amber-500', text: 'Get Complete Digital Setup at Best Price · Call 08062180615' },
-                { badge: 'New', badgeBg: 'bg-rose-600', text: 'ELTNOY ERP v3.0 — NGO, School & Exam Suite Launched' },
-                { badge: 'Update', badgeBg: 'bg-emerald-600', text: 'Live Meet with Virtual Classroom — Now Available' },
-                { badge: 'Offer', badgeBg: 'bg-amber-500', text: 'Get Complete Digital Setup at Best Price · Call 08062180615' },
-              ].map((item, idx) => (
-                <span key={idx} className="inline-flex items-center gap-2">
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold text-white ${item.badgeBg}`}>
-                    {item.badge}
-                  </span>
-                  <span>{item.text}</span>
-                  <span className="text-slate-300" aria-hidden="true">|</span>
-                </span>
-              ))}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/visitor-enquiry')}
-            className="hidden shrink-0 items-center gap-1 rounded-full border border-blue-300 bg-blue-50 px-3.5 py-1 text-xs font-bold text-[#0B2A6B] transition hover:bg-blue-100 sm:inline-flex"
-          >
-            <span>Get a Free Demo</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
 
       {/* System Toast Alert */}
       {systemAlert && (
