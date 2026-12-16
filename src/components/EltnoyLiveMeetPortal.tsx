@@ -1,17 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   BarChart3,
   Bell,
   Briefcase,
   Building2,
   Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Code2,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   FileText,
   GraduationCap,
   Hand,
@@ -19,7 +22,9 @@ import {
   HelpCircle,
   IdCard,
   Info,
+  KeyRound,
   LayoutGrid,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -34,10 +39,13 @@ import {
   Play,
   PlusCircle,
   Radio,
+  RefreshCw,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
+  Star,
+  Ticket,
   User,
   UserCheck,
   Users,
@@ -50,6 +58,43 @@ import {
 import { BrandLogo } from './BrandLogo';
 
 export type EltnoyLiveMeetRoleId = 'employee' | 'trainee' | 'demo';
+
+interface DemoTicketItem {
+  id: string;
+  ticketNumber: string;
+  fullName: string;
+  mobileLoginId: string;
+  demoPin: string;
+  email: string;
+  orgType: string;
+  orgName: string;
+  state: string;
+  district: string;
+  expectedUsers: string;
+  slotDate: string;
+  slotLabel: string;
+  slotStartAt: string;
+  slotEndAt: string;
+  meetRoomCode: string;
+  demoStatus: string;
+  rawDemoStatus: string;
+  dealStatus: string;
+  dealAmountInr: number | null;
+  dealPlanName: string | null;
+  dealCloseReason: string | null;
+  dealClosedAt: string | null;
+  nextFollowupAt: string | null;
+  nextFollowupNote: string | null;
+  ratingStars: number | null;
+  ratingFeedback: string | null;
+  ratedAt: string | null;
+  brochureSentAt: string | null;
+  priceListSentAt: string | null;
+  completionMailSentAt: string | null;
+  followupCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
 
 interface EltnoyRoleConfig {
   id: EltnoyLiveMeetRoleId;
@@ -98,13 +143,13 @@ const ELTNOY_MEET_ROLES: readonly EltnoyRoleConfig[] = [
   {
     id: 'demo',
     label: 'Demo Account',
-    shortRole: 'Demo Guest',
+    shortRole: 'Demo Client',
     portalLabel: 'Demo Account Portal',
-    placeholder: 'Enter Demo ID or Mobile Number',
-    sampleId: 'ELT-DEMO2026',
-    meetingTitle: 'ELTNOY ERP v3.0 — Live Product Demo & Q&A',
-    meetingType: 'Live Product Demo',
-    meetingPurpose: 'Interactive Walkthrough of NGO ERP, School ERP & Live Meet',
+    placeholder: 'Enter 10-digit Registered Mobile Number',
+    sampleId: '9876543210',
+    meetingTitle: 'ELTNOY ERP — Live Product Demo & Q&A',
+    meetingType: 'Time-Slotted Product Demo',
+    meetingPurpose: 'Interactive Walkthrough of NGO ERP, School ERP, Academy & Live Meet',
     rowBg: 'bg-emerald-50/90 border-emerald-200',
     activeRing: 'ring-emerald-600 bg-emerald-100/80',
     iconColor: 'text-emerald-700',
@@ -115,8 +160,8 @@ const ELTNOY_NOTICE_ITEMS = [
   {
     badge: 'LIVE NOW',
     badgeClass: 'bg-red-600 text-white',
-    title: 'Ongoing Live Meet : ELTNOY ERP v3.0 Live Product Demo',
-    meta: 'Active Room • 42 Participants',
+    title: 'Ongoing Live Meet : ELTNOY ERP Live Product Demo',
+    meta: 'Time-Slotted Demo Accounts Active',
   },
   {
     badge: 'Upcoming Live Meet',
@@ -145,6 +190,12 @@ function formatDuration(totalSeconds: number): string {
   return [h, m, s].map((v) => String(v).padStart(2, '0')).join(':');
 }
 
+function defaultNextFollowupInput(): string {
+  const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T11:00`;
+}
+
 export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHome, onEnquiry }) => {
   const [view, setView] = useState<'gateway' | 'org-room' | 'participant-room'>('gateway');
 
@@ -163,6 +214,8 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   // Right Card: Eltnoy Employees / Trainee / Demo Account Login
   const [selectedRole, setSelectedRole] = useState<EltnoyLiveMeetRoleId>('employee');
   const [participantIdInput, setParticipantIdInput] = useState('');
+  const [demoPinInput, setDemoPinInput] = useState('');
+  const [demoLoginBusy, setDemoLoginBusy] = useState(false);
   const [participantLoginError, setParticipantLoginError] = useState('');
   const [participantHelpNote, setParticipantHelpNote] = useState('');
 
@@ -176,30 +229,44 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     role: EltnoyRoleConfig;
     id: string;
     name: string;
+    ticketNumber?: string;
   }>({
     role: ELTNOY_MEET_ROLES[0],
     id: 'ELT-EMP0104',
     name: 'Eltnoy Employee',
   });
+  const [activeDemoSession, setActiveDemoSession] = useState<DemoTicketItem | null>(null);
 
   // Host Room state
   const [orgSidebarTab, setOrgSidebarTab] = useState<'live' | 'schedule' | 'meetings' | 'recordings' | 'attendance' | 'reports'>('live');
   const [orgParticipantFilter, setOrgParticipantFilter] = useState<'all' | 'speakers' | 'host'>('all');
   const [orgParticipantSearch, setOrgParticipantSearch] = useState('');
   const [orgShowRightPanel, setOrgShowRightPanel] = useState(true);
+  const [orgRightPanelTab, setOrgRightPanelTab] = useState<'demo-crm' | 'participants'>('demo-crm');
   const [orgLiveStreamOn, setOrgLiveStreamOn] = useState(false);
   const [orgMeetingCode, setOrgMeetingCode] = useState('ELT-MEET-2026');
   const [orgJoinCodeModal, setOrgJoinCodeModal] = useState(false);
   const [orgJoinCodeInput, setOrgJoinCodeInput] = useState('');
   const [orgActionBanner, setOrgActionBanner] = useState('');
   const [orgScheduledMeetings, setOrgScheduledMeetings] = useState([
-    { id: 'm1', title: 'ELTNOY ERP v3.0 Product Demo', date: '10 Dec 2026', time: '04:00 PM', code: 'ELT-DEMO-2026', status: 'LIVE' },
-    { id: 'm2', title: 'Eltnoy Employees Weekly Sync', date: '11 Dec 2026', time: '05:00 PM', code: 'ELT-EMP-2026', status: 'Scheduled' },
-    { id: 'm3', title: 'Trainee Technical Orientation', date: '12 Dec 2026', time: '11:00 AM', code: 'ELT-TRN-2026', status: 'Scheduled' },
+    { id: 'm1', title: 'ELTNOY ERP v3.0 Product Demo', date: '16 Dec 2026', time: '04:00 PM', code: 'ELT-DEMO-2026', status: 'LIVE' },
+    { id: 'm2', title: 'Eltnoy Employees Weekly Sync', date: '17 Dec 2026', time: '05:00 PM', code: 'ELT-EMP-2026', status: 'Scheduled' },
+    { id: 'm3', title: 'Trainee Technical Orientation', date: '18 Dec 2026', time: '11:00 AM', code: 'ELT-TRN-2026', status: 'Scheduled' },
   ]);
   const [newSchedTitle, setNewSchedTitle] = useState('');
-  const [newSchedDate, setNewSchedDate] = useState('2026-12-15');
+  const [newSchedDate, setNewSchedDate] = useState('2026-12-18');
   const [newSchedTime, setNewSchedTime] = useState('11:00');
+
+  // Host Demo CRM & Docs state
+  const [hostDemoTickets, setHostDemoTickets] = useState<DemoTicketItem[]>([]);
+  const [hostDemoSearch, setHostDemoSearch] = useState('');
+  const [hostDemoLoading, setHostDemoLoading] = useState(false);
+  const [selectedTicketNumber, setSelectedTicketNumber] = useState<string>('');
+  const [hostCrmFeedback, setHostCrmFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [hostActionBusy, setHostActionBusy] = useState<string | null>(null);
+  const [followupAtInput, setFollowupAtInput] = useState<string>(() => defaultNextFollowupInput());
+  const [followupChannel, setFollowupChannel] = useState<'Call' | 'WhatsApp' | 'Email' | 'Live Meet' | 'Visit'>('Call');
+  const [followupNote, setFollowupNote] = useState('');
 
   // Shared interactive controls
   const [micOn, setMicOn] = useState(false);
@@ -227,6 +294,64 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     [selectedRole],
   );
 
+  const selectedHostTicket = useMemo(
+    () => hostDemoTickets.find((t) => t.ticketNumber === selectedTicketNumber) ?? hostDemoTickets[0] ?? null,
+    [hostDemoTickets, selectedTicketNumber],
+  );
+
+  // Auto-prefill Demo Account login from URL params (?demoMobile=...&ticket=...&pin=...)
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const demoMobile = params.get('demoMobile')?.trim() ?? '';
+      const ticket = params.get('ticket')?.trim() ?? '';
+      const pin = params.get('pin')?.trim() ?? '';
+      if (demoMobile || ticket) {
+        setSelectedRole('demo');
+        if (demoMobile) setParticipantIdInput(demoMobile);
+        if (pin) setDemoPinInput(pin);
+        if (ticket) {
+          setParticipantHelpNote(`Demo Ticket ${ticket} pre-filled. Login works strictly during your booked time slot.`);
+        }
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+  }, []);
+
+  const loadHostDemoTickets = useCallback(async (query?: string) => {
+    setHostDemoLoading(true);
+    try {
+      const qs = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+      const res = await fetch(`/api/public/demo-trials/live-host/tickets${qs}`, {
+        credentials: 'same-origin',
+      });
+      const data = (await res.json().catch(() => ({}))) as { tickets?: DemoTicketItem[]; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not load Demo Tickets.');
+      }
+      const list = Array.isArray(data.tickets) ? data.tickets : [];
+      setHostDemoTickets(list);
+      setSelectedTicketNumber((prev) => {
+        if (prev && list.some((t) => t.ticketNumber === prev)) return prev;
+        return list[0]?.ticketNumber ?? '';
+      });
+    } catch (err) {
+      setHostCrmFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to load demo tickets.',
+      });
+    } finally {
+      setHostDemoLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === 'org-room') {
+      void loadHostDemoTickets(hostDemoSearch);
+    }
+  }, [view, loadHostDemoTickets]);
+
   useEffect(() => {
     if (tickerPaused || view !== 'gateway') return;
     const timer = window.setInterval(() => {
@@ -243,6 +368,22 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     }, 1000);
     return () => window.clearInterval(timer);
   }, [view]);
+
+  // Strict time-slot expiry enforcement for Demo Account inside participant-room
+  useEffect(() => {
+    if (view === 'participant-room' && activeDemoSession && remainingSeconds <= 0) {
+      setCamOn(false);
+      setMicOn(false);
+      setScreenSharing(false);
+      setHandRaised(false);
+      setActiveDemoSession(null);
+      setSelectedRole('demo');
+      setView('gateway');
+      setParticipantLoginError(
+        `Demo time slot (${activeDemoSession.slotLabel}) has ended. Your Demo Account is now locked and cannot log in again.`,
+      );
+    }
+  }, [view, activeDemoSession, remainingSeconds]);
 
   useEffect(() => {
     let cancelled = false;
@@ -305,10 +446,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     });
     setMicOn(true);
     setCamOn(false);
+    setOrgRightPanelTab('demo-crm');
+    setOrgShowRightPanel(true);
     setView('org-room');
   };
 
-  const handleParticipantLogin = (e: React.FormEvent) => {
+  const handleParticipantLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setParticipantLoginError('');
     const rawId = participantIdInput.trim();
@@ -316,19 +459,183 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       setParticipantLoginError(`Please ${activeRoleConfig.placeholder.toLowerCase()}.`);
       return;
     }
+
+    if (selectedRole === 'demo') {
+      setDemoLoginBusy(true);
+      try {
+        const res = await fetch('/api/public/demo-trials/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            mobile: rawId,
+            demoPin: demoPinInput.trim() || undefined,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          remainingSeconds?: number;
+          demoSession?: DemoTicketItem;
+          error?: string;
+          code?: string;
+        };
+        if (!res.ok || !data.ok || !data.demoSession) {
+          setParticipantLoginError(
+            data.error || 'Demo Account could not be opened. Please check your booked time slot.',
+          );
+          return;
+        }
+        setActiveDemoSession(data.demoSession);
+        setRemainingSeconds(Math.max(1, Number(data.remainingSeconds ?? 1800)));
+        setParticipantSession({
+          role: activeRoleConfig,
+          id: data.demoSession.mobileLoginId,
+          name: data.demoSession.fullName,
+          ticketNumber: data.demoSession.ticketNumber,
+        });
+        setMicOn(true);
+        setCamOn(false);
+        setView('participant-room');
+      } catch (err) {
+        setParticipantLoginError(
+          err instanceof Error ? err.message : 'Unable to connect to Demo Account server.',
+        );
+      } finally {
+        setDemoLoginBusy(false);
+      }
+      return;
+    }
+
+    setActiveDemoSession(null);
+    setRemainingSeconds(1720);
     setParticipantSession({
       role: activeRoleConfig,
       id: rawId.toUpperCase(),
-      name:
-        activeRoleConfig.id === 'employee'
-          ? 'Eltnoy Team Member'
-          : activeRoleConfig.id === 'trainee'
-            ? 'ELTNOY Trainee'
-            : 'Demo Visitor',
+      name: activeRoleConfig.id === 'employee' ? 'Eltnoy Team Member' : 'ELTNOY Trainee',
     });
     setMicOn(true);
     setCamOn(false);
     setView('participant-room');
+  };
+
+  const handleHostSendDoc = async (docType: 'brochure_pdf' | 'price_list') => {
+    if (!selectedHostTicket) return;
+    setHostActionBusy(docType);
+    setHostCrmFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/public/demo-trials/live-host/${encodeURIComponent(selectedHostTicket.ticketNumber)}/send-doc`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ docType, hostName: orgSessionUser.name }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not email document.');
+      }
+      const msg = data.message || `${docType === 'brochure_pdf' ? 'PDF Brochure' : 'Price List'} sent to ${selectedHostTicket.email}`;
+      setHostCrmFeedback({ type: 'ok', text: msg });
+      setOrgActionBanner(`${selectedHostTicket.ticketNumber}: ${msg}`);
+      void loadHostDemoTickets(hostDemoSearch);
+    } catch (err) {
+      setHostCrmFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to send document email.',
+      });
+    } finally {
+      setHostActionBusy(null);
+    }
+  };
+
+  const handleHostSaveFollowup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedHostTicket) return;
+    if (!followupAtInput || !followupNote.trim()) {
+      setHostCrmFeedback({ type: 'err', text: 'Next Follow-Up date/time and discussion note are required.' });
+      return;
+    }
+    setHostActionBusy('followup');
+    setHostCrmFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/public/demo-trials/live-host/${encodeURIComponent(selectedHostTicket.ticketNumber)}/followups`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            followupAt: new Date(followupAtInput).toISOString(),
+            channel: followupChannel,
+            note: followupNote.trim(),
+            hostName: orgSessionUser.name,
+          }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not save follow-up.');
+      }
+      const msg = data.message || `Follow-up saved to Super Admin under Ticket ${selectedHostTicket.ticketNumber}.`;
+      setFollowupNote('');
+      setHostCrmFeedback({ type: 'ok', text: msg });
+      setOrgActionBanner(msg);
+      void loadHostDemoTickets(hostDemoSearch);
+    } catch (err) {
+      setHostCrmFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to save follow-up.',
+      });
+    } finally {
+      setHostActionBusy(null);
+    }
+  };
+
+  const handleHostCompleteDemo = async () => {
+    if (!selectedHostTicket) return;
+    setHostActionBusy('complete');
+    setHostCrmFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/public/demo-trials/live-host/${encodeURIComponent(selectedHostTicket.ticketNumber)}/complete`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ hostName: orgSessionUser.name }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        ratingUrl?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Could not complete demo.');
+      }
+      const msg = data.message || `Demo marked Completed & Company Rating email sent to ${selectedHostTicket.email}.`;
+      setHostCrmFeedback({ type: 'ok', text: msg });
+      setOrgActionBanner(`${selectedHostTicket.ticketNumber}: ${msg}`);
+      void loadHostDemoTickets(hostDemoSearch);
+    } catch (err) {
+      setHostCrmFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to complete demo.',
+      });
+    } finally {
+      setHostActionBusy(null);
+    }
   };
 
   const handleSendChat = (e: React.FormEvent) => {
@@ -347,6 +654,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     setMicOn(false);
     setScreenSharing(false);
     setHandRaised(false);
+    setActiveDemoSession(null);
     setView('gateway');
   };
 
@@ -393,18 +701,34 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-blue-100 font-semibold mt-0.5">ELTNOY Technology Meeting Console</p>
+              <p className="text-[11px] text-blue-100 font-semibold mt-0.5">ELTNOY Technology Meeting &amp; Demo CRM Console</p>
             </div>
           </div>
 
-          <div className="hidden xl:flex items-center gap-3 text-[11px] font-bold text-slate-100">
+          <div className="hidden xl:flex items-center gap-2.5 text-[11px] font-bold text-slate-100">
             {[
               { label: 'Video Meet', icon: Video, onClick: () => setCamOn((v) => !v), active: camOn },
               { label: 'Audio Meet', icon: Phone, onClick: () => setMicOn((v) => !v), active: micOn },
               { label: 'Screen Share', icon: MonitorUp, onClick: () => setScreenSharing((v) => !v), active: screenSharing },
+              {
+                label: 'Demo CRM',
+                icon: Ticket,
+                onClick: () => {
+                  setOrgShowRightPanel(true);
+                  setOrgRightPanelTab('demo-crm');
+                },
+                active: orgShowRightPanel && orgRightPanelTab === 'demo-crm',
+              },
+              {
+                label: 'Participants',
+                icon: Users,
+                onClick: () => {
+                  setOrgShowRightPanel(true);
+                  setOrgRightPanelTab('participants');
+                },
+                active: orgShowRightPanel && orgRightPanelTab === 'participants',
+              },
               { label: 'Live Stream', icon: Radio, onClick: () => setOrgLiveStreamOn((v) => !v), active: orgLiveStreamOn },
-              { label: 'Participants', icon: Users, onClick: () => setOrgShowRightPanel((v) => !v), active: orgShowRightPanel },
-              { label: 'Chat', icon: MessageSquare, onClick: () => setOrgShowRightPanel(true), active: orgShowRightPanel },
               { label: 'Raise Hand', icon: Hand, onClick: () => setHandRaised((v) => !v), active: handRaised },
             ].map((item) => {
               const Icon = item.icon;
@@ -413,7 +737,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   key={item.label}
                   type="button"
                   onClick={item.onClick}
-                  className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg transition ${
+                  className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-lg transition ${
                     item.active ? 'bg-sky-500/25 text-sky-300' : 'hover:bg-white/10 text-slate-200'
                   }`}
                 >
@@ -433,7 +757,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             >
               <Bell className="w-4 h-4" />
               <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-[9px] font-black flex items-center justify-center">
-                1
+                {hostDemoTickets.length}
               </span>
             </button>
             <div className="flex items-center gap-2 bg-white/10 rounded-full pl-2 pr-3 py-1">
@@ -490,14 +814,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
             <div className="rounded-xl bg-gradient-to-b from-[#17356B] to-[#0D2146] border border-white/10 p-3.5 text-center">
               <ShieldCheck className="w-8 h-8 mx-auto text-sky-300 mb-1.5" />
-              <p className="text-xs font-black text-amber-300">ELTNOY Live Suite</p>
+              <p className="text-xs font-black text-amber-300">ELTNOY Live Demo CRM</p>
               <p className="text-[11px] text-slate-200 mt-1 leading-snug">
-                HD Meetings for Employees, Trainees &amp; Product Demos
+                Send PDF, Send Price List, Log Follow-Ups &amp; Trigger Rating Mail Live
               </p>
             </div>
           </aside>
 
-          <main className={`${orgShowRightPanel ? 'lg:col-span-7' : 'lg:col-span-10'} flex flex-col gap-3`}>
+          <main className={`${orgShowRightPanel ? 'lg:col-span-6' : 'lg:col-span-10'} flex flex-col gap-3`}>
             {orgSidebarTab === 'live' ? (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1">
                 <div className="md:col-span-9 relative rounded-2xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#102958] via-[#0B1F44] to-[#081530] min-h-[340px] flex items-center justify-center">
@@ -509,8 +833,15 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                         {orgSessionUser.name.slice(0, 1).toUpperCase()}
                       </div>
                       <p className="mt-4 text-lg font-black text-white">{orgSessionUser.name}</p>
-                      <p className="text-xs font-semibold text-sky-200">ELTNOY Technology · Room {orgMeetingCode}</p>
-                      <p className="mt-2 text-[11px] text-slate-300">Camera is off — click Start Video below to enable webcam</p>
+                      <p className="text-xs font-semibold text-sky-200">
+                        ELTNOY Technology · Room {selectedHostTicket?.meetRoomCode || orgMeetingCode}
+                      </p>
+                      {selectedHostTicket && (
+                        <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-1 text-[11px] font-bold text-emerald-200">
+                          <Ticket className="w-3.5 h-3.5" />
+                          Active Demo: {selectedHostTicket.fullName} ({selectedHostTicket.ticketNumber})
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -686,125 +1017,423 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 </button>
                 <button
                   type="button"
-                  onClick={() => setOrgShowRightPanel((v) => !v)}
-                  className="flex flex-col items-center px-3 py-1.5 rounded-xl bg-[#19356A] hover:bg-[#22478C] text-[10px] font-bold text-slate-100"
-                >
-                  <Users className="w-4 h-4" />
-                  <span>Participants</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHandRaised((v) => !v)}
+                  onClick={() => {
+                    setOrgShowRightPanel(true);
+                    setOrgRightPanelTab('demo-crm');
+                  }}
                   className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
-                    handRaised ? 'bg-amber-400 text-[#0B224B]' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                    orgShowRightPanel && orgRightPanelTab === 'demo-crm'
+                      ? 'bg-purple-600 text-white'
+                      : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
                   }`}
                 >
-                  <Hand className="w-4 h-4" />
-                  <span>Raise Hand</span>
+                  <Ticket className="w-4 h-4" />
+                  <span>Demo CRM</span>
                 </button>
                 <button
                   type="button"
                   onClick={handleLeaveMeeting}
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow"
                 >
-                  <LogOut className="w-4 h-4" /> Leave Meeting
+                  <LogOut className="w-4 h-4" /> Leave
                 </button>
               </div>
             </div>
           </main>
 
           {orgShowRightPanel && (
-            <aside className="lg:col-span-3 flex flex-col gap-3">
-              <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-black">Participants ({orgRoster.length})</h4>
-                  <button type="button" onClick={() => setOrgShowRightPanel(false)} className="text-slate-400 hover:text-slate-700">
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={orgParticipantSearch}
-                    onChange={(e) => setOrgParticipantSearch(e.target.value)}
-                    placeholder="Search participant..."
-                    className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-extrabold">
-                  {[
-                    { id: 'all' as const, label: `All (${orgRoster.length})` },
-                    { id: 'speakers' as const, label: 'Speakers' },
-                    { id: 'host' as const, label: 'Host (1)' },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setOrgParticipantFilter(f.id)}
-                      className={`py-1 rounded-lg transition ${
-                        orgParticipantFilter === f.id ? 'bg-[#13429A] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                  {filteredOrgRoster.map((p) => (
-                    <div key={p.name} className="flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="grid w-7 h-7 rounded-full bg-blue-100 text-[#13429A] place-items-center text-[11px] font-black shrink-0">
-                          {p.name.slice(0, 1)}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-extrabold text-[#0B224B] truncate">
-                            {p.name} {p.isHost && <span className="text-red-600 text-[10px]">(Host)</span>}
-                          </p>
-                          <p className="text-[10px] text-slate-500 truncate">{p.role}</p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {p.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-slate-400" />}
-                        <Video className="w-3.5 h-3.5 text-[#13429A]" />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+            <aside className="lg:col-span-4 flex flex-col gap-3">
+              {/* Right Panel 2-Tab Switcher: Demo CRM & Docs | Participants & Chat */}
+              <div className="bg-[#0C2147] rounded-2xl border border-white/15 p-1.5 grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOrgRightPanelTab('demo-crm')}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
+                    orgRightPanelTab === 'demo-crm'
+                      ? 'bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white shadow'
+                      : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Ticket className="w-3.5 h-3.5" /> Demo CRM &amp; Docs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrgRightPanelTab('participants')}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
+                    orgRightPanelTab === 'participants'
+                      ? 'bg-[#13429A] text-white shadow'
+                      : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" /> Participants &amp; Chat
+                </button>
               </div>
 
-              <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex-1 flex flex-col">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
-                  <h4 className="text-sm font-black">Meeting Chat</h4>
-                  <MessageSquare className="w-4 h-4 text-[#13429A]" />
-                </div>
-                <div className="flex-1 space-y-2.5 max-h-44 overflow-y-auto pr-1 mb-2.5">
-                  {chatMessages.map((msg) => (
-                    <div key={msg.id} className="text-xs">
-                      <p className="font-extrabold text-[#0B224B]">
-                        {msg.sender} <span className="text-[10px] font-medium text-slate-400">{msg.time}</span>
+              {orgRightPanelTab === 'demo-crm' ? (
+                <div className="bg-white text-[#0B224B] rounded-2xl p-4 shadow-md flex-1 flex flex-col gap-3 overflow-y-auto max-h-[calc(100vh-195px)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-black text-[#1E1046] flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4 text-purple-600" /> Live Demo CRM &amp; Docs
+                      </h4>
+                      <p className="text-[11px] text-slate-500">
+                        Send PDF / Price List, schedule Follow-Up to Super Admin, or end demo
                       </p>
-                      <p className="text-slate-700 leading-snug">{msg.text}</p>
                     </div>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => void loadHostDemoTickets(hostDemoSearch)}
+                      disabled={hostDemoLoading}
+                      className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                      title="Refresh Demo Tickets"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${hostDemoLoading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+
+                  {/* Search & Select Demo Ticket */}
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={hostDemoSearch}
+                        onChange={(e) => setHostDemoSearch(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void loadHostDemoTickets(hostDemoSearch);
+                          }
+                        }}
+                        placeholder="Search Ticket, Name, Mobile..."
+                        className="w-full rounded-xl border border-slate-200 pl-8 pr-2.5 py-1.5 text-xs focus:outline-none focus:border-purple-600"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadHostDemoTickets(hostDemoSearch)}
+                      className="px-3 py-1.5 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold"
+                    >
+                      Find
+                    </button>
+                  </div>
+
+                  {hostCrmFeedback && (
+                    <div
+                      className={`rounded-xl px-3 py-2 text-xs font-bold flex items-start gap-2 ${
+                        hostCrmFeedback.type === 'ok'
+                          ? 'bg-emerald-50 border border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border border-rose-200 text-rose-700'
+                      }`}
+                    >
+                      {hostCrmFeedback.type === 'ok' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span>{hostCrmFeedback.text}</span>
+                    </div>
+                  )}
+
+                  {hostDemoTickets.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-600">
+                      {hostDemoLoading
+                        ? 'Loading Demo Tickets...'
+                        : 'No booked Demo Tickets found yet. Book a demo from /visitor-enquiry to test live CRM.'}
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-extrabold text-slate-600 mb-1">
+                          Select Active Demo Ticket ({hostDemoTickets.length})
+                        </label>
+                        <select
+                          value={selectedHostTicket?.ticketNumber ?? ''}
+                          onChange={(e) => {
+                            setSelectedTicketNumber(e.target.value);
+                            setHostCrmFeedback(null);
+                          }}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-[#0B224B] focus:outline-none focus:border-purple-600"
+                        >
+                          {hostDemoTickets.map((t) => (
+                            <option key={t.ticketNumber} value={t.ticketNumber}>
+                              {t.ticketNumber} — {t.fullName} ({t.mobileLoginId}) · {t.demoStatus}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {selectedHostTicket && (
+                        <>
+                          {/* Selected Ticket Summary Card */}
+                          <div className="rounded-xl border border-purple-200 bg-purple-50/70 p-3 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono font-black text-purple-900">
+                                {selectedHostTicket.ticketNumber}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-purple-700 text-white text-[10px] font-black uppercase">
+                                {selectedHostTicket.demoStatus}
+                              </span>
+                            </div>
+                            <p className="font-black text-[#0B224B] text-sm leading-tight">
+                              {selectedHostTicket.fullName}
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-700">
+                              {selectedHostTicket.orgName} ({selectedHostTicket.orgType})
+                            </p>
+                            <div className="grid grid-cols-2 gap-1 pt-1 text-[11px] text-slate-600">
+                              <span>
+                                <strong className="text-slate-800">Mobile:</strong> {selectedHostTicket.mobileLoginId}
+                              </span>
+                              <span>
+                                <strong className="text-slate-800">PIN:</strong> {selectedHostTicket.demoPin}
+                              </span>
+                              <span className="col-span-2 truncate">
+                                <strong className="text-slate-800">Email:</strong> {selectedHostTicket.email}
+                              </span>
+                              <span className="col-span-2">
+                                <strong className="text-slate-800">Slot:</strong> {selectedHostTicket.slotDate} · {selectedHostTicket.slotLabel}
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 pt-1">
+                              {selectedHostTicket.brochureSentAt && (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                  ✓ PDF Sent
+                                </span>
+                              )}
+                              {selectedHostTicket.priceListSentAt && (
+                                <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[10px] font-bold">
+                                  ✓ Price List Sent
+                                </span>
+                              )}
+                              {selectedHostTicket.completionMailSentAt && (
+                                <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                  ✓ Rating Mail Sent
+                                </span>
+                              )}
+                              <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 text-[10px] font-bold">
+                                Follow-ups: {selectedHostTicket.followupCount}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* One-Click Document Mail Actions */}
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-black uppercase tracking-wide text-slate-600">
+                              One-Click Document Mail to Client
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={hostActionBusy !== null}
+                                onClick={() => void handleHostSendDoc('brochure_pdf')}
+                                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#4C1D95] to-[#6D28D9] hover:brightness-110 disabled:opacity-60 text-white py-2.5 px-3 text-xs font-black shadow-sm transition"
+                              >
+                                {hostActionBusy === 'brochure_pdf' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <FileText className="w-3.5 h-3.5" />
+                                )}
+                                Send PDF
+                              </button>
+                              <button
+                                type="button"
+                                disabled={hostActionBusy !== null}
+                                onClick={() => void handleHostSendDoc('price_list')}
+                                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#0F766E] to-[#059669] hover:brightness-110 disabled:opacity-60 text-white py-2.5 px-3 text-xs font-black shadow-sm transition"
+                              >
+                                {hostActionBusy === 'price_list' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                                )}
+                                Send Price List
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Live Next Follow-Up Form (Saves directly to Super Admin) */}
+                          <form
+                            onSubmit={(e) => void handleHostSaveFollowup(e)}
+                            className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2"
+                          >
+                            <p className="text-[11px] font-black uppercase tracking-wide text-[#13429A] flex items-center gap-1.5">
+                              <Calendar className="w-3.5 h-3.5" /> Next Follow-Up (Saves to Super Admin)
+                            </p>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Follow-Up Date &amp; Time *
+                                </label>
+                                <input
+                                  type="datetime-local"
+                                  required
+                                  value={followupAtInput}
+                                  onChange={(e) => setFollowupAtInput(e.target.value)}
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                  Mode / Channel *
+                                </label>
+                                <select
+                                  value={followupChannel}
+                                  onChange={(e) =>
+                                    setFollowupChannel(
+                                      e.target.value as 'Call' | 'WhatsApp' | 'Email' | 'Live Meet' | 'Visit',
+                                    )
+                                  }
+                                  className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold"
+                                >
+                                  <option value="Call">Call</option>
+                                  <option value="WhatsApp">WhatsApp</option>
+                                  <option value="Email">Email</option>
+                                  <option value="Live Meet">Live Meet</option>
+                                  <option value="Visit">Visit</option>
+                                </select>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                                Demo Notes / Next Follow-Up Details *
+                              </label>
+                              <textarea
+                                rows={2}
+                                required
+                                value={followupNote}
+                                onChange={(e) => setFollowupNote(e.target.value)}
+                                placeholder="Client requirements, pricing discussion, next call agenda..."
+                                className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
+                              />
+                            </div>
+                            <button
+                              type="submit"
+                              disabled={hostActionBusy !== null}
+                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#13429A] hover:bg-[#0D3278] disabled:opacity-60 text-white py-2 text-xs font-black transition"
+                            >
+                              {hostActionBusy === 'followup' ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              Save Follow-Up to Super Admin
+                            </button>
+                          </form>
+
+                          {/* End Demo & Send Company Rating Mail */}
+                          <button
+                            type="button"
+                            disabled={hostActionBusy !== null}
+                            onClick={() => void handleHostCompleteDemo()}
+                            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-105 disabled:opacity-60 text-[#1E1046] py-2.5 px-3 text-xs font-black shadow transition"
+                          >
+                            {hostActionBusy === 'complete' ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Star className="w-4 h-4 fill-current" />
+                            )}
+                            End Demo &amp; Send Company Rating Mail
+                          </button>
+                        </>
+                      )}
+                    </>
+                  )}
                 </div>
-                <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Type a message..."
-                    className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
-                  />
-                  <button
-                    type="submit"
-                    className="p-2 rounded-xl bg-[#13429A] hover:bg-[#0D3278] text-white"
-                    aria-label="Send message"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
-                </form>
-              </div>
+              ) : (
+                <>
+                  <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-sm font-black">Participants ({orgRoster.length})</h4>
+                      <button type="button" onClick={() => setOrgShowRightPanel(false)} className="text-slate-400 hover:text-slate-700">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={orgParticipantSearch}
+                        onChange={(e) => setOrgParticipantSearch(e.target.value)}
+                        placeholder="Search participant..."
+                        className="w-full rounded-xl border border-slate-200 pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5 text-[11px] font-extrabold">
+                      {[
+                        { id: 'all' as const, label: `All (${orgRoster.length})` },
+                        { id: 'speakers' as const, label: 'Speakers' },
+                        { id: 'host' as const, label: 'Host (1)' },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setOrgParticipantFilter(f.id)}
+                          className={`py-1 rounded-lg transition ${
+                            orgParticipantFilter === f.id ? 'bg-[#13429A] text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                      {filteredOrgRoster.map((p) => (
+                        <div key={p.name} className="flex items-center justify-between gap-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="grid w-7 h-7 rounded-full bg-blue-100 text-[#13429A] place-items-center text-[11px] font-black shrink-0">
+                              {p.name.slice(0, 1)}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="font-extrabold text-[#0B224B] truncate">
+                                {p.name} {p.isHost && <span className="text-red-600 text-[10px]">(Host)</span>}
+                              </p>
+                              <p className="text-[10px] text-slate-500 truncate">{p.role}</p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {p.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-slate-400" />}
+                            <Video className="w-3.5 h-3.5 text-[#13429A]" />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex-1 flex flex-col">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-2">
+                      <h4 className="text-sm font-black">Meeting Chat</h4>
+                      <MessageSquare className="w-4 h-4 text-[#13429A]" />
+                    </div>
+                    <div className="flex-1 space-y-2.5 max-h-44 overflow-y-auto pr-1 mb-2.5">
+                      {chatMessages.map((msg) => (
+                        <div key={msg.id} className="text-xs">
+                          <p className="font-extrabold text-[#0B224B]">
+                            {msg.sender} <span className="text-[10px] font-medium text-slate-400">{msg.time}</span>
+                          </p>
+                          <p className="text-slate-700 leading-snug">{msg.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={chatInput}
+                        onChange={(e) => setChatInput(e.target.value)}
+                        placeholder="Type a message..."
+                        className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
+                      />
+                      <button
+                        type="submit"
+                        className="p-2 rounded-xl bg-[#13429A] hover:bg-[#0D3278] text-white"
+                        aria-label="Send message"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  </div>
+                </>
+              )}
             </aside>
           )}
         </div>
@@ -839,17 +1468,20 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 onClick: () => setOrgJoinCodeModal(true),
               },
               {
-                title: 'Live Stream',
-                sub: 'Broadcast session',
-                icon: Radio,
-                iconBg: 'bg-red-600',
-                onClick: () => setOrgLiveStreamOn((v) => !v),
+                title: 'Demo CRM & Docs',
+                sub: 'Send PDF / Price List',
+                icon: Ticket,
+                iconBg: 'bg-purple-700',
+                onClick: () => {
+                  setOrgShowRightPanel(true);
+                  setOrgRightPanelTab('demo-crm');
+                },
               },
               {
                 title: 'Recordings',
                 sub: 'View past meetings',
                 icon: Play,
-                iconBg: 'bg-purple-600',
+                iconBg: 'bg-pink-600',
                 onClick: () => setOrgSidebarTab('recordings'),
               },
               {
@@ -939,7 +1571,9 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               <Video className="w-7 h-7 text-sky-300 shrink-0" />
               <div>
                 <p className="text-sm sm:text-lg font-black leading-none">ELTNOY Live Meeting Room</p>
-                <p className="text-xs font-extrabold text-amber-300 mt-0.5">{pRole.label} Session</p>
+                <p className="text-xs font-extrabold text-amber-300 mt-0.5">
+                  {activeDemoSession ? `Demo Ticket: ${activeDemoSession.ticketNumber}` : `${pRole.label} Session`}
+                </p>
               </div>
             </div>
           </div>
@@ -951,7 +1585,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             <div className="text-right leading-tight">
               <p className="text-xs sm:text-sm font-black">Welcome, {participantSession.name}</p>
               <p className="text-[11px] font-mono text-sky-200">
-                ID: {participantSession.id}
+                {activeDemoSession ? `Mobile ID: ${activeDemoSession.mobileLoginId}` : `ID: ${participantSession.id}`}
               </p>
             </div>
           </div>
@@ -964,14 +1598,18 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-600 text-[11px] font-black">
                   <span className="w-2 h-2 rounded-full bg-white animate-pulse" /> Live Meet
                 </span>
-                <p className="text-xs sm:text-sm font-extrabold">{pRole.meetingTitle}</p>
+                <p className="text-xs sm:text-sm font-extrabold">
+                  {activeDemoSession
+                    ? `${activeDemoSession.orgName} — ELTNOY Live Product Demo`
+                    : pRole.meetingTitle}
+                </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
                 <span className="inline-flex items-center gap-1 text-emerald-400">
                   <Wifi className="w-3.5 h-3.5" /> Good Connection
                 </span>
                 <span className="inline-flex items-center gap-1 text-amber-300 font-mono">
-                  <Clock className="w-3.5 h-3.5" /> Time Left: {formatDuration(remainingSeconds)}
+                  <Clock className="w-3.5 h-3.5" /> Slot Time Left: {formatDuration(remainingSeconds)}
                 </span>
                 <button
                   type="button"
@@ -1050,26 +1688,53 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   <h4 className="text-sm font-black">Meeting Information</h4>
                 </div>
                 <div className="p-4 space-y-2.5 text-xs text-[#0B224B]">
-                  <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-[#13429A] shrink-0" />
-                    <span className="font-bold text-slate-600 w-16">Date:</span>
-                    <span className="font-extrabold">10 Dec 2026</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#13429A] shrink-0" />
-                    <span className="font-bold text-slate-600 w-16">Support:</span>
-                    <span className="font-extrabold">IVR 08062180615</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Users className="w-4 h-4 text-[#13429A] shrink-0" />
-                    <span className="font-bold text-slate-600 w-16">Type:</span>
-                    <span className="font-extrabold">{pRole.meetingType}</span>
-                  </div>
-                  <div className="flex items-start gap-2">
-                    <FileText className="w-4 h-4 text-[#13429A] shrink-0 mt-0.5" />
-                    <span className="font-bold text-slate-600 w-16 shrink-0">Purpose:</span>
-                    <span className="font-extrabold">{pRole.meetingPurpose}</span>
-                  </div>
+                  {activeDemoSession ? (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <Ticket className="w-4 h-4 text-purple-700 shrink-0" />
+                        <span className="font-bold text-slate-600 w-16">Ticket:</span>
+                        <span className="font-mono font-black text-purple-900">{activeDemoSession.ticketNumber}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Building2 className="w-4 h-4 text-[#13429A] shrink-0" />
+                        <span className="font-bold text-slate-600 w-16">Org:</span>
+                        <span className="font-extrabold">{activeDemoSession.orgName}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-4 h-4 text-[#13429A] shrink-0" />
+                        <span className="font-bold text-slate-600 w-16">Slot:</span>
+                        <span className="font-extrabold">
+                          {activeDemoSession.slotDate} · {activeDemoSession.slotLabel}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] font-semibold text-amber-900">
+                        This Demo Account automatically locks after your booked slot ends.
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-4 h-4 text-[#13429A] shrink-0" />
+                        <span className="font-bold text-slate-600 w-16">Date:</span>
+                        <span className="font-extrabold">{new Date().toLocaleDateString('en-IN')}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-[#13429A] shrink-0" />
+                        <span className="font-bold text-slate-600 w-16">Support:</span>
+                        <span className="font-extrabold">IVR 08062180615</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Users className="w-4 h-4 text-[#13429A] shrink-0" />
+                        <span className="font-bold text-slate-600 w-16">Type:</span>
+                        <span className="font-extrabold">{pRole.meetingType}</span>
+                      </div>
+                      <div className="flex items-start gap-2">
+                        <FileText className="w-4 h-4 text-[#13429A] shrink-0 mt-0.5" />
+                        <span className="font-bold text-slate-600 w-16 shrink-0">Purpose:</span>
+                        <span className="font-extrabold">{pRole.meetingPurpose}</span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -1236,11 +1901,11 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               <span>IVR: 08062180615</span>
             </a>
             <a
-              href="mailto:eltnoyofficial@gmail.com"
+              href="mailto:support@eltnoy.com"
               className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200 px-3.5 py-1.5 hover:bg-slate-100"
             >
               <Mail className="h-3.5 w-3.5 text-[#13429A]" />
-              <span>eltnoyofficial@gmail.com</span>
+              <span>support@eltnoy.com</span>
             </a>
           </div>
         </div>
@@ -1310,7 +1975,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             <div>
               <h2 className="text-xl font-black text-[#0B224B] leading-tight">Organization / Host Login</h2>
               <p className="text-xs font-semibold text-slate-600 mt-1">
-                For ELTNOY Admins, Product Hosts, Team Leads &amp; Meeting Organizers
+                For ELTNOY Admins, Product Hosts, Demo Presenters &amp; Meeting Organizers
               </p>
             </div>
           </div>
@@ -1377,7 +2042,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 type="button"
                 onClick={() =>
                   setOrgHelpNote(
-                    'Enter your ELTNOY Host ID or official email & password to launch the Host Live Meet console. Need help? Call 08062180615.',
+                    'Enter your ELTNOY Host ID or official email & password to launch the Host Live Meet & Demo CRM console. Need help? Call 08062180615.',
                   )
                 }
                 className="font-bold text-[#13429A] hover:underline"
@@ -1404,7 +2069,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             ELTNOY Live Meet
           </h1>
           <p className="text-xs font-bold text-[#13429A] mt-1">
-            Secure HD Video Conferencing · Product Demos · Team &amp; Trainee Rooms
+            Secure HD Video Conferencing · Time-Slotted Product Demos · Team Rooms
           </p>
 
           <div className="mt-3 inline-flex items-center gap-2 px-6 py-2 rounded-full bg-gradient-to-r from-[#DC2626] to-[#EA580C] text-white text-sm font-black shadow-md">
@@ -1416,7 +2081,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             {[
               { label: 'Eltnoy Employees', desc: 'Daily Sync & Ops', icon: Briefcase, bg: 'bg-blue-100 text-[#13429A]' },
               { label: 'Trainee Sessions', desc: 'Mentorship & LMS', icon: GraduationCap, bg: 'bg-indigo-100 text-indigo-700' },
-              { label: 'Demo Account', desc: 'Live ERP Walkthrough', icon: Sparkles, bg: 'bg-emerald-100 text-emerald-700' },
+              { label: 'Demo Account', desc: 'Time-Slotted Demo', icon: Sparkles, bg: 'bg-emerald-100 text-emerald-700' },
             ].map((feat) => {
               const Icon = feat.icon;
               return (
@@ -1435,16 +2100,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           </div>
 
           <div className="mt-5 w-full rounded-2xl border border-blue-200 bg-gradient-to-br from-[#0B2A6B] via-[#13429A] to-[#1D63D8] p-5 text-white shadow-md text-left">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-sky-200">Need a Live Demo?</p>
+            <p className="text-xs font-extrabold uppercase tracking-wider text-sky-200">Need a Free Product Demo?</p>
             <p className="mt-1 text-sm font-bold leading-snug">
-              Join directly with a Demo Account on the right, or book a scheduled walkthrough with our team.
+              Verify your Email via OTP, choose your time slot, and your Mobile Number becomes your Demo Account Login ID.
             </p>
             <button
               type="button"
               onClick={onEnquiry}
               className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-black text-[#0B2A6B] hover:bg-blue-50 transition"
             >
-              Book a Free Demo
+              Book a Free Demo Slot
             </button>
           </div>
         </div>
@@ -1458,7 +2123,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             </h2>
           </div>
 
-          <form onSubmit={handleParticipantLogin} className="p-5 space-y-4">
+          <form onSubmit={(e) => void handleParticipantLogin(e)} className="p-5 space-y-4">
             <div className="text-center">
               <span className="inline-block px-4 py-1 rounded-full bg-blue-50 border border-blue-200 text-xs font-extrabold text-[#0B2A6B]">
                 Select Your Login Type
@@ -1466,8 +2131,9 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             </div>
 
             {participantLoginError && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700">
-                {participantLoginError}
+              <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2.5 text-xs font-bold text-rose-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{participantLoginError}</span>
               </div>
             )}
             {participantHelpNote && (
@@ -1505,7 +2171,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                     </span>
                     {role.id === 'demo' && (
                       <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-black text-white">
-                        Instant
+                        Slot Only
                       </span>
                     )}
                   </label>
@@ -1513,35 +2179,58 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               })}
             </div>
 
-            <div className="relative pt-1">
-              <IdCard className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 mt-0.5" />
-              <input
-                type="text"
-                value={participantIdInput}
-                onChange={(e) => setParticipantIdInput(e.target.value)}
-                placeholder={activeRoleConfig.placeholder}
-                className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-3 text-sm font-semibold text-[#0B224B] focus:outline-none focus:border-[#13429A] focus:ring-2 focus:ring-blue-100"
-              />
+            <div className="space-y-2.5 pt-1">
+              <div className="relative">
+                {selectedRole === 'demo' ? (
+                  <Phone className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                ) : (
+                  <IdCard className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                )}
+                <input
+                  type="text"
+                  value={participantIdInput}
+                  onChange={(e) => setParticipantIdInput(e.target.value)}
+                  placeholder={activeRoleConfig.placeholder}
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-3 text-sm font-semibold text-[#0B224B] focus:outline-none focus:border-[#13429A] focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              {selectedRole === 'demo' && (
+                <div className="relative">
+                  <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={demoPinInput}
+                    onChange={(e) => setDemoPinInput(e.target.value)}
+                    placeholder="6-Digit Demo PIN (optional if from confirmation email)"
+                    className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-sm font-semibold text-[#0B224B] focus:outline-none focus:border-[#13429A] focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+              )}
             </div>
 
             {selectedRole === 'demo' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setParticipantIdInput('ELT-DEMO2026');
-                  setParticipantLoginError('');
-                }}
-                className="w-full rounded-xl border border-emerald-300 bg-emerald-50 py-2 text-xs font-extrabold text-emerald-800 hover:bg-emerald-100 transition"
-              >
-                Use Quick Demo ID (ELT-DEMO2026)
-              </button>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-900 space-y-1.5">
+                <p>
+                  <strong>Strict Time-Slot Access:</strong> Your Demo Account opens strictly during your booked time slot — neither before nor after expiry.
+                </p>
+                <button
+                  type="button"
+                  onClick={onEnquiry}
+                  className="font-extrabold text-[#13429A] underline hover:text-[#0B2A6B]"
+                >
+                  New user? Register &amp; book your Demo Slot →
+                </button>
+              </div>
             )}
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2A6B] to-[#1D63D8] hover:brightness-105 text-white py-3 text-sm font-black shadow-md transition"
+              disabled={demoLoginBusy}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0B2A6B] to-[#1D63D8] hover:brightness-105 disabled:opacity-60 text-white py-3 text-sm font-black shadow-md transition"
             >
-              <LogIn className="w-4 h-4" /> Login to Live Meet
+              {demoLoginBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+              {selectedRole === 'demo' ? 'Open Demo Account' : 'Login to Live Meet'}
             </button>
 
             <div className="text-center">
@@ -1549,12 +2238,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 type="button"
                 onClick={() =>
                   setParticipantHelpNote(
-                    `Example ${activeRoleConfig.label} ID: ${activeRoleConfig.sampleId}. For ID assistance contact HR / Support at 08062180615.`,
+                    selectedRole === 'demo'
+                      ? 'Use the 10-digit Mobile Number you registered during Demo Booking. Demo details & PIN are sent to your verified email.'
+                      : `Example ${activeRoleConfig.label} ID: ${activeRoleConfig.sampleId}. For ID assistance contact HR / Support at 08062180615.`,
                   )
                 }
                 className="text-xs font-bold text-[#13429A] hover:underline"
               >
-                Forgot {activeRoleConfig.shortRole} ID?
+                {selectedRole === 'demo' ? 'Need help with Demo Account?' : `Forgot ${activeRoleConfig.shortRole} ID?`}
               </button>
             </div>
           </form>
@@ -1574,8 +2265,8 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             <a href="tel:08062180615" className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
               <Headphones className="w-4 h-4 text-blue-600" /> IVR Support: 08062180615
             </a>
-            <a href="mailto:eltnoyofficial@gmail.com" className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
-              <HelpCircle className="w-4 h-4 text-amber-600" /> eltnoyofficial@gmail.com
+            <a href="mailto:support@eltnoy.com" className="inline-flex items-center gap-1.5 hover:text-[#13429A]">
+              <HelpCircle className="w-4 h-4 text-amber-600" /> support@eltnoy.com
             </a>
           </div>
           <span className="text-[11px] font-semibold text-slate-500">

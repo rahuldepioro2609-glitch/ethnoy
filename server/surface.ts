@@ -1017,6 +1017,23 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('GET', '/api/admin/marketing/enquiries'),
   superAdmin('POST', '/api/admin/marketing/enquiries'),
   superAdmin('PATCH', '/api/admin/marketing/enquiries/:id'),
+  // Demo Trial, Time-Slotted Demo Account, Live Meet CRM, Post-Demo Rating & Super Admin Follow-Ups (server/demoTrials.ts).
+  entry('POST', '/api/public/demo-trials/send-otp', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/verify-otp', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/book', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/login', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/public/demo-trials/rating/:ticketNumber', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/rating', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/public/demo-trials/live-host/tickets', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/send-doc', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/followups', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/complete', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  superAdmin('GET', '/api/admin/demo-trials'),
+  superAdmin('GET', '/api/admin/demo-trials/:id'),
+  superAdmin('POST', '/api/admin/demo-trials/:id/followups'),
+  superAdmin('PATCH', '/api/admin/demo-trials/:id/deal'),
+  superAdmin('POST', '/api/admin/demo-trials/:id/send-doc'),
+  superAdmin('POST', '/api/admin/demo-trials/:id/complete'),
   superAdmin('GET', '/api/admin/eltnoy-wallet'),
   superAdmin('GET', '/api/admin/revenue-ads/overview'),
   superAdmin('POST', '/api/admin/revenue-ads/ads'),
@@ -1344,7 +1361,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/ngo/etest', '/utility']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility']),
   exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility']),

@@ -127,6 +127,7 @@ const SuperAdminEltnoyWalletPanel = lazy(() => import('./admin/SuperAdminEltnoyW
 const SuperAdminRevenueAdsPanel = lazy(() => import('./admin/SuperAdminRevenueAdsPanel').then((m) => ({ default: m.SuperAdminRevenueAdsPanel })));
 const SuperAdminLaunchApprovalPanel = lazy(() => import('./admin/SuperAdminLaunchApprovalPanel').then((m) => ({ default: m.SuperAdminLaunchApprovalPanel })));
 const MarketingEnquiryRegisterPanel = lazy(() => import('./admin/MarketingEnquiryRegisterPanel').then((m) => ({ default: m.MarketingEnquiryRegisterPanel })));
+const SuperAdminDemoCrmPanel = lazy(() => import('./admin/SuperAdminDemoCrmPanel').then((m) => ({ default: m.SuperAdminDemoCrmPanel })));
 const SettingsSupportSection = lazy(() => import('./workspace/settings/SettingsSupportSection').then((m) => ({ default: m.SettingsSupportSection })));
 const InstituteSupportQueue = lazy(() => import('./admin/InstituteSupportQueue').then((m) => ({ default: m.InstituteSupportQueue })));
 const PaymentsFeesPanel = lazy(() => import('./workspace/PaymentsFeesPanel').then((m) => ({ default: m.PaymentsFeesPanel })));
@@ -719,7 +720,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   );
 };
 
-type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'eltnoy-wallet' | 'revenue-ads' | 'launch-approvals' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
+type DashboardTab = 'overview' | 'institute-hub' | 'marketing-enquiries' | 'demo-trials' | 'eltnoy-wallet' | 'revenue-ads' | 'launch-approvals' | 'exams' | 'institutes' | 'institute-wallet' | 'subscription-payments' | 'website-management' | 'profile-requests' | 'institution-documents' | 'applications' | 'feedback' | 'attempts' | 'results' | 'admit-cards' | 'online-exams' | 'answer-keys' | 'notices' | 'data-export' | 'platform-staff' | 'institute-verification' | 'audit-log' | 'merit-lists' | 'institute-reviews' | 'question-review' | 'record-review';
 
 interface RoleDashboardProps {
   user: PortalUser;
@@ -1321,7 +1322,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const categoryPortalMeta: Record<Exclude<OrgTypeCode, 'ET-002'>, { label: string; icon: LucideIcon; description: string }> = {
     'ET-001': { label: 'School ERP', icon: Building2, description: 'Unified School ERP: manage admissions, classes, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-003': { label: 'Hospital Portal', icon: HeartPulse, description: 'Manage OPD appointments, doctors, wards & ICU beds, lab reports, billing, and emergency dispatch.' },
-    'ET-004': { label: 'College Portal', icon: Landmark, description: 'Manage departments, degree programs, semester admissions, faculty, placements, and library.' },
+    'ET-004': { label: 'College ERP & LMS', icon: Landmark, description: 'Unified College ERP & LMS: manage departments, degrees, placements, library, hostel, fees, syllabus, and recorded Live E-Classes.' },
     'ET-005': { label: 'Academy ERP', icon: GraduationCap, description: 'Unified Academy ERP: manage batches, admissions, attendance, fees, syllabus, PDF notes, and recorded Live E-Classes.' },
     'ET-006': { label: 'Industry Portal', icon: Factory, description: 'Manage products & inventory, B2B client orders, workforce HR, and ISO/QA compliance.' },
     'ET-007': { label: 'Government Portal', icon: Landmark, description: 'Manage public schemes, tenders, circulars/GOs, and citizen grievance redressal.' },
@@ -1789,6 +1790,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'institute-hub', label: 'Institutes 360° Hub', icon: Building2 },
       { id: 'marketing-enquiries', label: 'Enquiry Register', icon: ClipboardList },
+      { id: 'demo-trials', label: 'Demo Trials & CRM', icon: Video },
       { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
       { id: 'revenue-ads', label: 'Revenue & 1:1 Ads', icon: Megaphone },
     { id: 'launch-approvals', label: 'Launch Approvals', icon: GraduationCap },
@@ -1834,15 +1836,16 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   };
   const [marketingMenuOpen, setMarketingMenuOpen] = useState(true);
   const renderAdminNavItems = () => visibleNavTabs.map((item) => {
+    if (item.id === 'demo-trials') return null;
     if (item.id === 'marketing-enquiries') {
-      const active = tab === 'marketing-enquiries';
+      const groupActive = tab === 'marketing-enquiries' || tab === 'demo-trials';
       return (
         <div key="marketing-management-group" className="space-y-1">
           <button
             type="button"
             onClick={() => setMarketingMenuOpen((open) => !open)}
             className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${
-              active ? 'bg-white/15 font-bold text-white' : 'font-semibold text-slate-200 hover:bg-white/10'
+              groupActive ? 'bg-white/15 font-bold text-white' : 'font-semibold text-slate-200 hover:bg-white/10'
             }`}
           >
             <Megaphone className="h-4 w-4 shrink-0 text-amber-300" />
@@ -1853,16 +1856,29 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             <div className="ml-4 space-y-1 border-l border-white/15 pl-2.5">
               <button
                 type="button"
-                aria-current={active ? 'page' : undefined}
+                aria-current={tab === 'marketing-enquiries' ? 'page' : undefined}
                 onClick={() => openAdminTab('marketing-enquiries')}
                 className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs transition ${
-                  active
+                  tab === 'marketing-enquiries'
                     ? 'bg-brand-600 font-bold text-white shadow-sm'
                     : 'font-semibold text-slate-200 hover:bg-white/10'
                 }`}
               >
                 <ClipboardList className="h-3.5 w-3.5 shrink-0" />
                 <span className="min-w-0 flex-1">{t('Enquiry Register')}</span>
+              </button>
+              <button
+                type="button"
+                aria-current={tab === 'demo-trials' ? 'page' : undefined}
+                onClick={() => openAdminTab('demo-trials')}
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs transition ${
+                  tab === 'demo-trials'
+                    ? 'bg-brand-600 font-bold text-white shadow-sm'
+                    : 'font-semibold text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                <Video className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1">{t('Demo Trials & CRM')}</span>
               </button>
             </div>
           )}
@@ -2967,6 +2983,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         {user.role === 'official' && user.isSuperAdmin && tab === 'website-management' && <WebsiteQueue />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'institute-hub' && <SuperAdminInstituteHubPanel user={user} onDataChanged={() => void refresh()} />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'marketing-enquiries' && <MarketingEnquiryRegisterPanel />}
+        {user.role === 'official' && user.isSuperAdmin && tab === 'demo-trials' && <SuperAdminDemoCrmPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'eltnoy-wallet' && <SuperAdminEltnoyWalletPanel />}
         {user.role === 'official' && user.isSuperAdmin && tab === 'revenue-ads' && <SuperAdminRevenueAdsPanel />}
             {user.role === 'official' && user.isSuperAdmin && tab === 'launch-approvals' && <SuperAdminLaunchApprovalPanel />}
@@ -3855,7 +3872,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
             {user.role === 'center' && activeInstituteSection === 'institute-category-portal' && instituteOrgTypeCode !== 'ET-002' && (
               <div id="institute-category-portal" className="scroll-mt-28">
-                {instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-005' ? (
+                {instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005' ? (
                   <SharedErpLmsPortal
                     orgTypeCode={instituteOrgTypeCode}
                     instituteName={instituteDisplayName}

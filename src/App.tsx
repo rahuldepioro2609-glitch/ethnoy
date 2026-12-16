@@ -21,6 +21,7 @@ const NgoStaffPortal = lazy(() => import('./components/ngo/NgoStaffPortal').then
 const NgoPublicETestPortal = lazy(() => import('./components/ngo/NgoPublicETestPortal').then((m) => ({ default: m.NgoPublicETestPortal })));
 const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPage').then((m) => ({ default: m.CertificateCheckPage })));
 const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
+const DemoRatingPage = lazy(() => import('./components/DemoRatingPage').then((m) => ({ default: m.DemoRatingPage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
@@ -698,6 +699,10 @@ export default function App() {
 
   if (/^\/visitor-enquiry\/?$/.test(pathname)) {
     return <Suspense fallback={RouteLoadingFallback}><VisitorEnquiryPage onHome={() => navigate('/')} /></Suspense>;
+  }
+
+  if (/^\/demo-rating\/?$/.test(pathname)) {
+    return <Suspense fallback={RouteLoadingFallback}><DemoRatingPage onHome={() => navigate('/')} /></Suspense>;
   }
 
   if (/^\/live-meet\/?$/.test(pathname)) {

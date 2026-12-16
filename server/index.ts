@@ -95,6 +95,7 @@ import { CouponError, createFormFeeCouponsRouter, redeemFormFeeCoupon } from './
 import { createNgoPortalRouter, runMembershipExpiryRenewalSweep } from './ngoPortal.js';
 import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js';
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
+import { createDemoTrialsRouter } from './demoTrials.js';
 import { createErpLmsRouter } from './erpLms.js';
 import { createSchoolMobileAppRouter } from './schoolMobileApp.js';
 import { createHospitalRouter } from './hospital.js';
@@ -4167,6 +4168,8 @@ if (process.env.NODE_ENV !== 'test') {
 app.use('/api', createSuperAdminInstituteHubRouter());
 // Marketing Management: Public Visitor / Free Demo Enquiry Register.
 app.use('/api', createMarketingEnquiriesRouter());
+// Demo Trial, Time-Slotted Demo Account, Live Meet Presenter CRM & Super Admin Follow-Up Tickets.
+app.use('/api', createDemoTrialsRouter());
 // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
 app.use('/api', createErpLmsRouter());
 // Classplus-style School Mobile App API (Student, Parent, Teacher, School Admin).

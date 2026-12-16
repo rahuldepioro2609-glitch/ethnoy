@@ -84,6 +84,8 @@ export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (/^\/live-meet\/?$/.test(pathname)) return 'marketing';
   // ELTNOY Live E-Class portal (Academy & School Only — Monthly/Yearly fees + Recording Credits).
   if (/^\/live-eclass\/?$/.test(pathname)) return 'marketing';
+  // Post-demo company rating page (emailed after live demo completion).
+  if (/^\/demo-rating\/?$/.test(pathname)) return 'marketing';
   // My Website: institute public websites (one shared template) live on the public site at /i/<username>.
   if (/^\/i\/[^/]+\/?$/.test(pathname)) return 'marketing';
   // NGO Volunteer & Staff Portals: separate login & dashboard on the exam surface.
