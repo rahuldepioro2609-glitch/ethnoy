@@ -17,6 +17,8 @@ import {
   Building2,
   User,
   LayoutDashboard,
+  Home,
+  ShieldCheck,
 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { BrandLogo } from './BrandLogo';
@@ -94,12 +96,13 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   return (
     <header
       ref={navRef}
-      className="sticky top-0 z-40 border-b border-purple-100/90 bg-white/95 backdrop-blur-md shadow-[0_2px_16px_rgba(35,16,89,0.06)]"
+      className="sticky top-0 z-40 bg-white shadow-[0_4px_20px_rgba(35,16,89,0.09)]"
     >
-      <div className="mx-auto max-w-[1440px] px-4 md:px-8">
-        <div className="flex min-h-[68px] items-center justify-between gap-3 py-2">
-          {/* Left: ELTNOY Brand + Vertical Divider + Subtitle */}
-          <div className="flex min-w-0 items-center gap-3">
+      {/* ROW 1: Clean White Brand & Quick Actions Row (NGO-style airy header) */}
+      <div className="border-b border-purple-100/90 bg-white">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-2.5 md:px-8">
+          {/* Left: Brand Logo + Subtitle */}
+          <div className="flex min-w-0 items-center gap-3.5">
             <button
               type="button"
               onClick={() => {
@@ -114,19 +117,45 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <BrandLogo />
             </button>
 
-            <div className="hidden xl:flex items-center gap-3 pl-1">
-              <span className="h-8 w-px bg-slate-200" aria-hidden="true" />
-              <span className="max-w-[165px] text-[11px] font-bold leading-tight text-[#2A195E]">
-                Digital Solutions for Education &amp; Social Impact
-              </span>
+            <div className="hidden md:flex items-center gap-3 pl-1">
+              <span className="h-9 w-px bg-purple-200" aria-hidden="true" />
+              <div className="leading-tight">
+                <p className="text-xs font-black tracking-tight text-[#231059]">
+                  Digital Solutions for Education &amp; Social Impact
+                </p>
+                <p className="mt-0.5 text-[10.5px] font-semibold text-purple-700">
+                  NGO ERP · School ERP · LMS · Live Meet · Online Exams
+                </p>
+              </div>
             </div>
+          </div>
 
-            {/* Active Session Quick Return Chip (when signed in) */}
+          {/* Right: Quick Action Pills (Live Meet, Live E-Class, Session/Portal, Request Demo) */}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenLiveMeet?.()}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#DC2626] to-[#EA580C] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:brightness-110 cursor-pointer"
+            >
+              <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
+              <Video className="h-3.5 w-3.5" />
+              <span>Live Meet</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenLiveEClass?.()}
+              className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 px-3.5 py-1.5 text-xs font-extrabold text-[#3B1999] transition hover:bg-purple-100 cursor-pointer"
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>Live E-Class</span>
+            </button>
+
             {account ? (
               <button
                 type="button"
                 onClick={onOpenLogin}
-                className="hidden sm:inline-flex xl:hidden max-w-[180px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-[#231059] hover:bg-purple-100 transition cursor-pointer"
+                className="hidden sm:inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-3 text-xs font-bold text-[#231059] hover:bg-purple-100 transition cursor-pointer"
               >
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
                   {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
@@ -137,7 +166,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
             ) : instituteReturn ? (
               <a
                 href={instituteReturn.href}
-                className="hidden sm:inline-flex xl:hidden max-w-[180px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-2.5 text-[11px] font-bold text-[#231059] hover:bg-purple-100 transition"
+                className="hidden sm:inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-3 text-xs font-bold text-[#231059] hover:bg-purple-100 transition"
               >
                 <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
                   <Building2 className="h-3 w-3" />
@@ -145,13 +174,44 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 <span className="truncate">{instituteReturn.name}</span>
                 <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-purple-700" />
               </a>
-            ) : null}
-          </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onOpenInstituteDashboard}
+                className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 cursor-pointer"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Partner Portal</span>
+              </button>
+            )}
 
-          {/* Center: Clean Desktop Navigation matching mockup */}
+            <button
+              type="button"
+              onClick={handleRequestDemo}
+              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#8B5CF6] px-4 py-1.5 text-xs font-extrabold text-white shadow-sm shadow-purple-700/25 transition hover:brightness-110 sm:px-4.5 sm:py-2 cursor-pointer"
+            >
+              <span>Request Demo</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label="Toggle navigation menu"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-purple-200 text-[#231059] hover:bg-purple-50 lg:hidden cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ROW 2: Dedicated Full-Width Royal Purple Navigation Bar (like NGO's separate green nav strip) */}
+      <div className="hidden lg:block bg-gradient-to-r from-[#2E1065] via-[#4C1D95] to-[#5B21B6] text-white border-b border-purple-950/40">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-2 md:px-8">
           <nav
             aria-label="Primary Navigation"
-            className="hidden lg:flex items-center gap-1 xl:gap-1.5 text-[13.5px] font-bold text-[#1E1048]"
+            className="flex items-center gap-1.5 xl:gap-2 text-[13px] font-bold"
           >
             {/* 1. Home */}
             <button
@@ -162,13 +222,14 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 setActiveDropdown(null);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`rounded-lg px-4 py-1.5 transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                 activeNavTab === 'Home'
-                  ? 'bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white shadow-sm shadow-purple-700/25'
-                  : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                  ? 'bg-gradient-to-r from-[#F59E0B] to-[#F97316] text-white shadow-sm'
+                  : 'text-white/95 hover:bg-white/15'
               }`}
             >
-              {t('Home')}
+              <Home className="h-3.5 w-3.5" />
+              <span>{t('Home')}</span>
             </button>
 
             {/* 2. Solutions Dropdown */}
@@ -176,15 +237,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={() => toggleDropdown('solutions')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                   activeDropdown === 'solutions' || activeNavTab === 'Solutions'
-                    ? 'bg-purple-50 text-[#5B21B6]'
-                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                    ? 'bg-white/20 text-amber-200'
+                    : 'text-white/95 hover:bg-white/15'
                 }`}
                 aria-expanded={activeDropdown === 'solutions'}
               >
                 <span>Solutions</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
               </button>
               {activeDropdown === 'solutions' && (
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
@@ -219,15 +280,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={() => toggleDropdown('features')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                   activeDropdown === 'features' || activeNavTab === 'Features'
-                    ? 'bg-purple-50 text-[#5B21B6]'
-                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                    ? 'bg-white/20 text-amber-200'
+                    : 'text-white/95 hover:bg-white/15'
                 }`}
                 aria-expanded={activeDropdown === 'features'}
               >
                 <span>Features</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
               </button>
               {activeDropdown === 'features' && (
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
@@ -263,10 +324,10 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 setActiveDropdown(null);
                 handleRequestDemo();
               }}
-              className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+              className={`rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                 activeNavTab === 'Pricing'
-                  ? 'bg-purple-50 text-[#5B21B6]'
-                  : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                  ? 'bg-white/20 text-amber-200'
+                  : 'text-white/95 hover:bg-white/15'
               }`}
             >
               Pricing
@@ -277,15 +338,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <button
                 type="button"
                 onClick={() => toggleDropdown('partner')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                   activeDropdown === 'partner' || activeNavTab === 'Partner'
-                    ? 'bg-purple-50 text-[#5B21B6]'
-                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                    ? 'bg-white/20 text-amber-200'
+                    : 'text-white/95 hover:bg-white/15'
                 }`}
                 aria-expanded={activeDropdown === 'partner'}
               >
                 <span>Partner With Us</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
               </button>
               {activeDropdown === 'partner' && (
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
@@ -329,20 +390,20 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               )}
             </div>
 
-            {/* 6. Resources Dropdown (Utility Tools + Live Meet + Live E-Class) */}
+            {/* 6. Resources Dropdown */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => toggleDropdown('resources')}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                   activeDropdown === 'resources' || activeNavTab === 'Utility'
-                    ? 'bg-purple-50 text-[#5B21B6]'
-                    : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                    ? 'bg-white/20 text-amber-200'
+                    : 'text-white/95 hover:bg-white/15'
                 }`}
                 aria-expanded={activeDropdown === 'resources'}
               >
                 <span>Resources</span>
-                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                <ChevronDown className="h-3.5 w-3.5 opacity-80" />
               </button>
               {activeDropdown === 'resources' && (
                 <div className="absolute right-0 mt-2 w-[420px] overflow-hidden rounded-2xl border border-purple-100 bg-white text-slate-800 shadow-2xl z-50">
@@ -432,44 +493,42 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 setActiveDropdown(null);
                 scrollToSection('footer-contact');
               }}
-              className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
+              className={`rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                 activeNavTab === 'Contact Us'
-                  ? 'bg-purple-50 text-[#5B21B6]'
-                  : 'text-[#1E1048] hover:bg-purple-50 hover:text-[#5B21B6]'
+                  ? 'bg-white/20 text-amber-200'
+                  : 'text-white/95 hover:bg-white/15'
               }`}
             >
               {t('Contact Us')}
             </button>
           </nav>
 
-          {/* Right: Circular Purple Search Icon + Gradient Request Demo CTA + Mobile Menu Toggle */}
-          <div className="flex shrink-0 items-center gap-2.5">
+          {/* Right side of Purple Bar: Free Demo Trial + Utility Tools + Search Circle */}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleRequestDemo}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#FFD426] px-4 py-1.5 text-xs font-black text-[#1B0C47] shadow-xs transition hover:brightness-105 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Free Demo Trial</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenUtility?.()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#3B1999] shadow-xs transition hover:bg-purple-50 cursor-pointer"
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              <span>Doc Utility</span>
+            </button>
             <button
               type="button"
               onClick={onOpenSearch}
               title="Search (Ctrl+K)"
               aria-label="Search Solutions, Features, Pricing"
-              className="grid h-9 w-9 place-items-center rounded-full bg-[#EFE9FF] text-[#4C1D95] transition hover:bg-[#E2D6FF] hover:scale-105 cursor-pointer"
+              className="grid h-8 w-8 place-items-center rounded-full bg-white text-[#4C1D95] shadow-xs transition hover:scale-105 hover:bg-purple-50 cursor-pointer"
             >
-              <Search className="h-4 w-4 stroke-[2.3]" />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleRequestDemo}
-              className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-[#5B21B6] via-[#7C3AED] to-[#8B5CF6] px-4 py-2 text-xs font-extrabold text-white shadow-md shadow-purple-700/25 transition hover:brightness-110 sm:px-5 sm:text-[13px] cursor-pointer"
-            >
-              <span>Request Demo</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-label="Toggle navigation menu"
-              className="grid h-9 w-9 place-items-center rounded-lg border border-purple-200 text-[#231059] hover:bg-purple-50 lg:hidden cursor-pointer"
-            >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              <Search className="h-4 w-4 stroke-[2.4]" />
             </button>
           </div>
         </div>

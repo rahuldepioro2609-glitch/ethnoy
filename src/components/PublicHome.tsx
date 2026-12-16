@@ -275,7 +275,7 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
         <div className="relative mx-auto max-w-[1440px]">
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.03fr)_minmax(0,0.97fr)]">
             {/* LEFT COLUMN: Headline, Subtitle, 5 Glowing Feature Tiles, 2 CTAs */}
-            <div className="relative z-10 px-4 pt-9 pb-16 sm:px-6 lg:px-8 lg:pt-11 lg:pb-24">
+            <div className="relative z-10 px-4 pt-9 pb-10 sm:px-6 lg:px-8 lg:pt-10 lg:pb-12">
               <h1 className="text-[30px] font-black leading-[1.12] tracking-tight text-white sm:text-[40px] xl:text-[46px]">
                 <span className="block">One Digital Platform for</span>
                 <span className="mt-0.5 block text-[#FFD426]">NGOs, Schools &amp; Academies</span>
@@ -367,7 +367,7 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
                         className={`pointer-events-none absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t ${panel.gradient}`}
                       />
                       {/* Bottom badge label */}
-                      <div className="absolute bottom-14 left-3 right-3 skew-x-[13deg] flex items-center gap-2 text-white drop-shadow">
+                      <div className="absolute bottom-5 left-5 right-3 skew-x-[13deg] flex items-center gap-2 text-white drop-shadow">
                         <span
                           className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${panel.badgeBg} ring-1 ring-white/40`}
                         >
@@ -387,7 +387,7 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
             </div>
 
             {/* Mobile / Tablet Compact 2x2 Photo Showcase */}
-            <div className="grid grid-cols-2 gap-2.5 px-4 pb-16 sm:grid-cols-4 sm:px-6 lg:hidden">
+            <div className="grid grid-cols-2 gap-2.5 px-4 pb-8 sm:grid-cols-4 sm:px-6 lg:hidden">
               {HERO_SHOWCASE_PANELS.map((panel) => {
                 const Icon = panel.icon;
                 return (
@@ -419,13 +419,13 @@ export const PublicHome: React.FC<PublicHomeProps> = (p) => {
       </section>
 
       {/* ===================================================================== */}
-      {/* 2. FLOATING OVERLAP 6-METRIC STATS BAR                               */}
+      {/* 2. CLEAN 6-METRIC STATS BAR (Positioned neatly below hero, like NGO)  */}
       {/* ===================================================================== */}
       <section
         aria-label="ELTNOY Platform Impact Metrics"
-        className="relative z-20 mx-auto -mt-10 max-w-[1380px] px-4 sm:-mt-11 sm:px-6 lg:px-8"
+        className="relative z-20 mx-auto mt-6 max-w-[1380px] px-4 sm:px-6 lg:px-8"
       >
-        <div className="rounded-3xl border border-purple-200/80 bg-gradient-to-r from-[#F3ECFF] via-white to-[#F3ECFF] px-4 py-3.5 shadow-[0_14px_38px_rgba(35,16,89,0.14)] backdrop-blur-md lg:rounded-full lg:px-6 lg:py-4">
+        <div className="rounded-3xl border border-purple-200/80 bg-white px-4 py-4 shadow-[0_10px_30px_rgba(35,16,89,0.08)] lg:rounded-2xl lg:px-6 lg:py-4">
           <div className="grid grid-cols-2 gap-y-3 sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-purple-200/80">
             {PLATFORM_STATS.map((stat) => {
               const Icon = stat.icon;
