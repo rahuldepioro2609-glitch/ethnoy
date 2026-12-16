@@ -18,7 +18,7 @@ import {
   User,
   LayoutDashboard,
   Home,
-  ShieldCheck,
+  LogOut,
 } from 'lucide-react';
 import { ExamItem } from '../data/portalData';
 import { BrandLogo } from './BrandLogo';
@@ -39,6 +39,7 @@ interface StickyNavbarProps {
   onOpenResultsPortal: () => void;
   onOpenAnswerKeyPortal: () => void;
   onOpenInstituteDashboard: () => void;
+  onOpenCandidateLogin?: () => void;
   onOpenPricing?: () => void;
   onOpenUtility?: (tool?: DocUtilityConversionKind) => void;
   onOpenLiveMeet?: () => void;
@@ -57,8 +58,11 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onOpenSearch,
   onOpenLogin,
   account,
+  authLoading,
+  onSignOut,
   onSelectExamFilter,
   onOpenInstituteDashboard,
+  onOpenCandidateLogin,
   onOpenPricing,
   onOpenUtility,
   onOpenLiveMeet,
@@ -151,39 +155,157 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               <span>Live E-Class</span>
             </button>
 
-            {account ? (
-              <button
-                type="button"
-                onClick={onOpenLogin}
-                className="hidden sm:inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-3 text-xs font-bold text-[#231059] hover:bg-purple-100 transition cursor-pointer"
-              >
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
-                  {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
-                </span>
-                <span className="truncate">{account.name}</span>
-                <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-purple-700" />
-              </button>
-            ) : instituteReturn ? (
-              <a
-                href={instituteReturn.href}
-                className="hidden sm:inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1 pl-1.5 pr-3 text-xs font-bold text-[#231059] hover:bg-purple-100 transition"
-              >
-                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
-                  <Building2 className="h-3 w-3" />
-                </span>
-                <span className="truncate">{instituteReturn.name}</span>
-                <LayoutDashboard className="h-3.5 w-3.5 shrink-0 text-purple-700" />
-              </a>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenInstituteDashboard}
-                className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 cursor-pointer"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>Partner Portal</span>
-              </button>
-            )}
+            {/* Client Login Dropdown (placed neatly in the Brand Row below the top bar) */}
+            <div className="relative">
+              {authLoading ? (
+                <span className="inline-block h-8 w-28 animate-pulse rounded-full bg-purple-100" />
+              ) : account ? (
+                <button
+                  type="button"
+                  onClick={() => toggleDropdown('client-login')}
+                  className="inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1.5 pl-2 pr-3 text-xs font-extrabold text-[#231059] hover:bg-purple-100 transition cursor-pointer"
+                  aria-expanded={activeDropdown === 'client-login'}
+                >
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
+                    {account.role === 'center' ? <Building2 className="h-3 w-3" /> : <User className="h-3 w-3" />}
+                  </span>
+                  <span className="truncate">{account.name}</span>
+                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-purple-700 transition-transform ${activeDropdown === 'client-login' ? 'rotate-180' : ''}`} />
+                </button>
+              ) : instituteReturn ? (
+                <button
+                  type="button"
+                  onClick={() => toggleDropdown('client-login')}
+                  className="inline-flex max-w-[185px] items-center gap-1.5 rounded-full border border-purple-200 bg-purple-50 py-1.5 pl-2 pr-3 text-xs font-extrabold text-[#231059] hover:bg-purple-100 transition cursor-pointer"
+                  aria-expanded={activeDropdown === 'client-login'}
+                >
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-purple-700 text-white">
+                    <Building2 className="h-3 w-3" />
+                  </span>
+                  <span className="truncate">{instituteReturn.name}</span>
+                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-purple-700 transition-transform ${activeDropdown === 'client-login' ? 'rotate-180' : ''}`} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => toggleDropdown('client-login')}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#15803D] hover:bg-[#166534] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs transition sm:py-2 cursor-pointer"
+                  aria-expanded={activeDropdown === 'client-login'}
+                  aria-haspopup="true"
+                >
+                  <User className="h-3.5 w-3.5" />
+                  <span>Client Login</span>
+                  <ChevronDown className={`h-3.5 w-3.5 opacity-90 transition-transform ${activeDropdown === 'client-login' ? 'rotate-180' : ''}`} />
+                </button>
+              )}
+
+              {activeDropdown === 'client-login' && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-56 rounded-xl border border-purple-200 bg-white py-1.5 text-xs text-slate-800 shadow-2xl z-50"
+                >
+                  {account ? (
+                    <>
+                      <div className="border-b border-slate-100 px-3.5 py-2">
+                        <p className="truncate font-extrabold text-[#1B0F4E]">{account.name}</p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-purple-600">
+                          {account.role === 'center' ? 'Institute Account' : account.role === 'candidate' ? 'Student Account' : 'Admin Account'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDropdown(null);
+                          onOpenLogin();
+                        }}
+                        className="flex w-full items-center gap-2 px-3.5 py-2 text-left font-bold text-[#1B0F4E] hover:bg-purple-50 cursor-pointer"
+                      >
+                        <LayoutDashboard className="h-3.5 w-3.5 text-purple-600" />
+                        <span>Open Dashboard</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDropdown(null);
+                          onSignOut();
+                        }}
+                        className="flex w-full items-center gap-2 px-3.5 py-2 text-left font-bold text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    </>
+                  ) : instituteReturn ? (
+                    <>
+                      <div className="border-b border-slate-100 px-3.5 py-2">
+                        <p className="truncate font-extrabold text-[#1B0F4E]">{instituteReturn.name}</p>
+                        <p className="text-[10px] font-semibold uppercase tracking-wide text-purple-600">
+                          Active {instituteReturn.role === 'candidate' ? 'Student' : 'Institute'} Session
+                        </p>
+                      </div>
+                      <a
+                        href={instituteReturn.href}
+                        className="flex w-full items-center gap-2 px-3.5 py-2 text-left font-bold text-[#1B0F4E] hover:bg-purple-50"
+                      >
+                        <LayoutDashboard className="h-3.5 w-3.5 text-purple-600" />
+                        <span>Return to Dashboard</span>
+                      </a>
+                      <a
+                        href={instituteReturn.signOutHref}
+                        className="flex w-full items-center gap-2 px-3.5 py-2 text-left font-bold text-rose-600 hover:bg-rose-50"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Sign Out</span>
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDropdown(null);
+                          onOpenInstituteDashboard();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-purple-50 cursor-pointer"
+                      >
+                        <Building2 className="h-4 w-4 text-purple-600 shrink-0" />
+                        <div>
+                          <p className="font-bold text-[#1B0F4E]">Institute / NGO Login</p>
+                          <p className="text-[10px] text-slate-500">ERP, LMS &amp; Portal Admin</p>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDropdown(null);
+                          if (onOpenCandidateLogin) onOpenCandidateLogin();
+                          else onOpenLogin();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-purple-50 cursor-pointer"
+                      >
+                        <User className="h-4 w-4 text-indigo-600 shrink-0" />
+                        <div>
+                          <p className="font-bold text-[#1B0F4E]">Student / Candidate Login</p>
+                          <p className="text-[10px] text-slate-500">Exams, Admit Cards &amp; Results</p>
+                        </div>
+                      </button>
+                      <div className="my-1 border-t border-slate-100" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveDropdown(null);
+                          onOpenLogin();
+                        }}
+                        className="flex w-full items-center justify-between px-3.5 py-2 text-left font-bold text-purple-700 hover:bg-purple-50 cursor-pointer"
+                      >
+                        <span>All Login Portals</span>
+                        <span>→</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
 
             <button
               type="button"

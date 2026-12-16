@@ -923,6 +923,7 @@ export default function App() {
         onOpenResultsPortal={handleOpenResults}
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
+        onOpenCandidateLogin={() => navigate('/login/candidate')}
         onOpenPricing={() => navigate('/visitor-enquiry')}
         onOpenLiveMeet={() => navigate('/live-meet')}
         onOpenLiveEClass={() => navigate('/live-eclass')}
