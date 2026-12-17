@@ -42,6 +42,7 @@ interface StickyNavbarProps {
   onOpenInstituteDashboard: () => void;
   onOpenCandidateLogin?: () => void;
   onOpenPricing?: () => void;
+  onRequestDemo?: () => void;
   onOpenUtility?: (tool?: DocUtilityConversionKind) => void;
   onOpenLiveMeet?: () => void;
   onOpenLiveEClass?: () => void;
@@ -66,6 +67,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onOpenInstituteDashboard,
   onOpenCandidateLogin,
   onOpenPricing,
+  onRequestDemo,
   onOpenUtility,
   onOpenLiveMeet,
   onOpenLiveEClass,
@@ -95,8 +97,17 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   const handleRequestDemo = () => {
     setActiveDropdown(null);
     setMobileMenuOpen(false);
-    if (onOpenPricing) onOpenPricing();
+    if (onRequestDemo) onRequestDemo();
+    else if (onNavigate) onNavigate('/visitor-enquiry');
     else onOpenInstituteDashboard();
+  };
+
+  const handleOpenPricing = () => {
+    setActiveDropdown(null);
+    setMobileMenuOpen(false);
+    if (onOpenPricing) onOpenPricing();
+    else if (onNavigate) onNavigate('/pricing');
+    else handleRequestDemo();
   };
 
   return (
@@ -374,7 +385,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               {activeDropdown === 'solutions' && (
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
                   {[
-                    { label: 'NGO ERP', desc: 'Projects, volunteers, donations & impact', action: () => scrollToSection('eltnoy-solutions') },
+                    { label: 'NGO ERP', desc: 'Projects, volunteers, donations & impact', action: () => (onNavigate ? onNavigate('/products/ngo-erp') : scrollToSection('eltnoy-solutions')) },
                     { label: 'School ERP', desc: 'Exams, marksheets, HR, payroll, transport & more', action: () => (onNavigate ? onNavigate('/products/school-erp') : scrollToSection('eltnoy-solutions')) },
                     { label: 'LMS (Learning Management)', desc: 'Courses, live classes, VOD & AI assistant', action: () => (onNavigate ? onNavigate('/products/lms') : scrollToSection('eltnoy-solutions')) },
                     { label: 'ELTNOY Live Meet', desc: 'Interactive MCQ teaching, webinars & meetings', action: () => (onNavigate ? onNavigate('/products/live-meet') : onOpenLiveMeet?.()) },
@@ -446,7 +457,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               onClick={() => {
                 setActiveNavTab('Pricing');
                 setActiveDropdown(null);
-                handleRequestDemo();
+                handleOpenPricing();
               }}
               className={`rounded-lg px-3.5 py-1.5 transition cursor-pointer ${
                 activeNavTab === 'Pricing'
@@ -669,7 +680,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               { label: 'Home', onClick: () => { setActiveNavTab('Home'); window.scrollTo({ top: 0, behavior: 'smooth' }); } },
               { label: 'Solutions', onClick: () => { setActiveNavTab('Solutions'); scrollToSection('eltnoy-solutions'); } },
               { label: 'Features', onClick: () => { setActiveNavTab('Features'); scrollToSection('eltnoy-modules'); } },
-              { label: 'Pricing', onClick: handleRequestDemo },
+              { label: 'Pricing', onClick: handleOpenPricing },
               { label: 'Partner With Us', onClick: () => { setActiveNavTab('Partner'); scrollToSection('eltnoy-partners'); } },
               { label: 'Live Meet', onClick: () => onOpenLiveMeet?.() },
               { label: 'Live E-Class', onClick: () => onOpenLiveEClass?.() },

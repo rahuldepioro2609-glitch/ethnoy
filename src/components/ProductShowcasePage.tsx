@@ -5,30 +5,44 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  Briefcase,
   Calendar,
+  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Cloud,
+  Coins,
   FileCheck2,
+  FileText,
+  FolderKanban,
   Globe,
   GraduationCap,
+  HeartHandshake,
   Layers,
   Laptop,
   MessageSquare,
+  Mic,
   MonitorPlay,
+  Network,
   Play,
   School,
+  Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   Tag,
+  Target,
   TrendingUp,
+  UserCheck,
   Users,
   Video,
+  Wallet,
   Zap,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
-export type ProductSlug = 'school-erp' | 'lms' | 'live-meet' | 'online-exam';
+export type ProductSlug = 'ngo-erp' | 'school-erp' | 'lms' | 'live-meet' | 'online-exam';
 
 interface ProductShowcasePageProps {
   product: ProductSlug;
@@ -46,6 +60,15 @@ interface FeatureCardItem {
   badgeText?: string;
 }
 
+interface IconFeatureCardItem {
+  title: string;
+  description: string;
+  bullets: string[];
+  icon: React.ComponentType<{ className?: string }>;
+  iconBgClass: string;
+  iconColorClass: string;
+}
+
 interface AdvantageItem {
   title: string;
   description: string;
@@ -53,10 +76,300 @@ interface AdvantageItem {
 }
 
 const PRODUCT_TABS: Array<{ slug: ProductSlug; label: string; path: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { slug: 'ngo-erp', label: 'NGO ERP', path: '/products/ngo-erp', icon: HeartHandshake },
   { slug: 'school-erp', label: 'School ERP', path: '/products/school-erp', icon: School },
   { slug: 'lms', label: 'ELTNOY LMS', path: '/products/lms', icon: Layers },
   { slug: 'live-meet', label: 'ELTNOY Live Meet', path: '/products/live-meet', icon: Video },
   { slug: 'online-exam', label: 'ELTNOY Online Exam', path: '/products/online-exam', icon: ClipboardCheck },
+];
+
+const NGO_ERP_FEATURES: IconFeatureCardItem[] = [
+  {
+    title: 'Organisation & Website Management',
+    description: "Manage your NGO's profile, branches and website from one place.",
+    bullets: [
+      'Maintain NGO profile and branches',
+      'Create and manage website pages and notices',
+      'Update contact details and organisation information',
+    ],
+    icon: Network,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'Member & Volunteer Management',
+    description: 'Register, manage and engage your members and volunteers online.',
+    bullets: [
+      'Enable online registration for members and volunteers',
+      'Maintain member and volunteer records',
+      'Track their activities and attendance',
+    ],
+    icon: Users,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Donor & Donation Records',
+    description: 'Keep complete donor information and manage all donation records securely.',
+    bullets: [
+      'Maintain donor profiles and history',
+      'Track donations received and campaign-wise contributions',
+      'Generate and manage donation receipts',
+    ],
+    icon: HeartHandshake,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'CSR & Funding Requests',
+    description: 'Manage CSR proposals and funding applications with end-to-end tracking.',
+    bullets: [
+      'Create and submit funding request forms',
+      'Maintain CSR proposal records',
+      'Track application status and updates',
+    ],
+    icon: Coins,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Project & Programme Management',
+    description: 'Plan, execute and monitor your projects and programmes effectively.',
+    bullets: [
+      'Create project plans and set milestones',
+      'Assign teams and responsibilities',
+      'Track project progress and budgets',
+    ],
+    icon: FolderKanban,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'Beneficiary Management',
+    description: 'Register and maintain beneficiary details and their support journey.',
+    bullets: [
+      'Register and maintain beneficiary records',
+      'Track support and assistance history',
+      'Track beneficiaries to relevant programmes',
+    ],
+    icon: UserCheck,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Scholarship Management',
+    description: 'Manage scholarship programmes from applications to award tracking.',
+    bullets: [
+      'Collect and manage applications with eligibility checks',
+      'Review applications and complete selection',
+      'Track awarded scholarships and renewals',
+    ],
+    icon: GraduationCap,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'HR & Staff Management',
+    description: 'Manage your staff details, attendance, leave and payroll in one system.',
+    bullets: [
+      'Maintain employee profiles and records',
+      'Track attendance and manage leave',
+      'Manage payroll records and salary details',
+    ],
+    icon: Users,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Finance & Expense Records',
+    description: 'Record and monitor all income, expenses and budgets for better financial control.',
+    bullets: [
+      'Maintain income and expense records',
+      'Monitor budgets and spending',
+      'Generate project-wise financial summaries',
+    ],
+    icon: Wallet,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'Documents & Certificates',
+    description: 'Store important documents and generate certificates easily.',
+    bullets: [
+      'Maintain a central document library',
+      'Generate and issue certificates (e.g., participation, appreciation)',
+      'Keep and manage ID card records',
+    ],
+    icon: Award,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Camps & Event Management',
+    description: 'Plan and manage camps, events and outreach activities seamlessly.',
+    bullets: [
+      'Manage camp registrations and details',
+      'Schedule and organise events',
+      'Maintain participant records and attendance',
+    ],
+    icon: CalendarDays,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'Internship & Recruitment',
+    description: 'Manage internship opportunities and recruitment for your organisation.',
+    bullets: [
+      'Publish internship and job openings',
+      'Review and shortlist applications',
+      'Maintain selection and joining records',
+    ],
+    icon: Briefcase,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'LMS & Training',
+    description: 'Create, deliver and track training programmes for staff, volunteers and beneficiaries.',
+    bullets: [
+      'Create and manage courses and lessons',
+      'Assign and track assignments',
+      'Monitor learning progress and completion',
+    ],
+    icon: MonitorPlay,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'Live Meetings',
+    description: 'Conduct virtual classes, training sessions and team meetings online.',
+    bullets: [
+      'Create and share meeting links',
+      'Host training sessions and discussions',
+      'Manage participant access and attendance',
+    ],
+    icon: Video,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Reports & Impact Analytics',
+    description: 'Generate reports and analyse your programme progress and impact.',
+    bullets: [
+      'Track project and programme progress',
+      'Generate operational and management reports',
+      'Analyse outcomes and overall impact',
+    ],
+    icon: BarChart3,
+    iconBgClass: 'bg-emerald-50',
+    iconColorClass: 'text-emerald-600',
+  },
+  {
+    title: 'Role-Based Access',
+    description: "Ensure secure and controlled access across your NGO's operations.",
+    bullets: [
+      'Create and manage admin and staff roles',
+      'Set module-wise permissions for each role',
+      'Control and monitor system access',
+    ],
+    icon: ShieldCheck,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+];
+
+const NGO_ERP_CONNECTED_TOOLS: IconFeatureCardItem[] = [
+  {
+    title: 'Online Exam',
+    description: 'Create and conduct online tests and evaluations for training and selection.',
+    bullets: [
+      'Create tests and question sets',
+      'Conduct online evaluations',
+      'View and manage test results',
+    ],
+    icon: ClipboardCheck,
+    iconBgClass: 'bg-purple-50',
+    iconColorClass: 'text-purple-600',
+  },
+  {
+    title: 'Social Media Manager',
+    description: "Manage your NGO's social media presence from one place.",
+    bullets: [
+      'Create and publish social media posts',
+      'Schedule content for future publishing',
+      'Track post performance with analytics',
+    ],
+    icon: Share2,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+  {
+    title: 'Podcast Studio',
+    description: "Record, edit and publish podcasts to share your NGO's stories and impact.",
+    bullets: [
+      'Record audio and video podcasts',
+      'Edit and enhance your recordings',
+      'Publish and share on your channels',
+    ],
+    icon: Mic,
+    iconBgClass: 'bg-purple-50',
+    iconColorClass: 'text-purple-600',
+  },
+  {
+    title: 'Cloud File Storage',
+    description: "Store, organise and access your organisation's files securely online.",
+    bullets: [
+      'Organise documents in folders',
+      'Access files anytime, from anywhere',
+      'Manage file uploads and sharing',
+    ],
+    icon: Cloud,
+    iconBgClass: 'bg-indigo-50',
+    iconColorClass: 'text-indigo-600',
+  },
+];
+
+const NGO_ERP_ADVANTAGES: AdvantageItem[] = [
+  {
+    title: 'Centralised Operations',
+    description: 'Manage projects, people, finance and more in one platform.',
+    icon: Settings,
+  },
+  {
+    title: 'Less Paperwork',
+    description: 'Digitise records and processes for a simpler, more organised work.',
+    icon: FileText,
+  },
+  {
+    title: 'Better Donor Records',
+    description: 'Keep donor information, contributions and history well organised.',
+    icon: Coins,
+  },
+  {
+    title: 'Easier Project Tracking',
+    description: 'Track project plans, activities and progress in real time.',
+    icon: Target,
+  },
+  {
+    title: 'Team Collaboration',
+    description: 'Work together with staff, volunteers and partners in one place.',
+    icon: Users,
+  },
+  {
+    title: 'Faster Reporting',
+    description: 'Generate clear and ready-to-use reports in less time.',
+    icon: BarChart3,
+  },
+  {
+    title: 'Improved Accountability',
+    description: 'Maintain transparent records and track outcomes easily.',
+    icon: ShieldCheck,
+  },
+  {
+    title: 'Scalable Workflows',
+    description: 'Adapt to your growing needs with flexible, modular features.',
+    icon: Layers,
+  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -407,57 +720,70 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
   const [selectedMcq, setSelectedMcq] = useState<'A' | 'B' | 'C' | 'D'>('B');
   const [mcqSubmitted, setMcqSubmitted] = useState(false);
 
+  const isNgo = product === 'ngo-erp';
   const isSchool = product === 'school-erp';
   const isLms = product === 'lms';
   const isLiveMeet = product === 'live-meet';
 
-  const heroMeta = isSchool
+  const heroMeta = isNgo
     ? {
-        title: 'ELTNOY School ERP',
-        highlight: 'Manage. Teach. Grow.',
-        subtitle: 'Run exams, marksheets, staff HR, payroll, transport, library, hostel and parent communication from one unified school platform.',
-        heroImage: '/assets/academy/slide-5.jpg',
+        title: 'NGO ERP',
+        highlight: 'Manage your NGO. Amplify your impact.',
+        subtitle: 'One digital platform for projects, people, donations and reporting.',
+        heroImage: '/assets/ads/ngo-staff-erp.jpg',
         secondaryCtaLabel: 'View Pricing',
         extraCtaLabel: null as string | null,
         extraCtaPath: null as string | null,
-        ctaHeading: 'Transform your school with ELTNOY',
-        ctaDesc: 'Bring examinations, staff payroll, transport, library and parent communication together on a single digital platform.',
+        ctaHeading: 'Digitise your NGO with ELTNOY',
+        ctaDesc: 'Bring your projects, people and impact on a single digital platform.',
       }
-    : isLms
+    : isSchool
       ? {
-          title: 'Learning Management System',
-          highlight: 'Teach smarter. Learn anywhere.',
-          subtitle: 'Create, deliver and manage digital learning from one platform.',
-          heroImage: '/assets/gallery-classroom.jpg',
+          title: 'ELTNOY School ERP',
+          highlight: 'Manage. Teach. Grow.',
+          subtitle: 'Run exams, marksheets, staff HR, payroll, transport, library, hostel and parent communication from one unified school platform.',
+          heroImage: '/assets/academy/slide-5.jpg',
           secondaryCtaLabel: 'View Pricing',
-          extraCtaLabel: 'Open Live E-Class',
-          extraCtaPath: '/live-eclass',
-          ctaHeading: 'Transform learning with ELTNOY',
-          ctaDesc: 'Bring your courses, classes and learning operations together on a single digital platform.',
+          extraCtaLabel: null as string | null,
+          extraCtaPath: null as string | null,
+          ctaHeading: 'Transform your school with ELTNOY',
+          ctaDesc: 'Bring examinations, staff payroll, transport, library and parent communication together on a single digital platform.',
         }
-      : isLiveMeet
+      : isLms
         ? {
-            title: 'ELTNOY Live Meet',
-            highlight: 'Meet. Teach. Collaborate.',
-            subtitle: 'Host online meetings, virtual classrooms, webinars and team training from one platform.',
-            heroImage: '/assets/ads/live-training-ngo.jpg',
+            title: 'Learning Management System',
+            highlight: 'Teach smarter. Learn anywhere.',
+            subtitle: 'Create, deliver and manage digital learning from one platform.',
+            heroImage: '/assets/gallery-classroom.jpg',
             secondaryCtaLabel: 'View Pricing',
-            extraCtaLabel: 'Launch Live Meet Room',
-            extraCtaPath: '/live-meet',
-            ctaHeading: 'Bring everyone together with ELTNOY',
-            ctaDesc: 'Conduct meetings, classes, webinars and team training on a single, easy-to-use platform.',
+            extraCtaLabel: 'Open Live E-Class',
+            extraCtaPath: '/live-eclass',
+            ctaHeading: 'Transform learning with ELTNOY',
+            ctaDesc: 'Bring your courses, classes and learning operations together on a single digital platform.',
           }
-        : {
-            title: 'ELTNOY Online Exam',
-            highlight: 'Create. Conduct. Evaluate.',
-            subtitle: 'Plan, conduct and evaluate online CBT and OMR-style examinations with automated admit cards, results and analytics.',
-            heroImage: '/assets/eltnoy-cbt-lab.jpg',
-            secondaryCtaLabel: 'View Pricing',
-            extraCtaLabel: 'Book Exam Demo',
-            extraCtaPath: '/visitor-enquiry',
-            ctaHeading: 'Simplify examinations with ELTNOY',
-            ctaDesc: 'Create, conduct and evaluate every test on a single reliable digital platform.',
-          };
+        : isLiveMeet
+          ? {
+              title: 'ELTNOY Live Meet',
+              highlight: 'Meet. Teach. Collaborate.',
+              subtitle: 'Host online meetings, virtual classrooms, webinars and team training from one platform.',
+              heroImage: '/assets/ads/live-training-ngo.jpg',
+              secondaryCtaLabel: 'View Pricing',
+              extraCtaLabel: 'Launch Live Meet Room',
+              extraCtaPath: '/live-meet',
+              ctaHeading: 'Bring everyone together with ELTNOY',
+              ctaDesc: 'Conduct meetings, classes, webinars and team training on a single, easy-to-use platform.',
+            }
+          : {
+              title: 'ELTNOY Online Exam',
+              highlight: 'Create. Conduct. Evaluate.',
+              subtitle: 'Plan, conduct and evaluate online CBT and OMR-style examinations with automated admit cards, results and analytics.',
+              heroImage: '/assets/eltnoy-cbt-lab.jpg',
+              secondaryCtaLabel: 'View Pricing',
+              extraCtaLabel: 'Book Exam Demo',
+              extraCtaPath: '/visitor-enquiry',
+              ctaHeading: 'Simplify examinations with ELTNOY',
+              ctaDesc: 'Create, conduct and evaluate every test on a single reliable digital platform.',
+            };
 
   const features = isSchool
     ? SCHOOL_ERP_FEATURES
@@ -467,22 +793,24 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
         ? LIVE_MEET_FEATURES
         : ONLINE_EXAM_FEATURES;
 
-  const advantages = isSchool
-    ? SCHOOL_ERP_ADVANTAGES
-    : isLms
-      ? LMS_ADVANTAGES
-      : isLiveMeet
-        ? LIVE_MEET_ADVANTAGES
-        : ONLINE_EXAM_ADVANTAGES;
+  const advantages = isNgo
+    ? NGO_ERP_ADVANTAGES
+    : isSchool
+      ? SCHOOL_ERP_ADVANTAGES
+      : isLms
+        ? LMS_ADVANTAGES
+        : isLiveMeet
+          ? LIVE_MEET_ADVANTAGES
+          : ONLINE_EXAM_ADVANTAGES;
 
   const accentArrowClass = isLiveMeet
     ? 'bg-orange-500 group-hover:bg-orange-600'
     : 'bg-[#7C3AED] group-hover:bg-[#5B21B6]';
 
-  const bulletDotClass = isLiveMeet
-    ? 'bg-orange-500'
-    : isSchool
-      ? 'bg-[#2563EB]'
+  const bulletDotClass = isNgo
+    ? 'bg-emerald-500'
+    : isLiveMeet
+      ? 'bg-orange-500'
       : 'bg-[#2563EB]';
 
   return (
@@ -563,10 +891,17 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
 
         <div className="relative mx-auto grid max-w-[1360px] grid-cols-1 items-center gap-8 px-4 py-10 sm:px-6 lg:grid-cols-[1.08fr_0.92fr] lg:px-8 lg:py-12">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              ELTNOY® Digital Suite
-            </span>
+            {isNgo ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-emerald-200">
+                <HeartHandshake className="h-3.5 w-3.5" />
+                NGO ERP
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                <Sparkles className="h-3.5 w-3.5" />
+                ELTNOY® Digital Suite
+              </span>
+            )}
             <h1 className="mt-3 text-3xl font-black leading-[1.1] tracking-tight text-white sm:text-4xl lg:text-[46px]">
               {heroMeta.title}
             </h1>
@@ -591,7 +926,7 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
 
               <button
                 type="button"
-                onClick={onBookDemo}
+                onClick={() => onNavigate('/pricing')}
                 className="inline-flex items-center gap-2 rounded-full border-2 border-white/60 bg-white/10 px-5 py-2.5 text-sm font-extrabold text-white backdrop-blur-xs transition hover:bg-white/20 cursor-pointer"
               >
                 <Tag className="h-4 w-4" />
@@ -783,7 +1118,11 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
         <div className="flex items-center justify-center gap-3 text-center">
           <span className="hidden h-px w-16 bg-gradient-to-r from-transparent to-purple-400 sm:block" aria-hidden="true" />
           <h2 className="text-2xl font-black tracking-tight text-[#160B3B] sm:text-3xl">
-            {isSchool ? (
+            {isNgo ? (
+              <>
+                Key <span className="text-[#6D28D9]">Features</span>
+              </>
+            ) : isSchool ? (
               <>
                 Exams, Staff &amp; <span className="text-[#6D28D9]">School</span> Operations
               </>
@@ -804,9 +1143,107 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
           </h2>
           <span className="hidden h-px w-16 bg-gradient-to-l from-transparent to-purple-400 sm:block" aria-hidden="true" />
         </div>
+        {isNgo && (
+          <p className="mx-auto mt-2 max-w-2xl text-center text-sm font-medium text-slate-600">
+            A complete NGO management solution to run your organisation efficiently, from operations to impact reporting.
+          </p>
+        )}
 
-        {/* SCHOOL ERP: 2-Column Horizontal Cards (matching poster #1 exactly) */}
-        {isSchool ? (
+        {/* NGO ERP: 4x4 Icon-Based Key Features + Connected Tools */}
+        {isNgo ? (
+          <>
+            <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {NGO_ERP_FEATURES.map((feat) => {
+                const Icon = feat.icon;
+                return (
+                  <article
+                    key={feat.title}
+                    onClick={onBookDemo}
+                    className="group flex flex-col rounded-2xl border border-purple-200/80 bg-white p-4 shadow-[0_6px_20px_rgba(35,16,89,0.05)] transition hover:-translate-y-0.5 hover:border-purple-400 hover:shadow-[0_12px_28px_rgba(76,29,149,0.12)] cursor-pointer"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${feat.iconBgClass} ${feat.iconColorClass}`}>
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <h3 className="flex-1 text-sm font-black leading-snug text-[#160B3B]">
+                        {feat.title}
+                      </h3>
+                      <span
+                        className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-white transition ${accentArrowClass}`}
+                      >
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs font-medium leading-5 text-slate-600">
+                      {feat.description}
+                    </p>
+                    <ul className="mt-3 space-y-1.5">
+                      {feat.bullets.map((b) => (
+                        <li key={b} className="flex items-start gap-2 text-xs font-semibold leading-4 text-[#1E1048]">
+                          <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${bulletDotClass}`} />
+                          <span>{b}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                );
+              })}
+            </div>
+
+            {/* CONNECTED TOOLS (4 Cards) */}
+            <section className="mt-14">
+              <div className="flex items-center justify-center gap-3 text-center">
+                <span className="hidden h-px w-16 bg-gradient-to-r from-transparent to-purple-400 sm:block" aria-hidden="true" />
+                <h2 className="text-2xl font-black tracking-tight text-[#160B3B] sm:text-3xl">
+                  Connected <span className="text-[#6D28D9]">Tools</span>
+                </h2>
+                <span className="hidden h-px w-16 bg-gradient-to-l from-transparent to-purple-400 sm:block" aria-hidden="true" />
+              </div>
+              <p className="mx-auto mt-2 max-w-2xl text-center text-sm font-medium text-slate-600">
+                Extend your NGO ERP with integrated digital tools for learning, communication, content and storage.
+              </p>
+
+              <div className="mt-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {NGO_ERP_CONNECTED_TOOLS.map((tool) => {
+                  const Icon = tool.icon;
+                  return (
+                    <article
+                      key={tool.title}
+                      onClick={onBookDemo}
+                      className="group flex flex-col rounded-2xl border border-purple-200/80 bg-white p-4 shadow-[0_6px_20px_rgba(35,16,89,0.05)] transition hover:-translate-y-0.5 hover:border-purple-400 hover:shadow-[0_12px_28px_rgba(76,29,149,0.12)] cursor-pointer"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${tool.iconBgClass} ${tool.iconColorClass}`}>
+                          <Icon className="h-5 w-5" />
+                        </span>
+                        <h3 className="flex-1 text-sm font-black leading-snug text-[#160B3B]">
+                          {tool.title}
+                        </h3>
+                        <span
+                          className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-white transition ${accentArrowClass}`}
+                        >
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </span>
+                      </div>
+                      <p className="mt-2 text-xs font-medium leading-5 text-slate-600">
+                        {tool.description}
+                      </p>
+                      <ul className="mt-3 space-y-1.5">
+                        {tool.bullets.map((b) => (
+                          <li key={b} className="flex items-start gap-2 text-xs font-semibold leading-4 text-[#1E1048]">
+                            <span className={`mt-1 h-2 w-2 shrink-0 rounded-full ${bulletDotClass}`} />
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          </>
+        ) : isSchool ? (
+          /* SCHOOL ERP: 2-Column Horizontal Cards (matching poster #1 exactly) */
           <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-2">
             {features.map((feat) => (
               <article
@@ -898,7 +1335,7 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
         )}
 
         {/* ================================================================= */}
-        {/* ADVANTAGES STRIP (6 Cards)                                        */}
+        {/* ADVANTAGES STRIP (8 Cards for NGO ERP, 6 Cards for others)        */}
         {/* ================================================================= */}
         <section className="mt-14">
           <div className="flex items-center justify-center gap-3 text-center">
@@ -906,13 +1343,18 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
             <h2 className="text-xl font-black tracking-tight text-[#160B3B] sm:text-2xl">
               Advantages of{' '}
               <span className="text-[#6D28D9]">
-                {isSchool ? 'ELTNOY School ERP' : isLms ? 'ELTNOY LMS' : isLiveMeet ? 'ELTNOY Live Meet' : 'ELTNOY Online Exam'}
+                {isNgo ? 'ELTNOY NGO ERP' : isSchool ? 'ELTNOY School ERP' : isLms ? 'ELTNOY LMS' : isLiveMeet ? 'ELTNOY Live Meet' : 'ELTNOY Online Exam'}
               </span>
             </h2>
             <span className="hidden h-px w-14 bg-gradient-to-l from-transparent to-purple-400 sm:block" aria-hidden="true" />
           </div>
+          {isNgo && (
+            <p className="mx-auto mt-2 max-w-2xl text-center text-sm font-medium text-slate-600">
+              Practical benefits that help your NGO work smarter, stay organised and create greater impact.
+            </p>
+          )}
 
-          <div className="mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6">
+          <div className={isNgo ? 'mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4' : 'mt-6 grid grid-cols-1 gap-3.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6'}>
             {advantages.map((adv) => {
               const Icon = adv.icon;
               return (

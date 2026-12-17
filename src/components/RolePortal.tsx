@@ -160,11 +160,11 @@ const roleDetails: Record<PortalRole, { title: string; subtitle: string; label: 
     accent: 'emerald',
   },
   center: {
-    title: 'Institute Login',
-    subtitle: 'Manage candidate check-ins, institute forms, profile requests, and wallet withdrawals.',
-    label: 'Institute',
+    title: 'Organisation Login',
+    subtitle: 'Manage candidate check-ins, organisation forms, profile requests and wallet withdrawals.',
+    label: 'Organisation',
     icon: Building2,
-    accent: 'sky',
+    accent: 'purple',
   },
   official: {
     title: 'Super Admin Login',
@@ -199,6 +199,10 @@ const dashboardTheme: Record<PortalRole, { shell: string; header: string; eyebro
 const accentClasses: Record<string, { panel: string; button: string }> = {
   emerald: { panel: 'bg-brand-700', button: 'bg-brand-700' },
   sky: { panel: 'bg-sky-700', button: 'bg-sky-700' },
+  purple: {
+    panel: 'bg-gradient-to-br from-[#240B5C] via-[#3F168D] to-[#5B21B6]',
+    button: 'bg-gradient-to-r from-[#5B21B6] to-[#6D28D9]',
+  },
   blue: { panel: 'bg-blue-800', button: 'bg-blue-800' },
 };
 
@@ -302,6 +306,20 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   // AUTH C1.9.2: Official / Super Admin authenticator step (shown only after the server's 202 mfa_required).
   const [adminMfaPending, setAdminMfaPending] = useState(false);
   const [adminMfaEnrolmentPending, setAdminMfaEnrolmentPending] = useState(false);
+  // Organisation Forgot Password (3-step email OTP flow)
+  const [isForgotPassword, setIsForgotPassword] = useState(false);
+  const [resetStep, setResetStep] = useState<'request' | 'verify' | 'confirm'>('request');
+  const [resetIdentifier, setResetIdentifier] = useState('');
+  const [resetId, setResetId] = useState('');
+  const [resetToken, setResetToken] = useState('');
+  const [resetMaskedEmail, setResetMaskedEmail] = useState('');
+  const [resetOtp, setResetOtp] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [isResetPasswordVisible, setIsResetPasswordVisible] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (role !== 'candidate' && role !== 'center') return;
@@ -458,9 +476,107 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
     setShowSubmissionAccess(false);
     setIsRegistering(enabled);
     setIsResubmitting(false);
+    setIsForgotPassword(false);
     setIsPasswordVisible(false);
     setError(null);
     setMessage(null);
+  };
+
+  const openOrgForgotPassword = () => {
+    setIsForgotPassword(true);
+    setResetStep('request');
+    setResetIdentifier(loginId.trim());
+    setResetId('');
+    setResetToken('');
+    setResetMaskedEmail('');
+    setResetOtp('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+    setIsResetPasswordVisible(false);
+    setResetError(null);
+    setResetMessage(null);
+    setError(null);
+    setMessage(null);
+  };
+
+  const closeOrgForgotPassword = () => {
+    setIsForgotPassword(false);
+    setResetError(null);
+    setResetMessage(null);
+  };
+
+  const submitOrgResetStart = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setResetError(null);
+    setResetMessage(null);
+    setResetBusy(true);
+    try {
+      const data = await apiRequest<{ resetId: string; maskedEmail: string; message?: string }>('/api/auth/password-reset/start', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: resetIdentifier.trim() }),
+      });
+      setResetId(data.resetId);
+      setResetMaskedEmail(data.maskedEmail);
+      setResetStep('verify');
+      setResetMessage(data.message || `A 6-digit verification code was sent to ${data.maskedEmail}.`);
+    } catch (caught) {
+      setResetError(describeError(caught, 'Could not send password reset code. Please check your email or Organisation ID.'));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const submitOrgResetVerify = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setResetError(null);
+    setResetMessage(null);
+    setResetBusy(true);
+    try {
+      const data = await apiRequest<{ ok: boolean; resetToken: string; message?: string }>('/api/auth/password-reset/verify', {
+        method: 'POST',
+        body: JSON.stringify({ resetId, otpCode: resetOtp.trim() }),
+      });
+      setResetToken(data.resetToken);
+      setResetStep('confirm');
+      setResetMessage(data.message || 'Code verified. Set your new password below.');
+    } catch (caught) {
+      setResetError(describeError(caught, 'Invalid or expired verification code.'));
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const submitOrgResetConfirm = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setResetError(null);
+    setResetMessage(null);
+    if (resetNewPassword.length < 12) {
+      setResetError('New password must be at least 12 characters long.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError('Passwords do not match. Please re-enter carefully.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const data = await apiRequest<{ ok: boolean; message?: string }>('/api/auth/password-reset/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ resetId, resetToken, newPassword: resetNewPassword }),
+      });
+      if (!loginId.trim() && resetIdentifier.trim()) {
+        setLoginId(resetIdentifier.trim());
+      }
+      setIsForgotPassword(false);
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      setResetOtp('');
+      setMessage(data.message || 'Password updated successfully. Sign in with your new password.');
+    } catch (caught) {
+      setResetError(describeError(caught, 'Could not update password. Please restart the reset flow.'));
+    } finally {
+      setResetBusy(false);
+    }
   };
 
   const detail = role ? roleDetails[role] : null;
@@ -484,19 +600,19 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
   }
 
   return (
-    <main className="min-h-screen bg-eltnoy-surface-muted text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-2">
+    <main className={`min-h-screen text-slate-900 ${role === 'center' ? 'bg-[#F3F0FA]' : 'bg-eltnoy-surface-muted'}`}>
+      <header className="border-b border-purple-100/80 bg-white/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-2.5">
           <div className="flex items-center gap-3">
             <BrandLogo />
           </div>
-          <button onClick={onBack} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-eltnoy-navy-800 hover:bg-brand-50">
+          <button onClick={onBack} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-[#231059] hover:bg-purple-50">
             <ArrowLeft className="h-4 w-4" /> {t('Home')}
           </button>
         </div>
       </header>
 
-      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-16">
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         {!role ? (
           <>
             <div className="mx-auto mb-9 max-w-2xl text-center">
@@ -509,7 +625,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                 {(['candidate', 'center'] as const).map((item) => {
                   const itemDetail = roleDetails[item];
                   const RoleIcon = itemDetail.icon;
-                  const colorClass = item === 'candidate' ? 'bg-brand-600' : 'bg-sky-600';
+                  const colorClass = item === 'candidate' ? 'bg-brand-600' : 'bg-gradient-to-br from-[#3F168D] to-[#6D28D9]';
                   const targetSurface = item === 'candidate' ? 'exam' : 'institution';
                   const href = `${window.location.protocol}//${surfaceHostnames[targetSurface]}${rolePath[item]}`;
                   return (
@@ -529,15 +645,30 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
             )}
           </>
         ) : (
-          <div className="mx-auto grid max-w-4xl overflow-hidden rounded-3xl bg-white shadow-xl md:grid-cols-[0.9fr_1.1fr]">
-            <section className={`flex min-h-64 flex-col justify-between ${accent.panel} p-8 text-white sm:p-10`}>
-              <div>
-                <div className="inline-flex rounded-2xl bg-white/15 p-3"><Icon className="h-8 w-8" /></div>
-                <p className="mt-8 text-sm font-bold uppercase tracking-[0.18em] text-white/75">{detail?.label}</p>
-                <h1 className="mt-2 text-3xl font-black">{detail?.title}</h1>
+          <div className={`mx-auto grid overflow-hidden rounded-3xl bg-white shadow-2xl ${role === 'center' ? 'max-w-5xl border border-purple-100 md:grid-cols-[0.95fr_1.05fr]' : 'max-w-4xl md:grid-cols-[0.9fr_1.1fr]'}`}>
+            <section className={`relative flex min-h-64 flex-col justify-between overflow-hidden ${accent.panel} p-8 text-white sm:p-10`}>
+              {role === 'center' && (
+                <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-purple-400/20 blur-3xl" aria-hidden="true" />
+              )}
+              <div className="relative z-10">
+                <div className={role === 'center' ? 'inline-flex h-13 w-13 items-center justify-center rounded-2xl bg-white text-[#4C1D95] shadow-md' : 'inline-flex rounded-2xl bg-white/15 p-3'}>
+                  <Icon className={role === 'center' ? 'h-7 w-7' : 'h-8 w-8'} />
+                </div>
+                <p className={`mt-7 text-xs font-extrabold uppercase tracking-[0.2em] ${role === 'center' ? 'text-purple-200/90' : 'text-white/75'}`}>{detail?.label}</p>
+                <h1 className="mt-2 text-3xl font-black tracking-tight">{detail?.title}</h1>
                 <p className="mt-3 max-w-sm text-sm leading-6 text-white/85">{detail?.subtitle}</p>
+                {role === 'center' && <div className="mt-5 h-1.5 w-16 rounded-full bg-emerald-400" />}
+                {role === 'center' && (
+                  <div className="mt-6 overflow-hidden rounded-2xl border border-white/20 bg-white/10 shadow-lg">
+                    <img
+                      src="/assets/ads/ngo-staff-erp.jpg"
+                      alt="Organisation team working with ELTNOY ERP"
+                      className="h-44 w-full object-cover object-center"
+                    />
+                  </div>
+                )}
               </div>
-              <p className="mt-8 text-xs text-white/70">{t('Your Future, Our Mission')}</p>
+              <p className="relative z-10 mt-6 text-xs font-medium text-white/75">{t('Your Future, Our Mission')}</p>
             </section>
             <section className="p-7 sm:p-10">
               {initialNotice && (
@@ -582,14 +713,159 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                 // AUTH-1: Student sign-in (mobile + password, then OTP; Google; legacy Student ID link).
                 // Every option stays visible; unavailable providers are shown explicitly.
                 <StudentAuthPanel providers={providers} initialError={error} buttonClass={accent.button} onChallenge={setVerification} onSignedIn={() => void finishVerifiedSignIn()} />
+              ) : role === 'center' && isForgotPassword ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={closeOrgForgotPassword}
+                    className="mb-6 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#3F168D]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" /> {t('Back to Organisation Login')}
+                  </button>
+                  <h2 className="text-2xl font-extrabold text-[#1E1048]">{t('Reset organisation password')}</h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {resetStep === 'request'
+                      ? t('Enter your registered organisation email or Organisation ID. We will send a 6-digit OTP to your verified email.')
+                      : resetStep === 'verify'
+                      ? t(`Enter the 6-digit code sent to ${resetMaskedEmail || 'your registered email'}.`)
+                      : t('Create a strong new password (minimum 12 characters) for your organisation account.')}
+                  </p>
+                  {resetError && <div role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{resetError}</div>}
+                  {resetMessage && <div role="status" className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{resetMessage}</div>}
+
+                  {resetStep === 'request' && (
+                    <form className="mt-6 space-y-5" onSubmit={(event) => void submitOrgResetStart(event)}>
+                      <div>
+                        <label htmlFor="org-reset-identifier" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                          {t('Organisation email or Staff / Center ID')}
+                        </label>
+                        <div className="relative">
+                          <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-500" />
+                          <input
+                            id="org-reset-identifier"
+                            type="text"
+                            required
+                            maxLength={254}
+                            value={resetIdentifier}
+                            onChange={(event) => setResetIdentifier(event.target.value)}
+                            placeholder="org@example.org or ORG-ID"
+                            className="w-full rounded-xl border border-purple-200 bg-purple-50/40 py-3 pl-10 pr-4 text-sm outline-none transition focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-200"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={resetBusy || !resetIdentifier.trim()}
+                        className={`flex w-full items-center justify-center gap-2 rounded-xl ${accent.button} px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-700/20 transition hover:brightness-110 disabled:opacity-60`}
+                      >
+                        <Send className="h-4 w-4" /> {t(resetBusy ? 'Sending OTP…' : 'Send verification OTP')}
+                      </button>
+                    </form>
+                  )}
+
+                  {resetStep === 'verify' && (
+                    <form className="mt-6 space-y-5" onSubmit={(event) => void submitOrgResetVerify(event)}>
+                      <div>
+                        <label htmlFor="org-reset-otp" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                          {t('6-digit email OTP')}
+                        </label>
+                        <input
+                          id="org-reset-otp"
+                          type="text"
+                          inputMode="numeric"
+                          required
+                          minLength={6}
+                          maxLength={6}
+                          pattern="[0-9]{6}"
+                          value={resetOtp}
+                          onChange={(event) => setResetOtp(event.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                          placeholder="Enter 6-digit code"
+                          className="w-full rounded-xl border border-purple-200 bg-purple-50/40 px-4 py-3 text-center font-mono text-lg tracking-[0.35em] outline-none transition focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-200"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={resetBusy || resetOtp.length !== 6}
+                        className={`flex w-full items-center justify-center gap-2 rounded-xl ${accent.button} px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-700/20 transition hover:brightness-110 disabled:opacity-60`}
+                      >
+                        <CheckCircle2 className="h-4 w-4" /> {t(resetBusy ? 'Verifying…' : 'Verify OTP')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setResetStep('request'); setResetOtp(''); setResetError(null); }}
+                        className="w-full text-center text-xs font-bold text-[#5B21B6] hover:underline"
+                      >
+                        {t('Resend code or change email / ID')}
+                      </button>
+                    </form>
+                  )}
+
+                  {resetStep === 'confirm' && (
+                    <form className="mt-6 space-y-5" onSubmit={(event) => void submitOrgResetConfirm(event)}>
+                      <div>
+                        <label htmlFor="org-reset-new-password" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                          {t('New password (min 12 characters)')}
+                        </label>
+                        <div className="relative">
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-500" />
+                          <input
+                            id="org-reset-new-password"
+                            type={isResetPasswordVisible ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            minLength={12}
+                            maxLength={128}
+                            value={resetNewPassword}
+                            onChange={(event) => setResetNewPassword(event.target.value)}
+                            className="w-full rounded-xl border border-purple-200 bg-purple-50/40 py-3 pl-10 pr-12 text-sm outline-none transition focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-200"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setIsResetPasswordVisible((v) => !v)}
+                            aria-label={isResetPasswordVisible ? 'Hide password' : 'Show password'}
+                            className="absolute inset-y-0 right-0 inline-flex items-center px-3 text-slate-500 hover:text-[#3F168D]"
+                          >
+                            {isResetPasswordVisible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor="org-reset-confirm-password" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                          {t('Confirm new password')}
+                        </label>
+                        <div className="relative">
+                          <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-500" />
+                          <input
+                            id="org-reset-confirm-password"
+                            type={isResetPasswordVisible ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            required
+                            minLength={12}
+                            maxLength={128}
+                            value={resetConfirmPassword}
+                            onChange={(event) => setResetConfirmPassword(event.target.value)}
+                            className="w-full rounded-xl border border-purple-200 bg-purple-50/40 py-3 pl-10 pr-4 text-sm outline-none transition focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-200"
+                          />
+                        </div>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={resetBusy}
+                        className={`flex w-full items-center justify-center gap-2 rounded-xl ${accent.button} px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-700/20 transition hover:brightness-110 disabled:opacity-60`}
+                      >
+                        <LockKeyhole className="h-4 w-4" /> {t(resetBusy ? 'Updating password…' : 'Update password & return to login')}
+                      </button>
+                    </form>
+                  )}
+                </div>
               ) : role === 'center' && !isResubmitting && !showSubmissionAccess && signInAvailable(role, providers) === false ? (
                 <div className="space-y-5">
                   <a href="/login" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800"><ArrowLeft className="h-3.5 w-3.5" /> {t('All login options')}</a>
-                  <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Institute sign-in is unavailable')}</h2>
+                  <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">{t('Organisation sign-in is unavailable')}</h2>
                   <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{t(unavailableMessage(role, providers))}</div>
                   {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
                   {role === 'center' && (
-                    <button type="button" onClick={startInstituteResubmission} className="w-full text-center text-sm font-bold text-sky-800 hover:underline">
+                    <button type="button" onClick={startInstituteResubmission} className="w-full text-center text-sm font-bold text-[#5B21B6] hover:underline">
                       {t('Rejected application? Correct details and resubmit')}
                     </button>
                   )}
@@ -607,59 +883,96 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                 />
               ) : (
                 <>
-              <a href={role === 'official' ? '/' : '/login'} className="mb-7 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-eltnoy-navy-800"><ArrowLeft className="h-3.5 w-3.5" /> {t('All login options')}</a>
-              <h2 className="text-2xl font-extrabold text-eltnoy-navy-800">
-                {t(isResubmitting ? 'Correct and resubmit institute details' : isRegistering ? 'Request institute access' : 'Sign in to your account')}
+              <a href={role === 'official' ? '/' : '/login'} className="mb-6 inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-[#3F168D]"><ArrowLeft className="h-3.5 w-3.5" /> {t('All login options')}</a>
+              <h2 className="text-2xl font-extrabold text-[#1E1048]">
+                {t(isResubmitting ? 'Correct and resubmit organisation details' : isRegistering ? 'Request organisation access' : 'Sign in to your account')}
               </h2>
               <p className="mt-1 text-sm text-slate-500">
                 {t(isResubmitting
-                  ? 'Use the existing rejected institute login ID and password. Corrected details will be submitted under the same account for review; this does not restore portal access.'
+                  ? 'Use the existing rejected organisation login ID and password. Corrected details will be submitted under the same account for review; this does not restore portal access.'
                   : isRegistering
-                  ? 'Submit your institute details. Portal access starts only after Super Admin approval.'
+                  ? 'Submit your organisation details. Portal access starts only after Super Admin approval.'
                   : 'Enter the credentials provided by your portal administrator.')}
               </p>
-              <form className="mt-7 space-y-5" onSubmit={(event) => void (isResubmitting ? resubmitInstitute(event) : isRegistering ? register(event) : submit(event))}>
-                {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
-                {message && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</div>}
+              <form className="mt-6 space-y-5" onSubmit={(event) => void (isResubmitting ? resubmitInstitute(event) : isRegistering ? register(event) : submit(event))}>
+                {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
+                {message && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{message}</div>}
                 {isRegistering && (
                   <div>
                     <label htmlFor="role-register-name" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                      {t(isResubmitting ? 'Corrected institute name' : 'Institute name')}
+                      {t(isResubmitting ? 'Corrected organisation name' : 'Organisation name')}
                     </label>
-                    <input id="role-register-name" autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={120} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                    <input id="role-register-name" autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} required maxLength={120} className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-100" />
                   </div>
                 )}
                 <div>
                   <label htmlFor="role-login-id" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                    {t(isRegistering ? 'Choose institute / center ID' : role === 'center' ? 'Institute email or Staff / Center ID' : 'Staff / Center ID')}
+                    {t(isRegistering ? 'Choose organisation / center ID' : role === 'center' ? 'Organisation email or Staff / Center ID' : 'Staff / Center ID')}
                   </label>
-                  <input id="role-login-id" autoComplete="username" value={loginId} onChange={(event) => setLoginId(event.target.value)} required minLength={isRegistering ? 4 : 1} maxLength={isRegistering ? 50 : role === 'center' ? 254 : 50} pattern={isRegistering || role === 'official' ? '[A-Za-z0-9._-]+' : undefined} title={isRegistering || role === 'official' ? 'Use 4-50 letters, numbers, dots, underscores or hyphens.' : undefined} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm uppercase outline-none transition focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                  <div className="relative">
+                    {role === 'center' && <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-500" />}
+                    <input
+                      id="role-login-id"
+                      autoComplete="username"
+                      value={loginId}
+                      onChange={(event) => setLoginId(event.target.value)}
+                      required
+                      minLength={isRegistering ? 4 : 1}
+                      maxLength={isRegistering ? 50 : role === 'center' ? 254 : 50}
+                      pattern={isRegistering || role === 'official' ? '[A-Za-z0-9._-]+' : undefined}
+                      title={isRegistering || role === 'official' ? 'Use 4-50 letters, numbers, dots, underscores or hyphens.' : undefined}
+                      placeholder={role === 'center' && !isRegistering ? 'org@example.org or ORG-ID' : undefined}
+                      className={`w-full rounded-xl border text-sm outline-none transition ${role === 'center' ? 'border-purple-200 bg-purple-50/40 py-3 pl-10 pr-4 focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-200' : 'border-slate-300 bg-slate-50 px-4 py-3 uppercase focus:border-brand-600 focus:ring-2 focus:ring-brand-100'}`}
+                    />
+                  </div>
                 </div>
                 {isRegistering && !isResubmitting && (
                   <div>
-                    <label htmlFor="role-register-mobile" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Institute contact mobile number')}</label>
-                    <input id="role-register-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" value={mobile} onChange={(event) => setMobile(event.target.value)} required maxLength={16} placeholder="10-digit mobile number" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:bg-white focus:ring-2 focus:ring-brand-600/15" />
+                    <label htmlFor="role-register-mobile" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Organisation contact mobile number')}</label>
+                    <input id="role-register-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" value={mobile} onChange={(event) => setMobile(event.target.value)} required maxLength={16} placeholder="10-digit mobile number" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-100" />
                     <p className="mt-1 text-xs text-slate-500">{t(emailOnlyVerification(providers)
-                      ? 'Contact number for institute records. It is not verified while mobile verification is off; the one-time code is sent to your email.'
+                      ? 'Contact number for organisation records. It is not verified while mobile verification is off; the one-time code is sent to your email.'
                       : 'A one-time code will be sent to this number. You can sign in only after it is verified.')}</p>
                   </div>
                 )}
                 {isRegistering && role === 'center' && (
                   <div>
                     <label htmlFor="institute-contact-email" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Contact email')}</label>
-                    <input id="institute-contact-email" type="email" autoComplete="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} required maxLength={254} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                    <input id="institute-contact-email" type="email" autoComplete="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} required maxLength={254} className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-100" />
                   </div>
                 )}
                 <div>
-                  <label htmlFor="role-login-password" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Password')}</label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label htmlFor="role-login-password" className="block text-sm font-semibold text-slate-700">{t('Password')}</label>
+                    {role === 'center' && !isRegistering && !isResubmitting && (
+                      <button
+                        type="button"
+                        onClick={openOrgForgotPassword}
+                        className="text-xs font-bold text-[#5B21B6] hover:text-[#3F168D] hover:underline"
+                      >
+                        {t('Forgot password?')}
+                      </button>
+                    )}
+                  </div>
                   <div className="relative">
-                    <input id="role-login-password" type={isPasswordVisible ? 'text' : 'password'} autoComplete={isRegistering ? 'new-password' : 'current-password'} minLength={isRegistering ? 12 : undefined} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 pr-12 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                    {role === 'center' && <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-500" />}
+                    <input
+                      id="role-login-password"
+                      type={isPasswordVisible ? 'text' : 'password'}
+                      autoComplete={isRegistering ? 'new-password' : 'current-password'}
+                      minLength={isRegistering ? 12 : undefined}
+                      maxLength={128}
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      required
+                      className={`w-full rounded-xl border text-sm outline-none transition ${role === 'center' ? 'border-purple-200 bg-purple-50/40 py-3 pl-10 pr-12 focus:border-[#5B21B6] focus:bg-white focus:ring-2 focus:ring-purple-200' : 'border-slate-300 bg-slate-50 px-4 py-3 pr-12 focus:border-brand-600 focus:ring-2 focus:ring-brand-100'}`}
+                    />
                     <button
                       type="button"
                       onClick={() => setIsPasswordVisible((visible) => !visible)}
                       aria-label={t(isPasswordVisible ? 'Hide password' : 'Show password')}
                       aria-pressed={isPasswordVisible}
-                      className="absolute inset-y-0 right-0 inline-flex items-center justify-center px-3 text-slate-500 hover:text-eltnoy-navy-800 focus-visible:outline-2 focus-visible:outline-brand-600"
+                      className="absolute inset-y-0 right-0 inline-flex items-center justify-center px-3 text-slate-500 hover:text-[#3F168D] focus-visible:outline-2 focus-visible:outline-brand-600"
                     >
                       {isPasswordVisible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                     </button>
@@ -669,43 +982,49 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                 {role === 'center' && isRegistering && (
                   <>
                     <div>
-                      <label htmlFor="institute-registration-number" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Institute registration / recognition number')}</label>
-                      <input id="institute-registration-number" value={registrationNumber} onChange={(event) => setRegistrationNumber(event.target.value)} required minLength={3} maxLength={100} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                      <label htmlFor="institute-registration-number" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Organisation registration / recognition number')}</label>
+                      <input id="institute-registration-number" value={registrationNumber} onChange={(event) => setRegistrationNumber(event.target.value)} required minLength={3} maxLength={100} className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-100" />
                     </div>
                     <div>
                       <label htmlFor="institute-registered-address" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Registered address')}</label>
-                      <textarea id="institute-registered-address" value={registeredAddress} onChange={(event) => setRegisteredAddress(event.target.value)} required minLength={10} maxLength={500} rows={3} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                      <textarea id="institute-registered-address" value={registeredAddress} onChange={(event) => setRegisteredAddress(event.target.value)} required minLength={10} maxLength={500} rows={3} className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-100" />
                     </div>
                     <div>
                       <label htmlFor="institute-website" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Official website (optional)')}</label>
-                      <input id="institute-website" type="url" value={website} onChange={(event) => setWebsite(event.target.value)} maxLength={200} placeholder="https://example.org" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" />
+                      <input id="institute-website" type="url" value={website} onChange={(event) => setWebsite(event.target.value)} maxLength={200} placeholder="https://example.org" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#5B21B6] focus:ring-2 focus:ring-purple-100" />
                     </div>
                     <p className="rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-                      {t('Registration does not grant immediate access. Super Admin must independently verify these details before approval. Approved institutes may submit exam and teacher-recruitment listings for Super Admin review; no documents are uploaded here.')}
+                      {t('Registration does not grant immediate access. Super Admin must independently verify these details before approval. Approved organisations may submit exam and teacher-recruitment listings for Super Admin review; no documents are uploaded here.')}
                     </p>
                   </>
                 )}
-                <button type="submit" disabled={isSubmitting} className={`flex w-full items-center justify-center gap-2 rounded-lg ${accent.button} px-4 py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60`}>
+                <button type="submit" disabled={isSubmitting} className={`flex w-full items-center justify-center gap-2 rounded-xl ${accent.button} px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-700/20 transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60`}>
                   <LockKeyhole className="h-4 w-4" /> {t(isSubmitting ? 'Please wait…' : isResubmitting ? 'Resubmit corrected details' : isRegistering ? 'Submit for approval' : 'Secure sign in')}
                 </button>
               </form>
               {role !== 'official' && (
-                <div className="mt-5 space-y-3">
-                  <button type="button" onClick={() => changeRegistrationMode(!isRegistering)} className="w-full text-center text-sm font-bold text-brand-800 hover:underline">
-                    {t(isRegistering ? 'Already registered? Sign in' : 'Institute needs access? Register for approval')}
+                <div className="mt-5 space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => changeRegistrationMode(!isRegistering)}
+                    className="flex w-full items-center justify-between rounded-xl border border-purple-200 bg-purple-50/50 px-4 py-2.5 text-left text-xs font-bold text-[#3F168D] transition hover:bg-purple-100/70"
+                  >
+                    <span>{t(isRegistering ? 'Already registered? Sign in' : 'Organisation needs access? Register for approval')}</span>
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                   </button>
                   {role === 'center' && !isResubmitting && (
                     <button
                       type="button"
                       onClick={startInstituteResubmission}
-                      className="w-full text-center text-sm font-bold text-sky-800 hover:underline"
+                      className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:border-purple-200 hover:bg-purple-50/40 hover:text-[#3F168D]"
                     >
-                      {t('Rejected application? Correct details and resubmit')}
+                      <span>{t('Rejected application? Correct details and resubmit')}</span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   )}
                   {role === 'center' && isResubmitting && (
                     <button type="button" onClick={() => changeRegistrationMode(false)} className="w-full text-center text-sm font-bold text-slate-600 hover:underline">
-                      {t('Return to institute sign in')}
+                      {t('Return to organisation sign in')}
                     </button>
                   )}
                 </div>

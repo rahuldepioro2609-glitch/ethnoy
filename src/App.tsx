@@ -23,6 +23,7 @@ const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPag
 const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
 const DemoRatingPage = lazy(() => import('./components/DemoRatingPage').then((m) => ({ default: m.DemoRatingPage })));
 const ProductShowcasePage = lazy(() => import('./components/ProductShowcasePage').then((m) => ({ default: m.ProductShowcasePage })));
+const PricingPage = lazy(() => import('./components/PricingPage').then((m) => ({ default: m.PricingPage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
@@ -706,12 +707,24 @@ export default function App() {
     return <Suspense fallback={RouteLoadingFallback}><DemoRatingPage onHome={() => navigate('/')} /></Suspense>;
   }
 
-  const productMatch = pathname.match(/^\/products\/(school-erp|lms|live-meet|online-exam)\/?$/);
+  const productMatch = pathname.match(/^\/products\/(ngo-erp|school-erp|lms|live-meet|online-exam)\/?$/);
   if (productMatch) {
     return (
       <Suspense fallback={RouteLoadingFallback}>
         <ProductShowcasePage
-          product={productMatch[1] as 'school-erp' | 'lms' | 'live-meet' | 'online-exam'}
+          product={productMatch[1] as 'ngo-erp' | 'school-erp' | 'lms' | 'live-meet' | 'online-exam'}
+          onNavigate={navigate}
+          onBookDemo={() => navigate('/visitor-enquiry')}
+          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        />
+      </Suspense>
+    );
+  }
+
+  if (/^\/pricing\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <PricingPage
           onNavigate={navigate}
           onBookDemo={() => navigate('/visitor-enquiry')}
           onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
@@ -940,7 +953,8 @@ export default function App() {
         onOpenAnswerKeyPortal={handleOpenAnswerKey}
         onOpenInstituteDashboard={() => navigate('/login/center')}
         onOpenCandidateLogin={() => navigate('/login/candidate')}
-        onOpenPricing={() => navigate('/visitor-enquiry')}
+        onOpenPricing={() => navigate('/pricing')}
+        onRequestDemo={() => navigate('/visitor-enquiry')}
         onOpenLiveMeet={() => navigate('/live-meet')}
         onOpenLiveEClass={() => navigate('/live-eclass')}
         onOpenUtility={(tool) => navigate(tool ? `/utility?tool=${encodeURIComponent(tool)}` : '/utility')}

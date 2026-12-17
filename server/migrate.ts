@@ -71,6 +71,7 @@ export const MIGRATION_FILES = [
   'schoolMobileAppMigration.sql',
   'schoolDomainV2Migration.sql',
   'demoTrialsMigration.sql',
+  'orgPasswordResetMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

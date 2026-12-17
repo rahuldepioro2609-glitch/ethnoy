@@ -415,6 +415,8 @@ BEGIN
     TO eltnoy_app;
   GRANT EXECUTE ON FUNCTION public.reset_candidate_password_hash(text, text)
     TO eltnoy_app;
+  GRANT EXECUTE ON FUNCTION public.reset_organization_password_hash(text, text)
+    TO eltnoy_app;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC;
   ALTER DEFAULT PRIVILEGES FOR ROLE eltnoy_owner IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;

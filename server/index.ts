@@ -2830,6 +2830,7 @@ const PASSWORD_RESET_TTL_MS = 10 * 60 * 1000;
 const PASSWORD_RESET_MAX_ATTEMPTS = 5;
 const passwordResetChallenges = new Map<string, {
   userId: string;
+  role: 'candidate' | 'center';
   email: string;
   otpHash: string;
   expiresAt: number;
@@ -2858,7 +2859,7 @@ function maskEmailAddress(email: string): string {
 
 app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (request, response) => {
   const parsed = z.object({
-    identifier: z.string().trim().min(3, 'Enter your Registration Number, email, or mobile number.').max(254),
+    identifier: z.string().trim().min(3, 'Enter your Registration Number, Login ID, email, or mobile number.').max(254),
   }).safeParse(request.body);
   if (!parsed.success) {
     sendValidationError(response, parsed.error);
@@ -2866,6 +2867,93 @@ app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (reques
   }
   pruneExpiredPasswordResetChallenges();
   const raw = parsed.data.identifier.trim();
+  const isInstitutionSurface = getTrustedRequestSurface(request) === 'institution';
+
+  if (isInstitutionSurface) {
+    let org: Record<string, any> | undefined;
+    if (raw.includes('@')) {
+      const normEmail = normaliseEmail(raw);
+      if (normEmail) {
+        const byEmail = await pool.query(
+          `SELECT u.id, u.login_id, u.display_name, u.contact_email, u.account_status, iv.email_destination
+             FROM users u
+             LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
+            WHERE u.role = 'center'
+              AND (lower(COALESCE(u.contact_email, '')) = lower($1) OR lower(COALESCE(iv.email_destination, '')) = lower($1))
+            LIMIT 2`,
+          [normEmail],
+        );
+        if (byEmail.rows.length === 1) {
+          org = byEmail.rows[0];
+        }
+      }
+    } else {
+      const byLogin = await pool.query(
+        `SELECT u.id, u.login_id, u.display_name, u.contact_email, u.account_status, iv.email_destination
+           FROM users u
+           LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
+          WHERE u.role = 'center'
+            AND upper(u.login_id) = upper($1)
+          LIMIT 2`,
+        [raw],
+      );
+      if (byLogin.rows.length === 1) {
+        org = byLogin.rows[0];
+      }
+    }
+
+    if (!org || org.account_status !== 'approved') {
+      response.status(404).json({ error: 'No active organisation account matched that Login ID or email address.' });
+      return;
+    }
+
+    const targetEmail = (typeof org.contact_email === 'string' && org.contact_email.includes('@'))
+      ? org.contact_email.trim().toLowerCase()
+      : (typeof org.email_destination === 'string' && org.email_destination.includes('@'))
+        ? org.email_destination.trim().toLowerCase()
+        : null;
+    if (!targetEmail) {
+      response.status(400).json({ error: 'No email address is linked to this organisation account. Please contact ELTNOY support for assistance.' });
+      return;
+    }
+
+    const resetId = randomUUID();
+    const otpCode = String(randomInt(100000, 1_000_000));
+    passwordResetChallenges.set(resetId, {
+      userId: String(org.id),
+      role: 'center',
+      email: targetEmail,
+      otpHash: hashResetOtp(resetId, otpCode),
+      expiresAt: Date.now() + PASSWORD_RESET_TTL_MS,
+      attempts: 0,
+      verified: false,
+    });
+
+    const emailResult = await sendPasswordResetOtpEmail({
+      email: targetEmail,
+      studentName: String(org.display_name || 'Organisation'),
+      otpCode,
+      registrationNumber: typeof org.login_id === 'string' ? org.login_id : undefined,
+    });
+    if (emailResult.status !== 'sent') {
+      passwordResetChallenges.delete(resetId);
+      response.status(503).json({
+        error: 'Password reset email could not be sent right now. Please try again later.',
+        code: 'EMAIL_DELIVERY_FAILED',
+      });
+      return;
+    }
+
+    const maskedEmail = maskEmailAddress(targetEmail);
+    response.json({
+      resetId,
+      maskedEmail,
+      expiresInSeconds: Math.floor(PASSWORD_RESET_TTL_MS / 1000),
+      message: `A 6-digit password reset OTP has been sent to ${maskedEmail}.`,
+    });
+    return;
+  }
+
   const cols = 'id, login_id, display_name, contact_email, account_status';
   let candidate: Record<string, any> | undefined;
 
@@ -2934,6 +3022,7 @@ app.post('/api/auth/password-reset/start', authLimiter, asyncRoute(async (reques
   const otpCode = String(randomInt(100000, 1_000_000));
   passwordResetChallenges.set(resetId, {
     userId: String(candidate.id),
+    role: 'candidate',
     email: targetEmail,
     otpHash: hashResetOtp(resetId, otpCode),
     expiresAt: Date.now() + PASSWORD_RESET_TTL_MS,
@@ -3048,14 +3137,16 @@ app.post('/api/auth/password-reset/confirm', authLimiter, asyncRoute(async (requ
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const updated = await client.query(
-      'SELECT public.reset_candidate_password_hash($1, $2) AS updated',
-      [challenge.userId, passwordHash],
-    );
+    const resetSql = challenge.role === 'center'
+      ? 'SELECT public.reset_organization_password_hash($1, $2) AS updated'
+      : 'SELECT public.reset_candidate_password_hash($1, $2) AS updated';
+    const updated = await client.query(resetSql, [challenge.userId, passwordHash]);
     if (updated.rows[0]?.updated !== true) {
       await client.query('ROLLBACK');
       passwordResetChallenges.delete(resetId);
-      response.status(404).json({ error: 'Student account not found.' });
+      response.status(404).json({
+        error: challenge.role === 'center' ? 'Organisation account not found.' : 'Student account not found.',
+      });
       return;
     }
     await client.query(
@@ -4206,6 +4297,7 @@ function injectDynamicSiteMeta(
     faviconPngUrl?: string;
     faviconSvgUrl?: string;
     jsonLd?: Record<string, unknown>;
+    noindex?: boolean;
   },
 ): string {
   const safeTitle = escapeHtmlMeta(meta.title);
@@ -4239,6 +4331,7 @@ function injectDynamicSiteMeta(
   }
   const ogImage = meta.imageUrl || meta.faviconPngUrl;
   const extraTags = [
+    meta.noindex ? '<meta name="robots" content="noindex, nofollow" />' : '',
     `<link rel="canonical" href="${safeUrl}" />`,
     `<meta property="og:site_name" content="${safeSiteName}" />`,
     `<meta property="og:url" content="${safeUrl}" />`,
@@ -4281,13 +4374,29 @@ app.use('/robots.txt', (request, response, next) => {
     next();
     return;
   }
-  const { origin } = resolveSeoOrigin(request);
+  const { origin, isGrowIndia } = resolveSeoOrigin(request);
   response.setHeader('Content-Type', 'text/plain; charset=utf-8');
   response.setHeader('Cache-Control', 'public, max-age=3600');
   response.setHeader('Vary', 'Host, X-Forwarded-Host');
+  if (isGrowIndia) {
+    response.send(`User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: ${origin}/sitemap.xml
+`);
+    return;
+  }
   response.send(`User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /i/
+Disallow: /dashboard/
+Disallow: /login/
+Disallow: /ngo/
+Disallow: /demo-rating
+Disallow: /verify-certificate
+Disallow: /sign-out/
 
 Sitemap: ${origin}/sitemap.xml
 `);
@@ -4314,10 +4423,14 @@ app.use('/sitemap.xml', (request, response, next) => {
       ]
     : [
         { loc: `${origin}/`, priority: '1.0' },
-        { loc: `${origin}/utility`, priority: '0.9' },
+        { loc: `${origin}/products/ngo-erp`, priority: '0.9' },
+        { loc: `${origin}/products/school-erp`, priority: '0.9' },
+        { loc: `${origin}/products/lms`, priority: '0.9' },
+        { loc: `${origin}/products/live-meet`, priority: '0.9' },
+        { loc: `${origin}/products/online-exam`, priority: '0.9' },
+        { loc: `${origin}/pricing`, priority: '0.9' },
         { loc: `${origin}/visitor-enquiry`, priority: '0.8' },
-        { loc: `${origin}/login`, priority: '0.7' },
-        { loc: `${origin}/i/growindiango`, priority: '0.8' },
+        { loc: `${origin}/utility`, priority: '0.8' },
       ];
   const xmlBody = [
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -4384,6 +4497,13 @@ if (existsSync(builtClient)) {
     const siteMatch = PUBLIC_SITE_PATH_RE.exec(request.path);
     const seoInfo = resolveSeoOrigin(request);
     const customDomainSlug = seoInfo.isGrowIndia ? 'growindiango' : null;
+    const isEltnoyNoindexPath = !seoInfo.isGrowIndia && (
+      Boolean(siteMatch)
+      || /^\/(dashboard|login|ngo|demo-rating|verify-certificate|sign-out)(\/|$)/i.test(request.path)
+    );
+    if (isEltnoyNoindexPath) {
+      response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    }
     const resolvedSlug = siteMatch ? siteMatch[1].toLowerCase() : customDomainSlug;
     const baseHtml = resolvedSlug ? readIndexHtml() : null;
     if (!resolvedSlug || !baseHtml) {
@@ -4474,6 +4594,7 @@ if (existsSync(builtClient)) {
           faviconPngUrl,
           faviconSvgUrl,
           jsonLd,
+          noindex: isEltnoyNoindexPath,
         });
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
         response.setHeader('Cache-Control', 'no-cache');

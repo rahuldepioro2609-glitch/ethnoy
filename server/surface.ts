@@ -587,9 +587,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('GET', '/api/auth/me', 'auth', Object.freeze({ marketing: Object.freeze({ decision: 'unauthenticated' }) as SurfaceAccess, exam: allow('session'), institution: allow('session'), admin: allow('session') })),
   entry('POST', '/api/auth/logout', 'auth', Object.freeze({ marketing: Object.freeze({ decision: 'unauthenticated' }) as SurfaceAccess, exam: allow('session'), institution: allow('session'), admin: allow('session') })),
   entry('POST', '/api/auth/register', 'auth', only('exam', allow('anonymous'))),
-  entry('POST', '/api/auth/password-reset/start', 'auth', only('exam', allow('anonymous'))),
-  entry('POST', '/api/auth/password-reset/verify', 'auth', only('exam', allow('anonymous'))),
-  entry('POST', '/api/auth/password-reset/confirm', 'auth', only('exam', allow('anonymous'))),
+  entry('POST', '/api/auth/password-reset/start', 'auth', Object.freeze({ marketing: DENY, exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/auth/password-reset/verify', 'auth', Object.freeze({ marketing: DENY, exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('POST', '/api/auth/password-reset/confirm', 'auth', Object.freeze({ marketing: DENY, exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('POST', '/api/auth/recover-application', 'auth', only('exam', allow('anonymous'))),
   entry('POST', '/api/center/register', 'auth', only('institution', allow('anonymous'))),
   entry('POST', '/api/center/resubmit', 'auth', only('institution', allow('anonymous'))),
@@ -1361,7 +1361,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
   exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility']),

@@ -60,7 +60,7 @@ const HERO_TILES = [
     tileClass:
       'from-emerald-500/40 via-emerald-700/55 to-emerald-950/75 border-emerald-400/70 shadow-[0_0_24px_rgba(16,185,129,0.32)]',
     iconBg: 'bg-emerald-400/25 text-emerald-100',
-    target: 'solutions',
+    target: '/products/ngo-erp',
   },
   {
     title: 'School ERP',
@@ -157,7 +157,7 @@ const COMPREHENSIVE_SOLUTIONS = [
     titleColor: 'text-[#15803D]',
     arrowBg: 'bg-[#16A34A] hover:bg-[#15803D]',
     borderAccent: 'hover:border-emerald-300',
-    route: '/visitor-enquiry',
+    route: '/products/ngo-erp',
   },
   {
     title: 'School ERP',
