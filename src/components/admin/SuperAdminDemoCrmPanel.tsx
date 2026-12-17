@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
   FileText,
   IndianRupee,
   Lock,
@@ -184,6 +185,55 @@ function fmtDateTime(iso: string | null | undefined): string {
   return d.toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
   });
+}
+
+function formatMeetTimeRange(startIso: string | null | undefined, endIso: string | null | undefined, fallbackLabel: string): string {
+  if (!startIso || !endIso) return fallbackLabel;
+  const s = new Date(startIso);
+  const e = new Date(endIso);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return fallbackLabel;
+  const datePart = s.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' });
+  const t1 = s.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+  const t2 = e.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+  return `${datePart} · ${t1} – ${t2} IST`;
+}
+
+function getMeetTimingInfo(startIso: string, endIso: string, demoStatus: string): {
+  label: string;
+  subtext: string;
+  badgeClass: string;
+  isLive: boolean;
+} {
+  const now = Date.now();
+  const s = new Date(startIso).getTime();
+  const e = new Date(endIso).getTime();
+  if (demoStatus === 'completed') {
+    return { label: 'Completed', subtext: 'Demo session marked completed', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200', isLive: false };
+  }
+  if (!Number.isNaN(s) && !Number.isNaN(e)) {
+    if (now >= s && now <= e) {
+      const minsLeft = Math.max(1, Math.ceil((e - now) / 60000));
+      return { label: 'LIVE NOW', subtext: `${minsLeft} min remaining in slot`, badgeClass: 'bg-emerald-600 text-white border-emerald-600 animate-pulse', isLive: true };
+    }
+    if (now < s) {
+      const minsUntil = Math.max(1, Math.ceil((s - now) / 60000));
+      const hrs = Math.floor(minsUntil / 60);
+      const mins = minsUntil % 60;
+      const countdown = hrs > 0 ? `Starts in ${hrs}h ${mins}m` : `Starts in ${mins}m`;
+      return { label: 'Upcoming', subtext: countdown, badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200', isLive: false };
+    }
+    return { label: 'Slot Ended', subtext: 'Scheduled time window has passed', badgeClass: 'bg-slate-200 text-slate-700 border-slate-300', isLive: false };
+  }
+  return { label: demoStatus.replace('_', ' '), subtext: '', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200', isLive: false };
+}
+
+function buildHostMeetUrl(ticketNumber: string, meetRoomCode: string): string {
+  return `/live-meet?hostMode=1&ticket=${encodeURIComponent(ticketNumber)}&room=${encodeURIComponent(meetRoomCode)}`;
+}
+
+function buildVisitorMeetUrl(ticket: Pick<DemoTicketItem, 'mobileLoginId' | 'ticketNumber' | 'demoPin'>): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return `${origin}/live-meet?demoMobile=${encodeURIComponent(ticket.mobileLoginId)}&ticket=${encodeURIComponent(ticket.ticketNumber)}&pin=${encodeURIComponent(ticket.demoPin)}`;
 }
 
 function defaultNextFollowupLocal(): string {
@@ -838,25 +888,46 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
                             {slot.bookings && slot.bookings.length > 0 && (
                               <div className="mt-3 space-y-2">
                                 {slot.bookings.map((b) => (
-                                  <button
+                                  <div
                                     key={b.id}
-                                    type="button"
-                                    onClick={() => openTicketInCrm(b.id)}
-                                    className="w-full rounded-xl border border-purple-200 bg-white p-2.5 text-left transition hover:border-purple-500 hover:shadow-sm"
+                                    className="w-full rounded-xl border border-purple-200 bg-white p-2.5 text-left transition hover:border-purple-400 hover:shadow-sm"
                                   >
-                                    <div className="flex items-center justify-between gap-1 text-[11px]">
-                                      <span className="font-mono font-black text-purple-900">{b.ticketNumber}</span>
-                                      <span className="inline-flex items-center gap-1 font-bold text-purple-700">
-                                        <Video className="h-3 w-3" /> {b.meetRoomCode}
-                                      </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => openTicketInCrm(b.id)}
+                                      className="w-full text-left"
+                                    >
+                                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                                        <span className="font-mono font-black text-purple-900">{b.ticketNumber}</span>
+                                        <span className="inline-flex items-center gap-1 font-bold text-purple-700">
+                                          <Video className="h-3 w-3" /> {b.meetRoomCode}
+                                        </span>
+                                      </div>
+                                      <div className="mt-1 text-xs font-black text-slate-900">
+                                        {b.fullName} · {b.orgName} ({b.orgType})
+                                      </div>
+                                      <div className="mt-0.5 text-[10px] font-semibold text-slate-600">
+                                        {b.mobileLoginId} · {b.email}
+                                      </div>
+                                    </button>
+                                    <div className="mt-2 flex items-center gap-1.5 border-t border-slate-100 pt-2">
+                                      <a
+                                        href={buildHostMeetUrl(b.ticketNumber, b.meetRoomCode)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-emerald-700"
+                                      >
+                                        <Video className="h-3 w-3" /> Attend Live Meet
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={() => openTicketInCrm(b.id)}
+                                        className="rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-[11px] font-bold text-purple-800 hover:bg-purple-100"
+                                      >
+                                        Open CRM
+                                      </button>
                                     </div>
-                                    <div className="mt-1 text-xs font-black text-slate-900">
-                                      {b.fullName} · {b.orgName} ({b.orgType})
-                                    </div>
-                                    <div className="mt-0.5 text-[10px] font-semibold text-slate-600">
-                                      {b.mobileLoginId} · {b.email}
-                                    </div>
-                                  </button>
+                                  </div>
                                 ))}
                               </div>
                             )}
@@ -941,42 +1012,71 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
               No demo tickets match this filter yet.
             </div>
           ) : (
-            filteredTickets.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSelectedId(t.id)}
-                className={`w-full rounded-2xl border p-4 text-left transition ${
-                  selectedId === t.id
-                    ? 'border-purple-500 bg-purple-50/70 shadow-md'
-                    : 'border-slate-200 bg-white hover:border-purple-300'
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-black text-purple-900">{t.ticketNumber}</span>
-                  <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${dealBadge(t.dealStatus)}`}>
-                    {dealLabel(t.dealStatus)}
-                  </span>
-                </div>
-                <div className="mt-1.5 text-sm font-black text-slate-900">{t.fullName} · {t.orgName}</div>
-                <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
-                  <span><Phone className="mr-1 inline h-3 w-3 text-purple-600" />{t.mobileLoginId}</span>
-                  <span>{t.orgType}</span>
-                  <span>{t.slotDate} ({t.slotLabel})</span>
-                </div>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                  <span className="font-bold text-slate-500">
-                    Follow-ups: <strong className="text-slate-900">{t.followupCount ?? 0}</strong>
-                    {t.nextFollowupAt ? ` · Next: ${fmtDateTime(t.nextFollowupAt)}` : ''}
-                  </span>
-                  {t.ratingStars && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-black text-amber-800">
-                      <Star className="h-3 w-3 fill-amber-500 text-amber-500" /> {t.ratingStars}/5
+            filteredTickets.map((t) => {
+              const meetTiming = getMeetTimingInfo(t.slotStartAt, t.slotEndAt, t.demoStatus);
+              return (
+                <div
+                  key={t.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedId(t.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedId(t.id);
+                    }
+                  }}
+                  className={`w-full cursor-pointer rounded-2xl border p-4 text-left transition ${
+                    selectedId === t.id
+                      ? 'border-purple-500 bg-purple-50/70 shadow-md'
+                      : 'border-slate-200 bg-white hover:border-purple-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-black text-purple-900">{t.ticketNumber}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black ${meetTiming.badgeClass}`}>
+                        {meetTiming.label}
+                      </span>
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${dealBadge(t.dealStatus)}`}>
+                        {dealLabel(t.dealStatus)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-1.5 text-sm font-black text-slate-900">{t.fullName} · {t.orgName}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-600">
+                    <span><Phone className="mr-1 inline h-3 w-3 text-purple-600" />{t.mobileLoginId}</span>
+                    <span>{t.orgType}</span>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-purple-100 bg-white/90 px-2.5 py-1.5 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-extrabold text-purple-950">
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-purple-600" />
+                      {formatMeetTimeRange(t.slotStartAt, t.slotEndAt, `${t.slotDate} · ${t.slotLabel}`)}
                     </span>
-                  )}
+                    <a
+                      href={buildHostMeetUrl(t.ticketNumber, t.meetRoomCode)}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-black text-white hover:bg-emerald-700"
+                    >
+                      <Video className="h-3 w-3" /> Attend Meet
+                    </a>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-slate-500">
+                      Follow-ups: <strong className="text-slate-900">{t.followupCount ?? 0}</strong>
+                      {t.nextFollowupAt ? ` · Next: ${fmtDateTime(t.nextFollowupAt)}` : ''}
+                    </span>
+                    {t.ratingStars && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-black text-amber-800">
+                        <Star className="h-3 w-3 fill-amber-500 text-amber-500" /> {t.ratingStars}/5
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </button>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -1019,6 +1119,62 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
                   </p>
                 </div>
               </div>
+
+              {/* Live Meet Schedule & Attend Banner */}
+              {(() => {
+                const t = selectedDetail.ticket;
+                const timing = getMeetTimingInfo(t.slotStartAt, t.slotEndAt, t.demoStatus);
+                const hostUrl = buildHostMeetUrl(t.ticketNumber, t.meetRoomCode);
+                const visitorUrl = buildVisitorMeetUrl(t);
+                return (
+                  <div className="rounded-2xl border border-purple-200 bg-gradient-to-r from-purple-50 via-indigo-50/70 to-emerald-50/60 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 text-xs font-black uppercase tracking-wide text-purple-900">
+                            <Video className="h-4 w-4 text-purple-700" /> Live Meet Schedule
+                          </span>
+                          <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black ${timing.badgeClass}`}>
+                            {timing.label}
+                          </span>
+                          {timing.subtext && (
+                            <span className="text-[11px] font-bold text-slate-600">{timing.subtext}</span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-extrabold text-slate-900">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock className="h-3.5 w-3.5 text-purple-700" />
+                            {formatMeetTimeRange(t.slotStartAt, t.slotEndAt, `${t.slotDate} · ${t.slotLabel}`)}
+                          </span>
+                          <span className="font-mono text-purple-900">Room: {t.meetRoomCode}</span>
+                          <span className="font-mono text-slate-700">PIN: {t.demoPin}</span>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={hostUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-black text-white shadow-sm hover:bg-emerald-700"
+                        >
+                          <Video className="h-4 w-4" /> Attend Live Meet (Host)
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(visitorUrl).catch(() => {});
+                            setNotice(`Visitor Live Meet link copied for ${t.ticketNumber}.`);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-bold text-purple-900 hover:bg-purple-50"
+                        >
+                          <Copy className="h-3.5 w-3.5" /> Copy Visitor Meet Link
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* One-Click Email Actions */}
               <div className="flex flex-wrap gap-2">

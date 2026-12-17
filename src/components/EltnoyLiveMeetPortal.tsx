@@ -302,13 +302,33 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     [hostDemoTickets, selectedTicketNumber],
   );
 
-  // Auto-prefill Demo Account login from URL params (?demoMobile=...&ticket=...&pin=...)
+  // Auto-launch Host Console (?hostMode=1&ticket=...&room=...) or prefill Demo Account login (?demoMobile=...&ticket=...&pin=...)
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
+      const hostMode = params.get('hostMode')?.trim() ?? '';
+      const room = params.get('room')?.trim() ?? '';
       const demoMobile = params.get('demoMobile')?.trim() ?? '';
       const ticket = params.get('ticket')?.trim() ?? '';
       const pin = params.get('pin')?.trim() ?? '';
+      if (hostMode === '1' || hostMode === 'true') {
+        if (room) setOrgMeetingCode(room);
+        if (ticket) setSelectedTicketNumber(ticket);
+        setOrgSessionUser({
+          name: 'Super Admin Host',
+          designation: 'Live Demo Host · ELTNOY Technology',
+          orgId: 'SUPER-ADMIN',
+        });
+        setOrgRightPanelTab('demo-crm');
+        setOrgShowRightPanel(true);
+        setMicOn(true);
+        setCamOn(false);
+        setView('org-room');
+        if (ticket) {
+          setOrgActionBanner(`Joined Live Demo Room ${room || 'ELT-MEET'} for Ticket ${ticket}.`);
+        }
+        return;
+      }
       if (demoMobile || ticket) {
         setSelectedRole('demo');
         if (demoMobile) setParticipantIdInput(demoMobile);
