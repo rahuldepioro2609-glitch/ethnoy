@@ -268,7 +268,7 @@ export const NgoSidebarPromoBox: React.FC<NgoSidebarPromoBoxProps> = ({ onNaviga
     <div className="px-3 py-2.5 shrink-0 border-b border-white/10">
       <div
         role="region"
-        aria-label="Institute Services & Ad Banners"
+        aria-label="Organisation Services & Ad Banners"
         onClick={handleCtaClick}
         className={`relative aspect-square w-full cursor-pointer overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br ${slide.gradient} ${showBannerImage ? 'p-2' : 'p-3.5'} text-white shadow-md flex flex-col justify-between group`}
       >

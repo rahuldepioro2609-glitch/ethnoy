@@ -189,7 +189,7 @@ export const QuestionBankPanel: React.FC<{ view?: 'all' | 'papers' }> = ({ view 
       {view !== 'papers' && (
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 id="workspace-questions-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Question bank</h2>
-        <p className="mt-1 text-sm text-slate-600">Write questions for your own examinations, review them, and build papers from approved questions. Questions and answer keys are visible only to your institute account.</p>
+        <p className="mt-1 text-sm text-slate-600">Write questions for your own examinations, review them, and build papers from approved questions. Questions and answer keys are visible only to your organisation account.</p>
         <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">Sending papers to ELTNOY for review is not available yet.</p>
 
         <form onSubmit={(event) => { event.preventDefault(); void saveQuestion(false); }} className="mt-5 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4">

@@ -533,7 +533,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
       setInstitutes(rows);
       setSelectedId((prev) => (prev && rows.some((r) => r.id === prev) ? prev : rows[0]?.id ?? null));
     } catch (err) {
-      setBanner({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load institutes directory.' });
+      setBanner({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load organisations directory.' });
     } finally {
       setLoadingList(false);
     }
@@ -545,7 +545,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
       const res = await apiRequest<HubDetailResponse>(`/api/admin/institutes/${encodeURIComponent(instituteId)}/hub`);
       setDetail(res);
     } catch (err) {
-      setBanner({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load institute details.' });
+      setBanner({ kind: 'error', text: err instanceof Error ? err.message : 'Could not load organisation details.' });
     } finally {
       setLoadingDetail(false);
     }
@@ -611,7 +611,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         body: JSON.stringify({ status, reason }),
       });
       setAccountReason('');
-      return status === 'approved' ? 'Institute account approved.' : 'Institute account rejected.';
+      return status === 'approved' ? 'Organisation account approved.' : 'Organisation account rejected.';
     });
   };
 
@@ -653,7 +653,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      return status === 'approved' ? 'Institute form approved and published.' : 'Institute form rejected.';
+      return status === 'approved' ? 'Organisation form approved and published.' : 'Organisation form rejected.';
     });
   };
 
@@ -694,8 +694,8 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
       const label = kind === 'students' ? 'Student' : 'Volunteer';
       if (verificationStatus === 'verified') {
         return res.paymentResult?.walletCredited
-          ? `${label} ${name} payment approved, wallet credited, and unlocked in institute final list.`
-          : `${label} ${name} approved and unlocked in institute final list.`;
+          ? `${label} ${name} payment approved, wallet credited, and unlocked in organisation final list.`
+          : `${label} ${name} approved and unlocked in organisation final list.`;
       }
       return `${label} ${name} marked rejected.`;
     });
@@ -858,11 +858,11 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">All Institutes</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">All Organisations</p>
             <Building2 className="h-5 w-5 text-brand-700" />
           </div>
           <p className="mt-2 text-2xl font-black text-eltnoy-navy-800">{institutes.length}</p>
-          <p className="mt-0.5 text-xs text-slate-500">{totalNgos} NGO{totalNgos === 1 ? '' : 's'} · {institutes.length - totalNgos} Schools &amp; Institutes</p>
+          <p className="mt-0.5 text-xs text-slate-500">{totalNgos} NGO{totalNgos === 1 ? '' : 's'} · {institutes.length - totalNgos} Schools &amp; Organisations</p>
         </div>
         <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 shadow-sm">
           <div className="flex items-center justify-between">
@@ -880,7 +880,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
           <p className="mt-2 text-2xl font-black text-emerald-900">
             {formatInr(institutes.reduce((sum, i) => sum + i.balancePaise, 0))}
           </p>
-          <p className="mt-0.5 text-xs text-emerald-800/80">Across all institute wallets</p>
+          <p className="mt-0.5 text-xs text-emerald-800/80">Across all organisation wallets</p>
         </div>
         <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-4 shadow-sm">
           <div className="flex items-center justify-between">
@@ -915,7 +915,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         <aside className="flex flex-col rounded-2xl border border-slate-200 bg-white shadow-sm xl:max-h-[calc(100vh-140px)]">
           <div className="border-b border-slate-100 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-extrabold text-eltnoy-navy-800">Institutes List</h2>
+              <h2 className="text-base font-extrabold text-eltnoy-navy-800">Organisations List</h2>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -968,7 +968,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search institute, ID, slug…"
+                placeholder="Search organisation, ID, slug…"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:bg-white focus:outline-none"
               />
             </div>
@@ -997,9 +997,9 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
 
           <div className="flex-1 divide-y divide-slate-100 overflow-y-auto p-2">
             {loadingList && institutes.length === 0 ? (
-              <p className="p-4 text-center text-sm text-slate-500">Loading institutes…</p>
+              <p className="p-4 text-center text-sm text-slate-500">Loading organisations…</p>
             ) : filteredInstitutes.length === 0 ? (
-              <p className="p-4 text-center text-sm text-slate-500">No institutes match your filter.</p>
+              <p className="p-4 text-center text-sm text-slate-500">No organisations match your filter.</p>
             ) : (
               filteredInstitutes.map((item) => {
                 const selected = item.id === selectedId;
@@ -1059,11 +1059,11 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
         <section className="min-w-0 space-y-5">
           {!selectedId ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-              Select an institute from the left list to view its complete data and manage approvals.
+              Select an organisation from the left list to view its complete data and manage approvals.
             </div>
           ) : loadingDetail && !detail ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-              Loading institute 360° workspace…
+              Loading organisation 360° workspace…
             </div>
           ) : detail ? (
             <>
@@ -1184,7 +1184,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
               {activeSubTab === 'overview' && (
                 <div className="grid gap-5 lg:grid-cols-2">
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <h3 className="text-base font-extrabold text-eltnoy-navy-800">Institute Profile &amp; Account Approval</h3>
+                    <h3 className="text-base font-extrabold text-eltnoy-navy-800">Organisation Profile &amp; Account Approval</h3>
                     <dl className="mt-4 space-y-2.5 text-sm">
                       <div className="flex justify-between gap-3 border-b border-slate-100 pb-2">
                         <dt className="text-slate-500">Contact Email</dt>
@@ -1225,7 +1225,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                             onClick={() => decideInstituteAccount('approved')}
                             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-50"
                           >
-                            <CheckCircle2 className="h-4 w-4" /> Approve Institute
+                            <CheckCircle2 className="h-4 w-4" /> Approve Organisation
                           </button>
                           <button
                             type="button"
@@ -1233,7 +1233,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                             onClick={() => decideInstituteAccount('rejected')}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
                           >
-                            <XCircle className="h-4 w-4" /> Reject Institute
+                            <XCircle className="h-4 w-4" /> Reject Organisation
                           </button>
                         </div>
                       </div>
@@ -1243,7 +1243,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h3 className="text-base font-extrabold text-eltnoy-navy-800">Website Status &amp; Controls</h3>
                     {!detail.website ? (
-                      <p className="mt-3 text-sm text-slate-500">This institute has not created a website yet.</p>
+                      <p className="mt-3 text-sm text-slate-500">This organisation has not created a website yet.</p>
                     ) : (
                       <>
                         <dl className="mt-4 space-y-2.5 text-sm">
@@ -1368,7 +1368,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                         }
                       }
                       if (editDisplayName.trim().length < 2) {
-                        setBanner({ kind: 'error', text: 'Institute / Website Name must be at least 2 characters.' });
+                        setBanner({ kind: 'error', text: 'Organisation / Website Name must be at least 2 characters.' });
                         return;
                       }
                       void runAction('admin-website-controls', async () => {
@@ -1385,7 +1385,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                           }),
                         });
                         setEditingControls(false);
-                        return 'Institution identity, forms & fees updated and published live!';
+                        return 'Organisation identity, forms & fees updated and published live!';
                       });
                     };
                     const handleAdminLogoUpload = async (file: File | undefined) => {
@@ -1418,7 +1418,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       }
                     };
                     const handleAdminLogoRemove = (mediaId: string) => {
-                      if (!window.confirm('Remove this institution logo from the live website?')) return;
+                      if (!window.confirm('Remove this organisation logo from the live website?')) return;
                       void runAction('admin-logo-remove', async () => {
                         await apiRequest(`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media/${encodeURIComponent(mediaId)}/remove`, {
                           method: 'POST',
@@ -1470,7 +1470,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                             {detail.website.logoMediaId ? (
                               <img
                                 src={`/api/admin/websites/${encodeURIComponent(detail.institute.id)}/media/${encodeURIComponent(detail.website.logoMediaId)}/content`}
-                                alt="Institution logo"
+                                alt="Organisation logo"
                                 className="h-12 w-12 shrink-0 rounded-lg border border-amber-200 bg-white object-contain p-0.5"
                               />
                             ) : (
@@ -1513,7 +1513,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                           </div>
                           <div className="min-w-0">
                             <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
-                              <Lock className="h-3 w-3" /> Institute / Website Name
+                              <Lock className="h-3 w-3" /> Organisation / Website Name
                             </p>
                             {editingControls ? (
                               <input
@@ -1667,10 +1667,10 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                 <div className="space-y-5">
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
-                      <ClipboardList className="h-5 w-5 text-brand-700" /> Institute Examinations ({detail.exams.length})
+                      <ClipboardList className="h-5 w-5 text-brand-700" /> Organisation Examinations ({detail.exams.length})
                     </h3>
                     {detail.exams.length === 0 ? (
-                      <p className="mt-3 text-sm text-slate-500">No examinations created by this institute yet.</p>
+                      <p className="mt-3 text-sm text-slate-500">No examinations created by this organisation yet.</p>
                     ) : (
                       <div className="mt-4 space-y-3">
                         {detail.exams.map((exam) => {
@@ -1815,7 +1815,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                         {filteredApps.length === 0 ? (
                           <p className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-sm text-slate-500">
                             {allApps.length === 0
-                              ? 'No student has submitted an exam form for this institute yet.'
+                              ? 'No student has submitted an exam form for this organisation yet.'
                               : 'No applications match the selected exam/status filter.'}
                           </p>
                         ) : (
@@ -1898,10 +1898,10 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
 
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
-                      <FileText className="h-5 w-5 text-brand-700" /> Institute Forms &amp; Listings ({detail.forms.length})
+                      <FileText className="h-5 w-5 text-brand-700" /> Organisation Forms &amp; Listings ({detail.forms.length})
                     </h3>
                     {detail.forms.length === 0 ? (
-                      <p className="mt-3 text-sm text-slate-500">No forms submitted by this institute.</p>
+                      <p className="mt-3 text-sm text-slate-500">No forms submitted by this organisation.</p>
                     ) : (
                       <div className="mt-4 space-y-3">
                         {detail.forms.map((form) => (
@@ -2074,7 +2074,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                   <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <h3 className="text-base font-extrabold text-eltnoy-navy-800">Withdrawal Requests ({detail.wallet.withdrawals.length})</h3>
                     {detail.wallet.withdrawals.length === 0 ? (
-                      <p className="mt-3 text-sm text-slate-500">No withdrawal requests from this institute.</p>
+                      <p className="mt-3 text-sm text-slate-500">No withdrawal requests from this organisation.</p>
                     ) : (
                       <div className="mt-3 space-y-3">
                         {detail.wallet.withdrawals.map((wd) => {
@@ -2469,7 +2469,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                         <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
                           <Users className="h-4 w-4 text-brand-700" /> NGO Students ({detail.ngo.students.length})
                         </h3>
-                        <span className="text-[10px] font-bold text-slate-500">Approve payment to show in Institute final list</span>
+                        <span className="text-[10px] font-bold text-slate-500">Approve payment to show in Organisation final list</span>
                       </div>
                       {detail.ngo.students.length === 0 ? (
                         <p className="mt-2 text-xs text-slate-500">No NGO student profiles linked.</p>
@@ -2520,7 +2520,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                         <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
                           <HeartHandshake className="h-4 w-4 text-emerald-700" /> Volunteers ({detail.ngo.volunteers.length})
                         </h3>
-                        <span className="text-[10px] font-bold text-slate-500">Approve payment to show in Institute final list</span>
+                        <span className="text-[10px] font-bold text-slate-500">Approve payment to show in Organisation final list</span>
                       </div>
                       {detail.ngo.volunteers.length === 0 ? (
                         <p className="mt-2 text-xs text-slate-500">No volunteers registered.</p>
@@ -2701,7 +2701,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                       <h3 className="flex items-center gap-2 text-sm font-extrabold text-eltnoy-navy-800">
                         <Building2 className="h-4 w-4 text-sky-700" /> Partnership Applications ({(detail.ngo.partnerships ?? []).length})
                       </h3>
-                      <span className="text-[10px] font-bold text-sky-800">Approve ₹5,000 payment to credit wallet &amp; unlock in Institute final list</span>
+                      <span className="text-[10px] font-bold text-sky-800">Approve ₹5,000 payment to credit wallet &amp; unlock in Organisation final list</span>
                     </div>
                     {(detail.ngo.partnerships ?? []).length === 0 ? (
                       <p className="mt-2 text-xs text-slate-500">No partnership applications submitted yet.</p>
@@ -2716,7 +2716,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                                 <div className="flex flex-wrap items-center gap-2">
                                   <p className="font-extrabold text-slate-900">{p.subject}</p>
                                   <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${isApproved ? 'border-emerald-200 bg-emerald-100 text-emerald-800' : isRejected ? 'border-rose-200 bg-rose-100 text-rose-800' : 'border-amber-200 bg-amber-100 text-amber-900'}`}>
-                                    {isApproved ? 'Payment Approved · Visible to Institute' : isRejected ? 'Rejected' : 'Pending Payment Approval'}
+                                    {isApproved ? 'Payment Approved · Visible to Organisation' : isRejected ? 'Rejected' : 'Pending Payment Approval'}
                                   </span>
                                 </div>
                                 <p className="mt-0.5 text-slate-600">{p.fullName} · {p.mobile} · {p.email} · {formatDate(p.createdAt)}</p>
@@ -2831,10 +2831,10 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
               {activeSubTab === 'notices' && (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h3 className="flex items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">
-                    <Bell className="h-5 w-5 text-brand-700" /> Institute Website Public Notices ({detail.notices.length})
+                    <Bell className="h-5 w-5 text-brand-700" /> Organisation Website Public Notices ({detail.notices.length})
                   </h3>
                   {detail.notices.length === 0 ? (
-                    <p className="mt-3 text-sm text-slate-500">No notices created by this institute yet.</p>
+                    <p className="mt-3 text-sm text-slate-500">No notices created by this organisation yet.</p>
                   ) : (
                     <div className="mt-4 space-y-3">
                       {detail.notices.map((n) => (
@@ -3092,7 +3092,7 @@ export const SuperAdminInstituteHubPanel: React.FC<SuperAdminInstituteHubPanelPr
                             )}
                           </div>
                           <div>
-                            <p className="text-[10px] font-bold uppercase text-slate-500">Institute / NGO Net Share</p>
+                            <p className="text-[10px] font-bold uppercase text-slate-500">Organisation / NGO Net Share</p>
                             <p className="mt-0.5 font-black text-emerald-800">
                               {formatInr(isExam ? (examApp!.clientNetPaise ?? 0) : (ngoApp!.clientNetPaise ?? 0))}
                             </p>

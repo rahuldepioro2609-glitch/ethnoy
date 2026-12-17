@@ -16,12 +16,12 @@ import { DEMO_LABEL, demoInstitute, demoStudent } from '../../data/demoFixtures'
 export type DemoRole = 'candidate' | 'center';
 const ROLES: Array<{ id: DemoRole; label: string }> = [
   { id: 'candidate', label: 'Student' },
-  { id: 'center', label: 'Institute' },
+  { id: 'center', label: 'Organisation' },
 ];
 
 const THEME: Record<DemoRole, { shell: string; header: string; eyebrow: string; eyebrowClass: string; title: string; description: string; portal: string }> = {
   candidate: { shell: 'bg-eltnoy-surface-muted', header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800', eyebrow: 'Student workspace', eyebrowClass: 'text-brand-800', title: 'Student Dashboard', description: 'Track your exam applications, admit card, results, and practice history.', portal: 'Candidate Portal' },
-  center: { shell: 'bg-eltnoy-surface-muted', header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800', eyebrow: 'Institute workspace', eyebrowClass: 'text-sky-800', title: 'Institute Dashboard', description: 'Manage candidate check-ins, submit public form listings, request profile changes, and track wallet activity.', portal: 'Institute Portal' },
+  center: { shell: 'bg-eltnoy-surface-muted', header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800', eyebrow: 'Organisation workspace', eyebrowClass: 'text-sky-800', title: 'Organisation Dashboard', description: 'Manage candidate check-ins, submit public form listings, request profile changes, and track wallet activity.', portal: 'Organisation Portal' },
 };
 
 /** ?role=candidate|center (anything else, including any Admin role, falls back to Student). */
@@ -136,7 +136,7 @@ const InstitutePreview: React.FC = () => (
       </Card>
     </div>
     <div className="mt-5 grid gap-5 lg:grid-cols-2">
-      <Card title="Institute exam & teacher forms">
+      <Card title="Organisation exam & teacher forms">
         <ul className="mt-4 space-y-2 text-sm">
           {demoInstitute.forms.map((form) => <li key={form.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2"><span><strong>{form.title}</strong><span className="block text-xs text-slate-500">{form.kind}</span></span><StatusBadge status={form.status} /></li>)}
         </ul>

@@ -16,7 +16,7 @@ const VerificationBanner: React.FC<{ data: SettingsOverview }> = ({ data }) => (
   <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
     <span className="grid h-12 w-12 place-items-center rounded-xl bg-blue-50 text-blue-800" aria-hidden="true"><Landmark className="h-6 w-6" /></span>
     <div className="min-w-0 flex-1">
-      <p className="flex flex-wrap items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">Institute Verification Status <Badge tone={VERIFICATION_TONE[data.verification.status] ?? 'slate'}>{VERIFICATION_LABEL[data.verification.status] ?? data.verification.status}</Badge></p>
+      <p className="flex flex-wrap items-center gap-2 text-base font-extrabold text-eltnoy-navy-800">Organisation Verification Status <Badge tone={VERIFICATION_TONE[data.verification.status] ?? 'slate'}>{VERIFICATION_LABEL[data.verification.status] ?? data.verification.status}</Badge></p>
       <p className="text-xs text-slate-600">{data.verification.status === 'verified' ? 'Your institute is verified and active on ELTNOY.' : data.verification.status === 'pending' ? 'ELTNOY has not completed the verification of your institute yet.' : data.verification.status === 'suspended' ? 'Your institute is suspended. Contact ELTNOY support.' : 'Verification was not approved. Check your documents and contact support.'}</p>
     </div>
     <div className="text-xs text-slate-600"><p className="font-bold text-slate-800">Last updated</p><p>{dateTimeText(data.verification.decidedAt)}</p></div>
@@ -49,7 +49,7 @@ export const VerificationTab: React.FC<{ data: SettingsOverview; notify: Notify 
         <span className="grid h-12 w-12 place-items-center rounded-full bg-emerald-50 text-emerald-700" aria-hidden="true"><BadgeCheck className="h-7 w-7" /></span>
         <div className="min-w-0 flex-1">
           <p className="text-base font-extrabold text-eltnoy-navy-800">Verification &amp; Certification</p>
-          <p className="text-xs text-slate-600">{current ? 'Your institute is verified and holds a valid ELTNOY verification certificate.' : 'A verification certificate is issued by ELTNOY only after your institute is verified.'}</p>
+          <p className="text-xs text-slate-600">{current ? 'Your institute is verified and holds a valid ELTNOY verification certificate.' : 'A verification certificate is issued by ELTNOY only after your organisation is verified.'}</p>
         </div>
         <div className="text-xs text-slate-600"><p className="font-bold text-slate-800">Verification ID</p><p>{current?.code ?? 'Not issued'}</p></div>
         <div className="text-xs text-slate-600"><p className="font-bold text-slate-800">Verified on</p><p>{dateText(data.verification.verifiedAt)}</p></div>
@@ -67,7 +67,7 @@ export const VerificationTab: React.FC<{ data: SettingsOverview; notify: Notify 
         </Panel>
         <Panel title="Certificates & Verifications">
           <ul className="divide-y divide-slate-100 text-sm">
-            <li className="flex items-center justify-between gap-2 py-2"><span className="font-semibold text-slate-800">Institute Verification Certificate</span>{current ? <Badge tone="green">Valid</Badge> : <Badge tone="slate">Not issued</Badge>}</li>
+            <li className="flex items-center justify-between gap-2 py-2"><span className="font-semibold text-slate-800">Organisation Verification Certificate</span>{current ? <Badge tone="green">Valid</Badge> : <Badge tone="slate">Not issued</Badge>}</li>
             {data.documents.map((doc) => (
               <li key={doc.category} className="flex items-center justify-between gap-2 py-2"><span className="text-slate-700">{doc.category} verification</span><Badge tone={DOCUMENT_TONE[doc.status]}>{DOCUMENT_STATUS_LABEL[doc.status]}</Badge></li>
             ))}
@@ -85,10 +85,10 @@ export const VerificationTab: React.FC<{ data: SettingsOverview; notify: Notify 
           <p className="text-sm font-bold text-slate-800">Verification Certificate</p>
           {current ? <>
             <p className="mt-3 text-base font-extrabold text-eltnoy-navy-800">{data.institute.name}</p>
-            <p className="text-xs font-semibold text-brand-800">Verified Institute</p>
+            <p className="text-xs font-semibold text-brand-800">Verified Organisation</p>
             <p className="mt-3 text-xs text-slate-600">Verification ID: {current.code}<br />Valid till: {dateText(current.validTill)}</p>
             <button type="button" disabled={busy} onClick={() => void download()} className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-60"><Download className="h-4 w-4" aria-hidden="true" />Download Certificate</button>
-          </> : <p className="mt-3 text-xs text-slate-600">No certificate has been issued. ELTNOY issues it after verifying your institute and documents.</p>}
+          </> : <p className="mt-3 text-xs text-slate-600">No certificate has been issued. ELTNOY issues it after verifying your organisation and documents.</p>}
         </section>
       </div>
     </div>
@@ -112,7 +112,7 @@ export const ComplianceTab: React.FC<{ data: SettingsOverview; notify: Notify }>
     <div className="space-y-4">
       <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <span className="grid h-12 w-12 place-items-center rounded-xl bg-emerald-50 text-emerald-700" aria-hidden="true"><ShieldCheck className="h-6 w-6" /></span>
-        <div className="min-w-0 flex-1"><p className="text-base font-extrabold text-eltnoy-navy-800">Compliance &amp; Approvals</p><p className="text-xs text-slate-600">Regulatory compliance, approvals and policy requirements for your institute, as recorded by ELTNOY.</p></div>
+        <div className="min-w-0 flex-1"><p className="text-base font-extrabold text-eltnoy-navy-800">Compliance &amp; Approvals</p><p className="text-xs text-slate-600">Regulatory compliance, approvals and policy requirements for your organisation, as recorded by ELTNOY.</p></div>
         <div className="text-right text-xs"><p className="font-bold text-slate-700">Overall status</p><Badge tone={overallTone}>{OVERALL_COMPLIANCE_LABEL[data.compliance.overall]}</Badge></div>
       </section>
       <Panel title="Compliance register" padded={false}>
@@ -152,7 +152,7 @@ export const ComplianceTab: React.FC<{ data: SettingsOverview; notify: Notify }>
             </tbody>
           </table>
         </div>
-        {data.compliance.overall === 'not_assessed' && <div className="p-4"><Empty>ELTNOY has not recorded any compliance assessment for your institute yet.</Empty></div>}
+        {data.compliance.overall === 'not_assessed' && <div className="p-4"><Empty>ELTNOY has not recorded any compliance assessment for your organisation yet.</Empty></div>}
       </Panel>
     </div>
   );

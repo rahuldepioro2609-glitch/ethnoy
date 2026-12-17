@@ -50,7 +50,7 @@ export const StepDetails: React.FC<{
             placeholder="e.g. SNR-2027" disabled={Boolean(draft.examId)} error={fieldErrors.examCode}
             hint={draft.examId ? 'The code cannot change after the first save.' : 'Letters, digits, hyphens. Fixed after the first save.'}
           />
-          <TextInput label="Conducting institute / department" required value={basics.conductingUnit} onChange={(conductingUnit) => updateBasics({ conductingUnit })} maxLength={160} placeholder="e.g. Institute of Medical Sciences" error={fieldErrors.conductingUnit} />
+          <TextInput label="Conducting organisation / department" required value={basics.conductingUnit} onChange={(conductingUnit) => updateBasics({ conductingUnit })} maxLength={160} placeholder="e.g. Organisation of Medical Sciences" error={fieldErrors.conductingUnit} />
           <TextInput label="Academic year" required value={draft.academicYear} onChange={(academicYear) => update({ academicYear })} maxLength={20} placeholder="2026-27" error={fieldErrors.academicYear} />
           <Select label="Examination level" value={basics.examLevel} onChange={(examLevel) => updateBasics({ examLevel: examLevel as typeof basics.examLevel })} options={EXAM_LEVELS.map((level) => ({ value: level, label: EXAM_LEVEL_LABEL[level] }))} />
         </div>
@@ -85,7 +85,7 @@ export const StepDetails: React.FC<{
       <Panel title="Description and instructions">
         <div className="grid gap-3 lg:grid-cols-2">
           <TextBox label="Examination description" value={basics.description} onChange={(description) => updateBasics({ description })} maxLength={2000} rows={4}
-            placeholder={`e.g. Recruitment for the post of Staff Nurse at the Institute of Medical Sciences.`} hint="Shown at the top of the examination notice." />
+            placeholder={`e.g. Recruitment for the post of Staff Nurse at the Organisation of Medical Sciences.`} hint="Shown at the top of the examination notice." />
           <TextBox label="Instructions for applicants" value={draft.instructions} onChange={(instructions) => update({ instructions })} maxLength={4000} rows={4}
             placeholder="e.g. Candidates must read the eligibility criteria and instructions carefully before applying." hint="Shown on the notice and the application form." />
         </div>

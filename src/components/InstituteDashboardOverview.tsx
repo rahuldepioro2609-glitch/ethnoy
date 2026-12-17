@@ -144,7 +144,7 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
   return (
     <section id="institute-overview" className="scroll-mt-28 space-y-5" aria-labelledby="institute-dashboard-title">
       {/* The page title above already greets the institute and holds the main actions. */}
-      <h2 id="institute-dashboard-title" className="sr-only">{t('Institute overview')}</h2>
+      <h2 id="institute-dashboard-title" className="sr-only">{t('Organisation overview')}</h2>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map((metric) => {
           const Icon = metric.icon;
@@ -220,11 +220,11 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.7fr)_minmax(290px,1fr)]">
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
-            <div><h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><CalendarDays className="h-5 w-5 text-blue-700" /> {t('Recent institute forms')}</h2><p className="mt-1 text-sm text-slate-500">{t('Review publication status and submitted listings')}</p></div>
+            <div><h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><CalendarDays className="h-5 w-5 text-blue-700" /> {t('Recent organisation forms')}</h2><p className="mt-1 text-sm text-slate-500">{t('Review publication status and submitted listings')}</p></div>
             <button type="button" onClick={onOpenForms} className="inline-flex items-center gap-1 text-sm font-bold text-blue-800 hover:underline">{t('View all')} <ArrowRight className="h-4 w-4" /></button>
           </div>
           {!formsKnown ? (
-            <p role={workspaceState === 'error' ? 'alert' : 'status'} className="p-6 text-sm text-slate-600">{sectionMessage(workspaceState, 'Institute forms could not be loaded.')}</p>
+            <p role={workspaceState === 'error' ? 'alert' : 'status'} className="p-6 text-sm text-slate-600">{sectionMessage(workspaceState, 'Organisation forms could not be loaded.')}</p>
           ) : recentForms.length ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[540px] text-left text-sm">
@@ -233,22 +233,22 @@ export const InstituteDashboardOverview: React.FC<InstituteDashboardOverviewProp
                   const status = readText(form.status, 'pending').toLowerCase();
                   const time = rowTime(form);
                   const submitted = time ? formatDate(time) : UNKNOWN;
-                  return <tr key={readText(form.id, `${readText(form.title)}-${submitted}`)}><td className="px-5 py-4"><strong className="block text-slate-900">{readText(form.title, t('Institute form'))}</strong><span className="mt-1 block text-xs text-slate-500">{t(readText(form.form_type) === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application')}</span></td><td className="px-4 py-4 text-slate-600">{submitted}</td><td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle(status)}`}>{formStatusLabel(status)}</span></td><td className="px-5 py-4"><button type="button" onClick={onOpenForms} className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50">{t('Manage')}</button></td></tr>;
+                  return <tr key={readText(form.id, `${readText(form.title)}-${submitted}`)}><td className="px-5 py-4"><strong className="block text-slate-900">{readText(form.title, t('Organisation form'))}</strong><span className="mt-1 block text-xs text-slate-500">{t(readText(form.form_type) === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application')}</span></td><td className="px-4 py-4 text-slate-600">{submitted}</td><td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${statusStyle(status)}`}>{formStatusLabel(status)}</span></td><td className="px-5 py-4"><button type="button" onClick={onOpenForms} className="rounded-lg border border-blue-200 px-3 py-2 text-xs font-bold text-blue-800 hover:bg-blue-50">{t('Manage')}</button></td></tr>;
                 })}</tbody>
               </table>
             </div>
-          ) : <p className="p-6 text-sm text-slate-600">{t('No institute forms have been submitted yet.')}</p>}
+          ) : <p className="p-6 text-sm text-slate-600">{t('No organisation forms have been submitted yet.')}</p>}
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Clock3 className="h-5 w-5 text-blue-700" /> {t('Latest updates')}</h2><p className="mt-1 text-sm text-slate-500">{t('Recent activity in your institute portal')}</p></div><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activity.length}</span></div>
+          <div className="flex items-center justify-between gap-3"><div><h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Clock3 className="h-5 w-5 text-blue-700" /> {t('Latest updates')}</h2><p className="mt-1 text-sm text-slate-500">{t('Recent activity in your organisation portal')}</p></div><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-800">{activity.length}</span></div>
           {activity.length ? <ul className="mt-4 divide-y divide-slate-100">{activity.map((entry, index) => {
             const detail = entry.kind === 'form'
-              ? `${readText(entry.row.title, t('Institute form'))} · ${formStatusLabel(readText(entry.row.status, 'pending').toLowerCase())}`
+              ? `${readText(entry.row.title, t('Organisation form'))} · ${formStatusLabel(readText(entry.row.status, 'pending').toLowerCase())}`
               : `${readText(entry.row.exam_code, t('Candidate check-in'))} · ${checkinStatusLabel(readText(entry.row.status).toLowerCase())}`;
-            return <li key={`${entry.kind}-${readText(entry.row.id, String(index))}`} className="flex gap-3 py-3"><span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${entry.kind === 'form' ? 'bg-violet-600' : 'bg-brand-600'}`} /><div className="min-w-0"><p className="text-sm font-semibold text-slate-800">{t(entry.kind === 'form' ? 'Institute form updated' : 'Candidate check-in saved')}</p><p className="mt-0.5 truncate text-xs text-slate-500">{detail}</p><p className="mt-1 text-[11px] text-slate-400">{entry.time ? formatDateTime(entry.time) : t('Date unavailable')}</p></div></li>;
+            return <li key={`${entry.kind}-${readText(entry.row.id, String(index))}`} className="flex gap-3 py-3"><span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${entry.kind === 'form' ? 'bg-violet-600' : 'bg-brand-600'}`} /><div className="min-w-0"><p className="text-sm font-semibold text-slate-800">{t(entry.kind === 'form' ? 'Organisation form updated' : 'Candidate check-in saved')}</p><p className="mt-0.5 truncate text-xs text-slate-500">{detail}</p><p className="mt-1 text-[11px] text-slate-400">{entry.time ? formatDateTime(entry.time) : t('Date unavailable')}</p></div></li>;
           })}</ul> : <p role={activityLoading ? 'status' : undefined} className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">{activityLoading ? t('Loading…') : t('New form submissions and saved check-ins will appear here.')}</p>}
-          <div className="mt-3 rounded-xl bg-eltnoy-surface-muted p-3 text-xs leading-5 text-slate-600">{t('Candidate applications are completed through the institute’s external application process.')}</div>
+          <div className="mt-3 rounded-xl bg-eltnoy-surface-muted p-3 text-xs leading-5 text-slate-600">{t('Candidate applications are completed through the organisation’s external application process.')}</div>
         </section>
       </div>
     </section>

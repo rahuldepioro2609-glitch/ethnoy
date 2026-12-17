@@ -166,7 +166,7 @@ export const INCLUDED_INSTITUTE_FEATURES: readonly string[] = Object.freeze([
   'Admit Cards and Centre Management',
   'Online Interviews and Training',
   'Attendance and Live Monitoring',
-  'Institute Mini Website / Subdomain',
+  'Organisation Mini Website / Subdomain',
 ]);
 
 /**
@@ -360,7 +360,7 @@ export function subscriptionStatusMeta(status: SubscriptionStatus): {
       return {
         label: 'Active',
         tone: 'success',
-        description: 'Your ELTNOY institute subscription is verified and active.',
+        description: 'Your ELTNOY organisation subscription is verified and active.',
       };
     case 'pending_verification':
       return {

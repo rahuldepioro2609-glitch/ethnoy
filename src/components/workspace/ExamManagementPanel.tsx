@@ -309,7 +309,7 @@ export const ExamManagementPanel: React.FC<{ startWizard?: boolean; onWizardExit
                     ? 'Live on Personal Website'
                     : allowedOnSite
                       ? 'Permission Allowed'
-                      : 'Hidden by Institute'}
+                      : 'Hidden by Organisation'}
                 </span>
               </div>
 

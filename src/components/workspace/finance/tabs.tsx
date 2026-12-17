@@ -30,7 +30,7 @@ const errorText = (error: unknown) => (error instanceof ApiError || error instan
 const NotConnected: React.FC = () => (
   <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-    Online fee collection is not connected for Institute examinations yet, so no fee payments are recorded or verified on ELTNOY.
+    Online fee collection is not connected for Organisation examinations yet, so no fee payments are recorded or verified on ELTNOY.
   </p>
 );
 
@@ -72,12 +72,12 @@ export const OverviewTab: React.FC<{ state: ResourceState<Overview>; reload: () 
           {data.period.credit_count === 0 && data.period.debit_count === 0 && <p className="mb-2 text-xs text-slate-500">No wallet credits in this period.</p>}
           <TrendChart days={data.trend.map((row) => row.day)} values={runningTotal(data.trend.map((row) => Number(row.credits_paise)))} label="Running total of wallet credits in this period" />
         </Panel>
-        <Panel title="Fee status (applications)" description="As recorded by your institute">
+        <Panel title="Fee status (applications)" description="As recorded by your organisation">
           {a.total === 0 ? <Empty>No applications recorded yet.</Empty> : (
             <Donut label="Applications by fee status" total={a.total} parts={[{ key: 'unpaid', label: 'Unpaid', value: a.unpaid }, { key: 'waived', label: 'Fee waived', value: a.waived }, { key: 'paid', label: 'Paid', value: a.paid }]} />
           )}
         </Panel>
-        <Panel title="Institute wallet">
+        <Panel title="Organisation wallet">
           <p className="text-2xl font-black text-slate-900">{inr(data.wallet.balance_paise)}</p>
           <p className="text-xs text-slate-500">Current balance (verified by ELTNOY)</p>
           <p className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-900">{inr(data.wallet.available_paise)} <span className="font-normal">available for withdrawal</span></p>
@@ -213,7 +213,7 @@ export const TransactionsTab: React.FC = () => {
       {payments.state.status === 'error' && <div className="p-4"><ErrorBox message={payments.state.message} onRetry={payments.reload} /></div>}
       {payments.state.status === 'success' && (rows.length === 0 ? (
         <div className="space-y-3 p-4">
-          <Empty>{payments.state.data.transactions.length === 0 ? 'No fee transactions. Online fee collection is not connected for Institute examinations, so no payment has been recorded.' : 'No transactions match these filters.'}</Empty>
+          <Empty>{payments.state.data.transactions.length === 0 ? 'No fee transactions. Online fee collection is not connected for Organisation examinations, so no payment has been recorded.' : 'No transactions match these filters.'}</Empty>
         </div>
       ) : (
         <>
@@ -328,7 +328,7 @@ export const WithdrawalsTab: React.FC<{ overview: ResourceState<Overview>; onCha
           )}
           {error && <p role="alert" className="mt-2 text-sm text-rose-800">{error}</p>}
           {notice && <p role="status" className="mt-2 rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900">{notice}</p>}
-          <p className="mt-3 text-[11px] text-slate-500">ELTNOY does not store your bank account in this workspace. Your institute cannot approve or pay its own request.</p>
+          <p className="mt-3 text-[11px] text-slate-500">ELTNOY does not store your bank account in this workspace. Your organisation cannot approve or pay its own request.</p>
         </Panel>
         <Panel title="Withdrawal process">
           <ol className="grid gap-2 sm:grid-cols-3">
@@ -409,7 +409,7 @@ export const ReportsTab: React.FC<{ state: ResourceState<Overview>; reload: () =
           </button>
         ))}
       </div>
-      <Panel title={REPORTS.find((item) => item.key === report)!.title} description="On screen only. Downloading Institute reports is not available until ELTNOY decides on Institute exports (PERM-05).">
+      <Panel title={REPORTS.find((item) => item.key === report)!.title} description="On screen only. Downloading Organisation reports is not available until ELTNOY decides on Organisation exports (PERM-05).">
         {report === 'collection' && (days.length === 0 ? <Empty>No wallet credits or paid withdrawals between {indianDate(`${range.from}T12:00:00+05:30`)} and {indianDate(`${range.to}T12:00:00+05:30`)}.</Empty> : (
           <table className="w-full text-left text-sm"><thead className="text-xs font-bold text-slate-600"><tr><th scope="col" className="py-2">Date</th><th scope="col" className="py-2">Credits</th><th scope="col" className="py-2">Withdrawals paid</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{days.map((row) => <tr key={row.day}><td className="py-2">{indianDate(`${row.day}T12:00:00+05:30`)}</td><td className="py-2 text-brand-700">{inr(row.credits_paise)}</td><td className="py-2 text-rose-700">{inr(row.withdrawn_paise)}</td></tr>)}</tbody></table>

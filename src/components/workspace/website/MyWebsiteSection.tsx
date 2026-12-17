@@ -46,7 +46,7 @@ interface BuilderState {
 }
 type Tab = 'setup' | 'builder' | 'controls' | 'content' | 'appearance' | 'preview' | 'settings';
 const STATUS_TONE: Record<WebsiteStatus, 'green' | 'amber' | 'red' | 'slate'> = { draft: 'slate', pending_approval: 'amber', active: 'green', rejected: 'red', suspended: 'red' };
-const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requested', activation_requested: 'Sent for ELTNOY approval', approved: 'Approved by ELTNOY', rejected: 'Not approved by ELTNOY', suspended: 'Suspended by ELTNOY', restored: 'Restored by ELTNOY', unpublished: 'Taken offline by the institute' };
+const EVENT_LABEL: Record<string, string> = { username_requested: 'Username requested', activation_requested: 'Sent for ELTNOY approval', approved: 'Approved by ELTNOY', rejected: 'Not approved by ELTNOY', suspended: 'Suspended by ELTNOY', restored: 'Restored by ELTNOY', unpublished: 'Taken offline by the organisation' };
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
 
@@ -96,10 +96,10 @@ export const MyWebsiteSection: React.FC<{ onOpenPublishRequest?: () => void }> =
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">Manage your live website information, form open/close controls, fees, notices, theme colors, and photos anytime — updates publish live immediately. Logo, Institute Name &amp; Registration Number are locked to ELTNOY Super Admin.</p>
+          <p className="text-sm text-slate-600">Manage your live website information, form open/close controls, fees, notices, theme colors, and photos anytime — updates publish live immediately. Logo, Organisation Name &amp; Registration Number are locked to ELTNOY Super Admin.</p>
           {builder?.instituteCode && (
             <p className="mt-1 text-xs font-semibold text-brand-800">
-              Institute ID: <span className="font-mono font-black">{builder.instituteCode}</span> · Completion: <strong>{builder.completion.percent}%</strong>
+              Organisation ID: <span className="font-mono font-black">{builder.instituteCode}</span> · Completion: <strong>{builder.completion.percent}%</strong>
             </p>
           )}
         </div>
@@ -221,7 +221,7 @@ const SetupTab: React.FC<TabProps & { host: string }> = ({ data, host, done, fai
 
   return (
     <div className="space-y-4">
-      <Panel title="Organization Website Design Template" description="Dedicated website designs for School, NGO, Hospital, and Institute so you do not need any separate website.">
+      <Panel title="Organization Website Design Template" description="Dedicated website designs for School, NGO, Hospital, and Organisation so you do not need any separate website.">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {SITE_TEMPLATES.map((tpl) => {
             const meta = SITE_TEMPLATE_META[tpl];
@@ -301,21 +301,21 @@ const ContentTab: React.FC<TabProps> = ({ data, done, fail }) => {
   };
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-      <Panel title="Website information" description="Edit tagline, about text, social links, and important links anytime — changes go live immediately. Institute Name, Logo & Registration Number are locked to Super Admin.">
+      <Panel title="Website information" description="Edit tagline, about text, social links, and important links anytime — changes go live immediately. Organisation Name, Logo & Registration Number are locked to Super Admin.">
         <form onSubmit={(event) => void save(event)} className="space-y-3" aria-label="Website information">
           <div className="grid grid-cols-1 gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 sm:grid-cols-2">
             <label className="block text-xs font-bold text-slate-700">
-              <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 text-amber-700" /> Institute / Website Name (Locked)</span>
+              <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 text-amber-700" /> Organisation / Website Name (Locked)</span>
               <input className={`${input} cursor-not-allowed bg-slate-100 text-slate-600`} value={form.title || data.facts?.name || ''} readOnly disabled />
             </label>
             <label className="block text-xs font-bold text-slate-700">
               <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 text-amber-700" /> Registration Number (Locked)</span>
               <input className={`${input} cursor-not-allowed bg-slate-100 font-mono text-slate-600`} value={data.facts?.registrationNumber || 'Verified by ELTNOY Super Admin'} readOnly disabled />
             </label>
-            <p className="text-[11px] font-medium text-amber-900 sm:col-span-2">Logo, Institute Name, and Registration Number are protected identity fields. Contact ELTNOY Super Admin if you ever need to change them.</p>
+            <p className="text-[11px] font-medium text-amber-900 sm:col-span-2">Logo, Organisation Name, and Registration Number are protected identity fields. Contact ELTNOY Super Admin if you ever need to change them.</p>
           </div>
           <label className="block text-xs font-bold text-slate-700">Tagline<input className={input} maxLength={200} value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} /></label>
-          <label className="block text-xs font-bold text-slate-700">About the institute<textarea className={input} rows={5} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} /></label>
+          <label className="block text-xs font-bold text-slate-700">About the organisation<textarea className={input} rows={5} maxLength={5000} value={form.about} onChange={(e) => setForm({ ...form, about: e.target.value })} /></label>
           <fieldset className="grid grid-cols-1 gap-2 sm:grid-cols-2"><legend className="text-xs font-bold text-slate-700">Social media (https:// links)</legend>
             {SOCIAL_KEYS.map((key) => <label key={key} className="text-xs font-semibold capitalize text-slate-600">{key === 'x' ? 'X' : key}<input className={input} type="url" value={form.socialLinks[key] ?? ''} placeholder="https://" onChange={(e) => setForm({ ...form, socialLinks: { ...form.socialLinks, [key]: e.target.value } })} /></label>)}
           </fieldset>
@@ -416,7 +416,7 @@ const AppearanceTab: React.FC<TabProps & { builder: BuilderState | null }> = ({ 
     const maxBytes = isVideo ? data.uploads.maxVideoBytes : data.uploads.maxBytes;
     if (file.size > maxBytes) { fail(new Error(isVideo ? 'The video is larger than 50 MB.' : 'The image is larger than 5 MB.')); return; }
     if (kind === 'gallery' && current(kind).length >= 12) { fail(new Error('The photo gallery can contain at most 12 images.')); return; }
-    if (isVideo && current(kind).length >= data.uploads.maxVideos) { fail(new Error(`An institute can have at most ${data.uploads.maxVideos} videos.`)); return; }
+    if (isVideo && current(kind).length >= data.uploads.maxVideos) { fail(new Error(`An organisation can have at most ${data.uploads.maxVideos} videos.`)); return; }
     setBusy(kind);
     try {
       await uploadFile(`/api/center/website/media?kind=${kind}`, 'POST', file);
@@ -706,7 +706,7 @@ const FORM_TOGGLE_ITEMS: Array<{ key: keyof BuilderPortalFormToggles; label: str
   { key: 'volunteer', label: 'Volunteer Registration Form', desc: 'New volunteer sign-up form (existing volunteer login stays accessible).' },
   { key: 'job', label: 'Job & Recruitment Form', desc: 'Coordinator, educator & staff career applications.' },
   { key: 'internship', label: 'Internship Application Form', desc: 'Student internship registration form.' },
-  { key: 'partnership', label: 'Partnership & Institutional Collaboration', desc: 'NGO partnership and school/college MoU forms.' },
+  { key: 'partnership', label: 'Partnership & Organisational Collaboration', desc: 'NGO partnership and school/college MoU forms.' },
   { key: 'donation', label: 'Online Donation Portal', desc: 'Public donation / UPI contribution page.' },
 ];
 
@@ -715,7 +715,7 @@ const FEE_CONFIG_ITEMS: Array<{ key: keyof BuilderPortalFeesConfig; label: strin
   { key: 'membershipFeeInr', label: 'Membership Registration Fee (₹)', defaultHint: 'Overrides paid membership category fee' },
   { key: 'volunteerFeeInr', label: 'Volunteer Registration Fee (₹)', defaultHint: 'Default: ₹500' },
   { key: 'partnershipFeeInr', label: 'Partnership Form Fee (₹)', defaultHint: 'Default: ₹5,000' },
-  { key: 'collaborationFeeInr', label: 'Institutional Collaboration Fee (₹)', defaultHint: 'Default: ₹1,000' },
+  { key: 'collaborationFeeInr', label: 'Organisational Collaboration Fee (₹)', defaultHint: 'Default: ₹1,000' },
   { key: 'jobFeeInr', label: 'Job / Recruitment Form Fee (₹)', defaultHint: 'Default: ₹0 (Free)' },
 ];
 

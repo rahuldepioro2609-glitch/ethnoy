@@ -20,7 +20,7 @@ const partnerTypes = [
   { label: 'Hotels & Hospitality', icon: Hotel },
   { label: 'Industries', icon: Factory },
   { label: 'NGOs & Community Groups', icon: Handshake },
-  { label: 'Coaching Institutes', icon: BookOpenCheck },
+  { label: 'Coaching Organisations', icon: BookOpenCheck },
   { label: 'Recruitment Agencies', icon: UsersRound },
 ];
 
@@ -68,9 +68,9 @@ export const PartnerNetworkSection: React.FC<PartnerNetworkSectionProps> = ({ on
           </div>
 
           <div className="flex flex-col items-start justify-between gap-3 border-t border-white/15 bg-black/10 px-4 py-3 sm:flex-row sm:items-center sm:px-6">
-            <p className="text-xs leading-5 text-purple-100">{t('Offer exams, admissions, recruitment, scholarships, or training through your institution.')}</p>
+            <p className="text-xs leading-5 text-purple-100">{t('Offer exams, admissions, recruitment, scholarships, or training through your organisation.')}</p>
             <button type="button" onClick={onRegisterInstitution} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-extrabold text-purple-800 transition hover:bg-purple-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-              {t('Register your institution')} <ArrowRight className="h-4 w-4" />
+              {t('Register your organisation')} <ArrowRight className="h-4 w-4" />
             </button>
           </div>
         </div>

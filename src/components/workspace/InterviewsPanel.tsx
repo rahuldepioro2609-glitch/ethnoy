@@ -21,7 +21,7 @@ interface ScorecardRow {
   pedagogy_score: string | number; problem_solving_score: string | number; remarks: string; created_at: string;
 }
 
-export const INTERVIEW_MODE_LABEL: Readonly<Record<string, string>> = Object.freeze({ video: 'Video call (arranged by your institute)', in_person: 'In person' });
+export const INTERVIEW_MODE_LABEL: Readonly<Record<string, string>> = Object.freeze({ video: 'Video call (arranged by your organisation)', in_person: 'In person' });
 const STATUS_LABEL: Readonly<Record<string, string>> = Object.freeze({ scheduled: 'Scheduled', live: 'In progress', completed: 'Completed', cancelled: 'Cancelled' });
 const SCORE_FIELDS = [
   ['subjectScore', 'subject_score', 'Subject knowledge'],

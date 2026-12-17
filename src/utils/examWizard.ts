@@ -178,7 +178,7 @@ export function stepFieldErrors(draft: WizardDraft, step: WizardStepKey): Record
   if (step === 'details' || step === 'preview') {
     if (draft.title.trim().length < 3) errors.title = 'Enter the examination title (at least 3 characters).';
     if (!draft.examId && !CODE.test(draft.examCode.trim())) errors.examCode = 'Enter an examination code (2–40 letters, digits, hyphens or underscores).';
-    if (draft.config.basics.conductingUnit.trim().length < 2) errors.conductingUnit = 'Enter the conducting institute or department name (at least 2 characters).';
+    if (draft.config.basics.conductingUnit.trim().length < 2) errors.conductingUnit = 'Enter the conducting organisation or department name (at least 2 characters).';
     if (draft.academicYear.trim().length < 4) errors.academicYear = 'Enter the academic year (e.g. 2026-27).';
     if (!draft.config.basics.mode) errors.mode = 'Select an examination mode.';
     if (!draft.appOpenDate) errors.appOpenDate = 'Enter the application start date.';

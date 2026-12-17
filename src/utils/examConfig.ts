@@ -34,7 +34,7 @@ type DbCategory = 'Scholarship' | 'Recruitment' | 'Admission' | 'Certification' 
 
 export const EXAM_TYPE_INFO: Readonly<Record<ExamType, { label: string; description: string; category: DbCategory; example: string }>> = Object.freeze({
   general: { label: 'General Examination', description: 'Academic, internal or external examination', category: 'Other', example: 'Annual Internal Assessment 2027' },
-  institution_admission: { label: 'Institution Admission', description: 'College, school or university admission', category: 'Admission', example: 'MP College Admission Entrance Test 2027' },
+  institution_admission: { label: 'Organisation Admission', description: 'College, school or university admission', category: 'Admission', example: 'MP College Admission Entrance Test 2027' },
   recruitment: { label: 'Recruitment / Job', description: 'Staff, faculty or project recruitment', category: 'Recruitment', example: 'Assistant Professor Recruitment 2027' },
   hospital_recruitment: { label: 'Hospital Recruitment', description: 'Doctors, nurses, technicians and healthcare staff', category: 'Recruitment', example: 'Staff Nurse Recruitment 2027' },
   entrance: { label: 'Entrance Examination', description: 'Competitive or entrance test for courses', category: 'Admission', example: 'B.Sc Nursing Entrance Examination 2027' },
@@ -65,7 +65,7 @@ export function examDbModeFor(mode: ExamMode): 'Online CBT' | 'Offline' | 'Hybri
 
 export const EXAM_LEVELS = ['institute', 'university', 'district', 'state', 'national', 'other'] as const;
 export const EXAM_LEVEL_LABEL: Readonly<Record<(typeof EXAM_LEVELS)[number], string>> = Object.freeze({
-  institute: 'Institute level', university: 'University level', district: 'District level', state: 'State level', national: 'National level', other: 'Other',
+  institute: 'Organisation level', university: 'University level', district: 'District level', state: 'State level', national: 'National level', other: 'Other',
 });
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -146,11 +146,11 @@ export const FIELD_CATALOG: Readonly<Record<string, CatalogField>> = Object.free
   nationality: { type: 'select', label: 'Nationality', section: 'personal', options: ['Indian', 'Other'] },
   religion: { type: 'select', label: 'Religion', section: 'personal', options: ['Hindu', 'Muslim', 'Christian', 'Sikh', 'Buddhist', 'Jain', 'Other', 'Prefer not to say'] },
   blood_group: { type: 'select', label: 'Blood group', section: 'personal', options: ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] },
-  aadhaar_number: { type: 'aadhaar', label: 'Aadhaar number', section: 'personal', helpText: 'Optional unless your institution has a legal requirement. Shown masked.' },
+  aadhaar_number: { type: 'aadhaar', label: 'Aadhaar number', section: 'personal', helpText: 'Optional unless your organisation has a legal requirement. Shown masked.' },
   mobile: { type: 'mobile', label: 'Mobile number', section: 'personal', locked: true, placeholder: '10-digit mobile number' },
   email: { type: 'email', label: 'Email address', section: 'personal', locked: true, placeholder: 'name@example.com' },
   category: { type: 'select', label: 'Category', section: 'category', options: CATEGORY_OPTIONS },
-  caste: { type: 'text', label: 'Caste', section: 'category', helpText: 'Ask only when the institution needs it.' },
+  caste: { type: 'text', label: 'Caste', section: 'category', helpText: 'Ask only when the organisation needs it.' },
   pwd_status: { type: 'radio', label: 'Person with disability (PwD)', section: 'category', options: ['Yes', 'No'] },
   pwd_type: { type: 'select', label: 'Type of disability', section: 'category', options: ['Locomotor', 'Visual', 'Hearing', 'Speech and language', 'Intellectual', 'Multiple', 'Other'] },
   ex_serviceman: { type: 'radio', label: 'Ex-serviceman', section: 'category', options: ['Yes', 'No'] },

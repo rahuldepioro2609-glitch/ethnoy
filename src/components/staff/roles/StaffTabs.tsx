@@ -175,7 +175,7 @@ export const ActivityTab: React.FC<{ refreshKey: number }> = ({ refreshKey }) =>
   const rows = useMemo(() => data?.events ?? [], [data]);
   return (
     <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Activity">
-      <p className="text-xs text-slate-500">Recorded staff-management events for your institute only, newest first. Sign-in events and ELTNOY's platform audit log are not shown here.</p>
+      <p className="text-xs text-slate-500">Recorded staff-management events for your organisation only, newest first. Sign-in events and ELTNOY's platform audit log are not shown here.</p>
       {list.state.status === 'loading' && <Skeleton rows={5} label="Loading activity" />}
       {list.state.status === 'error' && <ErrorBox message={list.state.message} onRetry={list.reload} />}
       {data && (rows.length === 0 ? <Empty>Nothing recorded yet.</Empty> : (

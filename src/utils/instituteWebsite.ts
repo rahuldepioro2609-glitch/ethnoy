@@ -59,7 +59,7 @@ export const SITE_TEMPLATE_META: Readonly<Record<SiteTemplate, { label: string; 
     summary: 'RMS, Sainik School & RIMC Dehradun coaching portal with Live Study Room (no recording), Purchase Notes store, Prospectus & all forms.',
   },
   institute: {
-    label: 'Institute / Coaching / College',
+    label: 'Organisation / Coaching / College',
     badge: 'Examination Portal',
     summary: 'Full examination & academic portal with online exams, admit cards, results, scholarships & campus media.',
   },

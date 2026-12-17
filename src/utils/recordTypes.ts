@@ -60,7 +60,7 @@ export type RecordField = typeof RECORD_FIELDS[number];
 export const RECORD_FIELD_LABEL: Readonly<Record<RecordField, string>> = Object.freeze({
   rollNumber: 'Roll number', marks: 'Marks obtained', maxMarks: 'Maximum marks', score: 'Score', grade: 'Grade', selectionPriority: 'Selection priority',
   selectionCategory: 'Selection category', amount: 'Amount (₹)', awardTitle: 'Award', position: 'Position', certificateNumber: 'Certificate number',
-  organization: 'Institution / organisation', resultDate: 'Result date',
+  organization: 'Organisation', resultDate: 'Result date',
 });
 type Rule = 'required' | 'optional';
 export const TYPE_FIELDS: Readonly<Record<RecordType, Readonly<Partial<Record<RecordField, Rule>>>>> = Object.freeze({
@@ -149,7 +149,7 @@ export function checkRecordInput(type: RecordType, input: Readonly<Record<string
     marks, maxMarks, percentage: marks !== null && maxMarks !== null && marks <= maxMarks ? Math.round((marks / maxMarks) * 10000) / 100 : null,
     score, grade: allowed.grade ? limit('grade', 10, 'Grade') : '', selectionPriority, selectionCategory: allowed.selectionCategory ? limit('selectionCategory', 80, 'Selection category') : '',
     amount, awardTitle: allowed.awardTitle ? limit('awardTitle', 160, 'Award') : '', position: allowed.position ? limit('position', 60, 'Position') : '',
-    certificateNumber: allowed.certificateNumber ? limit('certificateNumber', 60, 'Certificate number') : '', organization: allowed.organization ? limit('organization', 160, 'Institution / organisation') : '', resultDate,
+    certificateNumber: allowed.certificateNumber ? limit('certificateNumber', 60, 'Certificate number') : '', organization: allowed.organization ? limit('organization', 160, 'Organisation') : '', resultDate,
   };
   return { value: issues.length ? null : value, issues };
 }

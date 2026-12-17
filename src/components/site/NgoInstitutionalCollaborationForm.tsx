@@ -53,11 +53,11 @@ const INSTITUTION_TYPES = [
   'School',
   'College',
   'University',
-  'Training Institute / ITI',
+  'Training Organisation / ITI',
   'Skill Center',
-  'Hospital / Health Institute',
+  'Hospital / Health Organisation',
   'NGO / Trust / Society',
-  'Other Institution',
+  'Other Organisation',
 ];
 
 const AFFILIATIONS = [
@@ -78,7 +78,7 @@ const INSTITUTION_SIZES = ['< 250 Students', '250 – 1,000 Students', '1,000 �
 const COLLABORATION_NATURES = [
   'MoU (Memorandum of Understanding)',
   'Joint Educational / Skill Program',
-  'CSR / Institutional Initiative',
+  'CSR / Organisational Initiative',
   'Health / Social Awareness Drive',
   'Scholarship & Assessment Partnership',
   'Other',
@@ -93,11 +93,11 @@ const INSTITUTION_PILLS: Array<{
   { label: 'Schools', icon: Building2, cls: 'border-sky-200 bg-sky-50/80', iconCls: 'text-[#1D4ED8]' },
   { label: 'Colleges', icon: GraduationCap, cls: 'border-amber-200 bg-amber-50/80', iconCls: 'text-[#1E3A8A]' },
   { label: 'Universities', icon: Award, cls: 'border-purple-200 bg-purple-50/80', iconCls: 'text-[#6B21A8]' },
-  { label: 'Training Institutes', icon: Wrench, cls: 'border-emerald-200 bg-emerald-50/80', iconCls: 'text-[#087A35]' },
+  { label: 'Training Organisations', icon: Wrench, cls: 'border-emerald-200 bg-emerald-50/80', iconCls: 'text-[#087A35]' },
   { label: 'Skill Centers', icon: BookOpen, cls: 'border-blue-200 bg-blue-50/80', iconCls: 'text-[#0284C7]' },
-  { label: 'Hospitals & Health Institutes', icon: Stethoscope, cls: 'border-rose-200 bg-rose-50/80', iconCls: 'text-rose-600' },
+  { label: 'Hospitals & Health Organisations', icon: Stethoscope, cls: 'border-rose-200 bg-rose-50/80', iconCls: 'text-rose-600' },
   { label: 'NGOs / Trusts', icon: Users, cls: 'border-lime-200 bg-lime-50/80', iconCls: 'text-[#087A35]' },
-  { label: 'Other Institutions', icon: HeartHandshake, cls: 'border-orange-200 bg-orange-50/80', iconCls: 'text-[#EA580C]' },
+  { label: 'Other Organisations', icon: HeartHandshake, cls: 'border-orange-200 bg-orange-50/80', iconCls: 'text-[#EA580C]' },
 ];
 
 const COLLABORATION_AREAS: Array<{
@@ -249,8 +249,8 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
     try {
       const refCode = `GI-COLLAB-${Date.now().toString().slice(-6)}`;
       const summary = [
-        `Institutional Collaboration Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | ${razorpayPaymentRef ? 'Payment ID' : 'UTR'}: ${cleanedUtr})`,
-        `Institution: ${form.institutionName.trim()} (${form.institutionType} | ${form.category} | Est: ${form.establishmentYear})`,
+        `Organisational Collaboration Application (Ref: ${refCode} | Form Fee: Rs. ${effectiveFeeInr} | ${razorpayPaymentRef ? 'Payment ID' : 'UTR'}: ${cleanedUtr})`,
+        `Organisation: ${form.institutionName.trim()} (${form.institutionType} | ${form.category} | Est: ${form.establishmentYear})`,
         `UDISE/AISHE/Reg: ${form.udiseRegNo.trim()} | Affiliation: ${form.affiliation} | Size: ${form.size}`,
         `Contact: ${form.contactName.trim()} (${form.designation.trim()}) | Mobile: ${form.mobile.trim()} | Alt: ${form.alternateNumber.trim() || 'N/A'} | WhatsApp: ${form.whatsappNumber.trim() || 'N/A'}`,
         `Address: ${form.address.trim()}, ${form.blockTehsil.trim()}, ${form.district.trim()}, ${form.state} - ${form.pinCode.trim()}`,
@@ -267,7 +267,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
           fullName: `${form.contactName.trim()} (${form.institutionName.trim()})`.slice(0, 160),
           email: form.email.trim(),
           mobile: form.mobile.trim(),
-          subject: `Institutional Collaboration — ${form.institutionName.trim()}`.slice(0, 160),
+          subject: `Organisational Collaboration — ${form.institutionName.trim()}`.slice(0, 160),
           message: summary,
         }),
       });
@@ -291,7 +291,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
             mobile: form.mobile.trim(),
             email: form.email.trim(),
             amountInr: effectiveFeeInr,
-            purpose: `Institutional Collaboration Fee (${refCode})`.slice(0, 120),
+            purpose: `Organisational Collaboration Fee (${refCode})`.slice(0, 120),
             utrNumber: cleanedUtr,
           }),
         });
@@ -355,14 +355,14 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                 <HeartHandshake className="h-6 w-6" />
               </span>
               <div className="leading-tight">
-                <p className="text-xl font-black text-[#0B2545] sm:text-2xl">Institutional</p>
+                <p className="text-xl font-black text-[#0B2545] sm:text-2xl">Organisational</p>
                 <p className="text-xl font-black text-[#0B2545] sm:text-2xl">Collaboration Form</p>
               </div>
             </div>
           </div>
 
           <div className="mt-4 inline-flex w-full max-w-2xl items-center justify-center rounded-full bg-gradient-to-r from-[#581C87] via-[#7E22CE] to-[#6B21A8] px-6 py-2 text-base font-black text-white shadow-md sm:text-xl">
-            Application for Institutional Collaboration
+            Application for Organisational Collaboration
           </div>
 
           <div className="mt-2.5 flex items-center justify-center gap-3">
@@ -395,7 +395,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
             <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100 text-[#087A35]">
               <CheckCircle2 className="h-9 w-9" />
             </div>
-            <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Institutional Collaboration Submitted!</h2>
+            <h2 className="mt-4 text-2xl font-black text-[#0B2545]">Organisational Collaboration Submitted!</h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
               Application Ref: <strong className="font-mono text-[#6B21A8]">{applicationRef}</strong> · Payment Ref:{' '}
               <strong className="font-mono text-[#087A35]">{paymentReceipt.referenceNumber}</strong> · {paymentReceipt.status === 'verified' ? 'Payment ID' : 'UTR'}:{' '}
@@ -429,26 +429,26 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
             <section className="relative rounded-2xl border border-sky-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
               <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
                 <Building2 className="h-4 w-4" />
-                <span>1. Institution Details</span>
+                <span>1. Organisation Details</span>
               </div>
 
               <div className="grid gap-3.5 sm:grid-cols-12">
                 <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-6">
-                  Institution Name <span className="text-rose-600">*</span>
+                  Organisation Name <span className="text-rose-600">*</span>
                   <div className="relative mt-1">
                     <Building2 className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#1D4ED8]" />
                     <input
                       required
                       value={form.institutionName}
                       onChange={(e) => setForm((f) => ({ ...f, institutionName: e.target.value }))}
-                      placeholder="Enter school / college / institute name"
+                      placeholder="Enter school / college / organisation name"
                       className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-[#1D4ED8] focus:outline-hidden"
                     />
                   </div>
                 </label>
 
                 <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-6">
-                  Type of Institution <span className="text-rose-600">*</span>
+                  Type of Organisation <span className="text-rose-600">*</span>
                   <select
                     required
                     value={form.institutionType}
@@ -504,7 +504,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                 </label>
 
                 <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-5">
-                  Institution Category <span className="text-rose-600">*</span>
+                  Organisation Category <span className="text-rose-600">*</span>
                   <select
                     required
                     value={form.category}
@@ -517,7 +517,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                 </label>
 
                 <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-4">
-                  Institution Size (Approx. Students) <span className="text-rose-600">*</span>
+                  Organisation Size (Approx. Students) <span className="text-rose-600">*</span>
                   <select
                     required
                     value={form.size}
@@ -635,7 +635,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
             <section className="relative rounded-2xl border border-sky-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
               <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
                 <MapPin className="h-4 w-4" />
-                <span>3. Institution Address</span>
+                <span>3. Organisation Address</span>
               </div>
 
               <div className="grid gap-3.5 sm:grid-cols-12">
@@ -798,11 +798,11 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 {([
-                  { key: 'regCertFile' as const, label: 'Institution Registration Certificate', icon: FileText, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
+                  { key: 'regCertFile' as const, label: 'Organisation Registration Certificate', icon: FileText, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
                   { key: 'affiliationFile' as const, label: 'Affiliation / Recognition Certificate', icon: Award, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
                   { key: 'signatoryIdFile' as const, label: 'Authorized Signatory ID Proof', icon: ShieldCheck, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
                   { key: 'proposalFile' as const, label: 'Collaboration Proposal / Concept Note', icon: BookOpen, accept: '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp', imageOnly: false },
-                  { key: 'logoFile' as const, label: 'Institution Logo (High Resolution)', icon: ImageIcon, accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp', imageOnly: true },
+                  { key: 'logoFile' as const, label: 'Organisation Logo (High Resolution)', icon: ImageIcon, accept: '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp', imageOnly: true },
                 ]).map((doc) => {
                   const DIcon = doc.icon;
                   return (
@@ -886,7 +886,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                     disabled={razorpayBusy || Boolean(razorpayPaymentRef)}
                     onClick={async () => {
                       if (form.institutionName.trim().length < 2 || form.contactName.trim().length < 2) {
-                        setError('Please enter Institution Name and Contact Person Name before paying via Razorpay.');
+                        setError('Please enter Organisation Name and Contact Person Name before paying via Razorpay.');
                         return;
                       }
                       setError(null);
@@ -896,7 +896,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                           siteSlug,
                           orgName,
                           amountInr: effectiveFeeInr,
-                          purpose: `Institutional Collaboration Fee (${form.institutionName.trim().slice(0, 50)})`,
+                          purpose: `Organisational Collaboration Fee (${form.institutionName.trim().slice(0, 50)})`,
                           donorName: `${form.institutionName.trim()} (${form.contactName.trim()})`,
                           email: form.email.trim(),
                           mobile: form.mobile.trim(),
@@ -994,7 +994,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                 />
                 <span>
                   I hereby declare that the information provided is true and correct. I am authorized to submit this
-                  Institutional Collaboration Application on behalf of the institution. <span className="text-rose-600">*</span>
+                  Organisational Collaboration Application on behalf of the organisation. <span className="text-rose-600">*</span>
                 </span>
               </label>
             </section>

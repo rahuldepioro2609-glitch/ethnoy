@@ -175,7 +175,7 @@ export const FormFeeCouponsPanel: React.FC = () => {
               Single-Use Form-Fee Coupons (Cash / Offline Paytm)
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Separate from Institute Subscriptions. Issue a one-time coupon when a candidate pays form fees offline (Cash / Paytm) — applying it sets form fee to <strong>₹0 (NIL)</strong> and locks permanently after one use.
+              Separate from Organisation Subscriptions. Issue a one-time coupon when a candidate pays form fees offline (Cash / Paytm) — applying it sets form fee to <strong>₹0 (NIL)</strong> and locks permanently after one use.
             </p>
           </div>
           <button

@@ -414,7 +414,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
         <div>
           <h2 className="text-xl font-extrabold text-[#1E1038]">Subscription &amp; Payment Verification</h2>
           <p className="text-xs text-slate-600 mt-0.5">
-            Manually verify institute UPI payment proofs, configure packages/GST/UPI, and manage verified homepage listings.
+            Manually verify organisation UPI payment proofs, configure packages/GST/UPI, and manage verified homepage listings.
           </p>
         </div>
         <button
@@ -522,7 +522,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search institute, code, UTR, reference..."
+                placeholder="Search organisation, code, UTR, reference..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-purple-200 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
               />
             </div>
@@ -558,7 +558,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-purple-100 text-slate-500">
-                    <th className="py-2.5 pr-3">Institute</th>
+                    <th className="py-2.5 pr-3">Organisation</th>
                     <th className="py-2.5 px-3">Plan / Type</th>
                     <th className="py-2.5 px-3">UTR / Date / Payer</th>
                     <th className="py-2.5 px-3">Submitted vs Expected</th>
@@ -905,17 +905,17 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
       {/* TAB 4: Homepage Showcase & Domain Renewals */}
       {subTab === 'homepage' && (
         <div className="bg-white rounded-2xl border border-purple-100 p-5 space-y-4">
-          <h3 className="text-sm font-extrabold text-[#1E1038]">Verified Institutes — Homepage Listing &amp; Domain Renewals</h3>
+          <h3 className="text-sm font-extrabold text-[#1E1038]">Verified Organisations — Homepage Listing &amp; Domain Renewals</h3>
           {listings.length === 0 ? (
             <div className="text-xs text-slate-500 p-6 text-center border border-dashed border-purple-200 rounded-xl">
-              No institute subscriptions recorded yet.
+              No organisation subscriptions recorded yet.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-purple-100 text-slate-500">
-                    <th className="py-2 pr-3">Institute</th>
+                    <th className="py-2 pr-3">Organisation</th>
                     <th className="py-2 px-3">Subscription</th>
                     <th className="py-2 px-3">Public Website</th>
                     <th className="py-2 px-3">Domain Renewal</th>
@@ -1033,7 +1033,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
               ) : (
                 <img
                   src={`/api/admin/subscriptions/payments/${encodeURIComponent(receiptModal.id)}/receipt`}
-                  alt="Institute UPI payment screenshot"
+                  alt="Organisation UPI payment screenshot"
                   className="max-h-[68vh] rounded-lg border border-slate-200 object-contain"
                 />
               )}
@@ -1096,7 +1096,7 @@ export const SubscriptionPaymentsQueue: React.FC = () => {
             {actionModal.mode !== 'verify' && (
               <div>
                 <label className="block text-xs font-bold text-[#1E1038] mb-1">
-                  Reason shown to Institute <span className="text-rose-500">*</span>
+                  Reason shown to Organisation <span className="text-rose-500">*</span>
                 </label>
                 <textarea
                   required

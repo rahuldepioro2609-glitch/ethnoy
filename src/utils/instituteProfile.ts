@@ -9,10 +9,10 @@ export interface ProfileFieldDef {
 }
 export type ProfileGroup = 'details' | 'address' | 'contact' | 'head' | 'authorized';
 export const PROFILE_GROUPS: ReadonlyArray<{ key: ProfileGroup; label: string; request: string }> = [
-  { key: 'details', label: 'Institute details', request: 'Update Institute Details' },
+  { key: 'details', label: 'Organisation details', request: 'Update Organisation Details' },
   { key: 'address', label: 'Registered address', request: 'Update Registered Address' },
   { key: 'contact', label: 'Official contact', request: 'Update Contact Details' },
-  { key: 'head', label: 'Principal / head of institute', request: 'Update Principal / Head Details' },
+  { key: 'head', label: 'Principal / head of organisation', request: 'Update Principal / Head Details' },
   { key: 'authorized', label: 'Authorized official', request: 'Update Authorized Official Details' },
 ];
 
@@ -25,8 +25,8 @@ const pastDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2021-0
 const website = z.string().trim().max(200).refine((v) => v === '' || /^https?:\/\/[^\s]+\.[^\s]+$/.test(v), 'Use a full link starting with https://, or leave empty to remove it.');
 
 export const PROFILE_FIELDS: readonly ProfileFieldDef[] = [
-  { key: 'instituteName', label: 'Institute name', group: 'details', source: 'users', column: 'display_name', schema: text(2, 150) },
-  { key: 'instituteType', label: 'Institute type', group: 'details', source: 'identity', column: 'institute_type', schema: text(2, 80), placeholder: 'e.g. Govt. Recognized / Registered' },
+  { key: 'instituteName', label: 'Organisation name', group: 'details', source: 'users', column: 'display_name', schema: text(2, 150) },
+  { key: 'instituteType', label: 'Organisation type', group: 'details', source: 'identity', column: 'institute_type', schema: text(2, 80), placeholder: 'e.g. Govt. Recognized / Registered' },
   { key: 'registrationNumber', label: 'Registration / recognition number', group: 'details', source: 'users', column: 'registration_number', schema: text(3, 100).regex(/^[A-Za-z0-9 ./_-]+$/, 'Letters, digits and . / _ - only.') },
   { key: 'recognitionAuthority', label: 'Recognition authority', group: 'details', source: 'identity', column: 'recognition_authority', schema: text(2, 150) },
   { key: 'registrationDate', label: 'Registration date', group: 'details', source: 'identity', column: 'registration_date', schema: pastDate, inputType: 'date' },

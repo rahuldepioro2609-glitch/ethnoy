@@ -122,7 +122,7 @@ export const EltnoyAiChatbox: React.FC<EltnoyAiChatboxProps> = ({
           body: JSON.stringify({
             message: trimmed,
             language,
-            instituteName: instituteName || (isPublic ? 'ELTNOY Technology' : 'NGO Institute'),
+            instituteName: instituteName || (isPublic ? 'ELTNOY Technology' : 'NGO Organisation'),
             instituteCode: instituteCode || (isPublic ? 'PUBLIC' : 'NGO'),
             history: nextHistory.slice(-10).map((m) => ({ role: m.role, text: m.text })),
           }),

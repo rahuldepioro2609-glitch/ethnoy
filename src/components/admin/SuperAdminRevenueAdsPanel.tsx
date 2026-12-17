@@ -618,7 +618,7 @@ export const SuperAdminRevenueAdsPanel: React.FC = () => {
                         </div>
                         <p className="text-sm font-black text-slate-900">{order.itemTitle}</p>
                         <p className="text-xs text-slate-600">
-                          <strong>{order.instituteName || 'NGO Institute'}</strong>
+                          <strong>{order.instituteName || 'NGO Organisation'}</strong>
                           {order.instituteCode ? ` (${order.instituteCode})` : ''}
                           {order.billingCycle ? ` · ${order.billingCycle}` : ''}
                         </p>

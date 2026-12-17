@@ -205,7 +205,7 @@ export function printJobApplicationForm(
         <thead>
           <tr>
             <th style="width:22%">Qualification</th>
-            <th style="width:34%">Board / Institution / University</th>
+            <th style="width:34%">Board / Organisation / University</th>
             <th style="width:14%">Year of Passing</th>
             <th>Marks / Percentage / Details</th>
           </tr>
@@ -425,7 +425,7 @@ export const NgoJobApplicationReceiptSheet: React.FC<NgoJobApplicationReceiptShe
                 <thead>
                   <tr className="bg-slate-100 text-left text-[#0B2545]">
                     <th className="border border-slate-400 px-3 py-2 font-black">Qualification</th>
-                    <th className="border border-slate-400 px-3 py-2 font-black">Board / Institution / University</th>
+                    <th className="border border-slate-400 px-3 py-2 font-black">Board / Organisation / University</th>
                     <th className="border border-slate-400 px-3 py-2 font-black">Year of Passing</th>
                     <th className="border border-slate-400 px-3 py-2 font-black">Marks / Percentage / Details</th>
                   </tr>

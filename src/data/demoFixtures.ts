@@ -25,7 +25,7 @@ export const demoStudent = {
 };
 
 export const demoInstitute = {
-  name: 'Sample Institute of Learning (Demo)',
+  name: 'Sample Organisation of Learning (Demo)',
   id: 'DEMO-CENTER-01',
   stats: { checkins: 3 },
   checkins: [

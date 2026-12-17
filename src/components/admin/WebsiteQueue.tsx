@@ -281,7 +281,7 @@ export const WebsiteQueue: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({ action: pending.action, ...(pending.reason.trim() ? { reason: pending.reason.trim() } : {}) }),
       });
-      setNotice({ ok: true, text: `${pending.row.instituteName}: website updated (${pending.action.replace(/_/g, ' ')}). Institute notified.` });
+      setNotice({ ok: true, text: `${pending.row.instituteName}: website updated (${pending.action.replace(/_/g, ' ')}). Organisation notified.` });
       setPending(null);
       await load();
     } catch (e) {
@@ -335,8 +335,8 @@ export const WebsiteQueue: React.FC = () => {
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="websites-heading">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute Website Management</h2>
-          <p className="text-sm text-slate-600">Configure category-wise website templates across all 8 organization types, review &amp; publish Institute websites, manage custom domains, and verify ₹20,000 white-label requests.</p>
+          <h2 id="websites-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Organisation Website Management</h2>
+          <p className="text-sm text-slate-600">Configure category-wise website templates across all 8 organization types, review &amp; publish Organisation websites, manage custom domains, and verify ₹20,000 white-label requests.</p>
         </div>
         <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs font-extrabold">
           <button
@@ -351,7 +351,7 @@ export const WebsiteQueue: React.FC = () => {
             onClick={() => setActiveView('queue')}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 transition ${activeView === 'queue' ? 'bg-brand-700 text-white shadow-sm' : 'text-slate-700 hover:bg-white'}`}
           >
-            <Globe className="h-3.5 w-3.5" /> Institute Websites Queue {s ? `(${s.totalWebsites})` : ''}
+            <Globe className="h-3.5 w-3.5" /> Organisation Websites Queue {s ? `(${s.totalWebsites})` : ''}
           </button>
           <button
             type="button"
@@ -479,7 +479,7 @@ export const WebsiteQueue: React.FC = () => {
             </label>
             <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-700">
               Search
-              <input className={input} value={search} maxLength={80} placeholder="Institute ID (EL-001-...), name, username or domain" onChange={(e) => setSearch(e.target.value)} />
+              <input className={input} value={search} maxLength={80} placeholder="Organisation ID (EL-001-...), name, username or domain" onChange={(e) => setSearch(e.target.value)} />
             </label>
           </div>
         </div>
@@ -681,13 +681,13 @@ export const WebsiteQueue: React.FC = () => {
       )}
 
       {activeView === 'queue' && data && (data.websites.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No institute websites match your filters.</p>
+        <p className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">No organisation websites match your filters.</p>
       ) : (
         <div className="relative overflow-x-auto">
           <table className="w-full min-w-[1060px] text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
-                <th className="p-3">Institute &amp; ID</th>
+                <th className="p-3">Organisation &amp; ID</th>
                 <th className="p-3">Org Type &amp; Design</th>
                 <th className="p-3">Domain &amp; Validity</th>
                 <th className="p-3">Completion &amp; Photos</th>
@@ -863,7 +863,7 @@ export const WebsiteQueue: React.FC = () => {
               </div>
             </div>
             <div className="flex-1 overflow-y-auto bg-slate-100 p-3">
-              {previewState.loading && <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-600">Loading institute website preview…</div>}
+              {previewState.loading && <div className="rounded-xl bg-white p-10 text-center text-sm text-slate-600">Loading organisation website preview…</div>}
               {previewState.error && <div role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-900">{previewState.error}</div>}
               {previewState.detail && (
                 <div className={`mx-auto overflow-hidden rounded-xl border border-brand-200 bg-white shadow-sm transition-all ${previewViewport === 'mobile' ? 'max-w-[400px]' : 'w-full'}`}>

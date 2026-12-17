@@ -57,7 +57,7 @@ export const ApplicantFormPreview: React.FC<{ config: ExamConfig; title: string;
       </div>
       <div className={`space-y-4 p-4 ${compact ? 'max-h-[70vh] overflow-y-auto' : ''}`}>
         <p className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-          This is how the form will be laid out for applicants. Applicants cannot apply through ELTNOY for Institute examinations yet, so nothing can be entered here.
+          This is how the form will be laid out for applicants. Applicants cannot apply through ELTNOY for Organisation examinations yet, so nothing can be entered here.
         </p>
         {sections.length === 0 && <p className="text-xs text-slate-500">No sections are switched on.</p>}
         {sections.map((section, index) => (

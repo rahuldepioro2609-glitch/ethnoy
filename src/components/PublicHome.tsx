@@ -64,7 +64,7 @@ const HERO_TILES = [
   },
   {
     title: 'School ERP',
-    subtitle: 'For Schools & Institutions',
+    subtitle: 'For Schools & Organisations',
     icon: School,
     tileClass:
       'from-blue-500/40 via-blue-700/55 to-indigo-950/75 border-blue-400/70 shadow-[0_0_24px_rgba(59,130,246,0.32)]',
@@ -140,7 +140,7 @@ const HERO_SHOWCASE_PANELS = [
 ];
 
 const PLATFORM_STATS = [
-  { value: '5,000+', label: 'Institutions Onboarded', icon: Landmark },
+  { value: '5,000+', label: 'Organisations Onboarded', icon: Landmark },
   { value: '20 Lakh+', label: 'Students', icon: Users },
   { value: '2 Lakh+', label: 'Teachers & Staff', icon: GraduationCap },
   { value: '75 Lakh+', label: 'Exams Conducted', icon: ClipboardCheck },
@@ -239,7 +239,7 @@ const ELTNOY_INTERNAL_JOBS = [
     title: 'UI/UX & Web Designer',
     department: 'ELTNOY Design Studio',
     type: 'Full-Time · Hybrid',
-    summary: 'Design responsive institutional websites, dashboards, certificates, and ID templates.',
+    summary: 'Design responsive organisational websites, dashboards, certificates, and ID templates.',
   },
   {
     title: 'Client Onboarding & Support Executive',
@@ -251,7 +251,7 @@ const ELTNOY_INTERNAL_JOBS = [
     title: 'Business Development Executive (SaaS)',
     department: 'ELTNOY Growth Team',
     type: 'Full-Time · Field & Inside Sales',
-    summary: 'Conduct product demos and partner with schools, NGOs, and educational institutions across India.',
+    summary: 'Conduct product demos and partner with schools, NGOs, and educational organisations across India.',
   },
 ];
 

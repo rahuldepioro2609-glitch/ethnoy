@@ -1805,7 +1805,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     ];
 
     const defaultRoleSummaries = [
-      'Overall leadership, strategic planning and institutional development.',
+      'Overall leadership, strategic planning and organisational development.',
       'Policy direction, program oversight and organizational governance.',
       'Program implementation, partnerships and field coordination.',
       'Project management, community outreach and compliance support.',
@@ -5058,7 +5058,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       { label: 'Hospitals & Clinics', icon: Building2, cardCls: 'border-rose-200 bg-rose-50/70', iconCls: 'text-rose-600' },
       { label: 'Companies / CSR Teams', icon: Briefcase, cardCls: 'border-indigo-200 bg-indigo-50/70', iconCls: 'text-[#1E3A8A]' },
       { label: 'Community Leaders', icon: Users, cardCls: 'border-lime-200 bg-lime-50/70', iconCls: 'text-[#087A35]' },
-      { label: 'Donors & Institutions', icon: HeartHandshake, cardCls: 'border-amber-200 bg-amber-50/70', iconCls: 'text-[#EA580C]' },
+      { label: 'Donors & Organisations', icon: HeartHandshake, cardCls: 'border-amber-200 bg-amber-50/70', iconCls: 'text-[#EA580C]' },
     ];
 
     const partnershipOpportunities: Array<{
@@ -5195,7 +5195,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
                     />
                   </div>
                   <p className="mt-3 border-l-2 border-[#FF8A00] pl-3 text-xs font-medium leading-5 text-slate-700">
-                    Organizations, institutions, CSR teams, donors, training partners, healthcare partners, and
+                    Organizations, organisations, CSR teams, donors, training partners, healthcare partners, and
                     community groups can collaborate with <strong className="text-[#0B2545]">Grow India Education and Social Welfare Foundation</strong> to create lasting social impact.
                   </p>
                 </div>
@@ -5330,7 +5330,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
             {[
               { label: 'Apply for Partnership', target: 'apply-partnership' as NgoPageId, icon: HeartHandshake, cls: 'from-[#0B2545] via-[#1D4ED8] to-[#0284C7] border-sky-300' },
               { label: 'CSR Partnership Request', target: 'apply-partnership' as NgoPageId, icon: Users, cls: 'from-[#065F2A] via-[#087A35] to-[#16A34A] border-emerald-300' },
-              { label: 'Institutional Collaboration', target: 'institutional-collaboration' as NgoPageId, icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
+              { label: 'Organisational Collaboration', target: 'institutional-collaboration' as NgoPageId, icon: Building2, cls: 'from-[#C2410C] via-[#EA580C] to-[#F59E0B] border-amber-300' },
             ].map((btn) => {
               const BIcon = btn.icon;
               return (
@@ -5401,7 +5401,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
 
   if (page === 'institutional-collaboration') {
     if (!portalControls.forms.partnership) {
-      return renderFormClosed('Institutional Collaboration Form', 'become-partner');
+      return renderFormClosed('Organisational Collaboration Form', 'become-partner');
     }
     return (
       <NgoInstitutionalCollaborationForm

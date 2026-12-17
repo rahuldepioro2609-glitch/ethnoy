@@ -78,7 +78,7 @@ export const StaffRolesSection: React.FC = () => {
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">Manage institute staff, invitations, roles, permissions and departments.</p>
+          <p className="text-sm text-slate-600">Manage organisation staff, invitations, roles, permissions and departments.</p>
         </div>
         <div className="flex gap-2">
           <button type="button" onClick={() => changed()} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</button>

@@ -274,7 +274,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-4 text-xs text-slate-400">
-                <span>Direct fee receipt synced to institute dashboard</span>
+                <span>Direct fee receipt synced to organisation dashboard</span>
                 <span>Unified Academy &amp; School LMS Ready</span>
               </div>
             </div>
@@ -351,8 +351,8 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
               </h1>
               <p className="text-sm sm:text-base text-slate-200 max-w-2xl">
                 Students pay Monthly or One-Time Yearly fees directly to their respective Academy or
-                School. Institute owners manage fees, recharge ELTNOY Recording Credits, and host
-                classes securely from inside their authenticated Institute Dashboard.
+                School. Organisation owners manage fees, recharge ELTNOY Recording Credits, and host
+                classes securely from inside their authenticated Organisation Dashboard.
               </p>
               <div className="flex flex-wrap gap-3 pt-1">
                 <a
@@ -368,7 +368,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
                   className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-5 py-2.5 text-sm font-bold text-white hover:bg-white/20 transition"
                 >
                   <Lock className="h-4 w-4" />
-                  Institute Dashboard Login
+                  Organisation Dashboard Login
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
@@ -386,7 +386,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
                 <Coins className="h-5 w-5 text-amber-300" />
                 <div className="mt-2 text-sm font-bold">Recording Credits</div>
                 <p className="mt-1 text-xs text-slate-200">
-                  Managed securely inside Institute Dashboard for cloud LMS replay.
+                  Managed securely inside Organisation Dashboard for cloud LMS replay.
                 </p>
               </div>
               <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
@@ -431,7 +431,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
               <p className="mt-1 text-xs sm:text-sm text-slate-600">
                 Fee configuration (Monthly / One-Time Yearly), ELTNOY Recording Credit recharges,
                 and Live E-Class hosting are protected inside your authenticated{' '}
-                <strong>Institute Dashboard → Live E-Class</strong> section.
+                <strong>Organisation Dashboard → Live E-Class</strong> section.
               </p>
             </div>
           </div>
@@ -440,7 +440,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
             onClick={onInstituteLogin ?? onHome}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0B1F3A] px-5 py-2.5 text-sm font-bold text-white shadow hover:bg-[#13325b] transition"
           >
-            Login to Institute Dashboard
+            Login to Organisation Dashboard
             <ArrowRight className="h-4 w-4" />
           </button>
         </div>
@@ -550,7 +550,7 @@ export const EltnoyLiveEClassPortal: React.FC<EltnoyLiveEClassPortalProps> = ({
               <div className="overflow-hidden rounded-2xl border-2 border-[#0D6E64] bg-white shadow-lg">
                 <div className="bg-[#0D6E64] px-6 py-5 text-white">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-200">
-                    Direct Fee to Respective Institute
+                    Direct Fee to Respective Organisation
                   </div>
                   <h3 className="mt-1 text-xl font-extrabold">{selectedInstitute.name}</h3>
                   <p className="text-xs text-emerald-100">{selectedInstitute.batchTitle}</p>

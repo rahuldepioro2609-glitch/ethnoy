@@ -283,7 +283,7 @@ export default function App() {
         })
         .catch((error: unknown) => {
           if (active) {
-            setSystemAlert(error instanceof Error ? error.message : 'Could not load approved institute forms.');
+            setSystemAlert(error instanceof Error ? error.message : 'Could not load approved organisation forms.');
           }
         });
     };
@@ -462,7 +462,7 @@ export default function App() {
       return;
     }
     if (portalHint?.role === 'center') {
-      setSystemAlert(`You are currently signed in as an Institute (${portalHint.name}). Please sign out first before signing in as a Student.`);
+      setSystemAlert(`You are currently signed in as an Organisation (${portalHint.name}). Please sign out first before signing in as a Student.`);
       navigate('/login/candidate');
       return;
     }
@@ -824,8 +824,8 @@ export default function App() {
     if (loggedInUser) return <main className="min-h-screen bg-eltnoy-surface-muted p-10 text-center text-slate-600">Opening your dashboard…</main>;
     // Block opening Student or Institute sign-in when another portal session is already active in this browser.
     if (activeRemoteSession && loginRole !== 'official') {
-      const activeRoleLabel = activeRemoteSession.role === 'center' ? 'Institute' : 'Student';
-      const requestedRoleLabel = loginRole === 'candidate' ? 'Student' : loginRole === 'center' ? 'Institute' : 'another portal';
+      const activeRoleLabel = activeRemoteSession.role === 'center' ? 'Organisation' : 'Student';
+      const requestedRoleLabel = loginRole === 'candidate' ? 'Student' : loginRole === 'center' ? 'Organisation' : 'another portal';
       return (
         <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted p-6">
           <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">

@@ -71,7 +71,7 @@ export const AuditLogPanel: React.FC = () => {
       <Card
         title="Audit log"
         headingLevel={3}
-        description="Append-only record of administrative, institute, publishing and payment actions. Visible to Super Admins only; every search is itself recorded. Passwords, codes, tokens and contact details are never stored."
+        description="Append-only record of administrative, organisation, publishing and payment actions. Visible to Super Admins only; every search is itself recorded. Passwords, codes, tokens and contact details are never stored."
       >
         <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Audit log filters">
           <TextField label="From" type="date" value={filters.from} onChange={set('from')} required max={filters.to || undefined} />
@@ -79,7 +79,7 @@ export const AuditLogPanel: React.FC = () => {
           <SelectField label="Category" value={filters.category} onChange={set('category')} placeholder="All categories" options={options.categories.map((value) => ({ value, label: humanize(value) }))} />
           <SelectField label="Action" value={filters.action} onChange={set('action')} placeholder="All actions" options={options.actions.map((value) => ({ value, label: value }))} />
           <SelectField label="Outcome" value={filters.outcome} onChange={set('outcome')} placeholder="All outcomes" options={[{ value: 'succeeded', label: 'Succeeded' }, { value: 'denied', label: 'Denied' }, { value: 'failed', label: 'Failed' }]} />
-          <TextField label="Institution ID" value={filters.organizationId} onChange={set('organizationId')} maxLength={200} />
+          <TextField label="Organisation ID" value={filters.organizationId} onChange={set('organizationId')} maxLength={200} />
           <TextField label="Actor account ID" value={filters.actorUserId} onChange={set('actorUserId')} maxLength={200} />
           <div className="flex items-end gap-2">
             <Button type="submit" size="sm" loading={loading}>Search</Button>
@@ -122,7 +122,7 @@ export const AuditLogPanel: React.FC = () => {
                   <div className="text-xs text-slate-500">{[row.actor.role ? humanize(row.actor.role) : null, row.actor.loginId].filter(Boolean).join(' · ')}</div>
                 </div>
               ) },
-              { key: 'institution', header: 'Institution', render: (row) => (row.organization ? (row.organization.name ?? row.organization.id) : '—') },
+              { key: 'institution', header: 'Organisation', render: (row) => (row.organization ? (row.organization.name ?? row.organization.id) : '—') },
               { key: 'resource', header: 'Record', render: (row) => (
                 <div className="max-w-[14rem] break-all text-xs">{humanize(row.resource.type)}{row.resource.id ? `: ${row.resource.id}` : ''}</div>
               ) },

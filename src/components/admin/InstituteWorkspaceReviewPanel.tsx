@@ -23,7 +23,7 @@ type PendingAction =
   | { kind: 'admit'; group: QueueAdmitGroup; decision: 'release' | 'revoke' };
 
 const EXAM_DECISION_LABEL = { approve: 'Approve', request_changes: 'Request changes', publish: 'Publish', unpublish: 'Unpublish' } as const;
-const RESULT_DECISION_LABEL = { approve: 'Approve results', publish: 'Publish results', return: 'Return to institute' } as const;
+const RESULT_DECISION_LABEL = { approve: 'Approve results', publish: 'Publish results', return: 'Return to organisation' } as const;
 const ADMIT_DECISION_LABEL = { release: 'Release admit cards', revoke: 'Revoke released cards' } as const;
 
 const errorText = (error: unknown) => (error instanceof ApiError || error instanceof Error ? error.message : 'The request could not be completed.');
@@ -140,7 +140,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
     }
   };
 
-  if (loading && !queue) return <LoadingState label="Loading the institute review queue…" />;
+  if (loading && !queue) return <LoadingState label="Loading the organisation review queue…" />;
   if (loadError && !queue) return <ErrorState description={loadError} onRetry={() => void load()} />;
   if (!queue) return null;
 
@@ -151,9 +151,9 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
   return (
     <div className="space-y-5">
       <Card
-        title="Institute reviews"
+        title="Organisation reviews"
         headingLevel={3}
-        description="Institutes prepare examinations, results and admit cards as drafts. Approving and publishing them is your decision (D-02). Every action only changes records that are still waiting for it."
+        description="Organisations prepare examinations, results and admit cards as drafts. Approving and publishing them is your decision (D-02). Every action only changes records that are still waiting for it."
         actions={<Button type="button" size="sm" variant="secondary" loading={loading} onClick={() => void load()}>Refresh</Button>}
       >
         {notice && <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
@@ -162,7 +162,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
           <div role="dialog" aria-label="Confirm review decision" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
             <p className="font-semibold text-amber-900">{describeAction(pending)}</p>
             {needsReason && pending.kind === 'exam' && (
-              <TextField label="What should the institute change?" required value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} hint="At least 5 characters. The institute sees this." maxLength={500} />
+              <TextField label="What should the organisation change?" required value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} hint="At least 5 characters. The organisation sees this." maxLength={500} />
             )}
             {actionError && <p role="alert" className="mt-2 text-rose-800">{actionError}</p>}
             <div className="mt-3 flex gap-2">
@@ -182,13 +182,13 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
       <Card title="Examinations" headingLevel={3} description="Awaiting review, approved and waiting for publication, or currently published live." padded={false}>
         {queue.exams.length === 0 ? <EmptyState title="No examinations waiting" /> : (
           <DataTable
-            caption="Institute examinations waiting for a decision"
+            caption="Organisation examinations waiting for a decision"
             captionHidden
             rows={queue.exams}
             rowKey={(row) => row.id}
             columns={[
               { key: 'exam', header: 'Examination', isRowHeader: true, render: (row) => <div><div className="font-semibold">{row.title}</div><div className="text-xs text-slate-500">{row.exam_code} · {row.category} · {row.mode}</div></div> },
-              { key: 'institute', header: 'Institute', render: (row) => row.institute_name },
+              { key: 'institute', header: 'Organisation', render: (row) => row.institute_name },
               { key: 'date', header: 'Exam date', render: (row) => dateOnly(row.exam_date) },
               { key: 'status', header: 'Status', render: (row) => <StatusBadge status={row.lifecycle_status === 'published' || row.lifecycle_status === 'approved' ? 'approved' : 'pending'} label={row.lifecycle_status === 'published' ? 'Published (Live)' : row.lifecycle_status === 'approved' ? 'Approved, not published' : 'Awaiting review'} /> },
               { key: 'actions', header: 'Decision', render: (row) => (
@@ -230,16 +230,16 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
         </Card>
       )}
 
-      <Card title="Results" headingLevel={3} description="Results an institute marked ready for review, or that you approved and have not yet published. Open the results to approve them: only the versions you see are approved." padded={false}>
+      <Card title="Results" headingLevel={3} description="Results an organisation marked ready for review, or that you approved and have not yet published. Open the results to approve them: only the versions you see are approved." padded={false}>
         {queue.results.length === 0 ? <EmptyState title="No results waiting" /> : (
           <DataTable
-            caption="Institute results waiting for a decision"
+            caption="Organisation results waiting for a decision"
             captionHidden
             rows={queue.results}
             rowKey={(row) => row.exam_id}
             columns={[
               { key: 'exam', header: 'Examination', isRowHeader: true, render: (row) => <div><div className="font-semibold">{row.title}</div><div className="text-xs text-slate-500">{row.exam_code}</div></div> },
-              { key: 'institute', header: 'Institute', render: (row) => row.institute_name },
+              { key: 'institute', header: 'Organisation', render: (row) => row.institute_name },
               { key: 'counts', header: 'Ready / approved / published', render: (row) => `${row.ready_for_review} / ${row.approved} / ${row.published}` },
               { key: 'exam-status', header: 'Exam status', render: (row) => <ExamStateNote status={row.exam_status} /> },
               { key: 'actions', header: 'Decision', render: (row) => (
@@ -287,7 +287,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
         )}
       </Card>
 
-      <Card title="Admit cards" headingLevel={3} description="Draft admit cards an institute generated. Releasing makes them official." padded={false}>
+      <Card title="Admit cards" headingLevel={3} description="Draft admit cards an organisation generated. Releasing makes them official." padded={false}>
         {queue.admitCards.length === 0 ? <EmptyState title="No admit cards waiting" /> : (
           <DataTable
             caption="Draft admit cards waiting for release"
@@ -296,7 +296,7 @@ export const InstituteWorkspaceReviewPanel: React.FC = () => {
             rowKey={(row) => row.exam_id}
             columns={[
               { key: 'exam', header: 'Examination', isRowHeader: true, render: (row) => <div><div className="font-semibold">{row.title}</div><div className="text-xs text-slate-500">{row.exam_code}</div></div> },
-              { key: 'institute', header: 'Institute', render: (row) => row.institute_name },
+              { key: 'institute', header: 'Organisation', render: (row) => row.institute_name },
               { key: 'counts', header: 'Drafts / released', render: (row) => <div>{row.drafts} / {row.released}{row.held_drafts > 0 && <div className="text-xs text-amber-800">{row.held_drafts} held: application no longer verified</div>}</div> },
               { key: 'exam-status', header: 'Exam status', render: (row) => <ExamStateNote status={row.exam_status} /> },
               { key: 'actions', header: 'Decision', render: (row) => (

@@ -25,7 +25,7 @@ export const STAFF_LOGIN_OPTIONS: readonly StaffLoginOption[] = Object.freeze([
   Object.freeze({
     id: 'organization-staff',
     title: 'Organization Staff Login',
-    subtitle: 'Staff invited by an institute owner.',
+    subtitle: 'Staff invited by an organisation owner.',
     path: null,
     available: false,
     unavailableReason: 'Not available yet: staff accounts need mobile verification, which waits for an approved SMS provider (C-18).',

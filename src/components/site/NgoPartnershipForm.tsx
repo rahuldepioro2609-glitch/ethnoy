@@ -51,7 +51,7 @@ const INDIAN_STATES = [
 
 const ORGANIZATION_TYPES = [
   'NGO / Social Organization',
-  'School / Educational Institution',
+  'School / Educational Organisation',
   'College / University',
   'Company / Corporate',
   'CSR Foundation / Trust',
@@ -368,19 +368,19 @@ export const NgoPartnershipForm: React.FC<{
             <section className="relative rounded-2xl border border-sky-200 bg-white px-4 pb-5 pt-7 shadow-2xs sm:px-5">
               <div className="absolute -top-3.5 left-4 inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#0B2545] to-[#1D4ED8] px-4 py-1 text-xs font-black text-white shadow-sm sm:text-sm">
                 <Building2 className="h-4 w-4" />
-                <span>1. Organization / Institution Details</span>
+                <span>1. Organization / Organisation Details</span>
               </div>
 
               <div className="grid gap-3.5 sm:grid-cols-12">
                 <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-6">
-                  Organization / Institution Name <span className="text-rose-600">*</span>
+                  Organization / Organisation Name <span className="text-rose-600">*</span>
                   <div className="relative mt-1">
                     <Building2 className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[#1D4ED8]" />
                     <input
                       required
                       value={form.orgName}
                       onChange={(e) => setForm((f) => ({ ...f, orgName: e.target.value }))}
-                      placeholder="Enter organization / institution name"
+                      placeholder="Enter organization / organisation name"
                       className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal focus:border-[#1D4ED8] focus:outline-hidden"
                     />
                   </div>

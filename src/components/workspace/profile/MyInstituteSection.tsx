@@ -20,7 +20,7 @@ type Notify = { ok: (text: string) => void; fail: (error: unknown) => void };
 
 const BADGE: Record<Profile['badge'], [string, 'green' | 'amber' | 'red' | 'blue']> = { verified: ['Verified', 'green'], pending_verification: ['Pending Verification', 'amber'], rejected: ['Rejected', 'red'], update_pending: ['Update Pending', 'blue'] };
 export const REQUEST_TONE: Record<string, 'green' | 'amber' | 'red' | 'blue' | 'slate'> = { pending: 'amber', under_review: 'blue', clarification_required: 'amber', approved: 'green', rejected: 'red', withdrawn: 'slate' };
-const EVENT_LABEL: Record<string, string> = { submitted: 'Institute submitted request', under_review: 'Super Admin reviewing', clarification_requested: 'ELTNOY asked for clarification', clarification_responded: 'Institute responded', document_added: 'Supporting document added', approved: 'Approved — official profile updated', rejected: 'Rejected — profile unchanged', withdrawn: 'Withdrawn by the institute' };
+const EVENT_LABEL: Record<string, string> = { submitted: 'Organisation submitted request', under_review: 'Super Admin reviewing', clarification_requested: 'ELTNOY asked for clarification', clarification_responded: 'Organisation responded', document_added: 'Supporting document added', approved: 'Approved — official profile updated', rejected: 'Rejected — profile unchanged', withdrawn: 'Withdrawn by the organisation' };
 const input = 'mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'The request could not be completed.');
 const shown = (key: string, value: string | undefined) => (value ? (fieldByKey(key)?.inputType === 'date' ? dateText(value) : value) : '');
@@ -34,11 +34,11 @@ export const MyInstituteSection: React.FC<{ initialTab?: Tab }> = ({ initialTab 
   const refresh = () => { profile.reload(); requests.reload(); };
   const p = profile.state.status === 'success' ? profile.state.data : null;
   const list = requests.state.status === 'success' ? requests.state.data.requests : [];
-  const tabs: Array<[Tab, string, React.ReactNode]> = [['profile', 'Institute Profile', <Building2 key="p" className="h-4 w-4" />], ['documents', 'Documents', <FileText key="d" className="h-4 w-4" />], ['request', 'Request Update', <PenSquare key="r" className="h-4 w-4" />], ['history', 'Approval History', <History key="h" className="h-4 w-4" />]];
+  const tabs: Array<[Tab, string, React.ReactNode]> = [['profile', 'Organisation Profile', <Building2 key="p" className="h-4 w-4" />], ['documents', 'Documents', <FileText key="d" className="h-4 w-4" />], ['request', 'Request Update', <PenSquare key="r" className="h-4 w-4" />], ['history', 'Approval History', <History key="h" className="h-4 w-4" />]];
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label="My Institute sections" className="flex gap-1 overflow-x-auto rounded-xl border border-brand-100 bg-white p-1">
+      <div role="tablist" aria-label="My Organisation sections" className="flex gap-1 overflow-x-auto rounded-xl border border-brand-100 bg-white p-1">
         {tabs.map(([key, label, icon]) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setMessage(null); }} className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-bold ${tab === key ? 'bg-gradient-to-r from-brand-800 to-brand-600 text-white shadow-sm' : 'text-slate-600 hover:bg-brand-50'}`}>{icon}{label}</button>)}
       </div>
       {message && <p role={message.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-sm ${message.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>{message.text}</p>}
@@ -58,8 +58,8 @@ const ProfileTab: React.FC<{ profile: Profile; onRequest: () => void }> = ({ pro
     <div className="space-y-4">
       <section className="flex flex-wrap items-center gap-4 rounded-2xl border border-brand-100 bg-white p-4 shadow-sm">
         <span className="grid h-12 w-12 place-items-center rounded-xl bg-brand-50 text-brand-700" aria-hidden="true"><Building2 className="h-6 w-6" /></span>
-        <div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800">{profile.values.instituteName || 'Institute'} <Badge tone={tone}>{label}</Badge></p>
-          <p className="text-xs text-slate-600">Institute ID {profile.instituteId} · Registration {profile.registrationStatus || '—'} · Registered {dateText(profile.registeredAt)}{profile.updatedAt ? ` · Profile updated ${dateTimeText(profile.updatedAt)}` : ''}</p></div>
+        <div className="min-w-0 flex-1"><p className="flex flex-wrap items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800">{profile.values.instituteName || 'Organisation'} <Badge tone={tone}>{label}</Badge></p>
+          <p className="text-xs text-slate-600">Organisation ID {profile.instituteId} · Registration {profile.registrationStatus || '—'} · Registered {dateText(profile.registeredAt)}{profile.updatedAt ? ` · Profile updated ${dateTimeText(profile.updatedAt)}` : ''}</p></div>
         <button type="button" onClick={onRequest} disabled={Boolean(profile.openRequest)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"><PenSquare className="h-4 w-4" aria-hidden="true" />Request Update</button>
       </section>
       {profile.openRequest && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Request {profile.openRequest.requestNumber ?? ''} is {REQUEST_STATUS_LABEL[profile.openRequest.status as RequestStatus]?.toLowerCase() ?? profile.openRequest.status}. Your official profile below stays unchanged until a Super Admin approves it.</p>}
@@ -84,7 +84,7 @@ const DocumentsTab: React.FC<{ notify: Notify }> = ({ notify }) => {
   const changed = (text: string) => { notify.ok(text); overview.reload(); };
   return (
     <div className="space-y-4">
-      <Panel title="Institution Documents" description="Uploading a new version sends it to ELTNOY for verification; earlier versions and decisions are kept.">
+      <Panel title="Organisation Documents" description="Uploading a new version sends it to ELTNOY for verification; earlier versions and decisions are kept.">
         {!data.uploads.enabled && <p role="note" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Uploading is switched off on this server until ELTNOY enables private document storage. Documents already uploaded can still be viewed.</p>}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{data.documents.map((doc) => <DocumentCard key={doc.category} doc={doc} uploadsEnabled={data.uploads.enabled} replacementEnabled={data.uploads.replacementEnabled} onChanged={changed} onError={(text) => notify.fail(new Error(text))} />)}</div>
       </Panel>
@@ -124,7 +124,7 @@ const RequestTab: React.FC<{ profile: Profile; uploadsEnabled: boolean; requests
 
   return (
     <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-      <Panel title="Request Profile Update" description="Submit a request to update your institute details. It will be sent to Super Admin for approval.">
+      <Panel title="Request Profile Update" description="Submit a request to update your organisation details. It will be sent to Super Admin for approval.">
         {profile.openRequest ? (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             <p>You already have a request in progress ({profile.openRequest.requestNumber ?? 'earlier request'}, {REQUEST_STATUS_LABEL[profile.openRequest.status as RequestStatus] ?? profile.openRequest.status}). Wait for its decision or withdraw it in Approval History.</p>
@@ -135,7 +135,7 @@ const RequestTab: React.FC<{ profile: Profile; uploadsEnabled: boolean; requests
             <label className="block text-xs font-bold text-slate-700">Update type *
               <select className={input} value={group} onChange={(e) => { setGroup(e.target.value as ProfileGroup | 'documents'); setChecked([]); }}>
                 {PROFILE_GROUPS.map((g) => <option key={g.key} value={g.key}>{g.request}</option>)}
-                <option value="documents">Update Institution Documents</option>
+                <option value="documents">Update Organisation Documents</option>
               </select>
             </label>
             {group === 'documents' ? (

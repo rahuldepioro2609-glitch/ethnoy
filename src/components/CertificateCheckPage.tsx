@@ -48,7 +48,7 @@ export const CertificateCheckPage: React.FC<{ initialCode?: string; onHome: () =
               <div className={`rounded-xl border p-4 ${state.result.status === 'valid' ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'}`}>
                 <p className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800">{state.result.status === 'valid' ? <BadgeCheck className="h-6 w-6 text-brand-700" aria-hidden="true" /> : <XCircle className="h-6 w-6 text-rose-700" aria-hidden="true" />}{statusText[state.result.status]}</p>
                 <dl className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-[9rem_1fr]">
-                  <dt className="font-semibold text-slate-600">Institute</dt><dd className="break-words">{state.result.instituteName}</dd>
+                  <dt className="font-semibold text-slate-600">Organisation</dt><dd className="break-words">{state.result.instituteName}</dd>
                   <dt className="font-semibold text-slate-600">Certificate ID</dt><dd className="font-mono">{state.result.code}</dd>
                   <dt className="font-semibold text-slate-600">Issued on</dt><dd>{dateText(state.result.issuedOn)}</dd>
                   <dt className="font-semibold text-slate-600">Valid till</dt><dd>{dateText(state.result.validTill)}</dd>

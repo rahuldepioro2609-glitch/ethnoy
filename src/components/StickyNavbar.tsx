@@ -222,7 +222,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       <div className="border-b border-slate-100 px-3.5 py-2">
                         <p className="truncate font-extrabold text-[#1B0F4E]">{account.name}</p>
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-purple-600">
-                          {account.role === 'center' ? 'Institute Account' : account.role === 'candidate' ? 'Student Account' : 'Admin Account'}
+                          {account.role === 'center' ? 'Organisation Account' : account.role === 'candidate' ? 'Student Account' : 'Admin Account'}
                         </p>
                       </div>
                       <button
@@ -253,7 +253,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       <div className="border-b border-slate-100 px-3.5 py-2">
                         <p className="truncate font-extrabold text-[#1B0F4E]">{instituteReturn.name}</p>
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-purple-600">
-                          Active {instituteReturn.role === 'candidate' ? 'Student' : 'Institute'} Session
+                          Active {instituteReturn.role === 'candidate' ? 'Student' : 'Organisation'} Session
                         </p>
                       </div>
                       <a
@@ -283,7 +283,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                       >
                         <Building2 className="h-4 w-4 text-purple-600 shrink-0" />
                         <div>
-                          <p className="font-bold text-[#1B0F4E]">Institute / NGO Login</p>
+                          <p className="font-bold text-[#1B0F4E]">Organisation / NGO Login</p>
                           <p className="text-[10px] text-slate-500">ERP, LMS &amp; Portal Admin</p>
                         </div>
                       </button>
@@ -429,7 +429,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
                   {[
                     { label: '12+ Core ERP Modules', desc: 'Members, students, fees, ID cards & reports', action: () => scrollToSection('eltnoy-modules') },
-                    { label: 'AI Assistant & Live Chat', desc: '24×7 AI mentor for NGOs & institutions', action: () => window.dispatchEvent(new CustomEvent('eltnoy:open-ai-chat')) },
+                    { label: 'AI Assistant & Live Chat', desc: '24×7 AI mentor for NGOs & organisations', action: () => window.dispatchEvent(new CustomEvent('eltnoy:open-ai-chat')) },
                     { label: 'Dedicated Cloud Architecture', desc: 'Dedicated domain & isolated data per org', action: () => scrollToSection('about-eltnoy') },
                     { label: 'Document & Image Utility', desc: 'PDF, Word & Image converter suite', action: () => (onOpenUtility ? onOpenUtility() : onOpenInstituteDashboard()) },
                   ].map((item) => (
@@ -506,7 +506,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                     }}
                     className="flex w-full flex-col px-4 py-2 text-left hover:bg-purple-50 cursor-pointer"
                   >
-                    <span className="text-xs font-extrabold text-[#1E1048]">Onboard Your Institution</span>
+                    <span className="text-xs font-extrabold text-[#1E1048]">Onboard Your Organisation</span>
                     <span className="text-[11px] text-slate-500">Launch your own digital portal today</span>
                   </button>
                   <button

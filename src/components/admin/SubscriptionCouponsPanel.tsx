@@ -182,10 +182,10 @@ export const SubscriptionCouponsPanel: React.FC<Props> = ({ packages }) => {
           <div>
             <h3 className="text-base font-extrabold text-[#1E1038] flex items-center gap-2">
               <Gift className="w-4 h-4 text-purple-600" />
-              Institute Subscription Payment Coupons (₹0 Fee + ₹0 GST)
+              Organisation Subscription Payment Coupons (₹0 Fee + ₹0 GST)
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Create single-use coupon codes for institute subscription payments. When an institute applies a valid coupon during payment or registration, both the <strong>Registration Fee and GST become ₹0</strong> and the subscription activates immediately.
+              Create single-use coupon codes for organisation subscription payments. When an organisation applies a valid coupon during payment or registration, both the <strong>Registration Fee and GST become ₹0</strong> and the subscription activates immediately.
             </p>
           </div>
           <button
@@ -301,18 +301,18 @@ export const SubscriptionCouponsPanel: React.FC<Props> = ({ packages }) => {
               </div>
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Institute Name (optional)</label>
+              <label className="block font-bold text-slate-700 mb-1">Organisation Name (optional)</label>
               <input
                 type="text"
                 value={issuedToName}
                 onChange={(e) => setIssuedToName(e.target.value)}
-                placeholder="Target institute name"
+                placeholder="Target organisation name"
                 maxLength={120}
                 className="w-full rounded-lg border border-purple-200 bg-white px-2.5 py-2"
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Institute Email (optional)</label>
+              <label className="block font-bold text-slate-700 mb-1">Organisation Email (optional)</label>
               <input
                 type="email"
                 value={issuedToEmail}
@@ -353,7 +353,7 @@ export const SubscriptionCouponsPanel: React.FC<Props> = ({ packages }) => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search coupon code, institute name, email..."
+              placeholder="Search coupon code, organisation name, email..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-purple-200 text-xs focus:outline-none focus:ring-2 focus:ring-purple-500"
             />
           </div>

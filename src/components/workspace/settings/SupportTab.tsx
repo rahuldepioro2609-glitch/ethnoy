@@ -30,7 +30,7 @@ export const Conversation: React.FC<{ detail: TicketDetail; base: 'center' | 'ad
       await openStoredFile(`/api/${base === 'center' ? 'center/support' : 'admin/institute-support'}/attachments/${encodeURIComponent(id)}/content`, mediaType, `attachment.${extensionFor(mediaType)}`, 'download');
     } catch (error) { notify.fail(error instanceof Error ? error.message : 'The attachment could not be opened.'); }
   };
-  const who = (side: string) => (side === 'support' ? 'ELTNOY Support' : base === 'admin' ? detail.ticket.instituteName ?? 'Institute' : 'Your institute');
+  const who = (side: string) => (side === 'support' ? 'ELTNOY Support' : base === 'admin' ? detail.ticket.instituteName ?? 'Organisation' : 'Your organisation');
   return (
     <div className="space-y-3">
       <div className="rounded-xl bg-slate-50 p-3 text-sm">
@@ -174,7 +174,7 @@ export const SupportTab: React.FC<{ attachmentsEnabled: boolean; notify: Notify 
         {res && (
           <ul className="space-y-3 text-sm">
             <Resource icon={<HelpCircle className="h-5 w-5" />} title="FAQs & Help Center" text="Answers to common questions." href={res.faqUrl} />
-            <Resource icon={<BookOpen className="h-5 w-5" />} title="User Guides" text="Step-by-step guides for institute users." href={res.guidesUrl} />
+            <Resource icon={<BookOpen className="h-5 w-5" />} title="User Guides" text="Step-by-step guides for organisation users." href={res.guidesUrl} />
             <Resource icon={<Video className="h-5 w-5" />} title="Video Tutorials" text="Learn with short video tutorials." href={res.videosUrl} />
             <li className="flex gap-3">
               <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-emerald-50 text-emerald-700" aria-hidden="true"><Phone className="h-5 w-5" /></span>

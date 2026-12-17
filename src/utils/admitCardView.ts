@@ -59,10 +59,10 @@ export function eligibility(reviewStatus: string): { label: string; tone: 'green
 /** ELTNOY releases drafts only after it approves the examination (OFFICIAL_EXAM_STATES on the server). */
 export function releaseNote(examStatus: string): string {
   if (['approved', 'published', 'registration_open', 'closed'].includes(examStatus)) {
-    return 'Drafts are in ELTNOY’s release queue. ELTNOY releases them to candidates; your institute cannot.';
+    return 'Drafts are in ELTNOY’s release queue. ELTNOY releases them to candidates; your organisation cannot.';
   }
   if (['cancelled', 'archived'].includes(examStatus)) return 'This examination is closed. No admit cards can be generated or released.';
-  return 'ELTNOY can release drafts only after it approves this examination. Until then, drafts stay with your institute.';
+  return 'ELTNOY can release drafts only after it approves this examination. Until then, drafts stay with your organisation.';
 }
 
 /** "10:00" → "10:00 AM IST". */

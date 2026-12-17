@@ -106,7 +106,7 @@ export const SuperAdminEltnoyWalletPanel: React.FC = () => {
     const rows = filteredEntries;
     const header = [
       'Date',
-      'Institute',
+      'Organisation',
       'Source',
       'Application Code',
       'Candidate',
@@ -261,7 +261,7 @@ export const SuperAdminEltnoyWalletPanel: React.FC = () => {
           <div className="flex items-center gap-2">
             <Building2 className="h-5 w-5 text-[#5B21B6]" />
             <div>
-              <h3 className="text-base font-black text-[#1E1B4B]">Institute / NGO Commission Summary</h3>
+              <h3 className="text-base font-black text-[#1E1B4B]">Organisation / NGO Commission Summary</h3>
               <p className="text-xs text-slate-500">Total commission and conduct fees earned from each organization.</p>
             </div>
           </div>

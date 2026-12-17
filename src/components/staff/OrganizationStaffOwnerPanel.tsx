@@ -93,7 +93,7 @@ export const OrganizationStaffOwnerPanel: React.FC = () => {
   const label = (code: string) => ORGANIZATION_STAFF_ROLE_LABELS[code] ?? code;
 
   return (
-    <Card title="Organization staff" description="Invite individual staff accounts for your institute and assign the approved staff roles. A Super Admin activates each account after identity verification.">
+    <Card title="Organization staff" description="Invite individual staff accounts for your organisation and assign the approved staff roles. A Super Admin activates each account after identity verification.">
       <ul className="mb-4 list-disc space-y-1 pl-5 text-sm text-slate-600">
         {!data.verification.available && <li>{data.verification.reason}</li>}
         {!data.customRoles.available && <li>{data.customRoles.reason}</li>}
@@ -113,7 +113,7 @@ export const OrganizationStaffOwnerPanel: React.FC = () => {
         <div role="status" className="mb-6 rounded-lg border border-purple-300 bg-purple-50 p-4 text-sm">
           <p className="font-semibold">Invitation code for {issuedCode.staffId}. It is shown only once.</p>
           <p className="mt-2 break-all rounded bg-white p-2 font-mono">{issuedCode.code}</p>
-          <p className="mt-2 text-purple-900">Give it to the staff member privately. They will also need your institute ID and their Staff ID.</p>
+          <p className="mt-2 text-purple-900">Give it to the staff member privately. They will also need your organisation ID and their Staff ID.</p>
           <Button className="mt-3" size="sm" variant="secondary" onClick={() => setIssuedCode(null)}>I have recorded the code</Button>
         </div>
       )}

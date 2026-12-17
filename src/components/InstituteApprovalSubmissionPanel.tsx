@@ -80,7 +80,7 @@ export function InstituteApprovalSubmissionPanel() {
       setSubmissions(mine.items.filter((item) => Object.hasOwn(moduleFields, item.module)));
       setDocuments(documentList.documents.filter((item) => item.approval_status === 'approved'));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Institute submissions could not be loaded.');
+      setError(cause instanceof Error ? cause.message : 'Organisation submissions could not be loaded.');
     } finally {
       setLoading(false);
     }

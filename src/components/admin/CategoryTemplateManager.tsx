@@ -330,7 +330,7 @@ function buildCategoryPreviewSiteData(bp: CategoryTemplateBlueprint): SiteData {
       email: 'eltnoyofficial@gmail.com',
       phone: '08062180615',
       website: `https://sample-${org.slug}.eltnoy.com`,
-      head: { name: 'Authorized Director', designation: 'Head of Institution' },
+      head: { name: 'Authorized Director', designation: 'Head of Organisation' },
     },
     media: { logo: null, banner: null, gallery: [], videos: [] },
     notices: [

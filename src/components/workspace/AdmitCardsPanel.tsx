@@ -123,7 +123,7 @@ export const AdmitCardsPanel: React.FC = () => {
         </div>
         <div className="flex items-start gap-2 rounded-2xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
           <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <p><strong>Release is controlled by ELTNOY (D-02).</strong> {data ? releaseNote(data.exam.lifecycle_status) : 'Your institute generates drafts; ELTNOY releases them.'}</p>
+          <p><strong>Release is controlled by ELTNOY (D-02).</strong> {data ? releaseNote(data.exam.lifecycle_status) : 'Your organisation generates drafts; ELTNOY releases them.'}</p>
         </div>
       </div>
 

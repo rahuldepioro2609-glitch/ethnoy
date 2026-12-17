@@ -279,7 +279,7 @@ export const NgoApplyHubPage: React.FC<NgoApplyHubPageProps> = ({
     },
     {
       id: 'form-inst-collab',
-      title: 'Institutional Collaboration Form',
+      title: 'Organisational Collaboration Form',
       subtitle: 'Schools, colleges & coaching centers collaboration for exams & camps.',
       category: 'community',
       status: 'Open Now',

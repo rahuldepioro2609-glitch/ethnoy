@@ -171,7 +171,7 @@ export const NGO_MEMBERSHIP_CATEGORIES: readonly NgoMembershipCategoryConfig[] =
     feeInr: 2500,
     feePaise: 250000,
     feeDisplay: '₹2,500',
-    description: 'Ten-year platinum membership for senior patrons and institutional partners.',
+    description: 'Ten-year platinum membership for senior patrons and organisational partners.',
     cardTheme: {
       colorLabel: 'Purple',
       colorLabelHi: 'पर्पल',

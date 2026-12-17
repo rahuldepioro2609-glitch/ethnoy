@@ -17,7 +17,7 @@ export const InvitationCode: React.FC<{ code: string; staffId: string; expiresAt
   return (
     <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">
       <p className="font-bold">Invitation code for {staffId}, shown only once</p>
-      <p className="text-xs">Not sent: no email or SMS service is approved for staff invitations. Give this code to the staff member yourself, with your institute login ID and their Staff ID. It works once and expires {indianDateTime(expiresAt)}.</p>
+      <p className="text-xs">Not sent: no email or SMS service is approved for staff invitations. Give this code to the staff member yourself, with your organisation login ID and their Staff ID. It works once and expires {indianDateTime(expiresAt)}.</p>
       <div className="flex flex-wrap items-center gap-2"><code className="break-all rounded bg-white px-2 py-1 font-mono text-xs">{code}</code>
         <button type="button" onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true)).catch(() => setCopied(false)); }} className="inline-flex items-center gap-1 rounded-lg border border-amber-400 bg-white px-2 py-1 text-xs font-bold"><Copy className="h-3.5 w-3.5" aria-hidden="true" />{copied ? 'Copied' : 'Copy'}</button>
         <button type="button" onClick={onDone} className="rounded-lg border border-amber-400 bg-white px-2 py-1 text-xs font-bold">I have saved it</button></div>

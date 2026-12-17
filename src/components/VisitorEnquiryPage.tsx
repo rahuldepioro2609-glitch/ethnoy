@@ -86,7 +86,7 @@ const KEY_FEATURES = [
 ];
 
 const STATS_ITEMS = [
-  { value: '5,000+', label: 'Institutions Onboarded' },
+  { value: '5,000+', label: 'Organisations Onboarded' },
   { value: '20 Lakh+', label: 'Students' },
   { value: '2 Lakh+', label: 'Teachers & Staff' },
   { value: '75 Lakh+', label: 'Exams Conducted' },
@@ -335,7 +335,7 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
               <div className="hidden text-xs font-bold leading-tight text-slate-700 sm:block">
                 Digital Solutions for
                 <br />
-                Education, NGOs &amp; Institutions
+                Education, NGOs &amp; Organisations
               </div>
             </div>
           </div>
@@ -757,7 +757,7 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
                           required
                           value={orgName}
                           onChange={(e) => setOrgName(e.target.value)}
-                          placeholder="Organisation / Institute Name *"
+                          placeholder="Organisation Name *"
                           className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2.5 pl-10 pr-3 text-sm font-medium text-slate-900 focus:border-purple-500 focus:bg-white focus:outline-none"
                         />
                       </div>

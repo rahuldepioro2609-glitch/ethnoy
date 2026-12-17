@@ -76,7 +76,7 @@ export const SUPER_ADMIN_ONLY_TEXT = {
   helpdesk: 'Helpdesk tickets are limited to Super Admins.',
   institutionDocuments: 'Document preview, download and review decisions are limited to Super Admins. You can see the document list.',
   makerChecker: 'You approved this withdrawal, so a different Super Admin must mark it paid.',
-  approverUnknown: 'No approver is recorded for this withdrawal, so it cannot be paid. Reject it and ask the institute to request it again.',
+  approverUnknown: 'No approver is recorded for this withdrawal, so it cannot be paid. Reject it and ask the organisation to request it again.',
 } as const;
 
 export const ADMIN_DASHBOARD_TABS = [

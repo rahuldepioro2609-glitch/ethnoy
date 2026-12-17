@@ -266,7 +266,7 @@ export const StepEducationalDetails: React.FC<StepEducationalDetailsProps> = ({ 
 
             <div>
               <label htmlFor="ed-grad-uni" className={labelCls}>
-                University / Institution <span className="text-rose-600">*</span>
+                University / Organisation <span className="text-rose-600">*</span>
               </label>
               <input
                 id="ed-grad-uni"

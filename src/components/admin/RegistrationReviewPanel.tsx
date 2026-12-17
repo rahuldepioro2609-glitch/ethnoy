@@ -319,7 +319,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
       const res = await apiRequest<{ registrations: RegistrationListItem[] }>(`/api/admin/registrations?${qs.toString()}`);
       setList(res.registrations ?? []);
     } catch (err) {
-      setBanner({ kind: 'err', text: err instanceof ApiError ? err.message : 'Failed to load institute registrations.' });
+      setBanner({ kind: 'err', text: err instanceof ApiError ? err.message : 'Failed to load organisation registrations.' });
     } finally {
       setListLoading(false);
     }
@@ -403,7 +403,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
         body: JSON.stringify({ reason: payActionModal.reason.trim(), adminNote: remarks.trim() }),
       });
       setPayActionModal(null);
-      setBanner({ kind: 'ok', text: 'Payment decision saved and institute notified.' });
+      setBanner({ kind: 'ok', text: 'Payment decision saved and organisation notified.' });
       await loadDetail(selectedId);
       void loadList();
     } catch (err) {
@@ -423,7 +423,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
         method: 'POST',
         body: JSON.stringify({ remarks: remarks.trim(), forceOverride }),
       });
-      setBanner({ kind: 'ok', text: 'Institute registration approved successfully.' });
+      setBanner({ kind: 'ok', text: 'Organisation registration approved successfully.' });
       await loadDetail(selectedId);
       void loadList();
       onDataChanged?.();
@@ -452,7 +452,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
         body: JSON.stringify({ reason: rejectModal.reason.trim() }),
       });
       setRejectModal({ open: false, reason: '' });
-      setBanner({ kind: 'ok', text: 'Institute registration rejected and institute notified.' });
+      setBanner({ kind: 'ok', text: 'Organisation registration rejected and organisation notified.' });
       await loadDetail(selectedId);
       void loadList();
       onDataChanged?.();
@@ -476,7 +476,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
         }),
       });
       setChangesModal({ open: false, affectedItems: [], remarks: '' });
-      setBanner({ kind: 'ok', text: 'Change request sent to the institute.' });
+      setBanner({ kind: 'ok', text: 'Change request sent to the organisation.' });
       await loadDetail(selectedId);
       void loadList();
     } catch (err) {
@@ -513,7 +513,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50/80 via-white to-purple-50/70 p-5">
           <div>
-            <h2 className="text-xl font-black text-eltnoy-navy-800">Institute Registration Review</h2>
+            <h2 className="text-xl font-black text-eltnoy-navy-800">Organisation Registration Review</h2>
             <p className="mt-0.5 text-xs text-slate-600">
               Review registration details, verify uploaded documents &amp; payment receipts, preview websites, and approve institutes.
             </p>
@@ -563,7 +563,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search institute, ID, email, UTR…"
+              placeholder="Search organisation, ID, email, UTR…"
               className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs outline-none focus:border-brand-600"
             />
           </div>
@@ -571,15 +571,15 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
 
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           {listLoading ? (
-            <div className="p-10 text-center text-sm text-slate-500">Loading institute registrations…</div>
+            <div className="p-10 text-center text-sm text-slate-500">Loading organisation registrations…</div>
           ) : list.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500">No institute registrations match this filter.</div>
+            <div className="p-10 text-center text-sm text-slate-500">No organisation registrations match this filter.</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-4 py-3">Institute</th>
+                    <th className="px-4 py-3">Organisation</th>
                     <th className="px-4 py-3">Owner / Contact</th>
                     <th className="px-4 py-3">Documents</th>
                     <th className="px-4 py-3">Payment</th>
@@ -684,7 +684,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
             <ShieldCheck className="h-6 w-6" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-eltnoy-navy-800">Institute Registration Review</h2>
+            <h2 className="text-xl font-black text-eltnoy-navy-800">Organisation Registration Review</h2>
             <p className="text-xs text-slate-600">
               Review the registration details, uploaded documents, and payment information before approval.
             </p>
@@ -766,7 +766,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                 {/* Institute Information */}
                 <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                   <div className="mb-4 flex items-center gap-2 text-sm font-black text-eltnoy-navy-800">
-                    <Building2 className="h-4 w-4 text-brand-700" /> Institute Information
+                    <Building2 className="h-4 w-4 text-brand-700" /> Organisation Information
                   </div>
                   <div className="flex items-start gap-3.5">
                     <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-indigo-50/50">
@@ -777,8 +777,8 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                       )}
                     </div>
                     <dl className="min-w-0 flex-1 space-y-1.5 text-xs">
-                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Institute Name</dt><dd className="text-right font-bold text-slate-900">{reg.displayName}</dd></div>
-                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Institute ID</dt><dd className="text-right font-mono font-bold text-brand-700">{reg.instituteCode || reg.loginId}</dd></div>
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Organisation Name</dt><dd className="text-right font-bold text-slate-900">{reg.displayName}</dd></div>
+                      <div className="flex justify-between gap-2"><dt className="text-slate-500">Organisation ID</dt><dd className="text-right font-mono font-bold text-brand-700">{reg.instituteCode || reg.loginId}</dd></div>
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">Org Type</dt><dd className="text-right font-semibold text-slate-800">{reg.organizationTypeName} ({reg.organizationTypeCode})</dd></div>
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">Reg. No.</dt><dd className="text-right font-semibold text-slate-800">{reg.registrationNumber || '—'}</dd></div>
                       <div className="flex justify-between gap-2"><dt className="text-slate-500">Username</dt><dd className="text-right font-mono font-semibold text-slate-800">{reg.websiteUsername || '—'}</dd></div>
@@ -859,7 +859,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                   </div>
                   {docs.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
-                      No registration documents have been uploaded by this institute yet.
+                      No registration documents have been uploaded by this organisation yet.
                     </div>
                   ) : (
                     <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
@@ -1135,7 +1135,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                 <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
                   <CreditCard className="mx-auto h-10 w-10 text-slate-300" />
                   <p className="mt-3 text-sm font-bold text-slate-700">Payment details not submitted.</p>
-                  <p className="mt-1 text-xs text-slate-500">This institute has not submitted a registration subscription payment record yet.</p>
+                  <p className="mt-1 text-xs text-slate-500">This organisation has not submitted a registration subscription payment record yet.</p>
                 </div>
               ) : (
                 <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
@@ -1335,14 +1335,14 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
                       Exams, Scholarship &amp; Application Forms Created ({instituteExams.length + instituteListings.length})
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Every examination, scholarship, admission, recruitment form and public listing created by this institute.
+                      Every examination, scholarship, admission, recruitment form and public listing created by this organisation.
                     </p>
                   </div>
                 </div>
 
                 {instituteExams.length === 0 && instituteListings.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-xs text-slate-500">
-                    This institute has not created any examination or scholarship forms yet.
+                    This organisation has not created any examination or scholarship forms yet.
                   </p>
                 ) : (
                   <div className="space-y-4">
@@ -1439,7 +1439,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
               <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-black text-eltnoy-navy-800">Complete Institute Activity History</h3>
+                    <h3 className="text-sm font-black text-eltnoy-navy-800">Complete Organisation Activity History</h3>
                     <p className="text-xs text-slate-500">All forms created, website updates, document uploads, payments, and review actions.</p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -1605,7 +1605,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
       {rejectModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-black text-rose-700">Reject Institute Registration</h3>
+            <h3 className="text-base font-black text-rose-700">Reject Organisation Registration</h3>
             <p className="text-xs text-slate-600">Provide a clear reason (minimum 10 characters). This will be logged and sent to the institute.</p>
             <textarea
               rows={3}
@@ -1633,10 +1633,10 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
       {changesModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl space-y-4">
-            <h3 className="text-base font-black text-eltnoy-navy-800">Request Changes from Institute</h3>
-            <p className="text-xs text-slate-600">Select the affected documents or sections and provide instructions so the institute can update only what is needed.</p>
+            <h3 className="text-base font-black text-eltnoy-navy-800">Request Changes from Organisation</h3>
+            <p className="text-xs text-slate-600">Select the affected documents or sections and provide instructions so the organisation can update only what is needed.</p>
             <div className="flex flex-wrap gap-2">
-              {['Registration Certificate', 'PAN Card', 'Address Proof', 'Authorized Person’s ID Proof', 'Affiliation / Recognition Certificate', 'Institute Logo', 'Payment Receipt / UTR', 'Institute Profile Details'].map((item) => {
+              {['Registration Certificate', 'PAN Card', 'Address Proof', 'Authorized Person’s ID Proof', 'Affiliation / Recognition Certificate', 'Organisation Logo', 'Payment Receipt / UTR', 'Organisation Profile Details'].map((item) => {
                 const active = changesModal.affectedItems.includes(item);
                 return (
                   <button
@@ -1657,7 +1657,7 @@ export const RegistrationReviewPanel: React.FC<{ onDataChanged?: () => void }> =
               rows={3}
               value={changesModal.remarks}
               onChange={(e) => setChangesModal({ ...changesModal, remarks: e.target.value })}
-              placeholder="Explain clearly what the institute needs to correct or re-upload…"
+              placeholder="Explain clearly what the organisation needs to correct or re-upload…"
               className="w-full rounded-xl border border-slate-200 p-3 text-xs outline-none focus:border-brand-600"
             />
             <div className="flex justify-end gap-2">

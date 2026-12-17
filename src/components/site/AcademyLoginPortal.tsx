@@ -1069,7 +1069,7 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
 
               <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 text-xs">
                 <a href="/login/center" className="inline-flex items-center gap-1 font-bold text-[#0B1F4D] hover:underline">
-                  Full ELTNOY Institute Login <ExternalLink className="h-3 w-3" />
+                  Full ELTNOY Organisation Login <ExternalLink className="h-3 w-3" />
                 </a>
                 <a href={studentLoginHref} className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline">
                   Student Login <ExternalLink className="h-3 w-3" />
@@ -1100,7 +1100,7 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
                   href="/login/center"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-[#061538] hover:bg-amber-300"
                 >
-                  Full Institute Portal <ExternalLink className="h-3.5 w-3.5" />
+                  Full Organisation Portal <ExternalLink className="h-3.5 w-3.5" />
                 </a>
                 <button
                   type="button"
@@ -1396,13 +1396,13 @@ export const AcademyLoginPortal: React.FC<AcademyLoginPortalProps> = ({
                     {studyProductsCount} PDF Notes, Printed Workbooks &amp; PYQ Packs active in Purchase Notes Gallery.
                   </p>
                   <p className="mt-1.5 text-slate-600">
-                    Full Academy Dashboard, Exam Publishing, Wallet &amp; Website CMS manage karne ke liye ELTNOY Institute Staff Portal open karein:
+                    Full Academy Dashboard, Exam Publishing, Wallet &amp; Website CMS manage karne ke liye ELTNOY Organisation Staff Portal open karein:
                   </p>
                   <a
                     href="/login/center"
                     className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#0B1F4D] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-blue-900"
                   >
-                    Open Full ELTNOY Institute Portal <ExternalLink className="h-3.5 w-3.5" />
+                    Open Full ELTNOY Organisation Portal <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </div>
               )}

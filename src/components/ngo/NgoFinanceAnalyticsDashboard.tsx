@@ -666,7 +666,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
             language: aiLanguage,
             customPrompt: aiPrompt.trim(),
             utr,
-            instituteName: instituteName || 'NGO Institute',
+            instituteName: instituteName || 'NGO Organisation',
             instituteCode: instituteCode || 'NGO',
             totals,
             topCategories: sortedCats.map((c) => ({ name: c.name, value: c.value, pct: c.pct })),
@@ -687,7 +687,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
       const topExpense = sortedCats[0];
       const customNote = aiPrompt.trim() ? `Custom Focus: ${aiPrompt.trim()}` : 'Standard Executive NGO Financial & Impact Review';
       body = [
-        `AI MENTOR OFFICIAL NGO REPORT — ${instituteName || 'NGO Institute'} (${instituteCode})`,
+        `AI MENTOR OFFICIAL NGO REPORT — ${instituteName || 'NGO Organisation'} (${instituteCode})`,
         `Report Type: ${reportTitle} | Language: ${aiLanguage} | Generated: ${nowStr}`,
         `ELTNOY Verification UTR: ${utr}`,
         '',
@@ -758,7 +758,7 @@ export const NgoFinanceAnalyticsDashboard: React.FC<NgoFinanceAnalyticsDashboard
               AI Mentor &amp; NGO Auto P&amp;L Report Engine
             </div>
             <h2 className="mt-2 text-2xl font-bold tracking-tight">
-              {viewMode === 'ai_mentor' ? 'AI Mentor — Paid NGO Report Studio' : `${instituteName || 'NGO Institute'} — Live Financial Analytics`}
+              {viewMode === 'ai_mentor' ? 'AI Mentor — Paid NGO Report Studio' : `${instituteName || 'NGO Organisation'} — Live Financial Analytics`}
             </h2>
             <p className="mt-1 text-sm text-blue-100">
               {viewMode === 'ai_mentor'

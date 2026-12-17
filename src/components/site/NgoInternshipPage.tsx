@@ -379,8 +379,8 @@ export const NgoInternshipPage: React.FC<{
                     </select>
                   </label>
                   <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-7">
-                    Institution / University Name <span className="text-rose-600">*</span>
-                    <input required value={form.institutionName} onChange={(e) => setForm((f) => ({ ...f, institutionName: e.target.value }))} placeholder="Enter institution / university name" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal" />
+                    Organisation / University Name <span className="text-rose-600">*</span>
+                    <input required value={form.institutionName} onChange={(e) => setForm((f) => ({ ...f, institutionName: e.target.value }))} placeholder="Enter organisation / university name" className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal" />
                   </label>
                   <label className="text-xs font-extrabold text-[#0B2545] sm:col-span-5">
                     State <span className="text-rose-600">*</span>

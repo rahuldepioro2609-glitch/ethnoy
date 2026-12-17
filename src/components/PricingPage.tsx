@@ -243,7 +243,7 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
       },
       {
         name: 'Enterprise',
-        tagline: 'For large training networks, universities & multi-batch institutes.',
+        tagline: 'For large training networks, universities & multi-batch organisations.',
         monthlyLabel: 'Tailored Plan',
         yearlyLabel: 'Annual Partnership',
         yearlyNote: 'High-concurrency streaming & custom storage',
@@ -291,7 +291,7 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
       },
       {
         name: 'Professional',
-        tagline: 'Interactive virtual classes & webinars for institutions.',
+        tagline: 'Interactive virtual classes & webinars for organisations.',
         monthlyLabel: 'Most Popular',
         yearlyLabel: 'Best Value Yearly',
         yearlyNote: 'Cloud recordings & LMS sync included',
@@ -399,7 +399,7 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
     id: 'social-media-manager',
     label: 'Social Media Manager',
     icon: Share2,
-    subtitle: 'Plan, schedule, approve and analyse your institution’s social presence from one dashboard.',
+    subtitle: 'Plan, schedule, approve and analyse your organisation’s social presence from one dashboard.',
     plans: [
       {
         name: 'Starter',
@@ -492,7 +492,7 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
       },
       {
         name: 'Enterprise',
-        tagline: 'Multi-show studio for institutions, NGOs & media teams.',
+        tagline: 'Multi-show studio for organisations, NGOs & media teams.',
         monthlyLabel: 'Tailored Plan',
         yearlyLabel: 'Annual Partnership',
         yearlyNote: 'Extended media storage & branded hub',
@@ -708,7 +708,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
             Flexible Plans by ELTNOY
           </span>
           <h1 className="mt-4 text-3xl sm:text-5xl font-black tracking-tight text-white">
-            Find the right plan for your institution
+            Find the right plan for your organisation
           </h1>
           <p className="mt-3 max-w-2xl mx-auto text-sm sm:text-base text-purple-100/90 leading-relaxed">
             Choose your product below to explore Starter, Professional and Enterprise plans — tailored for NGOs, schools, academies and digital teams.
@@ -965,7 +965,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               Need a customised plan?
             </h3>
             <p className="mt-2 max-w-xl text-sm text-purple-100/90">
-              Combine NGO ERP, School ERP, LMS, Live Meet and Online Exam in one unified institution workspace with custom onboarding.
+              Combine NGO ERP, School ERP, LMS, Live Meet and Online Exam in one unified organisation workspace with custom onboarding.
             </p>
           </div>
           <button

@@ -74,7 +74,7 @@ export const PaymentsFeesPanel: React.FC = () => {
               Official ELTNOY Super Admin Payment Configuration
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Managed centrally by ELTNOY Super Admin. Institutes configure examination fees only and cannot edit UPI details.
+              Managed centrally by ELTNOY Super Admin. Organisations configure examination fees only and cannot edit UPI details.
             </p>
           </div>
           {payCfg && (
@@ -146,9 +146,9 @@ export const PaymentsFeesPanel: React.FC = () => {
             </div>
           ) : payCfg.verificationStatus === 'rejected' ? (
             <div className="rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1.5">
-              <p className="font-bold">Super Admin payment details are hidden because your institute verification was rejected.</p>
+              <p className="font-bold">Super Admin payment details are hidden because your organisation verification was rejected.</p>
               {payCfg.rejectionReason && <p><strong>Rejection reason:</strong> {payCfg.rejectionReason}</p>}
-              <p className="text-[11px] text-rose-800">Please correct your documents in <strong>My Institute → Documents</strong> and resubmit for Super Admin verification.</p>
+              <p className="text-[11px] text-rose-800">Please correct your documents in <strong>My Organisation → Documents</strong> and resubmit for Super Admin verification.</p>
             </div>
           ) : (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 space-y-1">

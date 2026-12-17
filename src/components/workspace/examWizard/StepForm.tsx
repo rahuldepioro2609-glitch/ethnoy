@@ -154,7 +154,7 @@ export const StepForm: React.FC<{ config: ExamConfig; title: string; onChange: (
                         </div>
                         {editing === field.key && <div className="mt-2"><FieldEditor field={field} onChange={change} /></div>}
                         {field.key === 'aadhaar_number' && field.enabled && (
-                          <p className="mt-1 text-[11px] text-amber-800">Enable Aadhaar only when your institution has a legitimate requirement. It is never shown in full.</p>
+                          <p className="mt-1 text-[11px] text-amber-800">Enable Aadhaar only when your organisation has a legitimate requirement. It is never shown in full.</p>
                         )}
                       </li>
                     );

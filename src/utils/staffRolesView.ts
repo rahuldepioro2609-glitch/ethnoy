@@ -26,7 +26,7 @@ const ACTION_LABEL: Readonly<Record<string, string>> = Object.freeze({
   'department.created': 'Department added', 'department.edited': 'Department edited', 'department.status_changed': 'Department status changed',
 });
 export const actionLabel = (action: string) => ACTION_LABEL[action] ?? action;
-export const actorLabel = (kind: string) => (kind === 'organization_owner' ? 'Institute owner' : kind === 'super_admin' ? 'ELTNOY' : kind === 'org_staff' ? 'Staff member' : 'Invitee');
+export const actorLabel = (kind: string) => (kind === 'organization_owner' ? 'Organisation owner' : kind === 'super_admin' ? 'ELTNOY' : kind === 'org_staff' ? 'Staff member' : 'Invitee');
 const roleName = (code: string) => TEMPLATE_ROLE_LABEL[code as TemplateRole] ?? code;
 const FIELD_LABEL: Readonly<Record<string, string>> = { email: 'email', mobile: 'mobile', department_id: 'department', designation: 'designation' };
 /** One line of detail for an event, from the recorded (non-personal) details only. */

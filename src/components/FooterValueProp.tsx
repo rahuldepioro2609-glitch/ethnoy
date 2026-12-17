@@ -53,7 +53,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
               <Compass className="h-4 w-4" /> About ELTNOY Technology
             </span>
             <h2 className="mt-3 text-2xl font-black tracking-tight text-[#160B3B] sm:text-3xl">
-              End-to-End Digital Infrastructure for Modern Institutions
+              End-to-End Digital Infrastructure for Modern Organisations
             </h2>
             <p className="mt-3 text-sm leading-6 text-slate-600 sm:text-base">
               ELTNOY Technology builds secure, cloud-based ERP, LMS, Web Designing, Online

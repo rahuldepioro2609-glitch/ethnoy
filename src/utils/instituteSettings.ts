@@ -2,12 +2,12 @@
 import { IDENTITY_ASSET_CATEGORIES, WORKSPACE_DOCUMENT_CATEGORIES } from './institutionDocuments.js';
 
 export const DOCUMENT_HINTS: Readonly<Record<string, string>> = Object.freeze({
-  'Registration Certificate': 'Institute registration or incorporation certificate.',
-  'Institution Recognition Certificate': 'Recognition of the institute by the competent authority.',
-  'Address Proof': 'Institute address proof (electricity bill, rent agreement, etc.).',
-  'Authorized Person’s ID Proof': 'ID proof of the authorized signatory or head of the institute.',
+  'Registration Certificate': 'Organisation registration or incorporation certificate.',
+  'Institution Recognition Certificate': 'Recognition of the organisation by the competent authority.',
+  'Address Proof': 'Organisation address proof (electricity bill, rent agreement, etc.).',
+  'Authorized Person’s ID Proof': 'ID proof of the authorized signatory or head of the organisation.',
   'Affiliation / Recognition Certificate': 'Affiliation or recognition from the competent authority.',
-  'PAN Card': 'Permanent Account Number (PAN) of the institute.',
+  'PAN Card': 'Permanent Account Number (PAN) of the organisation.',
   'Institute Logo': 'Square logo, PNG or JPG.',
   'Seal / Stamp': 'Official seal or stamp, PNG or JPG.',
   'Digital Signature': 'Signature of the authorized person, PNG or JPG.',
@@ -51,7 +51,7 @@ export function allowedDocumentDecisions(current: string | null): DocumentDecisi
 }
 
 export const COMPLIANCE_CATEGORIES = [
-  { key: 'institute_registration', label: 'Institute Registration Compliance' },
+  { key: 'institute_registration', label: 'Organisation Registration Compliance' },
   { key: 'affiliation_recognition', label: 'Affiliation / Recognition Approval' },
   { key: 'examination_conduct', label: 'Examination Conduct Approval' },
   { key: 'data_privacy', label: 'Data & Privacy Compliance' },
@@ -98,7 +98,7 @@ export const CERTIFICATE_CODE_PATTERN = /^ELT-CERT-[0-9]{4}-[0-9A-F]{10}$/;
 export const TICKET_STATUSES = ['open', 'in_progress', 'waiting_for_institute', 'resolved', 'closed'] as const;
 export type TicketStatus = typeof TICKET_STATUSES[number];
 export const TICKET_STATUS_LABEL: Readonly<Record<TicketStatus, string>> = Object.freeze({
-  open: 'Open', in_progress: 'In Progress', waiting_for_institute: 'Waiting for Institute', resolved: 'Resolved', closed: 'Closed',
+  open: 'Open', in_progress: 'In Progress', waiting_for_institute: 'Waiting for Organisation', resolved: 'Resolved', closed: 'Closed',
 });
 export const TICKET_CATEGORIES = ['Verification', 'Documents', 'Certificates', 'Payment', 'Access', 'Examination', 'Technical', 'Compliance', 'Other'] as const;
 /** Institutes choose low, medium or high; "critical" is set only by ELTNOY support. */

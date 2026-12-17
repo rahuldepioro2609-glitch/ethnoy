@@ -85,7 +85,7 @@ export function InstituteWalletLedger({ entries, endpoint, title = 'Wallet state
       }
       return;
     }
-    const header = ['Date','Institute','Login ID','Type','Amount (paise)','Description','Payment reference','Transfer reference'];
+    const header = ['Date','Organisation','Login ID','Type','Amount (paise)','Description','Payment reference','Transfer reference'];
     const rows = filtered.map((entry) => [
       new Date(String(entry.created_at)).toISOString(),
       entry.institute_name || '',
@@ -117,7 +117,7 @@ export function InstituteWalletLedger({ entries, endpoint, title = 'Wallet state
       </div>
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search reference, description, institute" aria-label="Search wallet ledger" className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
+        <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Search reference, description, organisation" aria-label="Search wallet ledger" className="rounded-lg border border-slate-300 px-3 py-2 text-sm sm:col-span-2" />
         <select value={type} onChange={(event) => { setType(event.target.value); setPage(1); }} aria-label="Filter wallet entry type" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
           <option value="all">All transactions</option><option value="credit">Credits</option><option value="debit">Debits</option>
         </select>
@@ -129,10 +129,10 @@ export function InstituteWalletLedger({ entries, endpoint, title = 'Wallet state
       {loading ? <p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Loading wallet statement…</p>
         : filtered.length ? <div className="overflow-x-auto rounded-lg border border-slate-200">
         <table className="w-full min-w-[680px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Institute</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Reference / details</th></tr></thead>
+          <thead className="bg-slate-50 text-xs uppercase text-slate-600"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Organisation</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Amount</th><th className="px-3 py-2">Reference / details</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{filtered.map((entry) => <tr key={String(entry.id)}>
             <td className="whitespace-nowrap px-3 py-2 text-xs text-slate-600">{new Date(String(entry.created_at)).toLocaleString()}</td>
-            <td className="px-3 py-2">{String(entry.institute_name || 'Current institute')}<span className="block text-xs text-slate-500">{String(entry.login_id || '')}</span></td>
+            <td className="px-3 py-2">{String(entry.institute_name || 'Current organisation')}<span className="block text-xs text-slate-500">{String(entry.login_id || '')}</span></td>
             <td className="px-3 py-2 capitalize">{String(entry.entry_type || '')}</td>
             <td className={`whitespace-nowrap px-3 py-2 font-bold ${entry.entry_type === 'credit' ? 'text-emerald-700' : 'text-rose-700'}`}>{entry.entry_type === 'credit' ? '+' : '−'}{formatAmount(entry.amount_paise)}</td>
             <td className="px-3 py-2"><span className="break-all">{String(entry.payment_reference || entry.transfer_reference || '—')}</span><span className="block text-xs text-slate-500">{String(entry.description || '')}</span></td>

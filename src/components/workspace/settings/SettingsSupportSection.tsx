@@ -29,7 +29,7 @@ export const SettingsSupportSection: React.FC<{ initialTab?: Tab; onOpenMyInstit
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-600">Manage your institute verification documents, official records and get support from ELTNOY.</p>
+          <p className="text-sm text-slate-600">Manage your organisation verification documents, official records and get support from ELTNOY.</p>
         </div>
         <button type="button" onClick={() => { setNotice(null); overview.reload(); }} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700"><RefreshCw className="h-4 w-4" aria-hidden="true" />Refresh</button>
       </div>
@@ -40,7 +40,7 @@ export const SettingsSupportSection: React.FC<{ initialTab?: Tab; onOpenMyInstit
         ))}
       </div>
 
-      {onOpenMyInstitute && <button type="button" onClick={onOpenMyInstitute} className="flex w-full items-center justify-between gap-2 rounded-xl border border-brand-100 bg-brand-50/50 px-4 py-2.5 text-left text-sm text-brand-900"><span className="flex items-center gap-2"><Building2 className="h-4 w-4" aria-hidden="true" />Institute documents, identity details and profile update requests are in My Institute.</span><ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}
+      {onOpenMyInstitute && <button type="button" onClick={onOpenMyInstitute} className="flex w-full items-center justify-between gap-2 rounded-xl border border-brand-100 bg-brand-50/50 px-4 py-2.5 text-left text-sm text-brand-900"><span className="flex items-center gap-2"><Building2 className="h-4 w-4" aria-hidden="true" />Organisation documents, identity details and profile update requests are in My Organisation.</span><ArrowRight className="h-4 w-4" aria-hidden="true" /></button>}
 
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-xl border p-3 text-sm ${notice.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
       {overview.state.status === 'error' && tab !== 'support' && <ErrorBox message={`Settings could not be loaded: ${overview.state.message}`} onRetry={overview.reload} />}

@@ -741,7 +741,7 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-50 px-3 py-1 text-[11px] font-extrabold text-indigo-700">
               <Radio className="h-3.5 w-3.5" />
-              Institute LMS &amp; Test Studio
+              Organisation LMS &amp; Test Studio
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -841,7 +841,7 @@ export const InstituteLmsHubPanel: React.FC<InstituteLmsHubPanelProps> = ({
       {loading && !hub ? (
         <div className="flex items-center justify-center gap-2 py-10 text-sm font-semibold text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" />
-          Loading Institute LMS Hub…
+          Loading Organisation LMS Hub…
         </div>
       ) : (
         <>

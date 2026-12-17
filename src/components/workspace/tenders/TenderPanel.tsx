@@ -57,7 +57,7 @@ const TenderFormView: React.FC<{ exams: ExamOption[]; editing: { id: string; exp
   return (
     <section className="rounded-2xl border border-brand-200 bg-white p-4 shadow-sm sm:p-5" aria-label={editing ? 'Edit tender' : 'Create tender'}>
       <h3 className="text-base font-extrabold text-eltnoy-navy-800">{editing ? 'Edit draft tender' : 'Create tender'}</h3>
-      <p className="text-xs text-slate-500">A tender specifies the questions your institute needs for one examination. It can be edited only while it is a draft.</p>
+      <p className="text-xs text-slate-500">A tender specifies the questions your organisation needs for one examination. It can be edited only while it is a draft.</p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className={`${label} sm:col-span-2`}>Examination<span className="text-rose-600">*</span>
           <select className={`${selectClass} mt-1`} value={form.examId} disabled={Boolean(editing)} onChange={(event) => set({ examId: event.target.value })}>

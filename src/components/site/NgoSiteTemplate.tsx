@@ -2155,7 +2155,7 @@ export const NgoSiteTemplate: React.FC<{
                       <p className="text-base font-black text-[#102B55]">20+ <span className="text-xs font-bold text-slate-600">States</span></p>
                     </div>
                     <div>
-                      <p className="text-base font-black text-[#102B55]">500+ <span className="text-xs font-bold text-slate-600">Partner Institutions</span></p>
+                      <p className="text-base font-black text-[#102B55]">500+ <span className="text-xs font-bold text-slate-600">Partner Organisations</span></p>
                     </div>
                     <button
                       type="button"

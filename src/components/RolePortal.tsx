@@ -185,14 +185,14 @@ const dashboardTheme: Record<PortalRole, { shell: string; header: string; eyebro
   center: {
     shell: 'bg-eltnoy-surface-muted',
     header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800',
-    eyebrow: 'Institute workspace',
+    eyebrow: 'Organisation workspace',
     description: 'Manage candidate check-ins, submit public form listings, request profile changes, and track wallet activity.',
   },
   official: {
     shell: 'bg-eltnoy-surface-muted',
     header: 'from-brand-950 via-brand-900 to-eltnoy-navy-800',
     eyebrow: 'Super Admin control panel',
-    description: 'Manage exam publication, institute approvals, applications, support, and results.',
+    description: 'Manage exam publication, organisation approvals, applications, support, and results.',
   },
 };
 
@@ -458,7 +458,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
       setIsRegistering(false);
       setShowSubmissionAccess(true);
     } catch (resubmissionError) {
-      setError(resubmissionError instanceof Error ? resubmissionError.message : 'Could not resubmit institute details.');
+      setError(resubmissionError instanceof Error ? resubmissionError.message : 'Could not resubmit organisation details.');
     } finally {
       setIsSubmitting(false);
     }
@@ -1438,7 +1438,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const setInstituteApproval = async (id: string, status: 'approved' | 'rejected', reason: string) => {
     const normalizedReason = reason.trim();
     if (normalizedReason.length < 10 || normalizedReason.length > 1000) {
-      setError('Enter an institution decision reason between 10 and 1,000 characters.');
+      setError('Enter an organisation decision reason between 10 and 1,000 characters.');
       return;
     }
     setError(null);
@@ -1453,10 +1453,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         delete next[id];
         return next;
       });
-      setNotice(status === 'approved' ? 'Institute access approved.' : 'Institute registration rejected.');
+      setNotice(status === 'approved' ? 'Organisation access approved.' : 'Organisation registration rejected.');
       await refresh();
     } catch (approvalError) {
-      setError(approvalError instanceof Error ? approvalError.message : 'Could not update institute registration.');
+      setError(approvalError instanceof Error ? approvalError.message : 'Could not update organisation registration.');
     } finally {
       setSavingInstitutionDecisionId(null);
     }
@@ -1475,7 +1475,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       setNotice('Form submitted for Super Admin review. It will appear publicly only after approval.');
       await refresh();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Could not submit institute form.');
+      setError(submitError instanceof Error ? submitError.message : 'Could not submit organisation form.');
     } finally {
       setIsSavingInstituteForm(false);
     }
@@ -1493,7 +1493,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       setNotice(successMessage);
       await refresh();
     } catch (reviewError) {
-      setError(reviewError instanceof Error ? reviewError.message : 'Could not review institute request.');
+      setError(reviewError instanceof Error ? reviewError.message : 'Could not review organisation request.');
     }
   };
 
@@ -1535,7 +1535,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
         }),
       });
       form.reset();
-      setNotice('Verified payment credit recorded in the institute wallet.');
+      setNotice('Verified payment credit recorded in the organisation wallet.');
       await refresh();
     } catch (creditError) {
       setError(creditError instanceof Error ? creditError.message : 'Could not record wallet credit.');
@@ -1658,7 +1658,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     ...(instituteOrgTypeCode === 'ET-001' || instituteOrgTypeCode === 'ET-004' || instituteOrgTypeCode === 'ET-005'
       ? [{ id: 'institute-live-eclass', label: 'Live Class, LMS & Tests', icon: Video }]
       : []),
-    { id: 'institute-profile', label: 'My Institute', icon: Building2 },
+    { id: 'institute-profile', label: 'My Organisation', icon: Building2 },
     // The same 5-step wizard as Exam Management → Create Examination (ExamManagementPanel), not the listing form.
     { id: 'institute-create-exam', label: 'Create Examination', icon: PlusCircle },
     { id: 'institute-exam-management', label: 'Exam Management', icon: ClipboardCheck },
@@ -1771,9 +1771,9 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   };
   const selectedCandidateSection = candidateNavItems.find((item) => item.id === activeCandidateSection) ?? candidateNavItems[0];
   const instituteSectionDescriptions: Record<string, string> = {
-    'institute-overview': 'Manage examinations, applicants and institute activity in one place.',
-    'institute-profile': 'Manage your institute profile, documents and request changes with Super Admin approval.',
-    'institute-website': 'Manage your institute public website, content and appearance.',
+    'institute-overview': 'Manage examinations, applicants and organisation activity in one place.',
+    'institute-profile': 'Manage your organisation profile, documents and request changes with Super Admin approval.',
+    'institute-website': 'Manage your organisation public website, content and appearance.',
     'institute-website-publish': 'Check website readiness, track Super Admin approval, and submit your website to go live.',
     'institute-ngo-portal': 'Manage tenant-scoped NGO students, volunteers, scholarship/free-education/job applications, certificates, and enquiries.',
     'institute-ngo-erp': 'Manage NGO beneficiaries, relief drives & health camps, CSR & grant utilization, and PostgreSQL finance ledger.',
@@ -1786,23 +1786,23 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     'institute-cloud-storage': 'Dedicated NGO Cloud Storage Vault with separate Images (500 MB+), Videos (2 GB+), and PDFs (2 GB+) buckets, upgradeable tiers, and team sharing.',
     'institute-marketing-services': 'Paid ELTNOY Marketing Services for Instagram, Facebook, WhatsApp, YouTube, and Google AdSense campaigns with ad account linking, creative uploads, and scheduling.',
     'institute-eltnoy-services': 'Order ID cards, printing, CSR/ROC/12A/80G/FCRA filings, online surveys/training/tests, recruitment, mobile apps, Blood Camp ERP, and NGO growth add-ons.',
-    'institute-subscription': 'Choose your institute registration validity, submit UPI payment and track verification.',
+    'institute-subscription': 'Choose your organisation registration validity, submit UPI payment and track verification.',
     'institute-forms': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-create-exam': 'Prepare exam and recruitment listings for ELTNOY review.',
     'institute-exam-management': 'Create examinations, track their ELTNOY review and manage public listings.',
     'institute-applications': 'Review applications for each examination and verify, return or reject candidates.',
     'institute-checkins': 'Verify candidates assigned to your examination center and review recent check-ins.',
-    'institute-wallet': 'Manage examination fees, the institute wallet, withdrawals and financial reports.',
+    'institute-wallet': 'Manage examination fees, the organisation wallet, withdrawals and financial reports.',
     'institute-admit-cards': 'View guidance for admit-card access and exam-center coordination.',
     'institute-question-bank': 'Question authoring and answer keys are restricted to the ELTNOY examination team.',
     'institute-cbt-center': 'Use your assigned center code to verify and check in candidates.',
     'institute-results': 'ELTNOY publishes results for candidates through the public portal.',
-    'institute-reports': 'Review live institute listing and assigned-center check-in counts.',
-    'institute-staff': 'Manage staff invitations and institute roles.',
+    'institute-reports': 'Review live organisation listing and assigned-center check-in counts.',
+    'institute-staff': 'Manage staff invitations and organisation roles.',
     'institute-attendance': 'Review candidate check-ins recorded at your assigned center.',
-    'institute-interviews': 'Interview scheduling is not connected to institute accounts in this release.',
-    'institute-training': 'Training courses and learner progress are not connected to institute accounts in this release.',
-    'institute-settings': 'Manage institution documents and find support details.',
+    'institute-interviews': 'Interview scheduling is not connected to organisation accounts in this release.',
+    'institute-training': 'Training courses and learner progress are not connected to organisation accounts in this release.',
+    'institute-settings': 'Manage organisation documents and find support details.',
   };
   const renderInstituteNavItems = (variant: 'desktop' | 'mobile') => instituteNavItems.map((item) => {
     const Icon = item.icon;
@@ -2107,18 +2107,18 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const navTabs: { id: DashboardTab; label: string; icon: LucideIcon }[] = user.role === 'official'
     ? [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { id: 'institute-hub', label: 'Institutes 360° Hub', icon: Building2 },
+      { id: 'institute-hub', label: 'Organisations 360° Hub', icon: Building2 },
       { id: 'marketing-enquiries', label: 'Enquiry Register', icon: ClipboardList },
       { id: 'demo-trials', label: 'Demo Trials & CRM', icon: Video },
       { id: 'eltnoy-wallet', label: 'ELTNOY Wallet', icon: Wallet },
       { id: 'revenue-ads', label: 'Revenue & 1:1 Ads', icon: Megaphone },
     { id: 'launch-approvals', label: 'Launch Approvals', icon: GraduationCap },
-      { id: 'institutes', label: 'Institute approvals', icon: Building2 },
-      { id: 'institute-wallet', label: 'Institute wallet', icon: Wallet },
+      { id: 'institutes', label: 'Organisation approvals', icon: Building2 },
+      { id: 'institute-wallet', label: 'Organisation wallet', icon: Wallet },
       { id: 'subscription-payments', label: 'Subscription & Payments', icon: CreditCard },
       { id: 'website-management', label: 'Website Management', icon: Globe },
       { id: 'profile-requests', label: 'Profile Requests', icon: UserRound },
-      { id: 'institution-documents', label: 'Institution documents', icon: FolderOpen },
+      { id: 'institution-documents', label: 'Organisation documents', icon: FolderOpen },
       { id: 'exams', label: 'Exam forms', icon: ClipboardList },
       { id: 'notices', label: 'Latest updates', icon: FileText },
       { id: 'admit-cards', label: 'Admit cards', icon: Award },
@@ -2130,10 +2130,10 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
       { id: 'results', label: 'Results', icon: CheckCircle2 },
       { id: 'data-export', label: 'Excel data', icon: Download },
       { id: 'platform-staff', label: 'Staff management', icon: UserRound },
-      { id: 'institute-verification', label: 'Institutional verification', icon: ShieldCheck },
+      { id: 'institute-verification', label: 'Organisational verification', icon: ShieldCheck },
       { id: 'merit-lists', label: 'Merit lists', icon: Award },
       { id: 'audit-log', label: 'Audit log', icon: ClipboardList },
-      { id: 'institute-reviews', label: 'Institute reviews', icon: Building2 },
+      { id: 'institute-reviews', label: 'Organisation reviews', icon: Building2 },
       { id: 'question-review', label: 'Question review', icon: BookOpen },
       { id: 'record-review', label: 'Results & records review', icon: FileText },
     ]
@@ -2476,8 +2476,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
   const recentApprovalRows = [
     ...list('institutes').map((item) => ({
       id: `institute-${String(item.id ?? item.login_id ?? '')}`,
-      type: 'Institute',
-      name: String(item.display_name ?? item.login_id ?? 'Institute'),
+      type: 'Organisation',
+      name: String(item.display_name ?? item.login_id ?? 'Organisation'),
       institute: String(item.login_id ?? '—'),
       submittedAt: String(item.created_at ?? ''),
       status: String(item.account_status ?? '—'),
@@ -2485,8 +2485,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     })),
     ...list('instituteForms').map((item) => ({
       id: `form-${String(item.id ?? '')}`,
-      type: 'Institute form',
-      name: String(item.title ?? 'Institute form'),
+      type: 'Organisation form',
+      name: String(item.title ?? 'Organisation form'),
       institute: String(item.institute_name ?? item.login_id ?? '—'),
       submittedAt: String(item.created_at ?? ''),
       status: String(item.status ?? '—'),
@@ -2537,7 +2537,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     };
     switch (tab) {
       case 'institutes': {
-        const summary = statusCards(filteredList('institutes'), 'institutes', 'Institutes', 'account_status');
+        const summary = statusCards(filteredList('institutes'), 'institutes', 'Organisations', 'account_status');
         return { ...summary, searchKeys: ['institutes', 'instituteForms', 'withdrawals', 'institutionSubmissionCycles'] };
       }
       case 'applications':
@@ -2606,7 +2606,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           searchKeys: [],
           cards: [
             { label: 'Applications', value: statsValue(dashboardStats.applications) },
-            { label: 'Institutes', value: statsValue(dashboardStats.total_institutes) },
+            { label: 'Organisations', value: statsValue(dashboardStats.total_institutes) },
             { label: 'Mock Attempts', value: statsValue(dashboardStats.mockExamAttempts) },
             { label: 'Published Results', value: statsValue(dashboardStats.publishedResults) },
           ],
@@ -2892,7 +2892,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
   const instituteSectionErrors: Record<string, string> = {
     'center:checkins': 'Candidate check-ins could not be loaded',
-    'center:workspace': 'Institute forms, profile and wallet could not be loaded',
+    'center:workspace': 'Organisation forms, profile and wallet could not be loaded',
   };
   const instituteSectionsByData: Record<string, string[]> = {
     'institute-overview': ['center:workspace', 'center:checkins'],
@@ -2916,7 +2916,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
     <main className={`min-h-screen text-slate-900 ${user.role === 'center' && instituteOrgTypeCode === 'ET-001' ? 'bg-[#F6F7FB]' : theme.shell}`}>
       {user.role === 'center' && import.meta.env.DEV && import.meta.env.VITE_ELTNOY_LIVE_PREVIEW === 'true' && (
         <div role="status" className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm font-semibold text-amber-950">
-          {t('Live institute data is connected. Changes are disabled in this local preview.')}
+          {t('Live organisation data is connected. Changes are disabled in this local preview.')}
         </div>
       )}
       {user.role === 'candidate' && (
@@ -2948,7 +2948,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           <nav
             ref={instituteMenuRef}
             id="institute-section-menu"
-            aria-label={t('Institute sections')}
+            aria-label={t('Organisation sections')}
             className={`${isInstituteMenuOpen ? 'block' : 'hidden'} absolute left-2 top-full z-50 mt-2 max-h-[calc(100vh-8rem)] w-[min(90vw,360px)] overflow-y-auto rounded-2xl border border-slate-200 bg-[#15083f] p-3 text-white shadow-2xl lg:hidden`}
           >
             <p className="px-3 pb-2 pt-1 text-xs font-black uppercase tracking-[0.16em] text-indigo-300">{instituteOrgMeta.name} workspace · {instituteOrgMeta.code}</p>
@@ -3031,7 +3031,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">{t('Refresh')}</span>
               </button>
               {user.role === 'official' && user.isSuperAdmin && <NotificationBell onOpenSection={() => openAdminTab('institutes')} />}
-              <button type="button" onClick={openWallet} aria-label={t('Open institute wallet')} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
+              <button type="button" onClick={openWallet} aria-label={t('Open organisation wallet')} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:px-3">
                 <Wallet className="h-4 w-4 text-brand-700" /><span className="hidden sm:inline">{t('Wallet')}</span>
               </button>
               <span className="hidden max-w-64 truncate rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 xl:inline-flex" title={`${user.name} · ${user.id}`}>
@@ -3096,7 +3096,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
           </aside>
         )}
         {user.role === 'center' && (
-          <aside aria-label={t('Institute sections')} className={`sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b ${instituteOrgTypeCode === 'ET-003' ? 'from-[#3B1178] via-[#4C1D95] to-[#5E24B8]' : 'from-[#1e1252] via-[#1b0f45] to-[#120934]'} text-white shadow-xl lg:flex`}>
+          <aside aria-label={t('Organisation sections')} className={`sticky top-[92px] hidden h-[calc(100vh-108px)] w-[264px] shrink-0 self-start flex-col overflow-hidden rounded-2xl bg-gradient-to-b ${instituteOrgTypeCode === 'ET-003' ? 'from-[#3B1178] via-[#4C1D95] to-[#5E24B8]' : 'from-[#1e1252] via-[#1b0f45] to-[#120934]'} text-white shadow-xl lg:flex`}>
             {/* Top Fixed Brand Header */}
             {instituteOrgTypeCode === 'ET-002' ? (
               <div className="shrink-0 border-b border-white/15 px-3.5 py-3">
@@ -3148,7 +3148,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             )}
 
             {/* Middle Vertically Scrollable Navigation */}
-            <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin" aria-label={t('Institute navigation')}>
+            <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin" aria-label={t('Organisation navigation')}>
               {instituteOrgTypeCode === 'ET-001' ? renderSchoolClassplusNav('desktop') : renderInstituteNavItems('desktop')}
             </nav>
 
@@ -3591,8 +3591,8 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
               </section>
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-4">
-                  <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Institute registration requests</h2>
-                  <p className="mt-1 text-sm text-slate-500">Approve access only after independently verifying the institute. Institute forms, profile changes, credits, and withdrawals are managed separately below.</p>
+                  <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Organisation registration requests</h2>
+                  <p className="mt-1 text-sm text-slate-500">Approve access only after independently verifying the organisation. Organisation forms, profile changes, credits, and withdrawals are managed separately below.</p>
                 </div>
                 {filteredList('institutes').length ? (
                   <div className="space-y-3">
@@ -3600,7 +3600,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                       <article key={String(institute.id)} className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-slate-200 p-4">
                         <div>
                           <h3 className="font-bold text-slate-900">{String(institute.display_name)}</h3>
-                          <p className="mt-1 text-sm text-slate-600">Institute ID: <span className="font-mono">{String(institute.login_id)}</span></p>
+                          <p className="mt-1 text-sm text-slate-600">Organisation ID: <span className="font-mono">{String(institute.login_id)}</span></p>
                           <p className="text-sm text-slate-600">Contact: {String(institute.contact_email || 'Not provided')}</p>
                           <p className="mt-1 text-sm text-slate-600">Registration no.: <span className="font-mono">{String(institute.registration_number || 'Not provided')}</span></p>
                           <p className="text-sm text-slate-600">Registered address: {String(institute.registered_address || 'Not provided')}</p>
@@ -3651,13 +3651,13 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                       </article>
                     ))}
                   </div>
-                ) : <p className="rounded-lg bg-slate-50 p-5 text-sm text-slate-600">No institute registrations yet.</p>}
+                ) : <p className="rounded-lg bg-slate-50 p-5 text-sm text-slate-600">No organisation registrations yet.</p>}
               </section>
               </>)}
 
               <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Institute form review</h2>
-                {filteredList('instituteForms').length ? <div className="mt-3 space-y-3">{filteredList('instituteForms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">{String(form.title)}</h3><p className="text-xs text-slate-500">{String(form.institute_name)} · {String(form.login_id)} · {form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</p></div><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-2 text-sm text-slate-700">{String(form.description)}</p><p className="mt-1 text-xs text-slate-500">Eligibility: {String(form.eligibility)}{form.application_deadline ? ` · Deadline: ${String(form.application_deadline).slice(0, 10)}` : ''}</p>{typeof form.external_url === 'string' && <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-brand-800 underline">Application link</a>}{form.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'approved', 'Institute form approved and published.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">Approve and publish</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'rejected', 'Institute form rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted.</p>}
+                <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Organisation form review</h2>
+                {filteredList('instituteForms').length ? <div className="mt-3 space-y-3">{filteredList('instituteForms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-bold text-slate-900">{String(form.title)}</h3><p className="text-xs text-slate-500">{String(form.institute_name)} · {String(form.login_id)} · {form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'}</p></div><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-2 text-sm text-slate-700">{String(form.description)}</p><p className="mt-1 text-xs text-slate-500">Eligibility: {String(form.eligibility)}{form.application_deadline ? ` · Deadline: ${String(form.application_deadline).slice(0, 10)}` : ''}</p>{typeof form.external_url === 'string' && <a href={form.external_url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-semibold text-brand-800 underline">Application link</a>}{form.status === 'pending' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'approved', 'Organisation form approved and published.')} className="rounded-lg bg-brand-700 px-3 py-2 text-xs font-bold text-white hover:bg-brand-600">Approve and publish</button><button type="button" onClick={() => void reviewInstituteRecord(`/api/admin/institute-forms/${encodeURIComponent(String(form.id))}`, 'rejected', 'Organisation form rejected.')} className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">Reject</button></div>}</article>)}</div> : <p className="mt-3 text-sm text-slate-500">No organisation forms submitted.</p>}
               </section>
 
               </div>
@@ -3666,7 +3666,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
             {user.role === 'official' && tab === 'institute-wallet' && (
               <div className="space-y-6">
               <section id="admin-institute-wallet" className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-                <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Wallet className="h-5 w-5" /> Institute wallet management</h2>
+                <h2 className="flex items-center gap-2 text-lg font-extrabold text-eltnoy-navy-800"><Wallet className="h-5 w-5" /> Organisation wallet management</h2>
                 <p className="mt-1 text-sm text-slate-500">Before recording a credit, independently verify the application-fee payment. This does not connect to a payment gateway.</p>
                 {!permissions.canCreditWallets && <p role="note" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{SUPER_ADMIN_ONLY_TEXT.wallet}</p>}
                 <div className="mt-3 space-y-3">{filteredList('institutes').filter((institute) => institute.account_status === 'approved').map((institute) => {
@@ -3703,7 +3703,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <div>
                     <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-brand-800">Approve · Review · Publish</p>
                     <h2 className="mt-1 text-xl font-black text-eltnoy-navy-800 sm:text-2xl">Welcome, Super Admin!</h2>
-                    <p className="mt-1 text-sm text-slate-600">Manage institute access and the content shown across ELTNOY.</p>
+                    <p className="mt-1 text-sm text-slate-600">Manage organisation access and the content shown across ELTNOY.</p>
                   </div>
                   <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800">
                     <span className={`h-2 w-2 rounded-full ${failedAdminSections.length ? 'bg-amber-500' : 'bg-emerald-500'}`} />
@@ -3715,7 +3715,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   {[
                     { label: 'Pending Approvals', value: adminMetric(pendingApprovalCount, pendingApprovalSourcesLoaded), icon: ClipboardCheck, tone: 'bg-amber-50 text-amber-800', tab: 'institutes', enabled: visibleNavTabs.some((item) => item.id === 'institutes') },
                     { label: 'Published Content', value: adminMetric(publishedContentCount, publishedContentSourcesLoaded), icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-800', tab: 'notices', enabled: visibleNavTabs.some((item) => item.id === 'notices') },
-                    { label: 'Total Institutes', value: adminMetric(list('institutes').length, adminSectionLoaded('institutes')), icon: Building2, tone: 'bg-brand-50 text-brand-800', tab: 'institutes', enabled: visibleNavTabs.some((item) => item.id === 'institutes') },
+                    { label: 'Total Organisations', value: adminMetric(list('institutes').length, adminSectionLoaded('institutes')), icon: Building2, tone: 'bg-brand-50 text-brand-800', tab: 'institutes', enabled: visibleNavTabs.some((item) => item.id === 'institutes') },
                     { label: 'Total Applications', value: adminSectionLoaded('stats') && Number.isFinite(Number(dashboardStats.applications)) ? adminMetric(Number(dashboardStats.applications), true) : '—', icon: FileText, tone: 'bg-violet-50 text-violet-800', tab: 'applications', enabled: visibleNavTabs.some((item) => item.id === 'applications') },
                   ].map((item) => {
                     const CardIcon = item.icon;
@@ -3784,7 +3784,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <section className="rounded-2xl border border-eltnoy-border bg-white p-5 shadow-sm sm:p-6" aria-labelledby="admin-approval-status">
                     <div>
                       <h3 id="admin-approval-status" className="text-lg font-extrabold text-eltnoy-navy-800">Approval Status</h3>
-                      <p className="mt-1 text-sm text-slate-500">Institute registrations, forms, and withdrawals.</p>
+                      <p className="mt-1 text-sm text-slate-500">Organisation registrations, forms, and withdrawals.</p>
                     </div>
                     <div className="mt-4 flex flex-col items-center gap-5 sm:flex-row xl:flex-col 2xl:flex-row">
                       <svg viewBox="0 0 200 200" className="h-44 w-44 shrink-0" role="img" aria-label={`Approval status: ${approvalDistribution.approved} approved, ${approvalDistribution.pending} pending, ${approvalDistribution.rejected} rejected`}>
@@ -3822,17 +3822,17 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                 <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.8fr)]">
                   <section className="rounded-2xl border border-eltnoy-border bg-white shadow-sm" aria-labelledby="admin-recent-approvals">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
-                      <div><h3 id="admin-recent-approvals" className="text-lg font-extrabold text-eltnoy-navy-800">Recent Approvals</h3><p className="mt-1 text-sm text-slate-500">Latest institute, form, and withdrawal records.</p></div>
-                      {visibleNavTabs.some((item) => item.id === 'institutes') && <button type="button" onClick={() => openAdminTab('institutes')} className="text-sm font-bold text-brand-800 hover:underline">Institute approvals <ArrowRight className="ml-1 inline h-4 w-4" /></button>}
+                      <div><h3 id="admin-recent-approvals" className="text-lg font-extrabold text-eltnoy-navy-800">Recent Approvals</h3><p className="mt-1 text-sm text-slate-500">Latest organisation, form, and withdrawal records.</p></div>
+                      {visibleNavTabs.some((item) => item.id === 'institutes') && <button type="button" onClick={() => openAdminTab('institutes')} className="text-sm font-bold text-brand-800 hover:underline">Organisation approvals <ArrowRight className="ml-1 inline h-4 w-4" /></button>}
                     </div>
                     {!recentApprovalSourcesLoaded ? (
                       <p role="status" className="p-5 text-sm text-slate-600">{isLoading ? 'Loading live approval records…' : 'Approval records are unavailable until their source data loads.'}</p>
                     ) : recentApprovalRows.length === 0 ? (
-                      <p className="p-5 text-sm text-slate-600">No institute, form, or withdrawal records are available yet.</p>
+                      <p className="p-5 text-sm text-slate-600">No organisation, form, or withdrawal records are available yet.</p>
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full min-w-[760px] text-left text-sm">
-                          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Type</th><th className="p-3">Name</th><th className="p-3">Institute</th><th className="p-3">Submitted On</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+                          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Type</th><th className="p-3">Name</th><th className="p-3">Organisation</th><th className="p-3">Submitted On</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
                           <tbody className="divide-y divide-slate-100">
                             {recentApprovalRows.map((item) => {
                               const normalizedStatus = item.status.toLowerCase();
@@ -3864,11 +3864,11 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                     <p className="mt-1 text-sm text-slate-500">Jump to your authorized admin workflows.</p>
                     <div className="mt-4 grid grid-cols-2 gap-2">
                       {[
-                        { label: 'Institutes 360° Hub', tab: 'institute-hub', icon: Building2 },
+                        { label: 'Organisations 360° Hub', tab: 'institute-hub', icon: Building2 },
                         { label: 'ELTNOY Wallet', tab: 'eltnoy-wallet', icon: Wallet },
                         { label: 'Revenue & 1:1 Ads', tab: 'revenue-ads', icon: Megaphone },
                 { label: 'Launch Approvals', tab: 'launch-approvals', icon: GraduationCap },
-                        { label: 'Review Institute Approvals', tab: 'institutes', icon: ShieldCheck },
+                        { label: 'Review Organisation Approvals', tab: 'institutes', icon: ShieldCheck },
                         { label: 'Subscription Payments', tab: 'subscription-payments', icon: CreditCard },
                         { label: 'Website Management', tab: 'website-management', icon: Globe },
                         { label: 'Profile Requests', tab: 'profile-requests', icon: UserRound },
@@ -4052,7 +4052,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
                   <form onSubmit={(event) => void submitInstituteForm(event)} id="institute-forms" className="scroll-mt-28 space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand-800">{t('Examination forms')}</p>
-                      <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Submit an institute form</h2>
+                      <h2 className="text-lg font-extrabold text-eltnoy-navy-800">Submit an organisation form</h2>
                       <p className="mt-1 text-sm text-slate-500">Super Admin must approve it before it appears on the public website.</p>
                     </div>
                     <label className="block text-sm font-semibold text-slate-700">Form type
@@ -4093,7 +4093,7 @@ export const RoleDashboard: React.FC<RoleDashboardProps> = ({ user, onLogout, on
 
                 {activeInstituteSection === 'institute-forms' && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
                   <h2 className="text-lg font-extrabold text-eltnoy-navy-800">My submitted forms</h2>
-                  {list('forms').length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{list('forms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex justify-between gap-2"><h3 className="font-bold text-slate-900">{String(form.title)}</h3><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-1 text-xs text-slate-500">{form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'} · Submitted {new Date(String(form.created_at)).toLocaleDateString()}</p><p className="mt-2 text-sm text-slate-600">{String(form.description)}</p></article>)}</div> : <p className="mt-3 text-sm text-slate-500">No institute forms submitted yet.</p>}
+                  {list('forms').length ? <div className="mt-3 grid gap-3 md:grid-cols-2">{list('forms').map((form) => <article key={String(form.id)} className="rounded-lg border border-slate-200 p-4"><div className="flex justify-between gap-2"><h3 className="font-bold text-slate-900">{String(form.title)}</h3><span className="text-xs font-bold capitalize text-slate-600">{String(form.status)}</span></div><p className="mt-1 text-xs text-slate-500">{form.form_type === 'teacher_recruitment' ? 'Teacher recruitment' : 'Exam application'} · Submitted {new Date(String(form.created_at)).toLocaleDateString()}</p><p className="mt-2 text-sm text-slate-600">{String(form.description)}</p></article>)}</div> : <p className="mt-3 text-sm text-slate-500">No organisation forms submitted yet.</p>}
                 </section>}
               </div>
             )}

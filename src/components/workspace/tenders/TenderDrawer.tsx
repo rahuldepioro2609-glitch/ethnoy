@@ -244,7 +244,7 @@ const PaperTab: React.FC<{ detail: Detail; onChanged: () => void }> = ({ detail,
       {confirmFinal && (
         <div role="alertdialog" aria-label="Finalize paper version" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-bold">Finalize version {confirmFinal.version}?</p>
-          <p className="mt-1 text-xs">It becomes the tender’s final paper inside your institute and no further versions can be generated. This is not a publication: sending papers to ELTNOY waits for decision F-5.</p>
+          <p className="mt-1 text-xs">It becomes the tender’s final paper inside your organisation and no further versions can be generated. This is not a publication: sending papers to ELTNOY waits for decision F-5.</p>
           <div className="mt-2 flex gap-2"><button type="button" disabled={busy} onClick={() => void finalize(confirmFinal)} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Confirm finalize</button><button type="button" onClick={() => setConfirmFinal(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
         </div>
       )}

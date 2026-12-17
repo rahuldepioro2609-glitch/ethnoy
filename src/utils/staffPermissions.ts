@@ -10,7 +10,7 @@
 
 export interface PermissionCategory { key: string; label: string; permissions: ReadonlyArray<{ code: string; label: string }> }
 export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
-  { key: 'institute', label: 'Institute Administration', permissions: [{ code: 'institute.view', label: 'View institute profile and branches' }] },
+  { key: 'institute', label: 'Organisation Administration', permissions: [{ code: 'institute.view', label: 'View organisation profile and branches' }] },
   { key: 'exams', label: 'Examinations', permissions: [{ code: 'exams.view', label: 'View examinations' }, { code: 'exams.manage', label: 'Prepare and edit draft examinations' }] },
   { key: 'applications', label: 'Applications', permissions: [{ code: 'applications.view', label: 'View applications' }, { code: 'applications.manage', label: 'Manage assigned application workflows' }, { code: 'applications.decide', label: 'Approve or reject applications (Q118; never given by default)' }] },
   { key: 'verification', label: 'Verification', permissions: [{ code: 'verification.view', label: 'View verification status' }, { code: 'verification.manage', label: 'Verify application details and documents' }] },
@@ -23,7 +23,7 @@ export const PERMISSION_CATEGORIES: readonly PermissionCategory[] = [
   { key: 'reports', label: 'Reports', permissions: [{ code: 'reports.view', label: 'View reports' }, { code: 'reports.export', label: 'Export reports' }] },
   { key: 'payments', label: 'Payments', permissions: [{ code: 'payments.view', label: 'View fees and payments (read-only; no credits, withdrawals or payments)' }] },
   { key: 'staff', label: 'Staff Management', permissions: [{ code: 'staff.view', label: 'View the staff directory (managing staff stays with the owner)' }] },
-  { key: 'settings', label: 'Institute Settings', permissions: [{ code: 'settings.view', label: 'View institute settings (changing them stays with the owner)' }] },
+  { key: 'settings', label: 'Organisation Settings', permissions: [{ code: 'settings.view', label: 'View organisation settings (changing them stays with the owner)' }] },
 ];
 export const PERMISSION_CODES: readonly string[] = PERMISSION_CATEGORIES.flatMap((category) => category.permissions.map((permission) => permission.code));
 export const PERMISSION_LABEL: Readonly<Record<string, string>> = Object.fromEntries(PERMISSION_CATEGORIES.flatMap((category) => category.permissions.map((permission) => [permission.code, permission.label])));

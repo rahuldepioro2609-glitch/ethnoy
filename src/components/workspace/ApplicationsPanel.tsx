@@ -287,7 +287,7 @@ export const ApplicationsPanel: React.FC = () => {
       </div>
 
       <p className="text-xs text-slate-500">
-        Applicants cannot apply, upload documents or pay through ELTNOY for Institute examinations yet. Fees show what your institute recorded (unpaid or waived); no payment is confirmed here. Applications are reviewed one at a time.
+        Applicants cannot apply, upload documents or pay through ELTNOY for Organisation examinations yet. Fees show what your organisation recorded (unpaid or waived); no payment is confirmed here. Applications are reviewed one at a time.
       </p>
 
       {openId && (

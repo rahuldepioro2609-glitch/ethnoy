@@ -22,9 +22,9 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const show = (key: string, value: string | undefined) => (value ? (fieldByKey(key)?.inputType === 'date' ? dateText(value) : value) : '—');
 type Action = 'approve' | 'reject' | 'clarify';
 const CONFIRM: Record<Action, [string, string]> = {
-  approve: ['Approve Changes', 'Are you sure you want to approve these institute profile changes? The approved institute profile will be updated.'],
-  reject: ['Reject Request', 'The institute profile will not change. The reason is shown to the institute.'],
-  clarify: ['Request Clarification', 'The request goes back to the institute, who can answer and resubmit.'],
+  approve: ['Approve Changes', 'Are you sure you want to approve these organisation profile changes? The approved organisation profile will be updated.'],
+  reject: ['Reject Request', 'The organisation profile will not change. The reason is shown to the organisation.'],
+  clarify: ['Request Clarification', 'The request goes back to the organisation, who can answer and resubmit.'],
 };
 
 export const ProfileRequestQueue: React.FC = () => {
@@ -59,10 +59,10 @@ export const ProfileRequestQueue: React.FC = () => {
 
   return (
     <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="profile-requests-heading">
-      <div><h2 id="profile-requests-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Institute Profile Update Requests</h2><p className="text-sm text-slate-600">The approved institute profile changes only when you approve. Each decision is recorded and the institute is notified.</p></div>
+      <div><h2 id="profile-requests-heading" className="text-lg font-extrabold text-eltnoy-navy-800">Organisation Profile Update Requests</h2><p className="text-sm text-slate-600">The approved organisation profile changes only when you approve. Each decision is recorded and the organisation is notified.</p></div>
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-5">{([['Total', data?.counts.total], ['Pending', data?.counts.pending], ['Under review', data?.counts.under_review], ['Approved', data?.counts.approved], ['Rejected', data?.counts.rejected]] as const).map(([label, value]) => <li key={label} className="rounded-xl border border-brand-100 bg-brand-50/40 p-3"><p className="text-xl font-black text-eltnoy-navy-800">{value ?? '—'}</p><p className="text-xs font-semibold text-slate-600">{label}</p></li>)}</ul>
       <form className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(e) => { e.preventDefault(); void load(); }} aria-label="Filter requests">
-        <label className="text-xs font-bold text-slate-700">Search<input className={input} value={filters.search} maxLength={80} placeholder="Institute, ID or request no." onChange={(e) => setFilters({ ...filters, search: e.target.value })} /></label>
+        <label className="text-xs font-bold text-slate-700">Search<input className={input} value={filters.search} maxLength={80} placeholder="Organisation, ID or request no." onChange={(e) => setFilters({ ...filters, search: e.target.value })} /></label>
         <label className="text-xs font-bold text-slate-700">Status<select className={input} value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}><option value="">All</option>{REQUEST_STATUSES.map((s) => <option key={s} value={s}>{REQUEST_STATUS_LABEL[s]}</option>)}</select></label>
         <label className="text-xs font-bold text-slate-700">Request type<select className={input} value={filters.type} onChange={(e) => setFilters({ ...filters, type: e.target.value })}><option value="">All</option>{PROFILE_GROUPS.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}</select></label>
         <label className="text-xs font-bold text-slate-700">Submitted from<input type="date" className={input} value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} /></label>
@@ -73,7 +73,7 @@ export const ProfileRequestQueue: React.FC = () => {
       {!data && !error && <p role="status" className="text-sm text-slate-500">Loading requests…</p>}
       {data && (data.requests.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-600">No profile update requests match these filters.</p> : (
         <div className="relative overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Request ID</th><th className="p-3">Institute</th><th className="p-3">Update type</th><th className="p-3">Submitted</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Request ID</th><th className="p-3">Organisation</th><th className="p-3">Update type</th><th className="p-3">Submitted</th><th className="p-3">Status</th><th className="p-3">Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">{data.requests.map((r) => (
             <tr key={r.id} className={detail?.request.id === r.id ? 'bg-brand-50/50' : ''}>
               <td className="p-3 font-mono text-xs">{r.requestNumber}</td><td className="p-3">{r.instituteName}<span className="block font-mono text-xs text-slate-500">{r.instituteLoginId}</span></td>
@@ -98,11 +98,11 @@ export const ProfileRequestQueue: React.FC = () => {
               <tr key={k} className="bg-brand-50/30"><td className="p-2 font-semibold">{fieldByKey(k)?.label ?? k}</td><td className="p-2 text-slate-700">{show(k, decidedView ? detail.request.currentValues[k] : detail.institute.liveValues[k])}</td><td className="p-2 font-bold text-brand-800"><mark className="rounded bg-brand-100 px-1 text-brand-900">{show(k, detail.request.requestedValues[k]) === '—' ? '(remove)' : show(k, detail.request.requestedValues[k])}</mark></td></tr>
             ))}</tbody></table></div>
           <p className="text-sm text-slate-700"><span className="font-semibold">Reason:</span> {detail.request.reason}</p>
-          {detail.request.clarificationMessage && <p className="text-sm text-slate-700"><span className="font-semibold">Clarification asked:</span> {detail.request.clarificationMessage}{detail.request.clarificationResponse ? <><br /><span className="font-semibold">Institute answered:</span> {detail.request.clarificationResponse}</> : null}</p>}
+          {detail.request.clarificationMessage && <p className="text-sm text-slate-700"><span className="font-semibold">Clarification asked:</span> {detail.request.clarificationMessage}{detail.request.clarificationResponse ? <><br /><span className="font-semibold">Organisation answered:</span> {detail.request.clarificationResponse}</> : null}</p>}
           {detail.request.rejectionReason && <p className="text-sm text-rose-800"><span className="font-semibold">Rejected:</span> {detail.request.rejectionReason}</p>}
           <div className="text-sm"><p className="font-semibold text-slate-800">Supporting documents</p>{detail.documents.length ? <ul className="mt-1 flex flex-wrap gap-2 text-xs">{detail.documents.map((d, i) => <li key={d.id}><button type="button" onClick={() => void openStoredFile(`/api/admin/profile-requests/documents/${encodeURIComponent(d.id)}/content`, d.mediaType, `supporting-document.${extensionFor(d.mediaType)}`, 'view').catch((e: unknown) => setNotice({ ok: false, text: errorText(e) }))} className="rounded-lg border border-slate-300 px-2 py-1 font-semibold">Document {i + 1} ({MEDIA_LABEL[d.mediaType] ?? 'file'}, {formatBytes(d.sizeBytes)})</button></li>)}</ul> : <p className="text-xs text-slate-500">None attached.</p>}</div>
           <details className="text-xs"><summary className="cursor-pointer font-bold text-slate-700">Timeline ({detail.events.length}) and previous requests ({detail.previous.length})</summary>
-            <ol className="mt-2 space-y-1">{detail.events.map((e) => <li key={e.id}>{dateTimeText(e.at)} · {e.side === 'eltnoy' ? 'ELTNOY' : 'Institute'} · {e.action.replace(/_/g, ' ')}{e.message ? ` — ${e.message}` : ''}</li>)}</ol>
+            <ol className="mt-2 space-y-1">{detail.events.map((e) => <li key={e.id}>{dateTimeText(e.at)} · {e.side === 'eltnoy' ? 'ELTNOY' : 'Organisation'} · {e.action.replace(/_/g, ' ')}{e.message ? ` — ${e.message}` : ''}</li>)}</ol>
             <ul className="mt-2 space-y-1">{detail.previous.map((p) => <li key={p.id}>{p.requestNumber ?? 'Earlier request'} · {p.title} · {REQUEST_STATUS_LABEL[p.status as RequestStatus] ?? p.status} · {dateText(p.submittedAt)}</li>)}</ul>
           </details>
           <div className="flex flex-wrap gap-2">
@@ -119,7 +119,7 @@ export const ProfileRequestQueue: React.FC = () => {
           <form className="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-2xl" onSubmit={(e) => { e.preventDefault(); void decide(pending.action, pending.text); }}>
             <h3 id="decision-title" className="text-lg font-extrabold text-eltnoy-navy-800">{CONFIRM[pending.action][0]}</h3>
             <p className="text-sm text-slate-600">{CONFIRM[pending.action][1]}</p>
-            {pending.action !== 'approve' && <label className="block text-xs font-bold text-slate-700">{pending.action === 'reject' ? 'Rejection reason (required, 10+ characters)' : 'What should the institute clarify? (10+ characters)'}<textarea autoFocus className={input} rows={3} maxLength={1000} value={pending.text} onChange={(e) => setPending({ ...pending, text: e.target.value })} /></label>}
+            {pending.action !== 'approve' && <label className="block text-xs font-bold text-slate-700">{pending.action === 'reject' ? 'Rejection reason (required, 10+ characters)' : 'What should the organisation clarify? (10+ characters)'}<textarea autoFocus className={input} rows={3} maxLength={1000} value={pending.text} onChange={(e) => setPending({ ...pending, text: e.target.value })} /></label>}
             <div className="flex justify-end gap-2"><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold">Cancel</button><button type="submit" disabled={busy || (pending.action !== 'approve' && pending.text.trim().length < 10)} className={`rounded-lg px-4 py-2 text-sm font-bold text-white disabled:opacity-50 ${pending.action === 'reject' ? 'bg-rose-700' : pending.action === 'approve' ? 'bg-emerald-700' : 'bg-brand-700'}`}>{CONFIRM[pending.action][0]}</button></div>
           </form>
         </div>

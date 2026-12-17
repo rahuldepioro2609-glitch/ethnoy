@@ -146,7 +146,7 @@ export const CentresTab: React.FC<{ data: Overview; onChanged: (message: string)
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Centres">
         <div className="flex items-center justify-between gap-2"><h3 className="text-base font-extrabold text-eltnoy-navy-800">Centres</h3><button type="button" onClick={() => setForm({ name: '', code: '', city: '', coordinatorName: '' })} className="rounded-lg bg-brand-700 px-3 py-1.5 text-sm font-bold text-white">Add centre</button></div>
-        <p className="text-xs text-slate-500">Your main centre and your active branches. A new centre is added as a branch of your institute (also listed in My Institute).</p>
+        <p className="text-xs text-slate-500">Your main centre and your active branches. A new centre is added as a branch of your organisation (also listed in My Organisation).</p>
         {form && (
           <div className="grid grid-cols-1 gap-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 sm:grid-cols-2" aria-label="New centre">
             <label className="text-xs font-bold text-slate-700">Centre name<input className={`${selectClass} mt-1`} maxLength={150} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>

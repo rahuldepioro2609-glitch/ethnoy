@@ -355,7 +355,7 @@ export const VisualBuilderEditor: React.FC<{
                 </label>
                 <div className="rounded-xl border border-brand-100 bg-brand-50/50 p-3 text-xs">
                   <p className="font-bold text-brand-900">
-                    Active Template: {orgCode === 'ET-002' ? 'NGO / Foundation (ELTNOY Theme)' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : 'Education / Institution'}
+                    Active Template: {orgCode === 'ET-002' ? 'NGO / Foundation (ELTNOY Theme)' : orgCode === 'ET-003' ? 'Hospital & Healthcare' : 'Education / Organisation'}
                   </p>
                   <p className="mt-1 text-slate-600">Completion: <strong>{builder?.completion.percent ?? 0}%</strong>. Customize exact hex colors &amp; photos anytime in the <strong>Theme &amp; Photos</strong> tab.</p>
                 </div>

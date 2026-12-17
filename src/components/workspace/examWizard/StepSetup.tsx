@@ -231,7 +231,7 @@ export const StepSetup: React.FC<{
                   </div>
                 )}
                 <p className="text-[11px] text-slate-500">
-                  Managed exclusively by ELTNOY Super Admin. Institutes can configure examination fee amounts only.
+                  Managed exclusively by ELTNOY Super Admin. Organisations can configure examination fee amounts only.
                 </p>
               </div>
             ) : payCfg.verificationStatus === 'rejected' ? (
@@ -241,7 +241,7 @@ export const StepSetup: React.FC<{
                 </div>
                 <p>{payCfg.rejectionReason || payCfg.message}</p>
                 <p className="text-[11px] text-rose-800">
-                  Super Admin UPI details remain hidden. Please correct your documents in <strong>My Institute → Documents</strong> and resubmit for verification.
+                  Super Admin UPI details remain hidden. Please correct your documents in <strong>My Organisation → Documents</strong> and resubmit for verification.
                 </p>
               </div>
             ) : (

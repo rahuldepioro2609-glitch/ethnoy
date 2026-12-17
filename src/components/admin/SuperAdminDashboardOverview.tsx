@@ -76,15 +76,15 @@ const rupeeText = (paise: number | null) => paise === null
   : new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(paise / 100);
 
 const MODULES = [
-  ['institutes', 'Institute approvals & wallet', Building2],
+  ['institutes', 'Organisation approvals & wallet', Building2],
   ['applications', 'Applications', FileText],
   ['feedback', 'Helpdesk', LifeBuoy],
   ['attempts', 'Mock tests', ClipboardList],
   ['results', 'Results', CheckCircle2],
   ['data-export', 'Excel data', FileText],
   ['platform-staff', 'Staff management', Users],
-  ['institute-verification', 'Institutional verification', ShieldCheck],
-  ['institution-documents', 'Institution documents', FileText],
+  ['institute-verification', 'Organisational verification', ShieldCheck],
+  ['institution-documents', 'Organisation documents', FileText],
   ['exams', 'Exam forms', ClipboardList],
   ['notices', 'Latest updates', BellRing],
   ['admit-cards', 'Admit cards', FileText],
@@ -173,11 +173,11 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
   const trend = useMemo(() => (data?.monthlyApplications ?? []).slice(-range), [data?.monthlyApplications, range]);
   const maximum = Math.max(1, ...trend.map((row) => numeric(row, 'applications') ?? 0));
   const cards = [
-    { label: 'Total Institutes', value: numberText(numeric(metrics, 'total_institutes')), icon: Building2, tone: 'bg-purple-50 text-purple-700', tab: 'institutes' },
+    { label: 'Total Organisations', value: numberText(numeric(metrics, 'total_institutes')), icon: Building2, tone: 'bg-purple-50 text-purple-700', tab: 'institutes' },
     { label: 'Pending Approvals', value: numberText(numeric(metrics, 'pending_approvals')), icon: BellRing, tone: 'bg-amber-50 text-amber-700', tab: 'approvals' },
     { label: 'Approved Content', value: numberText(numeric(metrics, 'approved_content')), icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-700', tab: 'notices' },
     { label: 'Rejected Items', value: numberText(numeric(metrics, 'rejected_items')), icon: XCircle, tone: 'bg-violet-50 text-violet-700', tab: 'institutes' },
-    { label: 'Institute Wallet Balance', value: rupeeText(numeric(metrics, 'wallet_balance_paise')), icon: IndianRupee, tone: 'bg-green-50 text-green-700', tab: 'institutes' },
+    { label: 'Organisation Wallet Balance', value: rupeeText(numeric(metrics, 'wallet_balance_paise')), icon: IndianRupee, tone: 'bg-green-50 text-green-700', tab: 'institutes' },
     { label: 'Total Applications', value: numberText(numeric(metrics, 'total_applications')), icon: FileText, tone: 'bg-violet-50 text-violet-700', tab: 'applications' },
   ];
 
@@ -326,7 +326,7 @@ export const SuperAdminDashboardOverview: React.FC<Props> = ({ data, state, erro
           <div className="flex items-center justify-between gap-3"><div><h3 id="admin-activity-title" className="text-lg font-extrabold text-[#2A1B6B]">Recent Activity</h3><p className="mt-1 text-sm text-slate-500">Recent saved submissions and publication events.</p></div><span className="text-xs font-semibold text-slate-500">Database records</span></div>
           {(data.recentActivity ?? []).length ? <ol className="mt-3 divide-y divide-slate-100">{data.recentActivity!.map((item, index) => <li key={String(item.id ?? index)} className="flex items-start gap-3 py-3"><span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-purple-50 text-purple-700"><Globe2 className="h-4 w-4" /></span><div className="min-w-0"><p className="text-sm font-bold text-slate-800">{String(item.label ?? 'Activity')}</p><p className="mt-0.5 truncate text-xs text-slate-500">{String(item.detail ?? '')}</p></div><time className="ml-auto shrink-0 text-xs text-slate-500">{item.occurred_at ? new Date(String(item.occurred_at)).toLocaleDateString() : ''}</time></li>)}</ol> : <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-sm text-slate-600">No recent submissions are available.</p>}
         </section>
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="admin-quick-actions-title"><h3 id="admin-quick-actions-title" className="text-lg font-extrabold text-[#2A1B6B]">Quick Actions</h3><p className="mt-1 text-sm text-slate-500">Open existing operational modules.</p><div className="mt-4 grid grid-cols-2 gap-2">{([['institutes','Review institutes',Building2],['exams','Review exam forms',ClipboardList],['results','Review results',CheckCircle2],['applications','Applications',Users]] as const).map(([tab,label,Icon]) => <button key={tab} type="button" onClick={() => onNavigate(tab)} className="flex min-h-24 flex-col items-start justify-between rounded-xl border border-purple-100 bg-purple-50/70 p-3 text-left text-sm font-bold text-[#2A1B6B] transition hover:bg-purple-100"><Icon className="h-5 w-5 text-purple-700" />{label}<ArrowRight className="h-4 w-4 self-end" /></button>)}</div></section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-labelledby="admin-quick-actions-title"><h3 id="admin-quick-actions-title" className="text-lg font-extrabold text-[#2A1B6B]">Quick Actions</h3><p className="mt-1 text-sm text-slate-500">Open existing operational modules.</p><div className="mt-4 grid grid-cols-2 gap-2">{([['institutes','Review organisations',Building2],['exams','Review exam forms',ClipboardList],['results','Review results',CheckCircle2],['applications','Applications',Users]] as const).map(([tab,label,Icon]) => <button key={tab} type="button" onClick={() => onNavigate(tab)} className="flex min-h-24 flex-col items-start justify-between rounded-xl border border-purple-100 bg-purple-50/70 p-3 text-left text-sm font-bold text-[#2A1B6B] transition hover:bg-purple-100"><Icon className="h-5 w-5 text-purple-700" />{label}<ArrowRight className="h-4 w-4 self-end" /></button>)}</div></section>
       </div>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"><div className="flex items-center justify-between gap-3"><div><h3 className="text-lg font-extrabold text-[#2A1B6B]">Super Admin Modules</h3><p className="mt-1 text-sm text-slate-500">Modules available to this signed-in account.</p></div><span className="text-xs font-semibold text-slate-500">{MODULES.length} existing views</span></div><div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">{MODULES.map(([tab,label,Icon]) => <button key={tab} type="button" onClick={() => onNavigate(tab)} className="flex items-center gap-3 rounded-xl border border-slate-200 p-3 text-left text-sm font-bold text-slate-700 transition hover:border-emerald-300 hover:bg-emerald-50"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-purple-800"><Icon className="h-4 w-4" /></span><span className="min-w-0 flex-1">{label}</span><ArrowRight className="h-4 w-4 shrink-0 text-slate-400" /></button>)}</div></section>

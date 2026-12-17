@@ -492,7 +492,7 @@ export function StudentProfilePanel() {
             </label>
 
             <label className="block text-sm sm:col-span-2">
-              <span className="font-semibold text-slate-700">School / College / Institution Name</span>
+              <span className="font-semibold text-slate-700">School / College / Organisation Name</span>
               <input
                 type="text"
                 placeholder="Current school or college name"

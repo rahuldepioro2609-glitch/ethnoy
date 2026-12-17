@@ -21,7 +21,7 @@ export const InstituteSignOutPage: React.FC<InstituteSignOutPageProps> = ({
   onCancel,
 }) => {
   const isStudent = role === 'candidate';
-  const portalLabel = isStudent ? 'Student' : 'Institute';
+  const portalLabel = isStudent ? 'Student' : 'Organisation';
   const loginHref = isStudent ? '/login/candidate' : '/login/center';
   const Icon = isStudent ? GraduationCap : Building2;
   const iconTone = isStudent ? 'bg-brand-100 text-brand-800' : 'bg-sky-100 text-sky-800';

@@ -95,7 +95,7 @@ export const StepEligibility: React.FC<{ config: ExamConfig; onChange: (config: 
               <NumberInput label="Minimum CGPA" value={e.minCgpa} onChange={(minCgpa) => setE({ minCgpa })} min={0} max={10} step="0.01" />
               <TextInput className="sm:col-span-2" label="Required subjects" value={e.requiredSubjects} onChange={(requiredSubjects) => setE({ requiredSubjects })} maxLength={300} placeholder="e.g. Physics, Chemistry, Biology (PCB) in Class 12" />
               <TextBox className="sm:col-span-2 lg:col-span-4" label="Required qualification" value={e.requiredQualification} onChange={(requiredQualification) => setE({ requiredQualification })} maxLength={500} rows={2}
-                placeholder="e.g. Candidate must have GNM / B.Sc Nursing from a recognised institution and valid registration." />
+                placeholder="e.g. Candidate must have GNM / B.Sc Nursing from a recognised organisation and valid registration." />
               <TextBox className="sm:col-span-2 lg:col-span-4" label="Other eligibility conditions" value={e.otherCriteria} onChange={(otherCriteria) => setE({ otherCriteria })} maxLength={2000} rows={3} />
             </div>
           </Panel>

@@ -77,7 +77,7 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
         const onCustomDomain = Boolean(customSiteSlugForHostname(window.location.hostname));
         document.title = onCustomDomain
           ? (data.site.title || data.institute?.name || 'Website')
-          : `${data.site.title || data.institute?.name || 'Institute'} | ELTNOY`;
+          : `${data.site.title || data.institute?.name || 'Organisation'} | ELTNOY`;
         const faviconHref = data.media.logo
           ? `/api/public/sites/${encodeURIComponent(data.site.username)}/media/${encodeURIComponent(data.media.logo)}`
           : (data.site.username === 'growindiango' ? '/assets/grow-india-logo.svg' : '/assets/eltnoy-logo.png');
@@ -102,7 +102,7 @@ export const InstituteSitePage: React.FC<{ username: string; onHome: () => void 
   return (
     <main className="grid min-h-screen place-items-center bg-eltnoy-surface-muted px-4">
       <div className="max-w-md rounded-2xl border border-brand-100 bg-white p-6 text-center shadow-sm" role={state.kind === 'error' ? 'alert' : 'status'}>
-        {state.kind === 'loading' ? <p className="text-sm text-slate-600">Loading the institute website…</p> : <>
+        {state.kind === 'loading' ? <p className="text-sm text-slate-600">Loading the organisation website…</p> : <>
           <h1 className="text-xl font-black text-eltnoy-navy-800">{state.kind === 'not_found' ? 'Website not found' : 'Something went wrong'}</h1>
           <p className="mt-2 text-sm text-slate-600">{state.kind === 'not_found' ? 'No live institute website has this address. It may not be published yet.' : state.message}</p>
           <button type="button" onClick={onHome} className="mt-4 rounded-lg bg-brand-700 px-4 py-2 text-sm font-bold text-white">Go to ELTNOY home</button>

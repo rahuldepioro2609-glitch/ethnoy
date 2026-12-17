@@ -217,7 +217,7 @@ export const WEBSITE_TEMPLATES: readonly WebsiteTemplateMeta[] = Object.freeze([
   {
     key: 'education_hub',
     designNumber: 3,
-    name: 'Education / Institution Hub',
+    name: 'Education / Organisation Hub',
     shortTag: 'Design 3',
     description: 'Dynamic portal built for programs, courses, examination notices, admissions, results & live announcements.',
     highlights: ['Programs & Courses', 'Exam & Notice Hub', 'Admissions & Results', 'Events Ticker'],
@@ -432,7 +432,7 @@ export const WEBSITE_THEME_PRESETS: readonly WebsiteThemePreset[] = Object.freez
   {
     id: 'eltnoy-official',
     name: 'ELTNOY Purple & Green',
-    description: 'Default ELTNOY institutional purple with emerald green CTAs',
+    description: 'Default ELTNOY organisational purple with emerald green CTAs',
     primaryColor: '#351078',
     secondaryColor: '#5126A5',
     accentColor: '#15945B',

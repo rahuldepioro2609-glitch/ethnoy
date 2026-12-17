@@ -136,7 +136,7 @@ export const PlatformStaffPortal: React.FC<PlatformStaffPortalProps> = ({ pathna
           <div className="mx-auto max-w-md">
             <p className="text-sm font-bold uppercase tracking-[0.18em] text-teal-700">ELTNOY staff</p>
             <h1 className="mt-2 text-3xl font-black text-eltnoy-navy-800">Platform Staff Login</h1>
-            <p className="mt-2 text-sm text-slate-600">Sign in with the Staff ID and password issued by your Super Admin. This is separate from student, institute and Super Admin sign-in.</p>
+            <p className="mt-2 text-sm text-slate-600">Sign in with the Staff ID and password issued by your Super Admin. This is separate from student, organisation and Super Admin sign-in.</p>
             <form className="mt-6 space-y-4 rounded-2xl bg-white p-6 shadow-sm" onSubmit={(event) => void signIn(event)}>
               <TextField label="Staff ID" required value={credentials.staffId} onChange={(e) => setCredentials({ ...credentials, staffId: e.target.value })} autoComplete="username" maxLength={50} />
               <TextField label="Password" required type="password" value={credentials.password} onChange={(e) => setCredentials({ ...credentials, password: e.target.value })} autoComplete="current-password" maxLength={128} />

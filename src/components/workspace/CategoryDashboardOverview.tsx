@@ -246,7 +246,7 @@ const CATEGORY_THEMES: Record<OrgTypeCode, CategoryVisualTheme> = {
     highlights: [
       { title: 'Departments & Admissions', description: 'Manage UG/PG streams, semester intake, and faculty rosters.', sectionId: 'institute-category-portal' },
       { title: 'CBT & Semester Examinations', description: 'Build question banks, issue admit cards, and publish results.', sectionId: 'institute-cbt-center' },
-      { title: 'Campus Placements & Reports', description: 'Track student outcomes and export institutional analytics.', sectionId: 'institute-reports' },
+      { title: 'Campus Placements & Reports', description: 'Track student outcomes and export organisational analytics.', sectionId: 'institute-reports' },
     ],
   },
   'ET-005': {
@@ -340,7 +340,7 @@ const NGO_ERP_MODULES: Array<{
   { label: 'Project Management', sectionId: 'institute-ngo-erp', icon: Settings, color: '#16a34a', bg: '#dcfce7' },
   { label: 'Donation Management', sectionId: 'institute-wallet', icon: Wallet, color: '#d97706', bg: '#fef3c7' },
   { label: 'CSR Partnership', sectionId: 'institute-csr-funding', icon: HeartHandshake, color: '#2563eb', bg: '#dbeafe' },
-  { label: 'Institutional Collaboration', sectionId: 'institute-ngo-portal', icon: Landmark, color: '#059669', bg: '#d1fae5' },
+  { label: 'Organisational Collaboration', sectionId: 'institute-ngo-portal', icon: Landmark, color: '#059669', bg: '#d1fae5' },
   { label: 'Health Camp Management', sectionId: 'institute-ngo-erp', icon: HeartPulse, color: '#16a34a', bg: '#dcfce7' },
   { label: 'Organ Donor Registration', sectionId: 'institute-ngo-erp', icon: Heart, color: '#e11d48', bg: '#ffe4e6' },
   { label: 'Sanitary Pad Distribution', sectionId: 'institute-ngo-erp', icon: Droplets, color: '#db2777', bg: '#fce7f3' },

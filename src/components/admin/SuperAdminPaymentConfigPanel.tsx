@@ -130,7 +130,7 @@ export const SuperAdminPaymentConfigPanel: React.FC = () => {
         tone: 'success',
         text: nextStatus
           ? 'Super Admin UPI payment configuration activated for verified institutes.'
-          : 'Super Admin UPI payment configuration deactivated. Verified institutes will see it as inactive.',
+          : 'Super Admin UPI payment configuration deactivated. Verified organisations will see it as inactive.',
       });
       await load();
     } catch (err) {
@@ -174,7 +174,7 @@ export const SuperAdminPaymentConfigPanel: React.FC = () => {
               Super Admin Global UPI Payment Configuration
             </h3>
             <p className="text-xs text-slate-600 mt-0.5">
-              Authorized institutes automatically receive this read-only UPI ID, QR code, and payment instructions after Super Admin verification.
+              Authorized organisations automatically receive this read-only UPI ID, QR code, and payment instructions after Super Admin verification.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -253,7 +253,7 @@ export const SuperAdminPaymentConfigPanel: React.FC = () => {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Payment Instructions (Shown to Verified Institutes)
+                Payment Instructions (Shown to Verified Organisations)
               </label>
               <textarea
                 rows={3}

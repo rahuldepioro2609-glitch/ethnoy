@@ -170,7 +170,7 @@ const InstitutionalSiteView: React.FC<{
     : null;
   const isHospital = orgCode === 'ET-003' || data.site.siteTemplate === 'hospital';
   const isNgo = orgCode === 'ET-002' || data.site.siteTemplate === 'ngo';
-  const industryLabel = isHospital ? 'Hospital' : isNgo ? 'Foundation' : 'Institution';
+  const industryLabel = isHospital ? 'Hospital' : isNgo ? 'Foundation' : 'Organisation';
 
   const cms = data.site.builderContent ?? null;
   const brandingRemoved = Boolean(data.site.brandingRemoved);
@@ -888,7 +888,7 @@ const InstitutionalSiteView: React.FC<{
                 <p className="text-sm leading-6 text-slate-600">
                   {aboutText
                     ? (aboutText.length > 235 ? `${aboutText.slice(0, 232).trim()}…` : aboutText)
-                    : `${name} is committed to transparent institutional services, community advancement, and verified opportunities.`}
+                    : `${name} is committed to transparent organisational services, community advancement, and verified opportunities.`}
                 </p>
                 <a
                   href="#site-about"
@@ -1438,7 +1438,7 @@ const InstitutionalSiteView: React.FC<{
               <span className="h-5 w-1 rounded-full bg-[#5B21B6]" aria-hidden="true" />
               <h2 className="flex items-center gap-2 font-serif text-xl font-bold text-[#0F1736]">
                 <Building2 className="h-5 w-5 text-[#5B21B6]" aria-hidden="true" />
-                Institutional Profile &amp; Governance
+                Organisational Profile &amp; Governance
               </h2>
             </div>
             {aboutText && (
@@ -1562,7 +1562,7 @@ const InstitutionalSiteView: React.FC<{
             </div>
             <p className="mt-3 text-sm leading-6 text-slate-600">
               {policyModal === 'privacy'
-                ? `This official institutional portal for ${name} is hosted on ELTNOY. Candidate applications, admit cards, and results are processed securely through authenticated student sessions. For data inquiries, contact ${contactEmail || companyEmail}.`
+                ? `This official organisational portal for ${name} is hosted on ELTNOY. Candidate applications, admit cards, and results are processed securely through authenticated student sessions. For data inquiries, contact ${contactEmail || companyEmail}.`
                 : `Information, notices, and schedules published on this website are maintained by ${name}. Applicants must verify eligibility criteria and official deadlines before submitting applications.`}
             </p>
             <div className="mt-5 flex justify-end">

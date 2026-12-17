@@ -59,7 +59,7 @@ export const QuestionReviewPanel: React.FC = () => {
     <section className="space-y-4" aria-labelledby="question-review-heading">
       <div>
         <h2 id="question-review-heading" className="text-xl font-black text-eltnoy-navy-800">Question review</h2>
-        <p className="text-sm text-slate-600">Questions Institutes submitted for ELTNOY approval. Approved questions can enter their papers; rejected or returned ones go back to the Institute with your reason. Questions and answers are confidential.</p>
+        <p className="text-sm text-slate-600">Questions Organisations submitted for ELTNOY approval. Approved questions can enter their papers; rejected or returned ones go back to the Organisation with your reason. Questions and answers are confidential.</p>
       </div>
       {data && <LiveMetricStrip items={[
         { label: 'Matching questions', value: data.total },
@@ -75,7 +75,7 @@ export const QuestionReviewPanel: React.FC = () => {
             </button>
           ))}
         </div>
-        <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-700">Search<input type="search" maxLength={100} className={`${selectClass} mt-1`} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Question, subject, topic or institute" /></label>
+        <label className="min-w-[220px] flex-1 text-xs font-bold text-slate-700">Search<input type="search" maxLength={100} className={`${selectClass} mt-1`} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Question, subject, topic or organisation" /></label>
       </div>
       {status === 'in_review' && selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-sm">
@@ -88,7 +88,7 @@ export const QuestionReviewPanel: React.FC = () => {
       {pending && (
         <div role="alertdialog" aria-label="Confirm decision" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           <p className="font-bold">{pending.decision === 'approve' ? 'Approve' : pending.decision === 'reject' ? 'Reject' : 'Return for correction'} {selected.size} question{selected.size === 1 ? '' : 's'}?</p>
-          {needsReason && <label className="mt-2 block text-xs font-bold">Reason shown to the Institute (at least 5 characters)<textarea className={`${selectClass} mt-1`} rows={2} maxLength={500} value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} /></label>}
+          {needsReason && <label className="mt-2 block text-xs font-bold">Reason shown to the Organisation (at least 5 characters)<textarea className={`${selectClass} mt-1`} rows={2} maxLength={500} value={pending.reason} onChange={(event) => setPending({ ...pending, reason: event.target.value })} /></label>}
           <div className="mt-2 flex gap-2"><button type="button" disabled={busy || Boolean(needsReason && pending.reason.trim().length < 5)} onClick={() => void decide()} className="rounded-lg bg-eltnoy-navy-800 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{busy ? 'Saving…' : 'Confirm'}</button><button type="button" onClick={() => setPending(null)} className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold">Cancel</button></div>
         </div>
       )}

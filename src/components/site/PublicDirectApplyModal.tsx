@@ -952,7 +952,7 @@ export const PublicDirectApplyModal: React.FC<PublicDirectApplyModalProps> = ({
                           setInstitutionName(e.target.value);
                           clearFieldError('institutionName');
                         }}
-                        placeholder="Enter school / college / institute name"
+                        placeholder="Enter school / college / organisation name"
                         className={inputClass('institutionName')}
                       />
                       {renderFieldError('institutionName')}

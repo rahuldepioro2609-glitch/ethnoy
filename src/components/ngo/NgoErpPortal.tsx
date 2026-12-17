@@ -139,14 +139,14 @@ const FUNDER_TYPES = [
   'Government Grant',
   'Foundation',
   'International',
-  'Institutional',
+  'Organisational',
 ] as const;
 
 const INCOME_CATEGORIES = [
   'Public Donations',
   'CSR Corporate Grant',
   'Membership Fees',
-  'Government / Institutional Grant',
+  'Government / Organisational Grant',
   'Event Sponsorship',
 ];
 

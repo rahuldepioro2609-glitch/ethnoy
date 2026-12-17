@@ -51,7 +51,7 @@ const featureList = [
   { icon: CheckCircle2, text: 'Result & Merit Processing' },
   { icon: FileCheck2, text: 'Admit Card & Hall Ticket' },
   { icon: BadgeCheck, text: 'Certificate & Verification' },
-  { icon: Building2, text: 'Dedicated Institute Dashboard' },
+  { icon: Building2, text: 'Dedicated Organisation Dashboard' },
   { icon: ShieldCheck, text: 'Secure, Scalable & Reliable' },
 ];
 
@@ -205,9 +205,9 @@ const DOCUMENT_CATEGORY_MAP: Record<string, string> = {
   'authorized-id': 'Authorized Person’s ID Proof',
   'authorized-photo': 'Other Supporting Document',
   'recognition-certificate': 'Affiliation / Recognition Certificate',
-  'gst-certificate': 'Institution Recognition Certificate',
+  'gst-certificate': 'Organisation Recognition Certificate',
   'bank-details': 'Other Supporting Document',
-  'institute-logo': 'Institute Logo',
+  'institute-logo': 'Organisation Logo',
   'campus-photo': 'Other Supporting Document',
 };
 
@@ -228,8 +228,8 @@ const optionalDocuments: DocumentSpec[] = [
 ];
 
 const plans = [
-  { years: 2, label: '2-Year Plan', price: 3000, descriptor: 'A practical start for your institute' },
-  { years: 5, label: '5-Year Plan', price: 5000, descriptor: 'Recommended for growing institutions', recommended: true },
+  { years: 2, label: '2-Year Plan', price: 3000, descriptor: 'A practical start for your organisation' },
+  { years: 5, label: '5-Year Plan', price: 5000, descriptor: 'Recommended for growing organisations', recommended: true },
   { years: 15, label: '15-Year Plan', price: 10000, descriptor: 'Best value · includes 50% future-service discount entitlement', bestValue: true },
 ] as const;
 
@@ -446,9 +446,9 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
   };
 
   const requiredStepOne: Array<[RegistrationField, string]> = [
-    ['organizationName', 'Institute / Organization Name'],
+    ['organizationName', 'Organisation / Organization Name'],
     ['organizationType', 'Organization Type'],
-    ['loginId', 'Institute ID'],
+    ['loginId', 'Organisation ID'],
     ['registrationNumber', 'Registration / Recognition Number'],
     ['registrationDate', 'Registration Date'],
     ['establishmentYear', 'Establishment Year'],
@@ -478,7 +478,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
         return false;
       }
       if (fields.loginId.trim().length < 4 || fields.loginId.trim().length > 50 || !/^[A-Za-z0-9._-]+$/.test(fields.loginId.trim())) {
-        setError('Institute ID must be 4–50 characters using letters, numbers, dots, underscores, or hyphens.');
+        setError('Organisation ID must be 4–50 characters using letters, numbers, dots, underscores, or hyphens.');
         return false;
       }
       if (!/^[6-9]\d{9}$/.test(fields.mobile.replace(/\D/g, ''))) {
@@ -591,7 +591,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
       return;
     }
     setBusy(true);
-    setUploadProgress('Creating institute registration…');
+    setUploadProgress('Creating organisation registration…');
     try {
       const activePkg = livePackages[selectedPlan];
       const fallbackCode = selectedPlan === 0 ? '2_year' : selectedPlan === 1 ? '5_year' : '15_year';
@@ -687,7 +687,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
       window.localStorage.removeItem(DRAFT_KEY);
       setFields((current) => ({ ...current, password: '', confirmPassword: '' }));
       const extraMeta = [
-        response.instituteCode ? `Auto Institute ID: ${response.instituteCode}` : '',
+        response.instituteCode ? `Auto Organisation ID: ${response.instituteCode}` : '',
         response.primaryDomain ? `Reserved Domain: ${response.primaryDomain}` : '',
         uploadedDocsCount > 0 ? `${uploadedDocsCount} document(s) uploaded` : '',
         receiptUploaded ? 'Payment receipt uploaded' : '',
@@ -727,7 +727,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
       rows: [
         ['Organization', fields.organizationName],
         ['Type', fields.organizationType],
-        ['Institute ID', fields.loginId],
+        ['Organisation ID', fields.loginId],
         ['Registration No.', fields.registrationNumber],
         ['Authority', fields.registrationAuthority],
         ['Registration Date', fields.registrationDate],
@@ -789,17 +789,17 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <a href="/" aria-label="ELTNOY home"><BrandLogo /></a>
             <span className="hidden h-9 border-l border-eltnoy-border sm:block" />
-            <span className="text-sm font-bold text-eltnoy-navy-800">Institute Registration Portal</span>
+            <span className="text-sm font-bold text-eltnoy-navy-800">Organisation Registration Portal</span>
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:gap-4">
             <nav aria-label="Main navigation" className="hidden items-center gap-4 text-xs font-semibold text-slate-600 lg:flex">
               <a href="/" className="hover:text-brand-700">Home</a>
               <a href="/#features" className="hover:text-brand-700">Features</a>
-              <a href="/#institutions" className="hover:text-brand-700">Institutions</a>
+              <a href="/#institutions" className="hover:text-brand-700">Organisations</a>
               <a href="mailto:support@eltnoy.com" className="hover:text-brand-700">Help &amp; Support</a>
             </nav>
             <button type="button" onClick={onInstituteLogin} className="rounded-full bg-brand-700 px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-brand-600 sm:px-5 sm:text-sm">
-              Institute Login
+              Organisation Login
             </button>
           </div>
         </div>
@@ -815,7 +815,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
             </div>
             <h1 className="mt-5 text-3xl font-black leading-tight tracking-tight sm:text-[2.15rem]">Partner with ELTNOY</h1>
             <p className="mt-3 text-sm leading-6 text-purple-100">
-              Empower your institution with a secure, connected examination and student management platform.
+              Empower your organisation with a secure, connected examination and student management platform.
             </p>
             <ul className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
               {featureList.map(({ icon: Icon, text }) => (
@@ -834,9 +834,9 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
         <section className="min-w-0 rounded-3xl border border-eltnoy-border bg-white p-4 shadow-sm sm:p-7 xl:p-9">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-brand-700">Institute onboarding</p>
+              <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-brand-700">Organisation onboarding</p>
               <h2 className="mt-1 text-2xl font-black tracking-tight text-eltnoy-navy-800 sm:text-3xl">Organization Registration</h2>
-              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Complete each section to submit your institute for Super Admin review.</p>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Complete each section to submit your organisation for Super Admin review.</p>
             </div>
             <button type="button" onClick={writeDraft} className="inline-flex items-center gap-2 rounded-xl border border-brand-200 px-3.5 py-2.5 text-xs font-bold text-brand-800 transition hover:bg-brand-50">
               <Check className="h-4 w-4" /> Save as Draft
@@ -897,7 +897,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                         const activeOrg = ORG_TYPE_BY_CODE[(fields.organizationTypeCode as OrgTypeCode) || 'ET-001'] ?? ORGANIZATION_TYPES[0];
                         return (
                           <span className="rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-800">
-                            Institute ID Pattern: <span className="font-mono">{activeOrg.idPrefix}{'X'.repeat(activeOrg.idDigits)}</span>
+                            Organisation ID Pattern: <span className="font-mono">{activeOrg.idPrefix}{'X'.repeat(activeOrg.idDigits)}</span>
                           </span>
                         );
                       })()}
@@ -950,9 +950,9 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                    <Field name="organizationName" label="Institute / Organization Name" fields={fields} setField={setField} required maxLength={120} />
+                    <Field name="organizationName" label="Organisation / Organization Name" fields={fields} setField={setField} required maxLength={120} />
                     <div>
-                      <Field name="loginId" label="Choose Institute ID (Center ID)" fields={fields} setField={setField} required min={4} maxLength={50} pattern="[A-Za-z0-9._-]+" placeholder="e.g. institute_name" />
+                      <Field name="loginId" label="Choose Organisation ID (Center ID)" fields={fields} setField={setField} required min={4} maxLength={50} pattern="[A-Za-z0-9._-]+" placeholder="e.g. institute_name" />
                       <p className={`mt-1 text-[11px] font-semibold ${!fields.loginId ? 'text-slate-500' : /^[A-Za-z0-9._-]{4,50}$/.test(fields.loginId) ? 'text-emerald-700' : 'text-rose-700'}`}>
                         {fields.loginId ? (/^[A-Za-z0-9._-]{4,50}$/.test(fields.loginId) ? '✓ ID format is valid' : 'Use 4–50 letters, numbers, dots, underscores, or hyphens') : '4–50 characters · letters, numbers, . _ -'}
                       </p>
@@ -1006,7 +1006,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   </div>
                 </div>
                 <div className="rounded-2xl border border-eltnoy-border bg-white p-4 sm:p-6">
-                  <CardTitle icon={Mail} title="Institute Communication Details" />
+                  <CardTitle icon={Mail} title="Organisation Communication Details" />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field name="landline" label="Landline (Optional)" fields={fields} setField={setField} type="tel" maxLength={20} />
                     <Field name="whatsapp" label="WhatsApp Number (Optional)" fields={fields} setField={setField} type="tel" inputMode="numeric" maxLength={16} />
@@ -1015,7 +1015,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                   </div>
                 </div>
                 <div className="rounded-2xl border border-eltnoy-border bg-white p-4 sm:p-6">
-                  <CardTitle icon={ShieldCheck} title="Institute Admin Access (Portal Login)" subtitle="Use these credentials to sign in after approval. Keep them private." />
+                  <CardTitle icon={ShieldCheck} title="Organisation Admin Access (Portal Login)" subtitle="Use these credentials to sign in after approval. Keep them private." />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <label className="block text-sm font-semibold text-slate-700">Admin Username / Login ID<span className="ml-1 text-rose-600">*</span>
                       <input readOnly value={fields.loginId} className="mt-1.5 w-full rounded-xl border border-eltnoy-border bg-slate-50 px-3.5 py-3 text-sm font-normal text-slate-700" />
@@ -1136,7 +1136,7 @@ export const InstituteRegistrationWizard: React.FC<InstituteRegistrationWizardPr
                       <CardTitle
                         icon={Globe2}
                         title="Official Website & Subdomain Setup"
-                        subtitle="Configure your free ELTNOY micro-website. You can customize content anytime from your Institute Dashboard after approval."
+                        subtitle="Configure your free ELTNOY micro-website. You can customize content anytime from your Organisation Dashboard after approval."
                       />
 
                       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-white p-3.5 text-xs">

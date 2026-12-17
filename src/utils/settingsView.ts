@@ -52,7 +52,7 @@ export function certificateHtml(c: CertificateData, verifyUrl: string): string {
 h1{font-size:30px;margin:8px 0}h2{font-size:24px;margin:24px 0 4px}.m{color:#334155;font-family:Arial,sans-serif;font-size:14px;line-height:1.7}.k{font-family:Arial,sans-serif;font-weight:bold;letter-spacing:.04em}
 @media print{body{background:#fff;padding:0}}</style></head><body><div class="c">
 <p class="k">ELTNOY EXAMINATION PORTAL</p><h1>Verification Certificate</h1>
-<p class="m">This is to certify that</p><h2>${e(c.instituteName)}</h2><p class="m">Institute ID ${e(c.instituteLoginId)}</p>
+<p class="m">This is to certify that</p><h2>${e(c.instituteName)}</h2><p class="m">Organisation ID ${e(c.instituteLoginId)}</p>
 <p class="m">has been verified by ELTNOY after review of its registration and supporting documents.</p>
 <p class="m"><span class="k">Certificate ID:</span> ${e(c.code)}<br><span class="k">Issued on:</span> ${e(dateText(c.issuedAt))}<br><span class="k">Valid till:</span> ${e(dateText(c.validTill))}</p>
 <p class="m">The current status of this certificate (valid, revoked or expired) can be checked at<br><span class="k">${e(verifyUrl)}</span></p>

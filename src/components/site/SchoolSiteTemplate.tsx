@@ -985,7 +985,7 @@ export const SchoolSiteTemplate: React.FC<{
               <p className="text-xs font-extrabold uppercase tracking-wider text-[#8B1E3F]">Campus Address</p>
               <p className="text-sm text-slate-700 flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-[#0F3D2E] shrink-0 mt-0.5" />
-                <span>{address || 'Campus address updated via Institute Dashboard.'}</span>
+                <span>{address || 'Campus address updated via Organisation Dashboard.'}</span>
               </p>
             </div>
             <div className="space-y-2">

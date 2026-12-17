@@ -167,7 +167,7 @@ export function CentralApprovalQueue() {
         { label: 'Published on this page', value: publishedOnPage },
       ]} />}
       <form onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(searchInput.trim()); }} className="grid gap-2 rounded-2xl border border-eltnoy-border bg-white p-4 shadow-sm sm:grid-cols-[1fr_180px_180px_auto]">
-        <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} maxLength={120} placeholder="Search institute, submission, or reference" aria-label="Search approval queue" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} maxLength={120} placeholder="Search organisation, submission, or reference" aria-label="Search approval queue" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
         <select value={moduleFilter} onChange={(event) => { setModuleFilter(event.target.value); setPage(1); }} aria-label="Filter by submission type" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
           <option value="">All submission types</option>
           {['institute_registration','institute_approvals','exam_forms','latest_updates','question_papers','results','admit_cards','merit_lists','institution_documents','payment_wallet_requests'].map((module) => <option key={module} value={module}>{module.replaceAll('_', ' ')}</option>)}

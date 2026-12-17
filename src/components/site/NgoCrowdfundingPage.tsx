@@ -263,7 +263,7 @@ const HOW_IT_WORKS_STEPS = [
   },
   {
     number: '4',
-    title: 'Create Your Campaign (For NGO / Institution)',
+    title: 'Create Your Campaign (For NGO / Organisation)',
     desc: 'Raise funds for your own social project on our platform.',
     icon: Rocket,
   },
@@ -861,7 +861,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
                 Have a Project? Raise Funds with Grow India!
               </h2>
               <p className="text-xs sm:text-sm text-purple-100 mt-1">
-                Create your own crowd funding campaign and get support from individuals, CSR partners and institutions.
+                Create your own crowd funding campaign and get support from individuals, CSR partners and organisations.
               </p>
             </div>
           </div>
@@ -893,7 +893,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
               />
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-[#FDE047]">
-                  Peer-to-Peer &amp; Institutional Fundraising
+                  Peer-to-Peer &amp; Organisational Fundraising
                 </p>
                 <h2 className="text-lg sm:text-xl font-extrabold">Start a Crowd Funding Campaign</h2>
               </div>
@@ -996,7 +996,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                      Organizer / NGO / Institution Name <span className="text-rose-600">*</span>
+                      Organizer / NGO / Organisation Name <span className="text-rose-600">*</span>
                     </label>
                     <input
                       type="text"

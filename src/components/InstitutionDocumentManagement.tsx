@@ -229,7 +229,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
       setDocuments(docsRes.documents);
       setInstitutes(regsRes.registrations);
     } catch (loadError) {
-      setDocumentsError(loadError instanceof Error ? loadError.message : 'Could not load institution documents.');
+      setDocumentsError(loadError instanceof Error ? loadError.message : 'Could not load organisation documents.');
     } finally {
       setDocumentsLoading(false);
     }
@@ -384,7 +384,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
         }),
       });
       setVerdicts((current) => ({ ...current, [versionId]: { decision: '', reason: '', validTill: '' } }));
-      setSuccess('Verification decision recorded. The institute sees it immediately in their dashboard.');
+      setSuccess('Verification decision recorded. The organisation sees it immediately in their dashboard.');
       await loadDocuments();
     } catch (saveError) {
       setReviewError(saveError instanceof Error ? saveError.message : 'Could not record the decision.');
@@ -455,7 +455,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
               />
             </label>
             <label className="text-xs font-semibold text-slate-700 sm:col-span-3">
-              Remarks ({verdict.decision === 'rejected' ? 'at least 10 characters, shown to the institute' : 'at least 3 characters, shown to the institute'})
+              Remarks ({verdict.decision === 'rejected' ? 'at least 10 characters, shown to the institute' : 'at least 3 characters, shown to the organisation'})
               <textarea
                 rows={2}
                 maxLength={2000}
@@ -583,7 +583,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
             </article>
             <article className="rounded-2xl border border-eltnoy-border bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-slate-500">Institutes Missing Docs</p>
+                <p className="text-xs font-bold text-slate-500">Organisations Missing Docs</p>
                 <Building2 className="h-4 w-4 text-rose-600" />
               </div>
               <p className="mt-2 text-2xl font-black text-eltnoy-navy-800">
@@ -615,19 +615,19 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                Institute Completeness ({institutes.length})
+                Organisation Completeness ({institutes.length})
               </button>
             </div>
 
             <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
               <label className="relative min-w-[220px] flex-1 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <span className="sr-only">Search institution documents</span>
+                <span className="sr-only">Search organisation documents</span>
                 <input
                   type="search"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search institute, code, or category…"
+                  placeholder="Search organisation, code, or category…"
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100"
                 />
               </label>
@@ -667,14 +667,14 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
             <h2 id={`institution-documents-${role}`} className="text-lg font-extrabold text-eltnoy-navy-800">
               {isOfficial
                 ? activeView === 'documents'
-                  ? 'Institution Document Review'
-                  : 'Institute Document Completeness'
-                : 'Institution Documents'}
+                  ? 'Organisation Document Review'
+                  : 'Organisation Document Completeness'
+                : 'Organisation Documents'}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
               {isOfficial
                 ? 'Private institution documents stored securely outside public web paths. Preview, download, and verify or reject submitted files.'
-                : 'Private documents are available only to your institution and authorized ELTNOY Officials.'}
+                : 'Private documents are available only to your organisation and authorized ELTNOY Officials.'}
             </p>
           </div>
           {isOfficial && (!canOpenContent || !canRecordReviews) && (
@@ -797,7 +797,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
 
         {isOfficial && (
           documentsLoading ? (
-            <p role="status" className="py-6 text-center text-sm text-slate-500">Loading institution documents…</p>
+            <p role="status" className="py-6 text-center text-sm text-slate-500">Loading organisation documents…</p>
           ) : documentsError ? (
             <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
               <p>{documentsError}</p>
@@ -815,12 +815,12 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
                 <FileText className="mx-auto h-9 w-9 text-slate-400" />
                 <p className="mt-3 text-sm font-bold text-slate-800">
                   {documents.length === 0
-                    ? 'No institution documents have been uploaded yet'
+                    ? 'No organisation documents have been uploaded yet'
                     : 'No documents match your current search or status filter'}
                 </p>
                 <p className="mx-auto mt-1 max-w-lg text-xs text-slate-500">
                   {documents.length === 0
-                    ? `Once institutes upload their registration documents (Registration Certificate, PAN Card, Address Proof, Affiliation Certificate, Authorized Person ID), they will appear here for preview and verification.`
+                    ? `Once organisations upload their registration documents (Registration Certificate, PAN Card, Address Proof, Affiliation Certificate, Authorized Person ID), they will appear here for preview and verification.`
                     : 'Try clearing the search box or switching the status filter to All Statuses.'}
                 </p>
                 {documents.length === 0 && institutes.length > 0 && (
@@ -829,7 +829,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
                     onClick={() => setActiveView('institutes')}
                     className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-700 px-4 py-2 text-xs font-bold text-white hover:bg-brand-600"
                   >
-                    <Building2 className="h-4 w-4" /> View {institutes.length} Registered Institute{institutes.length === 1 ? '' : 's'}
+                    <Building2 className="h-4 w-4" /> View {institutes.length} Registered Organisation{institutes.length === 1 ? '' : 's'}
                   </button>
                 )}
               </div>
@@ -839,7 +839,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
               <table className="w-full min-w-[680px] text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th className="px-4 py-3">Institute</th>
+                    <th className="px-4 py-3">Organisation</th>
                     <th className="px-4 py-3">Code / Type</th>
                     <th className="px-4 py-3">Account Status</th>
                     <th className="px-4 py-3">Uploaded</th>
@@ -910,7 +910,7 @@ export const InstitutionDocumentManagement: React.FC<InstitutionDocumentManageme
             </div>
           ) : (
             <p className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500">
-              No registered institutes match your search.
+              No registered organisations match your search.
             </p>
           )
         )}

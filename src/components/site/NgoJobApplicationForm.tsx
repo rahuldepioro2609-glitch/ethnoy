@@ -88,7 +88,7 @@ const JOB_CATEGORIES: Array<{ value: JobCategoryOption; label: string; feeInr: n
 
 const DIPLOMA_ITI_OPTIONS: Array<{ value: DiplomaItiOption; label: string }> = [
   { value: 'None', label: 'None / Not Applicable' },
-  { value: 'ITI', label: 'ITI (Industrial Training Institute)' },
+  { value: 'ITI', label: 'ITI (Industrial Training Organisation)' },
   { value: 'Polytechnic', label: 'Polytechnic Diploma' },
   { value: 'Diploma', label: 'Diploma / PGDCA / DCA / Other Diploma' },
   { value: 'Other', label: 'Other Technical Certificate' },
@@ -382,7 +382,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
       return `Please enter trade/branch and marks for your ${diplomaItiType}.`;
     }
     if (diplomaItiType !== 'None' && diplomaItiBoard.trim().length < 2) {
-      return `Please enter Board / University / Institute Name for your ${diplomaItiType}.`;
+      return `Please enter Board / University / Organisation Name for your ${diplomaItiType}.`;
     }
     if (diplomaItiType !== 'None' && !/^(19|20)\d{2}$/.test(diplomaItiPassingYear.trim())) {
       return `Please enter a valid 4-digit Year of Passing for your ${diplomaItiType}.`;

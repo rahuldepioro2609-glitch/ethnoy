@@ -89,7 +89,7 @@ export const AdmitCardDrawer: React.FC<{ row: AdmitRow; exam: PreviewExam & { li
                 <div key={label} className="grid grid-cols-[120px_minmax(0,1fr)] gap-2"><dt className="text-slate-500">{label}</dt><dd className="break-words font-semibold text-slate-900">{value}</dd></div>
               ))}
               {contact.status === 'error' && <p role="alert" className="text-xs text-rose-800">{contact.message}</p>}
-              <p className="rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-600">Personal and academic details are not recorded for Institute applications yet; only what your institute recorded is shown.</p>
+              <p className="rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-600">Personal and academic details are not recorded for Organisation applications yet; only what your organisation recorded is shown.</p>
             </dl>
           )}
           {tab === 'card' && (row.card_id ? (

@@ -374,7 +374,7 @@ export const NgoCloudStorageSection: React.FC<NgoCloudStorageSectionProps> = ({
               ELTNOY NGO Cloud Storage &amp; Team Share Vault
             </div>
             <h2 className="mt-2 text-2xl font-bold tracking-tight">
-              {instituteName || 'NGO Institute'} — Cloud Storage Packages
+              {instituteName || 'NGO Organisation'} — Cloud Storage Packages
             </h2>
             <p className="mt-1 text-sm text-sky-100">
               Dedicated vaults for Images (500 MB+), Videos (2 GB+) &amp; PDFs (2 GB+) with instant team sharing links &amp; flexible Monthly to Yearly plans.

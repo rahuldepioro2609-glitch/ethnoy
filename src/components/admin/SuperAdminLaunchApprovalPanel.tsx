@@ -414,7 +414,7 @@ export const SuperAdminLaunchApprovalPanel: React.FC = () => {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search institute, title, ref code…"
+            placeholder="Search organisation, title, ref code…"
             className="w-full rounded-xl border border-slate-300 py-1.5 pl-8 pr-3 text-xs font-medium text-slate-900"
           />
         </div>

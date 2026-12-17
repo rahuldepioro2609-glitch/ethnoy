@@ -2952,7 +2952,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             <div>
               <h2 className="text-xl font-black text-[#0B2545] leading-tight">Organization Host Login</h2>
               <p className="text-xs font-semibold text-slate-600 mt-1">
-                Sign in with your Institute / NGO Admin credentials to create, start, or end Live Meets.
+                Sign in with your Organisation / NGO Admin credentials to create, start, or end Live Meets.
               </p>
             </div>
           </div>
@@ -2977,7 +2977,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   type="text"
                   value={orgLoginId}
                   onChange={(e) => setOrgLoginId(e.target.value)}
-                  placeholder="Institute Login ID / Reg. No. / Email"
+                  placeholder="Organisation Login ID / Reg. No. / Email"
                   className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-3 text-sm font-medium text-[#0B2545] focus:outline-none focus:border-[#087A35] focus:ring-2 focus:ring-emerald-100"
                 />
               </div>
@@ -2991,7 +2991,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   type={showOrgPassword ? 'text' : 'password'}
                   value={orgPassword}
                   onChange={(e) => setOrgPassword(e.target.value)}
-                  placeholder="Institute Dashboard Password"
+                  placeholder="Organisation Dashboard Password"
                   className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-3 text-sm font-medium text-[#0B2545] focus:outline-none focus:border-[#087A35] focus:ring-2 focus:ring-emerald-100"
                 />
                 <button
@@ -3019,7 +3019,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                 type="button"
                 onClick={() =>
                   setOrgHelpNote(
-                    'Use your real ELTNOY Institute / NGO Admin Login ID (or registered email) and password. You can also manage Live Meets from your Institute Dashboard → NGO → Live Meet.',
+                    'Use your real ELTNOY Organisation / NGO Admin Login ID (or registered email) and password. You can also manage Live Meets from your Organisation Dashboard → NGO → Live Meet.',
                   )
                 }
                 className="font-bold text-blue-700 hover:underline"

@@ -95,7 +95,7 @@ export const InstituteDashboardModal: React.FC<InstituteDashboardModalProps> = (
             <div>
               <div className="flex items-center gap-2">
                 <h2 id="institute-dashboard-title" className="text-lg font-bold tracking-tight">
-                  Institute Administration &amp; Center Command Portal
+                  Organisation Administration &amp; Center Command Portal
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-400/30">
                   Center Node: {currentCenter.centerCode}
@@ -125,7 +125,7 @@ export const InstituteDashboardModal: React.FC<InstituteDashboardModalProps> = (
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
-              aria-label="Close Institute Dashboard"
+              aria-label="Close Organisation Dashboard"
             >
               <X className="w-5 h-5" />
             </button>

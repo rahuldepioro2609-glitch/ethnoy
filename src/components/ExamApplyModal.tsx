@@ -634,7 +634,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, otrProfile
 
                       <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-emerald-200/80 bg-white p-3.5 text-xs">
                         <div>
-                          <dt className="text-slate-500">Institute Exam Fee</dt>
+                          <dt className="text-slate-500">Organisation Exam Fee</dt>
                           <dd className="mt-0.5 text-sm font-bold text-slate-900">
                             {formatInrFromPaise(feeBreakdown.baseFeePaise)}
                           </dd>
@@ -688,7 +688,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, otrProfile
                               </div>
                             )}
                             <p className="text-[11px] text-slate-500">
-                              Institute share ({formatInrFromPaise(feeBreakdown.baseFeePaise)}) is automatically credited to the institute wallet on submission.
+                              Organisation share ({formatInrFromPaise(feeBreakdown.baseFeePaise)}) is automatically credited to the institute wallet on submission.
                             </p>
                             <label className="block pt-1 font-bold text-slate-800">
                               UPI Transaction ID / 12-Digit UTR *
@@ -722,7 +722,7 @@ export const ExamApplyModal: React.FC<ExamApplyModalProps> = ({ exam, otrProfile
                         )}
                       </div>
                       <p className="text-[11px] text-slate-600">
-                        Paid via Cash or Offline Paytm at your institute? Enter your single-use ELTNOY coupon code below to waive the fee to <strong>₹0 (NIL)</strong>.
+                        Paid via Cash or Offline Paytm at your organisation? Enter your single-use ELTNOY coupon code below to waive the fee to <strong>₹0 (NIL)</strong>.
                       </p>
                       <div className="flex flex-col sm:flex-row gap-2">
                         <input

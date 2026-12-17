@@ -342,7 +342,7 @@ export const NGO_POLICIES: NgoPolicyItem[] = [
         points: [
           'कॉर्पोरेट संस्थाएँ (Corporate / CSR Partners)',
           'गैर-लाभकारी संगठन (NGOs / Foundations)',
-          'शैक्षणिक एवं शोध संस्थान (Educational / Research Institutions)',
+          'शैक्षणिक एवं शोध संस्थान (Educational / Research Organisations)',
           'सरकारी एवं अर्ध-सरकारी निकाय (Government / Semi-Government Bodies)',
           'अन्य विश्वसनीय संगठन जो विधिसम्मत (Legally Compliant) हों।',
         ],

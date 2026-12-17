@@ -33,24 +33,24 @@ export const InstituteSupportQueue: React.FC = () => {
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Institute support requests</h2><p className="text-sm text-slate-600">Requests raised from Institute Workspace › Settings &amp; Support. Replies and status changes are kept permanently and shown to the institute.</p></div>
+        <div><h2 className="text-lg font-extrabold text-eltnoy-navy-800">Organisation support requests</h2><p className="text-sm text-slate-600">Requests raised from Organisation Workspace › Settings &amp; Support. Replies and status changes are kept permanently and shown to the organisation.</p></div>
         <div className="flex flex-wrap gap-2">
           <label className="text-xs font-bold text-slate-700">Status<select className={input} value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All</option>{TICKET_STATUSES.map((s) => <option key={s} value={s}>{TICKET_STATUS_LABEL[s]} ({list?.counts[s] ?? 0})</option>)}</select></label>
-          <label className="text-xs font-bold text-slate-700">Search<input className={input} value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} placeholder="Code, subject, institute" /></label>
+          <label className="text-xs font-bold text-slate-700">Search<input className={input} value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} placeholder="Code, subject, organisation" /></label>
         </div>
       </div>
       {notice && <p role={notice.ok ? 'status' : 'alert'} className={`rounded-lg p-3 text-sm ${notice.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-rose-50 text-rose-900'}`}>{notice.text}</p>}
       {error && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
-      {list && (list.tickets.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-600">No institute support requests{status ? ' with this status' : ''}.</p> : (
+      {list && (list.tickets.length === 0 ? <p className="rounded-lg border border-dashed border-slate-300 p-4 text-center text-sm text-slate-600">No organisation support requests{status ? ' with this status' : ''}.</p> : (
         <div className="relative overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Ticket</th><th className="p-3">Institute</th><th className="p-3">Subject</th><th className="p-3">Priority</th><th className="p-3">Status</th><th className="p-3">Updated</th><th className="p-3"><span className="sr-only">Open</span></th></tr></thead>
+            <thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-3">Ticket</th><th className="p-3">Organisation</th><th className="p-3">Subject</th><th className="p-3">Priority</th><th className="p-3">Status</th><th className="p-3">Updated</th><th className="p-3"><span className="sr-only">Open</span></th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {list.tickets.map((t) => (
                 <tr key={t.id} className={detail?.ticket.id === t.id ? 'bg-blue-50/50' : ''}>
                   <td className="p-3 font-mono text-xs">{t.code}<span className="block font-sans text-slate-500">{t.category}</span></td>
                   <td className="p-3">{t.instituteName}</td>
-                  <td className="p-3">{t.subject}{t.lastReplySide === 'institute' && <span className="block text-xs font-bold text-amber-700">Institute replied</span>}</td>
+                  <td className="p-3">{t.subject}{t.lastReplySide === 'institute' && <span className="block text-xs font-bold text-amber-700">Organisation replied</span>}</td>
                   <td className="p-3 capitalize">{t.priority}</td>
                   <td className="p-3"><Badge tone={TICKET_TONE[t.status] ?? 'slate'}>{TICKET_STATUS_LABEL[t.status as TicketStatus] ?? t.status}</Badge></td>
                   <td className="p-3 text-xs">{dateTimeText(t.updatedAt)}</td>
@@ -69,7 +69,7 @@ export const InstituteSupportQueue: React.FC = () => {
           </div>
           <Conversation detail={detail} base="admin" attachmentsEnabled notify={notify}
             onReply={async (body) => {
-              try { await apiRequest(`/api/admin/institute-support/tickets/${encodeURIComponent(detail.ticket.id)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }); await open(detail.ticket.id); await load(); notify.ok('Reply sent. The institute sees it in Support & Help.'); } catch (e) { notify.fail(errorText(e)); throw e; }
+              try { await apiRequest(`/api/admin/institute-support/tickets/${encodeURIComponent(detail.ticket.id)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }); await open(detail.ticket.id); await load(); notify.ok('Reply sent. The organisation sees it in Support & Help.'); } catch (e) { notify.fail(errorText(e)); throw e; }
             }}
             onAttach={async (file) => {
               try { await uploadFile(`/api/admin/institute-support/tickets/${encodeURIComponent(detail.ticket.id)}/attachments`, 'POST', file); await open(detail.ticket.id); notify.ok('Attachment added.'); } catch (e) { notify.fail(errorText(e)); }
@@ -107,11 +107,11 @@ const SupportSettingsForm: React.FC = () => {
       event.preventDefault();
       setNotice(null);
       void apiRequest<{ settings: SupportResources }>('/api/admin/support-settings', { method: 'PUT', body: JSON.stringify({ supportEmail: form.supportEmail.trim(), supportPhone: form.supportPhone.trim(), faqUrl: form.faqUrl.trim(), guidesUrl: form.guidesUrl.trim(), videosUrl: form.videosUrl.trim() }) })
-        .then((r) => { setForm(r.settings); setNotice({ ok: true, text: 'Support contact settings saved. Institutes see them in Support & Help.' }); })
+        .then((r) => { setForm(r.settings); setNotice({ ok: true, text: 'Support contact settings saved. Organisations see them in Support & Help.' }); })
         .catch((e: unknown) => setNotice({ ok: false, text: errorText(e) }));
     }}>
       <h3 className="text-base font-extrabold text-eltnoy-navy-800">Support contact and help links</h3>
-      <p className="text-xs text-slate-500">Shown to institutes. Leave a field empty to hide it. Links must start with https://.</p>
+      <p className="text-xs text-slate-500">Shown to organisations. Leave a field empty to hide it. Links must start with https://.</p>
       <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
         {field('supportEmail', 'Support e-mail', 'email')}{field('supportPhone', 'Support phone', 'tel')}
         {field('faqUrl', 'FAQs link', 'url')}{field('guidesUrl', 'User guides link', 'url')}{field('videosUrl', 'Video tutorials link', 'url')}

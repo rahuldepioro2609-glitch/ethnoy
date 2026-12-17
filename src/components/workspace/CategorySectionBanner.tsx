@@ -22,7 +22,7 @@ interface BannerCopy {
 const BANNER_COPY: Record<CategoryBannerSection, Record<OrgTypeCode, BannerCopy>> = {
   wallet: {
     'ET-001': {
-      title: 'School Fees & Institutional Settlement Wallet',
+      title: 'School Fees & Organisational Settlement Wallet',
       description: 'Track student admission fees, exam fee collections, and bank withdrawal requests for your school.',
       tags: ['Admission Fees', 'Exam Fees', 'UPI & Bank Payouts'],
       actionLabel: 'School ERP Portal',
@@ -44,7 +44,7 @@ const BANNER_COPY: Record<CategoryBannerSection, Record<OrgTypeCode, BannerCopy>
     },
     'ET-004': {
       title: 'College Tuition, Semester & Exam Fee Wallet',
-      description: 'Manage degree admission fees, semester exam collections, and institutional settlements.',
+      description: 'Manage degree admission fees, semester exam collections, and organisational settlements.',
       tags: ['Semester Fees', 'Exam Collections', 'College Payouts'],
       actionLabel: 'College Portal',
       actionSectionId: 'institute-category-portal',
@@ -150,7 +150,7 @@ const BANNER_COPY: Record<CategoryBannerSection, Record<OrgTypeCode, BannerCopy>
     'ET-005': { title: 'Academy Verification, Prospectus & Support', description: 'Verify coaching center registration, authorized signatory IDs, and get Academy Portal support.', tags: ['Academy Reg.', 'Signatory ID', 'CBT Support'] },
     'ET-006': { title: 'Corporate CIN / ISO Compliance & Support', description: 'Manage company incorporation, MSME/Udyam, ISO certificates, and enterprise support tickets.', tags: ['CIN / GST', 'ISO Certs', 'Enterprise Desk'] },
     'ET-007': { title: 'Government Nodal Verification & Official Support', description: 'Manage department authorization letters, compliance records, and government onboarding support.', tags: ['Nodal Authorization', 'Official Seal', 'Gov Desk'] },
-    'ET-008': { title: 'PSU Statutory Compliance & Support', description: 'Manage PSU authorization documents, audit compliance, and dedicated institutional support.', tags: ['Ministry Auth', 'Statutory Docs', 'PSU Desk'] },
+    'ET-008': { title: 'PSU Statutory Compliance & Support', description: 'Manage PSU authorization documents, audit compliance, and dedicated organisational support.', tags: ['Ministry Auth', 'Statutory Docs', 'PSU Desk'] },
   },
 };
 

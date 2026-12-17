@@ -884,7 +884,7 @@ export const CsrFundingApplicationSection: React.FC<CsrFundingApplicationSection
                 )}
 
                 <label className={labelCls}>
-                  Key Institutional Achievements &amp; Awards
+                  Key Organisational Achievements &amp; Awards
                   <textarea rows={3} className={inputCls} value={form.keyAchievements} onChange={(e) => updateField('keyAchievements', e.target.value)} placeholder="Summarize major community milestones, recognitions, or past audits..." />
                 </label>
               </div>

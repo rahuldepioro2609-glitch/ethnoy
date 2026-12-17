@@ -149,7 +149,7 @@ export const ApplicantDrawer: React.FC<{ applicationId: string; onClose: () => v
                         <dl className="mt-1 divide-y divide-slate-100">{formData.map((item) => <Row key={item.key} label={item.label}>{item.text}</Row>)}</dl>
                       ) : (
                         <p className="mt-1 rounded-lg border border-dashed border-slate-300 p-3 text-xs text-slate-600">
-                          Not recorded. Applicants cannot apply through ELTNOY for Institute examinations yet, so only the details your institute recorded (name, mobile, email, fee status) are stored.
+                          Not recorded. Applicants cannot apply through ELTNOY for Organisation examinations yet, so only the details your organisation recorded (name, mobile, email, fee status) are stored.
                         </p>
                       )}
                     </div>
@@ -158,7 +158,7 @@ export const ApplicantDrawer: React.FC<{ applicationId: string; onClose: () => v
                 {tab === 'documents' && (
                   documents.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-600">
-                      No documents. Document upload for Institute examinations is not available on ELTNOY yet, so there is nothing to preview or download.
+                      No documents. Document upload for Organisation examinations is not available on ELTNOY yet, so there is nothing to preview or download.
                     </p>
                   ) : (
                     <ul className="divide-y divide-slate-100">
@@ -182,7 +182,7 @@ export const ApplicantDrawer: React.FC<{ applicationId: string; onClose: () => v
                                 <div className="flex flex-wrap items-center justify-between gap-2"><StatusBadge status={log.action} /><span className="text-xs text-slate-500">{indianDateTime(log.created_at)}</span></div>
                                 {log.target_field && <p className="mt-1 text-xs text-slate-700"><span className="font-bold">To correct:</span> {log.target_field}</p>}
                                 {log.reason && <p className="mt-1 text-xs text-slate-700"><span className="font-bold">Reason:</span> {log.reason}</p>}
-                                <p className="mt-1 text-[11px] text-slate-500">By your institute account</p>
+                                <p className="mt-1 text-[11px] text-slate-500">By your organisation account</p>
                               </li>
                             ))}
                           </ol>

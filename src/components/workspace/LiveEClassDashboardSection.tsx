@@ -1053,7 +1053,7 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
             </h3>
             <p className="text-xs text-slate-500 mt-1">
               Students visiting the public <code>/live-eclass</code> page will pay these exact
-              Monthly or One-Time Yearly rates directly to your institute.
+              Monthly or One-Time Yearly rates directly to your organisation.
             </p>
           </div>
 
@@ -1238,7 +1238,7 @@ export const LiveEClassDashboardSection: React.FC<LiveEClassDashboardSectionProp
 
           {instituteEnrollments.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
-              No student fee payments recorded for this institute yet. When students pay Monthly or
+              No student fee payments recorded for this organisation yet. When students pay Monthly or
               Yearly fees on <code>/live-eclass</code>, they appear here automatically.
             </div>
           ) : (

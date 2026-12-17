@@ -121,7 +121,7 @@ export const PublicDocUtilityPage: React.FC<PublicDocUtilityPageProps> = ({
                     JPG ↔ PDF, Word ↔ PDF, Merge PDF &amp; Image Compressor
                   </h1>
                   <p className="mt-2 text-sm leading-6 text-blue-100">
-                    Built for NGOs, Schools, Colleges, Coaching Institutes, and Office Teams. Activate once for unlimited secure conversions with zero third-party watermarks.
+                    Built for NGOs, Schools, Colleges, Coaching Organisations, and Office Teams. Activate once for unlimited secure conversions with zero third-party watermarks.
                   </p>
                 </div>
                 <div className="rounded-2xl border border-white/20 bg-white/10 p-4 backdrop-blur-xs">
@@ -193,7 +193,7 @@ export const PublicDocUtilityPage: React.FC<PublicDocUtilityPageProps> = ({
                       Activate Utility Service to Convert Files
                     </p>
                     <p className="mt-1 text-xs text-slate-500">
-                      Sign in with your Institute / NGO account and pay the one-time fee via UPI to unlock instant unlimited conversions.
+                      Sign in with your Organisation / NGO account and pay the one-time fee via UPI to unlock instant unlimited conversions.
                     </p>
                     <button
                       type="button"

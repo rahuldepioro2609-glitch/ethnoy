@@ -425,7 +425,7 @@ export const NgoEltnoyServicesMarketplace: React.FC<NgoEltnoyServicesMarketplace
               ELTNOY Paid Services &amp; Vendor Fulfillment Store
             </div>
             <h2 className="mt-2 text-2xl font-bold tracking-tight">
-              {instituteName || 'NGO Institute'} — One-Stop Services Marketplace
+              {instituteName || 'NGO Organisation'} — One-Stop Services Marketplace
             </h2>
             <p className="mt-1 text-sm text-indigo-100">
               Order ID Cards, Books, T-Shirts, CSR Files, ROC Filings, Online Surveys, Recruitment, Mobile Apps &amp; Blood Camp ERP — fulfilled via verified ELTNOY vendors.

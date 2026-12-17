@@ -74,7 +74,7 @@ export const QuestionsTab: React.FC<{ refreshKey: number; onCounts: (counts: Cou
         {more && (
           <div className="grid gap-3 sm:col-span-2 sm:grid-cols-4 lg:col-span-6">
             <label className="text-xs font-bold text-slate-700">Topic<input className={`${selectClass} mt-1`} maxLength={120} value={filters.topic} onChange={(event) => set({ topic: event.target.value })} /></label>
-            <label className="text-xs font-bold text-slate-700">Source<select className={`${selectClass} mt-1`} value={filters.source} onChange={(event) => set({ source: event.target.value })}><option value="all">All</option><option value="bank">Institute questions</option><option value="import">Imported or bulk added</option><option value="tender">Tender questions</option></select></label>
+            <label className="text-xs font-bold text-slate-700">Source<select className={`${selectClass} mt-1`} value={filters.source} onChange={(event) => set({ source: event.target.value })}><option value="all">All</option><option value="bank">Organisation questions</option><option value="import">Imported or bulk added</option><option value="tender">Tender questions</option></select></label>
             <label className="text-xs font-bold text-slate-700">Created from<input type="date" className={`${selectClass} mt-1`} value={filters.from} onChange={(event) => set({ from: event.target.value })} /></label>
             <label className="text-xs font-bold text-slate-700">Created to<input type="date" className={`${selectClass} mt-1`} value={filters.to} min={filters.from || undefined} onChange={(event) => set({ to: event.target.value })} /></label>
           </div>

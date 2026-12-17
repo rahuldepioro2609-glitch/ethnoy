@@ -32,7 +32,7 @@ export const InstituteSettingsAdminPanel: React.FC<{ institutionId: string; onCl
     try { await work(); setNotice({ ok: true, text: success }); await load(); return true; } catch (e) { setNotice({ ok: false, text: errorText(e) }); return false; } finally { setBusy(false); }
   };
   if (error) return <section className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900" role="alert">{error} <button type="button" className="font-bold underline" onClick={() => void load()}>Try again</button></section>;
-  if (!data) return <p className="text-sm text-slate-600" role="status">Loading institute settings…</p>;
+  if (!data) return <p className="text-sm text-slate-600" role="status">Loading organisation settings…</p>;
   const current = data.certificates.find((c) => c.status === 'valid');
   const canIssue = data.verification.status === 'verified' && !current;
 
@@ -46,7 +46,7 @@ export const InstituteSettingsAdminPanel: React.FC<{ institutionId: string; onCl
 
       <div>
         <h4 className="text-sm font-extrabold text-slate-800">Documents</h4>
-        <p className="text-xs text-slate-500">Verify or reject each document in the Institution documents tab.</p>
+        <p className="text-xs text-slate-500">Verify or reject each document in the Organisation documents tab.</p>
         <ul className="mt-2 grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
           {[...data.documents, ...data.identityAssets].map((doc) => <li key={doc.category} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-1.5"><span>{doc.category}</span><Badge tone={DOCUMENT_TONE[doc.status]}>{DOCUMENT_STATUS_LABEL[doc.status]}</Badge></li>)}
         </ul>

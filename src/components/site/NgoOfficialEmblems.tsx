@@ -49,7 +49,7 @@ export function NitiAayogLogo({ className = 'h-14 w-auto' }: { className?: strin
       viewBox="0 0 220 236"
       className={className}
       role="img"
-      aria-label="NITI Aayog - National Institution for Transforming India"
+      aria-label="NITI Aayog - National Organisation for Transforming India"
     >
       {/* State Emblem of India (Ashoka Lion Capital - Crisp Navy Line-Art Style) */}
       <g stroke="#0C2352" strokeLinecap="round" strokeLinejoin="round">
@@ -194,7 +194,7 @@ export function NitiAayogLogo({ className = 'h-14 w-auto' }: { className?: strin
         fill="#0C2352"
         fontFamily="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
       >
-        National Institution for
+        National Organisation for
       </text>
       <text
         x="110"

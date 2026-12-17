@@ -105,7 +105,7 @@ export const QuestionDrawer: React.FC<{ questionId: string; onClose: () => void;
                   <ol className="mt-2 space-y-1.5">
                     {state.data.events.map((event) => (
                       <li key={event.id} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                        <div className="flex flex-wrap justify-between gap-2"><span className="font-semibold">{QUESTION_EVENT_LABEL[event.action] ?? event.action}</span><span className="text-xs text-slate-500">{event.actor_role === 'eltnoy' ? 'ELTNOY' : 'Your institute'} · {indianDateTime(event.created_at)}</span></div>
+                        <div className="flex flex-wrap justify-between gap-2"><span className="font-semibold">{QUESTION_EVENT_LABEL[event.action] ?? event.action}</span><span className="text-xs text-slate-500">{event.actor_role === 'eltnoy' ? 'ELTNOY' : 'Your organisation'} · {indianDateTime(event.created_at)}</span></div>
                         {event.reason && <p className="mt-0.5 text-xs text-slate-600">{event.reason}</p>}
                       </li>
                     ))}
