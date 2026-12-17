@@ -272,6 +272,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [micOn, setMicOn] = useState(false);
   const [camOn, setCamOn] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [mediaError, setMediaError] = useState('');
   const [handRaised, setHandRaised] = useState(false);
   const [participantChatOpen, setParticipantChatOpen] = useState(false);
   const [participantSidebarOpen, setParticipantSidebarOpen] = useState(true);
@@ -288,6 +289,8 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const screenVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
 
   const activeRoleConfig = useMemo(
     () => ELTNOY_MEET_ROLES.find((r) => r.id === selectedRole) ?? ELTNOY_MEET_ROLES[0],
@@ -385,6 +388,61 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     }
   }, [view, activeDemoSession, remainingSeconds]);
 
+  const stopScreenShare = useCallback(() => {
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+    }
+    if (screenVideoRef.current) {
+      screenVideoRef.current.srcObject = null;
+    }
+    setScreenSharing(false);
+  }, []);
+
+  const toggleScreenShare = useCallback(async () => {
+    if (screenSharing) {
+      stopScreenShare();
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      setMediaError('Screen sharing is not supported in this browser or requires a secure HTTPS connection.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      screenStreamRef.current = stream;
+      const [videoTrack] = stream.getVideoTracks();
+      if (videoTrack) {
+        videoTrack.onended = () => stopScreenShare();
+      }
+      setMediaError('');
+      setScreenSharing(true);
+      if (screenVideoRef.current) {
+        screenVideoRef.current.srcObject = stream;
+        void screenVideoRef.current.play().catch(() => {});
+      }
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : '';
+      if (name === 'NotAllowedError') {
+        setMediaError('Screen sharing was cancelled or blocked by browser permissions.');
+      } else {
+        setMediaError(err instanceof Error ? err.message : 'Unable to start screen sharing.');
+      }
+      stopScreenShare();
+    }
+  }, [screenSharing, stopScreenShare]);
+
+  useEffect(() => {
+    if (view === 'gateway') {
+      stopScreenShare();
+      return;
+    }
+    if (screenSharing && screenVideoRef.current && screenStreamRef.current) {
+      screenVideoRef.current.srcObject = screenStreamRef.current;
+      void screenVideoRef.current.play().catch(() => {});
+    }
+  }, [screenSharing, view, stopScreenShare]);
+
   useEffect(() => {
     let cancelled = false;
     const stopStream = () => {
@@ -397,34 +455,51 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       }
     };
 
-    if (!camOn || view === 'gateway') {
+    if ((!camOn && !micOn) || view === 'gateway') {
       stopStream();
       return;
     }
 
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      navigator.mediaDevices
-        .getUserMedia({ video: true, audio: false })
-        .then((stream) => {
-          if (cancelled) {
-            stream.getTracks().forEach((t) => t.stop());
-            return;
-          }
-          localStreamRef.current = stream;
-          if (localVideoRef.current) {
-            localVideoRef.current.srcObject = stream;
-          }
-        })
-        .catch(() => {
-          // Graceful fallback if camera is unavailable
-        });
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMediaError('Camera/Microphone access requires a modern browser over HTTPS.');
+      setCamOn(false);
+      setMicOn(false);
+      return;
     }
+
+    navigator.mediaDevices
+      .getUserMedia({ video: camOn ? { facingMode: 'user' } : false, audio: micOn })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        localStreamRef.current = stream;
+        setMediaError('');
+        if (localVideoRef.current && camOn) {
+          localVideoRef.current.srcObject = stream;
+          void localVideoRef.current.play().catch(() => {});
+        }
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const domName = err instanceof DOMException ? err.name : '';
+        if (domName === 'NotAllowedError' || domName === 'PermissionDeniedError') {
+          setMediaError('Camera or microphone permission was denied. Please allow access in your browser address bar and try again.');
+        } else if (domName === 'NotFoundError' || domName === 'DevicesNotFoundError') {
+          setMediaError('No working camera or microphone was detected on this device.');
+        } else {
+          setMediaError(err instanceof Error ? err.message : 'Unable to start camera/microphone.');
+        }
+        if (camOn) setCamOn(false);
+        if (micOn) setMicOn(false);
+      });
 
     return () => {
       cancelled = true;
       stopStream();
     };
-  }, [camOn, view]);
+  }, [camOn, micOn, view]);
 
   const handleOrgLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -652,7 +727,8 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const handleLeaveMeeting = () => {
     setCamOn(false);
     setMicOn(false);
-    setScreenSharing(false);
+    stopScreenShare();
+    setMediaError('');
     setHandRaised(false);
     setActiveDemoSession(null);
     setView('gateway');
@@ -709,7 +785,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             {[
               { label: 'Video Meet', icon: Video, onClick: () => setCamOn((v) => !v), active: camOn },
               { label: 'Audio Meet', icon: Phone, onClick: () => setMicOn((v) => !v), active: micOn },
-              { label: 'Screen Share', icon: MonitorUp, onClick: () => setScreenSharing((v) => !v), active: screenSharing },
+              { label: 'Screen Share', icon: MonitorUp, onClick: () => void toggleScreenShare(), active: screenSharing },
               {
                 label: 'Demo CRM',
                 icon: Ticket,
@@ -780,6 +856,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             </button>
           </div>
         )}
+        {mediaError && (
+          <div className="bg-rose-900/95 border-b border-rose-400/50 px-4 py-2 text-xs font-bold text-rose-100 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /> {mediaError}</span>
+            <button type="button" onClick={() => setMediaError('')} className="hover:text-white" aria-label="Dismiss media error">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 p-3">
           <aside className="lg:col-span-2 bg-[#0C2147] rounded-2xl border border-white/10 p-3 flex flex-col justify-between gap-4">
@@ -825,7 +909,9 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             {orgSidebarTab === 'live' ? (
               <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1">
                 <div className="md:col-span-9 relative rounded-2xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#102958] via-[#0B1F44] to-[#081530] min-h-[340px] flex items-center justify-center">
-                  {camOn ? (
+                  {screenSharing ? (
+                    <video ref={screenVideoRef} autoPlay muted playsInline className="w-full h-full object-contain bg-black" />
+                  ) : camOn ? (
                     <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
                   ) : (
                     <div className="text-center p-6">
@@ -1007,13 +1093,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 </button>
                 <button
                   type="button"
-                  onClick={() => setScreenSharing((v) => !v)}
+                  onClick={() => void toggleScreenShare()}
                   className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
                     screenSharing ? 'bg-emerald-500 text-white' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
                   }`}
                 >
                   <MonitorUp className="w-4 h-4" />
-                  <span>Share Screen</span>
+                  <span>{screenSharing ? 'Stop Share' : 'Share Screen'}</span>
                 </button>
                 <button
                   type="button"
@@ -1621,6 +1707,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
             </div>
 
+            {mediaError && (
+              <div className="rounded-xl bg-rose-900/95 border border-rose-400/50 px-3 py-2 text-xs font-bold text-rose-100 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /> {mediaError}</span>
+                <button type="button" onClick={() => setMediaError('')} className="hover:text-white" aria-label="Dismiss media error">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
               <div className="relative rounded-xl overflow-hidden border-2 border-white/20 bg-gradient-to-br from-[#122D63] to-[#0A1A3A] min-h-[250px] flex flex-col items-center justify-center p-6 text-center text-white">
                 <div className="grid h-20 w-20 place-items-center rounded-full bg-[#1D63D8] border-4 border-sky-300/60 text-2xl font-black shadow-lg">
@@ -1637,7 +1731,9 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
 
               <div className="relative rounded-xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#152F60] to-[#0C1C3C] min-h-[250px] flex flex-col items-center justify-center text-center text-white">
-                {camOn ? (
+                {screenSharing ? (
+                  <video ref={screenVideoRef} autoPlay muted playsInline className="w-full h-full object-contain bg-black" />
+                ) : camOn ? (
                   <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
                 ) : (
                   <div className="p-6">
@@ -1827,12 +1923,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             </button>
             <button
               type="button"
-              onClick={() => setScreenSharing((v) => !v)}
+              onClick={() => void toggleScreenShare()}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs font-extrabold transition ${
                 screenSharing ? 'bg-emerald-600 text-white' : 'bg-white/15 text-white hover:bg-white/25'
               }`}
             >
-              <MonitorUp className="w-4 h-4" /> Share Screen
+              <MonitorUp className="w-4 h-4" /> {screenSharing ? 'Stop Share' : 'Share Screen'}
             </button>
             <button
               type="button"

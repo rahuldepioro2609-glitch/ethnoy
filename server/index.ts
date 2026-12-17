@@ -187,6 +187,7 @@ const LARGE_JSON_MUTATION_PATH_RES = [
   /^\/api\/center\/launch-portal\/items\/[^/]+\/(?:request-quota|pdf\/unlock)\/?$/i,
   /^\/api\/center\/doc-utility\/activate-request\/?$/i,
   /^\/api\/center\/lms-hub(?:\/.*)?$/i,
+  /^\/api\/admin\/platform-staff\/[^/]+\/profile\/?$/i,
 ];
 app.use((request, response, next) => {
   if (
@@ -4261,6 +4262,148 @@ app.use('/api', createSuperAdminInstituteHubRouter());
 app.use('/api', createMarketingEnquiriesRouter());
 // Demo Trial, Time-Slotted Demo Account, Live Meet Presenter CRM & Super Admin Follow-Up Tickets.
 app.use('/api', createDemoTrialsRouter());
+
+// Super Admin Platform Staff ID Card Profiles & Public Online Staff ID Verification.
+app.get('/api/admin/platform-staff/profiles', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (_request, response) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT account_id, designation, contact_email, contact_phone, joining_date, photo_data_url, updated_at
+         FROM platform_staff_profiles`,
+    );
+    const profiles: Record<string, {
+      accountId: string;
+      designation: string;
+      contactEmail: string;
+      contactPhone: string;
+      joiningDate: string;
+      photoDataUrl: string;
+      updatedAt: string;
+    }> = {};
+    for (const row of rows) {
+      const accountId = String(row.account_id);
+      profiles[accountId] = {
+        accountId,
+        designation: String(row.designation ?? ''),
+        contactEmail: String(row.contact_email ?? ''),
+        contactPhone: String(row.contact_phone ?? ''),
+        joiningDate: String(row.joining_date ?? ''),
+        photoDataUrl: String(row.photo_data_url ?? ''),
+        updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at ?? ''),
+      };
+    }
+    response.json({ profiles });
+  } catch (err) {
+    const pgCode = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+    if (pgCode === '42P01') {
+      response.json({ profiles: {} });
+      return;
+    }
+    throw err;
+  }
+}));
+
+app.patch('/api/admin/platform-staff/:id/profile', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (request, response) => {
+  const parsed = z.object({
+    designation: z.string().trim().max(120).optional().default(''),
+    contactEmail: z.string().trim().max(180).optional().default(''),
+    contactPhone: z.string().trim().max(30).optional().default(''),
+    joiningDate: z.string().trim().max(30).optional().default(''),
+    photoDataUrl: z.string().max(300_000).optional().default(''),
+  }).safeParse(request.body);
+  if (!parsed.success) {
+    sendValidationError(response, parsed.error);
+    return;
+  }
+  const accountId = String(request.params.id || '').trim();
+  const existing = await pool.query('SELECT id, staff_id, display_name FROM platform_staff_accounts WHERE id = $1 LIMIT 1', [accountId]);
+  if (!existing.rows[0]) {
+    response.status(404).json({ error: 'Staff account not found.' });
+    return;
+  }
+  const { designation, contactEmail, contactPhone, joiningDate, photoDataUrl } = parsed.data;
+  if (photoDataUrl && !/^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(photoDataUrl)) {
+    response.status(400).json({ error: 'Staff photo must be a valid JPG, PNG, or WebP image (max 200 KB).' });
+    return;
+  }
+  const { rows } = await pool.query(
+    `INSERT INTO platform_staff_profiles (account_id, designation, contact_email, contact_phone, joining_date, photo_data_url, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, now())
+     ON CONFLICT (account_id) DO UPDATE SET
+       designation = EXCLUDED.designation,
+       contact_email = EXCLUDED.contact_email,
+       contact_phone = EXCLUDED.contact_phone,
+       joining_date = EXCLUDED.joining_date,
+       photo_data_url = EXCLUDED.photo_data_url,
+       updated_at = now()
+     RETURNING account_id, designation, contact_email, contact_phone, joining_date, photo_data_url, updated_at`,
+    [accountId, designation, contactEmail, contactPhone, joiningDate, photoDataUrl],
+  );
+  const row = rows[0];
+  response.json({
+    profile: {
+      accountId: String(row.account_id),
+      designation: String(row.designation ?? ''),
+      contactEmail: String(row.contact_email ?? ''),
+      contactPhone: String(row.contact_phone ?? ''),
+      joiningDate: String(row.joining_date ?? ''),
+      photoDataUrl: String(row.photo_data_url ?? ''),
+      updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at ?? ''),
+    },
+  });
+}));
+
+app.get('/api/public/staff-verify/:staffId', asyncRoute(async (request, response) => {
+  const rawId = String(request.params.staffId || '').trim().toUpperCase();
+  if (!rawId || rawId.length < 3 || rawId.length > 64) {
+    response.status(400).json({ error: 'Please enter a valid ELTNOY Staff ID.' });
+    return;
+  }
+  const { rows } = await pool.query(
+    `SELECT a.id, a.staff_id, a.display_name, a.status, a.created_at,
+            d.name AS department_name,
+            COALESCE(p.designation, '') AS designation,
+            COALESCE(p.contact_email, '') AS contact_email,
+            COALESCE(p.contact_phone, '') AS contact_phone,
+            COALESCE(p.joining_date, '') AS joining_date,
+            COALESCE(p.photo_data_url, '') AS photo_data_url,
+            COALESCE(
+              (SELECT json_agg(r.name ORDER BY r.name)
+                 FROM platform_staff_account_roles ar
+                 JOIN platform_staff_roles r ON r.id = ar.role_id
+                WHERE ar.staff_account_id = a.id AND ar.revoked_at IS NULL),
+              '[]'::json
+            ) AS roles
+       FROM platform_staff_accounts a
+       LEFT JOIN platform_staff_departments d ON d.id = a.department_id
+       LEFT JOIN platform_staff_profiles p ON p.account_id = a.id
+      WHERE UPPER(a.staff_id) = $1
+      LIMIT 1`,
+    [rawId],
+  );
+  const row = rows[0];
+  if (!row) {
+    response.status(404).json({ error: `No ELTNOY Staff ID record found for "${rawId}".` });
+    return;
+  }
+  response.set('Cache-Control', 'no-store');
+  response.json({
+    staff: {
+      staffId: String(row.staff_id),
+      displayName: String(row.display_name),
+      status: String(row.status),
+      verified: String(row.status) === 'active',
+      departmentName: row.department_name ? String(row.department_name) : 'ELTNOY Operations',
+      designation: String(row.designation || ''),
+      roles: Array.isArray(row.roles) ? row.roles.map(String) : [],
+      contactEmail: String(row.contact_email || ''),
+      contactPhone: String(row.contact_phone || ''),
+      joiningDate: String(row.joining_date || ''),
+      photoDataUrl: String(row.photo_data_url || ''),
+      issuedAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ''),
+      organization: 'ELTNOY Technology Pvt. Ltd.',
+    },
+  });
+}));
 // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
 app.use('/api', createErpLmsRouter());
 // Classplus-style School Mobile App API (Student, Parent, Teacher, School Admin).

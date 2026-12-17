@@ -32,10 +32,12 @@ type PricingProductId =
   | 'podcast-studio';
 
 interface PlanCardConfig {
-  name: 'Starter' | 'Professional' | 'Enterprise';
+  name: 'Basic' | 'Starter' | 'Premium' | 'Professional' | 'Enterprise';
   tagline: string;
   monthlyLabel: string;
   yearlyLabel: string;
+  priceAmount?: string;
+  pricePeriod?: string;
   yearlyNote: string;
   featured?: boolean;
   ctaLabel: string;
@@ -68,11 +70,13 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
     subtitle: 'Manage projects, members, donations, CSR funding, scholarships and impact reports.',
     plans: [
       {
-        name: 'Starter',
-        tagline: 'For growing NGOs digitising core records and operations.',
-        monthlyLabel: 'Custom Monthly',
-        yearlyLabel: 'Save up to 20% Yearly',
-        yearlyNote: 'Billed annually with onboarding included',
+        name: 'Basic',
+        tagline: 'Flexible monthly plan for NGOs starting their digital operations.',
+        monthlyLabel: 'Monthly',
+        yearlyLabel: 'Monthly',
+        priceAmount: 'Monthly Plan',
+        pricePeriod: 'Pay monthly · Easy start',
+        yearlyNote: 'Flexible monthly billing with core NGO website & records',
         ctaLabel: 'Book Free Demo',
         highlights: [
           'Organisation & website management',
@@ -83,15 +87,17 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
         ],
       },
       {
-        name: 'Professional',
-        tagline: 'Complete digital workspace for active NGOs & foundations.',
-        monthlyLabel: 'Most Popular',
-        yearlyLabel: 'Best Value Yearly',
-        yearlyNote: 'Priority onboarding + dedicated support',
+        name: 'Starter',
+        tagline: 'Complete 1-year NGO ERP workspace for active NGOs & foundations.',
+        monthlyLabel: '1 Year Plan',
+        yearlyLabel: '1 Year Plan',
+        priceAmount: '₹25,000',
+        pricePeriod: '/ 1 Year (1 Saal)',
+        yearlyNote: 'Full 1-year NGO ERP licence with onboarding & support',
         featured: true,
-        ctaLabel: 'Request Quote',
+        ctaLabel: 'Get Starter Plan',
         highlights: [
-          'Everything in Starter plan',
+          'Everything in Basic plan',
           'CSR & funding request workflows',
           'Beneficiary & scholarship management',
           'HR, staff attendance & finance records',
@@ -100,18 +106,20 @@ const PRICING_PRODUCTS: ProductPricingConfig[] = [
         ],
       },
       {
-        name: 'Enterprise',
-        tagline: 'For multi-branch foundations & state/national networks.',
-        monthlyLabel: 'Tailored Plan',
-        yearlyLabel: 'Annual Partnership',
-        yearlyNote: 'Custom integrations & SLA support',
-        ctaLabel: 'Contact Sales',
+        name: 'Premium',
+        tagline: 'Long-term 5-year complete NGO suite with maximum savings.',
+        monthlyLabel: '5 Years Plan',
+        yearlyLabel: '5 Years Plan',
+        priceAmount: '₹80,000',
+        pricePeriod: '/ 5 Years (5 Saal)',
+        yearlyNote: '5-year full access + priority support & connected tools',
+        ctaLabel: 'Get Premium Plan',
         highlights: [
-          'Everything in Professional plan',
+          'Everything in Starter plan for 5 full years',
           'Multi-branch & regional hierarchy',
           'Custom domain, branding & workflows',
           'Online Exam, Social Media & Podcast Studio',
-          'Dedicated account manager & 24×7 support',
+          'Dedicated account manager & 24×7 priority support',
         ],
       },
     ],
@@ -837,15 +845,26 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                       isFeatured ? 'border-white/15' : 'border-slate-100'
                     }`}
                   >
+                    <div className="flex flex-wrap items-baseline gap-1.5">
+                      <p
+                        className={`text-2xl sm:text-3xl font-black tracking-tight ${
+                          isFeatured ? 'text-amber-300' : 'text-[#5B21B6]'
+                        }`}
+                      >
+                        {plan.priceAmount ?? (billingCycle === 'yearly' ? 'Annual Custom Quote' : 'Monthly Custom Quote')}
+                      </p>
+                      {plan.pricePeriod && (
+                        <span
+                          className={`text-xs font-extrabold ${
+                            isFeatured ? 'text-purple-100' : 'text-slate-600'
+                          }`}
+                        >
+                          {plan.pricePeriod}
+                        </span>
+                      )}
+                    </div>
                     <p
-                      className={`text-lg font-black ${
-                        isFeatured ? 'text-amber-300' : 'text-[#5B21B6]'
-                      }`}
-                    >
-                      {billingCycle === 'yearly' ? 'Annual Custom Quote' : 'Monthly Custom Quote'}
-                    </p>
-                    <p
-                      className={`mt-1 text-xs ${
+                      className={`mt-1.5 text-xs ${
                         isFeatured ? 'text-purple-200' : 'text-slate-500'
                       }`}
                     >
@@ -916,11 +935,11 @@ export const PricingPage: React.FC<PricingPageProps> = ({
               <thead>
                 <tr className="bg-[#FAF8FF] border-b border-purple-100 text-xs font-extrabold uppercase tracking-wider text-slate-600">
                   <th className="py-3.5 px-6">Feature</th>
-                  <th className="py-3.5 px-4 text-center">Starter</th>
+                  <th className="py-3.5 px-4 text-center">{activeProduct.plans[0]?.name ?? 'Basic'}</th>
                   <th className="py-3.5 px-4 text-center text-[#5B21B6] bg-purple-50/70">
-                    Professional
+                    {activeProduct.plans[1]?.name ?? 'Starter'}
                   </th>
-                  <th className="py-3.5 px-4 text-center">Enterprise</th>
+                  <th className="py-3.5 px-4 text-center">{activeProduct.plans[2]?.name ?? 'Premium'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">

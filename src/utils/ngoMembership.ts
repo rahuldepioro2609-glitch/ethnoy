@@ -338,6 +338,7 @@ export interface NgoMemberRecord {
   bloodGroup?: string;
   occupation?: string;
   qualification?: string;
+  qualificationDocuments?: QualificationDocEntry[];
   mobile: string;
   email: string;
   dateOfBirth?: string | null;
@@ -368,4 +369,71 @@ export interface NgoMemberRecord {
   siteSlug?: string;
   renewalCount?: number;
   lastRenewedAt?: string | null;
+}
+
+export const MAX_MEMBER_DOC_BYTES = 200 * 1024; // 200 KB strict limit
+
+export interface QualificationDocEntry {
+  docKey: string;
+  docLabel: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl: string;
+}
+
+export interface QualificationDocRequirement {
+  key: string;
+  label: string;
+  hint: string;
+}
+
+export const NGO_QUALIFICATION_OPTIONS = [
+  '10th Pass',
+  '12th Pass',
+  'Diploma',
+  'ITI / Technical Certificate',
+  'Graduation (UG)',
+  'Post Graduation (PG)',
+  'Other / Professional',
+] as const;
+
+export function getRequiredQualificationDocs(qualification: string): QualificationDocRequirement[] {
+  switch (qualification) {
+    case '10th Pass':
+      return [
+        { key: '10th_marksheet', label: '10th Marksheet / Certificate', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    case '12th Pass':
+      return [
+        { key: '10th_marksheet', label: '10th Marksheet', hint: 'JPG, PNG or PDF · Max 200 KB' },
+        { key: '12th_marksheet', label: '12th Marksheet / Certificate', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    case 'Diploma':
+      return [
+        { key: 'diploma_certificate', label: 'Diploma Marksheet / Certificate', hint: 'JPG, PNG or PDF · Max 200 KB' },
+        { key: '10th_marksheet', label: '10th Marksheet', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    case 'ITI / Technical Certificate':
+      return [
+        { key: 'iti_certificate', label: 'ITI / Technical Certificate & Marksheet', hint: 'JPG, PNG or PDF · Max 200 KB' },
+        { key: '10th_marksheet', label: '10th Marksheet', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    case 'Graduation (UG)':
+      return [
+        { key: 'graduation_marksheet', label: 'Graduation Marksheet / Degree', hint: 'JPG, PNG or PDF · Max 200 KB' },
+        { key: '12th_marksheet', label: '12th Marksheet', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    case 'Post Graduation (PG)':
+      return [
+        { key: 'pg_marksheet', label: 'Post Graduation Marksheet / Degree', hint: 'JPG, PNG or PDF · Max 200 KB' },
+        { key: 'graduation_marksheet', label: 'Graduation Marksheet / Degree', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    case 'Other / Professional':
+      return [
+        { key: 'qualification_document', label: 'Highest Qualification Certificate / Marksheet', hint: 'JPG, PNG or PDF · Max 200 KB' },
+      ];
+    default:
+      return [];
+  }
 }

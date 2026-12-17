@@ -88,6 +88,8 @@ export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (/^\/demo-rating\/?$/.test(pathname)) return 'marketing';
   // Dedicated Pricing page.
   if (/^\/pricing\/?$/.test(pathname)) return 'marketing';
+  // Public Staff ID Online Verification page.
+  if (/^\/(?:verify-staff|staff-id)\/?$/.test(pathname)) return 'marketing';
   // Product Showcase pages (NGO ERP, School ERP, LMS, Live Meet, Online Exam).
   if (/^\/products\/(ngo-erp|school-erp|lms|live-meet|online-exam)\/?$/.test(pathname)) return 'marketing';
   // My Website: institute public websites (one shared template) live on the public site at /i/<username>.

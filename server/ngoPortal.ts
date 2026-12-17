@@ -5229,6 +5229,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   // =========================================================================
   // NGO Membership 5-Category Subscriptions, QR Verification & Admin Management
   // =========================================================================
+  const qualificationDocItemSchema = z.object({
+    docKey: z.string().trim().min(1).max(60),
+    docLabel: z.string().trim().min(1).max(120),
+    fileName: z.string().trim().min(1).max(160),
+    mimeType: z.string().trim().min(1).max(80),
+    sizeBytes: z.number().int().min(1).max(200 * 1024, 'Each qualification document must be 200 KB or smaller.'),
+    dataUrl: z.string().max(300000, 'Each qualification document must be 200 KB or smaller.'),
+  });
+
   const membershipCreateSchema = z.object({
     applicantName: z.string().trim().min(2, 'Full name is required.').max(160),
     category: z.enum(['basic', 'general', 'active', 'silver', 'gold', 'platinum', 'lifetime']),
@@ -5237,6 +5246,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     bloodGroup: z.string().trim().max(15).optional().default(''),
     occupation: z.string().trim().max(120).optional().default(''),
     qualification: z.string().trim().max(120).optional().default(''),
+    qualificationDocuments: z.array(qualificationDocItemSchema).max(4).optional().default([]),
     mobile: z.string().trim().min(7, 'Valid mobile number is required.').max(25),
     email: z.string().trim().email('Valid email address is required.').max(254),
     dateOfBirth: z.string().trim().max(40).optional().default(''),
@@ -5246,7 +5256,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     pinCode: z.string().trim().max(15).optional().default(''),
     paymentMode: z.string().trim().max(40).optional().default(''),
     utrNumber: z.string().trim().max(80).optional().default(''),
-    photoDataUrl: z.string().max(450000).optional().default(''),
+    photoDataUrl: z.string().max(300000, 'Member photo must be 200 KB or smaller.').optional().default(''),
     password: z.string().min(6, 'Password must be at least 6 characters.').max(120).optional().or(z.literal('')),
   });
 
@@ -5591,6 +5601,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
             bloodGroup: d.bloodGroup,
             occupation: d.occupation,
             qualification: d.qualification,
+            qualificationDocuments: (d.qualificationDocuments || []).filter(
+              (doc) => doc.dataUrl.startsWith('data:image/') || doc.dataUrl.startsWith('data:application/pdf'),
+            ),
             address: d.address,
             city: d.city,
             state: d.state,

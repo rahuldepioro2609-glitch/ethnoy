@@ -24,6 +24,7 @@ const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').
 const DemoRatingPage = lazy(() => import('./components/DemoRatingPage').then((m) => ({ default: m.DemoRatingPage })));
 const ProductShowcasePage = lazy(() => import('./components/ProductShowcasePage').then((m) => ({ default: m.ProductShowcasePage })));
 const PricingPage = lazy(() => import('./components/PricingPage').then((m) => ({ default: m.PricingPage })));
+const StaffVerifyPage = lazy(() => import('./components/StaffVerifyPage').then((m) => ({ default: m.StaffVerifyPage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
@@ -729,6 +730,14 @@ export default function App() {
           onBookDemo={() => navigate('/visitor-enquiry')}
           onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
         />
+      </Suspense>
+    );
+  }
+
+  if (/^\/(?:verify-staff|staff-id)\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <StaffVerifyPage onBackHome={() => navigate('/')} />
       </Suspense>
     );
   }

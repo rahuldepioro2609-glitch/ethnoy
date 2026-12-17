@@ -659,16 +659,17 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                 <p className="mt-3 max-w-sm text-sm leading-6 text-white/85">{detail?.subtitle}</p>
                 {role === 'center' && <div className="mt-5 h-1.5 w-16 rounded-full bg-emerald-400" />}
                 {role === 'center' && (
-                  <div className="mt-6 overflow-hidden rounded-2xl border border-white/20 bg-white/10 shadow-lg">
+                  <div className="relative mt-6 overflow-hidden rounded-2xl border border-white/20 bg-purple-950/40 shadow-xl">
                     <img
-                      src="/assets/ads/ngo-staff-erp.jpg"
-                      alt="Organisation team working with ELTNOY ERP"
-                      className="h-44 w-full object-cover object-center"
+                      src="/assets/gallery-classroom.jpg"
+                      alt="Organisation portal workspace"
+                      className="h-48 w-full object-cover object-top"
                     />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#240B5C]/80 via-transparent to-[#240B5C]/25" />
                   </div>
                 )}
               </div>
-              <p className="relative z-10 mt-6 text-xs font-medium text-white/75">{t('Your Future, Our Mission')}</p>
+              <p className="relative z-10 mt-6 text-xs font-medium italic text-white/85">{t('Your Future, Our Mission')}</p>
             </section>
             <section className="p-7 sm:p-10">
               {initialNotice && (
@@ -942,18 +943,7 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                   </div>
                 )}
                 <div>
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <label htmlFor="role-login-password" className="block text-sm font-semibold text-slate-700">{t('Password')}</label>
-                    {role === 'center' && !isRegistering && !isResubmitting && (
-                      <button
-                        type="button"
-                        onClick={openOrgForgotPassword}
-                        className="text-xs font-bold text-[#5B21B6] hover:text-[#3F168D] hover:underline"
-                      >
-                        {t('Forgot password?')}
-                      </button>
-                    )}
-                  </div>
+                  <label htmlFor="role-login-password" className="mb-1.5 block text-sm font-semibold text-slate-700">{t('Password')}</label>
                   <div className="relative">
                     {role === 'center' && <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-purple-500" />}
                     <input
@@ -1019,6 +1009,16 @@ export const RoleLoginPage: React.FC<RoleLoginPageProps> = ({ role, surfaceHostn
                       className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-left text-xs font-bold text-slate-700 transition hover:border-purple-200 hover:bg-purple-50/40 hover:text-[#3F168D]"
                     >
                       <span>{t('Rejected application? Correct details and resubmit')}</span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  )}
+                  {role === 'center' && !isRegistering && !isResubmitting && (
+                    <button
+                      type="button"
+                      onClick={openOrgForgotPassword}
+                      className="flex w-full items-center justify-between rounded-xl border border-purple-200/80 bg-white px-4 py-2.5 text-left text-xs font-bold text-[#5B21B6] transition hover:bg-purple-50"
+                    >
+                      <span>{t('Forgot password? Reset via Email OTP')}</span>
                       <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                     </button>
                   )}

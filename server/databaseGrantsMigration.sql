@@ -346,6 +346,8 @@ BEGIN
     ('demo_trial_tickets',                   'SELECT, INSERT',         ARRAY['demo_status', 'deal_status', 'deal_amount_inr', 'deal_plan_name', 'deal_close_reason', 'deal_closed_at', 'next_followup_at', 'next_followup_note', 'rating_stars', 'rating_feedback', 'rated_at', 'brochure_sent_at', 'price_list_sent_at', 'completion_mail_sent_at', 'updated_at']),
     ('demo_trial_followups',                 'SELECT, INSERT',         NULL),
     ('demo_trial_mail_logs',                 'SELECT, INSERT',         NULL),
+    -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
+    ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

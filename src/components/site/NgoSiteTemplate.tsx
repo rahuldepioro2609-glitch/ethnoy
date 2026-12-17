@@ -519,9 +519,13 @@ export const NgoSiteTemplate: React.FC<{
   const missionText = cms?.mission?.trim() || aboutText || 'Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development across India.';
   const visionText = cms?.vision?.trim() || 'Building an Educated, Skilled and Compassionate India where every deserving student and family thrives with dignity.';
   const contactEmail = cms?.contactEmail?.trim() || data.institute?.email || 'growindia.ngo@gmail.com';
-  const contactPhone = cms?.contactPhone?.trim() || data.institute?.phone || '+91-6265388460';
+  const rawInstitutePhone = data.institute?.phone?.trim() || '';
+  const resolvedInstitutePhone = siteSlug === 'growindiango' && (!rawInstitutePhone || /6265388460/.test(rawInstitutePhone))
+    ? '+91-9424487905'
+    : rawInstitutePhone;
+  const contactPhone = cms?.contactPhone?.trim() || resolvedInstitutePhone || '+91-9424487905';
   const websiteDisplay = data.institute?.website?.trim() || 'www.growindiango.org';
-  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '916265388460').replace(/[^0-9]/g, '');
+  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '919424487905').replace(/[^0-9]/g, '');
   const address = cms?.address?.trim() || [
     data.institute?.address,
     data.institute?.district,
@@ -813,10 +817,30 @@ export const NgoSiteTemplate: React.FC<{
     displayTeam[0];
   const displayStories = feedStories.length > 0 ? feedStories : DEFAULT_STORIES;
   const currentStory = displayStories[activeStoryIndex % displayStories.length] ?? DEFAULT_STORIES[0];
-  const displayUpdates: HomepageUpdate[] = feedUpdates.length > 0
+  const activeFormUpdates: HomepageUpdate[] = [
+    ...data.examinations
+      .filter((e) => e.status !== 'closed')
+      .map((e) => ({
+        id: `form-exam-${e.id}`,
+        title: `${e.title} — Online Form Open`,
+        category: e.section === 'recruitment' ? 'Job Form' : 'Scholarship / Exam Form',
+        badgeText: 'APPLY',
+        linkUrl: '',
+        publishedDate: e.applicationCloses || e.examDate || new Date().toISOString().slice(0, 10),
+      })),
+    ...data.listings.map((l) => ({
+      id: `form-listing-${l.id}`,
+      title: `${l.title} — Registration Open`,
+      category: l.type.replace(/_/g, ' '),
+      badgeText: 'FORM',
+      linkUrl: l.applyUrl || '',
+      publishedDate: l.deadline || new Date().toISOString().slice(0, 10),
+    })),
+  ];
+  const baseNoticeUpdates: HomepageUpdate[] = feedUpdates.length > 0
     ? feedUpdates
     : [
-      ...data.notices.slice(0, 3).map((n, idx) => ({
+      ...data.notices.slice(0, 5).map((n, idx) => ({
         id: n.id,
         title: n.title,
         category: 'Notice',
@@ -825,7 +849,11 @@ export const NgoSiteTemplate: React.FC<{
         publishedDate: n.publishedAt || new Date().toISOString().slice(0, 10),
       })),
       ...DEFAULT_UPDATES,
-    ].slice(0, 4);
+    ];
+  const displayUpdates: HomepageUpdate[] = [
+    ...activeFormUpdates,
+    ...baseNoticeUpdates,
+  ].slice(0, 12);
 
   // Two Strict Form-Link Tables (Preserving ELTNOY Direct Apply & Volunteer Portal)
   const table1Title = cms?.formTables?.table1Title?.trim() || 'Active Application, Scholarship & Job Forms';
@@ -1013,7 +1041,7 @@ export const NgoSiteTemplate: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedTeamMember, storyModal]);
 
-  const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '916265388460'}`;
+  const whatsappHref = `https://wa.me/${whatsappRaw.length === 10 ? `91${whatsappRaw}` : whatsappRaw || '919424487905'}`;
 
   return (
     <NgoLangContext.Provider value={language}>
@@ -2140,26 +2168,35 @@ export const NgoSiteTemplate: React.FC<{
                 </div>
               </div>
 
-              {/* Section 12: Latest Updates (Bottom-to-Top Marquee, Pause on Hover, Linkable to Notice Dashboard) */}
-              <div className="flex flex-col justify-between rounded-3xl border border-emerald-100 bg-white p-5 shadow-xs lg:col-span-4">
+              {/* Section 12: Notification Box — Active Forms & Latest Updates (Bottom-to-Top Marquee, Pause on Hover) */}
+              <div className="flex flex-col justify-between rounded-3xl border-2 border-emerald-200 bg-white p-5 shadow-sm lg:col-span-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-lg font-black text-[#102B55]">
-                    <Megaphone className="h-5 w-5 text-[#FF8A00]" /> Latest Updates
-                  </h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="flex items-center gap-2 text-base font-black text-[#102B55]">
+                      <Megaphone className="h-5 w-5 text-[#FF8A00]" /> Notification Box
+                    </h2>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[9px] font-black uppercase text-rose-600 border border-rose-200">
+                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500 animate-pulse" /> Live Forms
+                    </span>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => navigatePage('notices')}
+                    onClick={() => navigatePage('apply-hub')}
                     className="inline-flex items-center gap-1 text-xs font-extrabold text-[#087A35] hover:underline"
                   >
-                    View All <ArrowRight className="h-3.5 w-3.5" />
+                    All Forms <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
+                <p className="mt-1 text-[11px] font-medium text-slate-500">
+                  Naye forms, scholarships, jobs aur important notifications yahan live show hote hain.
+                </p>
 
-                <div className="relative mt-4 h-56 overflow-hidden">
+                <div className="relative mt-3 h-56 overflow-hidden">
                   <ul className="ngo-vertical-marquee divide-y divide-slate-100">
                     {[...displayUpdates, ...displayUpdates].map((item, idx) => {
                       const dm = formatDayMonth(item.publishedDate);
                       const hasExternal = Boolean(item.linkUrl && /^https?:\/\//i.test(item.linkUrl));
+                      const isFormItem = item.id.startsWith('form-');
                       const content = (
                         <>
                           <div className="flex h-11 w-11 shrink-0 flex-col items-center justify-center rounded-xl border border-emerald-100 bg-[#F5F9F6] text-center">
@@ -2170,11 +2207,12 @@ export const NgoSiteTemplate: React.FC<{
                             <p className="text-xs font-extrabold leading-snug text-[#102B55] group-hover:text-[#087A35] group-hover:underline">
                               {item.title}{' '}
                               {item.badgeText && (
-                                <span className="ml-1 inline-block rounded bg-[#EF4444] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                                <span className={`ml-1 inline-block rounded px-1.5 py-0.5 text-[9px] font-black uppercase text-white ${isFormItem ? 'bg-[#087A35]' : 'bg-[#EF4444]'}`}>
                                   {item.badgeText}
                                 </span>
                               )}
                             </p>
+                            <p className="mt-0.5 text-[10px] font-semibold text-slate-500">{item.category}</p>
                           </div>
                           <ChevronRight className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:translate-x-0.5 group-hover:text-[#087A35]" />
                         </>
@@ -2193,7 +2231,7 @@ export const NgoSiteTemplate: React.FC<{
                           ) : (
                             <button
                               type="button"
-                              onClick={() => navigatePage('notices')}
+                              onClick={() => navigatePage(isFormItem ? 'apply-hub' : 'notices')}
                               className="group flex w-full items-center gap-3 text-left"
                             >
                               {content}

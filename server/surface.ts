@@ -1113,6 +1113,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('GET', '/api/admin/platform-staff/roles'),
   superAdmin('POST', '/api/admin/platform-staff/roles'),
   superAdmin('GET', '/api/admin/platform-staff/audit'),
+  superAdmin('GET', '/api/admin/platform-staff/profiles'),
+  superAdmin('PATCH', '/api/admin/platform-staff/:id/profile'),
+  entry('GET', '/api/public/staff-verify/:staffId', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
 
   // SM-1 Organization Staff. Owner management: the Organization Owner's own (center) session.
   institution('GET', '/api/center/staff'),
@@ -1361,7 +1364,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
   exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility']),

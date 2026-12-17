@@ -9,7 +9,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from './auth.js';
 import { pool } from './db.js';
-import { parseEgressAddress, postThroughEgress } from './egressTransport.js';
+import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 
 type QueryClient = { query: typeof pool.query };
 
@@ -48,6 +48,8 @@ function pdfEscape(input: string): string {
 }
 
 function readResendApiKey(env: NodeJS.ProcessEnv = process.env): string | null {
+  const direct = env.RESEND_API_KEY?.trim();
+  if (direct && direct.length >= 16) return direct;
   const filePath = env.RESEND_API_KEY_FILE?.trim();
   if (!filePath || filePath === '/dev/null') return null;
   try {
@@ -99,18 +101,29 @@ async function sendResendEmail(params: {
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12_000);
+    const timeout = setTimeout(() => controller.abort(), 15_000);
     try {
-      const status = egress
-        ? await postThroughEgress(egress, RESEND_URL, headers, body, controller.signal)
-        : (await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+      let status = 0;
+      let responseText = '';
+      if (egress) {
+        const res = await postThroughEgressWithResponse(egress, RESEND_URL, headers, body, controller.signal);
+        status = res.status;
+        responseText = res.body;
+      } else {
+        const res = await fetch(RESEND_URL, { method: 'POST', headers, body, signal: controller.signal });
+        status = res.status;
+        responseText = await res.text().catch(() => '');
+      }
       if (status >= 200 && status <= 299) return { status: 'sent' };
+      console.error('[demo-trials] Resend email failed:', status, responseText.slice(0, 300));
       return { status: 'failed', reason: `Email provider returned HTTP ${status}.` };
     } finally {
       clearTimeout(timeout);
     }
   } catch (error) {
-    return { status: 'failed', reason: error instanceof Error ? error.message : 'Email delivery error.' };
+    const msg = error instanceof Error ? error.message : 'Email delivery error.';
+    console.error('[demo-trials] Resend email exception:', msg);
+    return { status: 'failed', reason: msg };
   }
 }
 
@@ -569,6 +582,15 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       </div>`,
     });
 
+    if (mailResult.status === 'failed') {
+      res.status(503).json({
+        ok: false,
+        error: `Email OTP send nahi ho paya (${mailResult.reason || 'email delivery error'}). Please check your email address or try again.`,
+        emailDelivery: mailResult.status,
+      });
+      return;
+    }
+
     res.status(200).json({
       ok: true,
       otpId,
@@ -577,10 +599,8 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       // Only expose dev fallback OTP when mail provider is not configured locally
       ...(mailResult.status === 'not_configured' ? { devOtpPreview: otpCode } : {}),
       message: mailResult.status === 'sent'
-        ? `6-digit OTP has been sent to ${email}.`
-        : mailResult.status === 'not_configured'
-          ? `Email provider not configured in local dev — use OTP ${otpCode} to verify.`
-          : 'OTP generated, but email delivery failed. Please check email address or try again.',
+        ? `6-digit OTP has been sent to ${email}. Check your inbox or spam folder.`
+        : `Email provider not configured in local dev — use OTP ${otpCode} to verify.`,
     });
   }));
 

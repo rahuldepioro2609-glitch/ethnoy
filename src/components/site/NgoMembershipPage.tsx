@@ -21,12 +21,16 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  MAX_MEMBER_DOC_BYTES,
   NGO_MEMBERSHIP_CATEGORIES,
+  NGO_QUALIFICATION_OPTIONS,
   computeMembershipValidity,
   formatMembershipDate,
   getMembershipCategory,
+  getRequiredQualificationDocs,
   type NgoMemberRecord,
   type NgoMembershipCategoryId,
+  type QualificationDocEntry,
 } from '../../utils/ngoMembership';
 import { openNgoRazorpayCheckout, type NgoRazorpayConfig } from '../../utils/razorpayCheckout';
 import { NgoMemberDocuments, type NgoOrgPrintMeta } from './NgoMemberDocuments';
@@ -61,6 +65,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [email, setEmail] = useState('');
   const [occupation, setOccupation] = useState('');
   const [qualification, setQualification] = useState('');
+  const [qualificationDocs, setQualificationDocs] = useState<Record<string, QualificationDocEntry>>({});
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
@@ -76,7 +81,6 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [createdMember, setCreatedMember] = useState<NgoMemberRecord | null>(null);
-  const [previewDocTab, setPreviewDocTab] = useState<'idcard' | 'certificate'>('idcard');
 
   // Verification / Search state
   const [searchCode, setSearchCode] = useState(initialSearchCode);
@@ -225,6 +229,54 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
   const activeTheme = activeCategoryConfig.cardTheme;
   const previewValidity = computeMembershipValidity(selectedCategory, new Date());
 
+  const requiredQualificationDocs = getRequiredQualificationDocs(qualification);
+
+  const handleQualificationChange = (nextQual: string) => {
+    setQualification(nextQual);
+    const allowedKeys = new Set(getRequiredQualificationDocs(nextQual).map((d) => d.key));
+    setQualificationDocs((prev) => {
+      const next: Record<string, QualificationDocEntry> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (allowedKeys.has(k)) next[k] = v;
+      }
+      return next;
+    });
+  };
+
+  const handleQualificationDocUpload = (docKey: string, docLabel: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isValidType = file.type.startsWith('image/') || file.type === 'application/pdf';
+    if (!isValidType) {
+      setSubmitError(`${docLabel}: sirf JPG, PNG ya PDF file upload karein.`);
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_MEMBER_DOC_BYTES) {
+      setSubmitError(`${docLabel} ka size 200 KB se kam hona chahiye (current: ${Math.ceil(file.size / 1024)} KB).`);
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setQualificationDocs((prev) => ({
+          ...prev,
+          [docKey]: {
+            docKey,
+            docLabel,
+            fileName: file.name,
+            mimeType: file.type,
+            sizeBytes: file.size,
+            dataUrl: reader.result as string,
+          },
+        }));
+        setSubmitError('');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>, target: 'register' | 'dashboard') => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -233,9 +285,9 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
       else setPhotoErr('Please upload a valid JPG or PNG photo.');
       return;
     }
-    if (file.size > 300 * 1024) {
-      if (target === 'register') setSubmitError('Please select a passport photo under 300 KB.');
-      else setPhotoErr('Please select a passport photo under 300 KB.');
+    if (file.size > MAX_MEMBER_DOC_BYTES) {
+      if (target === 'register') setSubmitError(`Passport photo 200 KB ke andar hona chahiye (current: ${Math.ceil(file.size / 1024)} KB).`);
+      else setPhotoErr(`Passport photo 200 KB ke andar hona chahiye (current: ${Math.ceil(file.size / 1024)} KB).`);
       return;
     }
     const reader = new FileReader();
@@ -259,6 +311,15 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     setSubmitError('');
     if (!applicantName.trim() || !mobile.trim() || !email.trim()) {
       setSubmitError('Please fill in Full Name, Mobile Number, and Email Address.');
+      return;
+    }
+    if (!qualification.trim()) {
+      setSubmitError('Please select your Highest Qualification.');
+      return;
+    }
+    const missingDocs = requiredQualificationDocs.filter((req) => !qualificationDocs[req.key]);
+    if (missingDocs.length > 0) {
+      setSubmitError(`Please upload required document(s) (max 200 KB each): ${missingDocs.map((d) => d.label).join(', ')}.`);
       return;
     }
     if (regPassword.trim() && regPassword.trim().length < 6) {
@@ -287,6 +348,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
           bloodGroup: bloodGroup.trim(),
           occupation: occupation.trim(),
           qualification: qualification.trim(),
+          qualificationDocuments: Object.values(qualificationDocs),
           mobile: mobile.trim(),
           email: email.trim(),
           dateOfBirth: dateOfBirth.trim(),
@@ -807,11 +869,11 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Member Photo (for ID Card, max 300 KB)
+                        Member Photo (for ID Card, max 200 KB)
                       </label>
                       <label className="flex items-center gap-2 rounded-xl border border-dashed border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-600 cursor-pointer hover:border-slate-500">
                         <Upload className="w-4 h-4" style={{ color: activeTheme.outerBorder }} />
-                        <span className="truncate">{photoDataUrl ? 'Photo uploaded ✓' : 'Upload JPG / PNG photo'}</span>
+                        <span className="truncate">{photoDataUrl ? 'Photo uploaded ✓ (≤ 200 KB)' : 'Upload JPG / PNG (Max 200 KB)'}</span>
                         <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handlePhotoUpload(e, 'register')} className="hidden" />
                       </label>
                     </div>
@@ -866,17 +928,66 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                     </div>
 
                     <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Highest Qualification
+                      <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-member-qualification">
+                        Highest Qualification <span className="text-rose-600">*</span>
                       </label>
-                      <input
-                        type="text"
+                      <select
+                        id="ngo-member-qualification"
                         value={qualification}
-                        onChange={(e) => setQualification(e.target.value)}
-                        placeholder="e.g., Graduate, Post Graduate, 12th"
-                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-                      />
+                        onChange={(e) => handleQualificationChange(e.target.value)}
+                        required
+                        className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm bg-white"
+                      >
+                        <option value="">Select Qualification</option>
+                        {NGO_QUALIFICATION_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
                     </div>
+
+                    {requiredQualificationDocs.length > 0 && (
+                      <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-black uppercase tracking-wider text-emerald-900">
+                            Required Qualification Documents ({qualification})
+                          </p>
+                          <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-emerald-700 border border-emerald-200">
+                            Har document 200 KB ke andar hona chahiye (JPG / PNG / PDF)
+                          </span>
+                        </div>
+                        <div className="grid sm:grid-cols-2 gap-3">
+                          {requiredQualificationDocs.map((req) => {
+                            const uploaded = qualificationDocs[req.key];
+                            return (
+                              <div key={req.key} className="rounded-xl border border-slate-200 bg-white p-3">
+                                <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                                  {req.label} <span className="text-rose-600">*</span>
+                                </label>
+                                <label className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-emerald-300 bg-emerald-50/30 px-3 py-2 text-xs font-semibold text-slate-700 cursor-pointer hover:border-emerald-500">
+                                  <span className="flex items-center gap-2 truncate">
+                                    <Upload className="w-4 h-4 shrink-0 text-emerald-600" />
+                                    <span className="truncate">
+                                      {uploaded
+                                        ? `${uploaded.fileName} (${Math.ceil(uploaded.sizeBytes / 1024)} KB) ✓`
+                                        : `Upload ${req.label}`}
+                                    </span>
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                                    onChange={(e) => handleQualificationDocUpload(req.key, req.label, e)}
+                                    className="hidden"
+                                  />
+                                </label>
+                                <p className="mt-1 text-[10px] text-slate-500">{req.hint}</p>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="sm:col-span-2">
                       <label className="block text-xs font-bold text-slate-700 mb-1" htmlFor="ngo-ngomembershippage-3">Full Residential Address</label>
@@ -1070,66 +1181,34 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
             </div>
           )}
 
-          {/* Live Tier-Color Preview of ID Card & Certificate before submission */}
           {!createdMember && (
             <div
-              className="rounded-2xl bg-white p-5 sm:p-6 shadow-sm space-y-4 transition-all"
-              style={{ border: `2px solid ${activeTheme.innerBorder}` }}
+              className="rounded-2xl bg-white p-5 shadow-sm flex flex-wrap items-center justify-between gap-4"
+              style={{ border: `1.5px solid ${activeTheme.innerBorder}` }}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: activeTheme.softBg, color: activeTheme.accentText }}
+                >
+                  <Award className="w-5 h-5" />
+                </div>
                 <div>
-                  <h3 className="text-base font-black text-[#0B2545]">
-                    Live {activeCategoryConfig.label} Preview ({activeTheme.colorLabel} / {activeTheme.colorLabelHi})
+                  <h3 className="text-sm font-black text-[#0B2545]">
+                    Official Member ID Card &amp; Certificate — Issued After Registration
                   </h3>
-                  <p className="text-xs text-slate-600">
-                    ऊपर कोई भी Membership Category चुनें — ID Card और Certificate का बॉर्डर व कलर ऑटोमैटिक बदलेगा।
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Complete the registration form above to generate your verified <strong>{activeCategoryConfig.label}</strong> ({activeTheme.colorLabel}) ID Card and Membership Certificate with QR verification.
                   </p>
                 </div>
-                <div className="inline-flex rounded-xl bg-slate-100 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDocTab('idcard')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
-                      previewDocTab === 'idcard' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    ID Card Preview
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDocTab('certificate')}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-colors ${
-                      previewDocTab === 'certificate' ? 'bg-white text-[#0B2545] shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Certificate Preview
-                  </button>
-                </div>
               </div>
-
-              <NgoMemberDocuments
-                isPreview
-                defaultView={previewDocTab}
-                org={org}
-                member={{
-                  id: 'preview',
-                  membershipCode: 'GI-M000125',
-                  category: selectedCategory,
-                  categoryLabel: activeCategoryConfig.label,
-                  validityLabel: activeCategoryConfig.validityLabel,
-                  applicantName: applicantName.trim() || 'Mr. Jitender Ahlawat',
-                  mobile: mobile.trim() || '+91 98XXXXXXXX',
-                  email: email.trim(),
-                  dateOfBirth: dateOfBirth || '1989-11-05',
-                  bloodGroup: bloodGroup || '',
-                  photoDataUrl: photoDataUrl || '',
-                  status: 'approved',
-                  feePaise: activeCategoryConfig.feePaise,
-                  issuedAt: previewValidity.issuedAtIso,
-                  expiresAt: previewValidity.expiresAtIso,
-                  isLifetime: previewValidity.isLifetime,
-                }}
-              />
+              <button
+                type="button"
+                onClick={() => setActiveTab('portal')}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-extrabold text-[#0B2545]"
+              >
+                Already Registered? Member Login →
+              </button>
             </div>
           )}
         </div>
