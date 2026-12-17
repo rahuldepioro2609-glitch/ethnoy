@@ -321,7 +321,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
         });
         setOrgRightPanelTab('demo-crm');
         setOrgShowRightPanel(true);
-        setMicOn(true);
+        setMicOn(false);
         setCamOn(false);
         setView('org-room');
         if (ticket) {

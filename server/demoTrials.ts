@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from './auth.js';
 import { pool } from './db.js';
 import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
+import { PINNED_SURFACE_HOSTNAMES } from './surface.js';
 
 type QueryClient = { query: typeof pool.query };
 
@@ -707,9 +708,22 @@ async function computeDayAvailability(
 }
 
 function resolvePublicOrigin(req: Request): string {
-  const host = req.get('x-forwarded-host') || req.get('host') || 'eltnoy.com';
+  const configuredOrigin = process.env.PUBLIC_APP_ORIGIN?.trim();
+  if (configuredOrigin) return configuredOrigin.replace(/\/+$/, '');
+  const rawHost = (
+    req.get('x-eltnoy-original-host')
+    || req.get('x-forwarded-host')
+    || req.get('host')
+    || PINNED_SURFACE_HOSTNAMES.marketing
+  ).split(',')[0].trim();
+  const hostnameOnly = rawHost.replace(/:\d+$/, '').toLowerCase();
+  const adminHost = (process.env.SURFACE_ADMIN_HOST || PINNED_SURFACE_HOSTNAMES.admin).trim().toLowerCase();
+  const marketingHost = (process.env.SURFACE_MARKETING_HOST || PINNED_SURFACE_HOSTNAMES.marketing).trim().toLowerCase();
+  if (hostnameOnly === adminHost || hostnameOnly.startsWith('admin.')) {
+    return `https://${marketingHost}`;
+  }
   const proto = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-  return `${proto}://${host.split(',')[0].trim()}`;
+  return `${proto}://${rawHost}`;
 }
 
 function formatSlotIst(start: Date, end: Date): string {
@@ -1026,6 +1040,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
     const origin = resolvePublicOrigin(req);
     const liveMeetUrl = `${origin}/live-meet?demoMobile=${encodeURIComponent(mobileLoginId)}&ticket=${encodeURIComponent(ticketNumber)}`;
+    const hostMeetUrl = `${origin}/live-meet?hostMode=1&ticket=${encodeURIComponent(ticketNumber)}&room=${encodeURIComponent(meetRoomCode)}`;
     const slotIstText = formatSlotIst(slotWindow.startAt, slotWindow.endAt);
 
     const mailResult = await sendResendEmail({
@@ -1104,7 +1119,8 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
           `Booked Demo Slot: ${slotIstText}`,
           `Live Meet Room Code: ${meetRoomCode}`,
           `Demo Access PIN: ${demoPin}`,
-          `Join Live Meet Link: ${liveMeetUrl}`,
+          `Admin Host Live Meet Link: ${hostMeetUrl}`,
+          `Visitor Join Link: ${liveMeetUrl}`,
           '',
           'Open Super Admin Dashboard -> Demo Trials CRM to view schedule, follow-ups, and availability.',
         ].join('\n'),
@@ -1129,7 +1145,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
               </table>
             </div>
             <p style="text-align:center;margin:18px 0 8px;">
-              <a href="${liveMeetUrl}" style="display:inline-block;background:#4c1d95;color:#fff;text-decoration:none;font-weight:800;padding:11px 22px;border-radius:10px;font-size:13px;">Open Demo Live Meet Room →</a>
+              <a href="${hostMeetUrl}" style="display:inline-block;background:#059669;color:#fff;text-decoration:none;font-weight:800;padding:11px 22px;border-radius:10px;font-size:13px;">Attend Live Meet as Admin Host →</a>
             </p>
             <p style="font-size:11px;color:#64748b;margin-bottom:0;">Sent automatically by ELTNOY Live Demo Notification Engine.</p>
           </div>

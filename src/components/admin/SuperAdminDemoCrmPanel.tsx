@@ -227,13 +227,28 @@ function getMeetTimingInfo(startIso: string, endIso: string, demoStatus: string)
   return { label: demoStatus.replace('_', ' '), subtext: '', badgeClass: 'bg-slate-100 text-slate-700 border-slate-200', isLive: false };
 }
 
-function buildHostMeetUrl(ticketNumber: string, meetRoomCode: string): string {
-  return `/live-meet?hostMode=1&ticket=${encodeURIComponent(ticketNumber)}&room=${encodeURIComponent(meetRoomCode)}`;
+function getInitialMarketingOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const host = window.location.hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
+  if (host.startsWith('admin.')) {
+    const baseDomain = host.slice('admin.'.length).replace(/\.in$/, '.com');
+    return `${window.location.protocol}//${baseDomain}`;
+  }
+  return window.location.origin;
 }
 
-function buildVisitorMeetUrl(ticket: Pick<DemoTicketItem, 'mobileLoginId' | 'ticketNumber' | 'demoPin'>): string {
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return `${origin}/live-meet?demoMobile=${encodeURIComponent(ticket.mobileLoginId)}&ticket=${encodeURIComponent(ticket.ticketNumber)}&pin=${encodeURIComponent(ticket.demoPin)}`;
+function buildHostMeetUrl(ticketNumber: string, meetRoomCode: string, marketingOrigin: string): string {
+  const base = marketingOrigin ? marketingOrigin.replace(/\/+$/, '') : '';
+  return `${base}/live-meet?hostMode=1&ticket=${encodeURIComponent(ticketNumber)}&room=${encodeURIComponent(meetRoomCode)}`;
+}
+
+function buildVisitorMeetUrl(
+  ticket: Pick<DemoTicketItem, 'mobileLoginId' | 'ticketNumber' | 'demoPin'>,
+  marketingOrigin: string,
+): string {
+  const base = marketingOrigin ? marketingOrigin.replace(/\/+$/, '') : (typeof window !== 'undefined' ? window.location.origin : '');
+  return `${base}/live-meet?demoMobile=${encodeURIComponent(ticket.mobileLoginId)}&ticket=${encodeURIComponent(ticket.ticketNumber)}&pin=${encodeURIComponent(ticket.demoPin)}`;
 }
 
 function defaultNextFollowupLocal(): string {
@@ -244,6 +259,7 @@ function defaultNextFollowupLocal(): string {
 
 export const SuperAdminDemoCrmPanel: React.FC = () => {
   const [activeView, setActiveView] = useState<'crm' | 'availability'>('crm');
+  const [publicMarketingOrigin, setPublicMarketingOrigin] = useState<string>(getInitialMarketingOrigin);
   const [tickets, setTickets] = useState<DemoTicketItem[]>([]);
   const [summary, setSummary] = useState<DemoSummary>({
     total: 0, open: 0, followUp: 0, closedWon: 0, closedLost: 0, totalWonInr: 0, avgRating: null,
@@ -413,6 +429,19 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
 
   useEffect(() => {
     void loadList();
+    if (typeof window !== 'undefined') {
+      const host = window.location.hostname.toLowerCase();
+      if (host !== 'localhost' && host !== '127.0.0.1') {
+        apiRequest<{ hostnames?: { marketing?: string } }>('/api/surface-hostnames')
+          .then((res) => {
+            const marketingHost = res?.hostnames?.marketing?.trim();
+            if (marketingHost) {
+              setPublicMarketingOrigin(`${window.location.protocol}//${marketingHost}`);
+            }
+          })
+          .catch(() => {});
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -912,7 +941,7 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
                                     </button>
                                     <div className="mt-2 flex items-center gap-1.5 border-t border-slate-100 pt-2">
                                       <a
-                                        href={buildHostMeetUrl(b.ticketNumber, b.meetRoomCode)}
+                                        href={buildHostMeetUrl(b.ticketNumber, b.meetRoomCode, publicMarketingOrigin)}
                                         target="_blank"
                                         rel="noreferrer"
                                         className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-black text-white hover:bg-emerald-700"
@@ -1054,7 +1083,7 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
                       {formatMeetTimeRange(t.slotStartAt, t.slotEndAt, `${t.slotDate} · ${t.slotLabel}`)}
                     </span>
                     <a
-                      href={buildHostMeetUrl(t.ticketNumber, t.meetRoomCode)}
+                      href={buildHostMeetUrl(t.ticketNumber, t.meetRoomCode, publicMarketingOrigin)}
                       target="_blank"
                       rel="noreferrer"
                       onClick={(e) => e.stopPropagation()}
@@ -1124,8 +1153,8 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
               {(() => {
                 const t = selectedDetail.ticket;
                 const timing = getMeetTimingInfo(t.slotStartAt, t.slotEndAt, t.demoStatus);
-                const hostUrl = buildHostMeetUrl(t.ticketNumber, t.meetRoomCode);
-                const visitorUrl = buildVisitorMeetUrl(t);
+                const hostUrl = buildHostMeetUrl(t.ticketNumber, t.meetRoomCode, publicMarketingOrigin);
+                const visitorUrl = buildVisitorMeetUrl(t, publicMarketingOrigin);
                 return (
                   <div className="rounded-2xl border border-purple-200 bg-gradient-to-r from-purple-50 via-indigo-50/70 to-emerald-50/60 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
