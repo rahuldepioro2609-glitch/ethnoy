@@ -387,21 +387,21 @@ const SCHOOL_ERP_FEATURES: FeatureCardItem[] = [
     title: 'Transfer Certificates & Documents',
     description: 'Manage student documents, including transfer certificates and other school records.',
     bullets: ['TC records', 'Student file library', 'Certificate requests'],
-    image: '/assets/cert-coi.jpg',
-    imgPosition: 'object-center',
+    image: '/assets/mission-students.jpg',
+    imgPosition: 'object-top',
   },
   {
     title: 'Staff & HR Management',
     description: 'Manage school staff information, attendance, leave and roles.',
     bullets: ['Staff profiles', 'Attendance and leave', 'Role allocation'],
-    image: '/assets/ads/ngo-staff-erp.jpg',
+    image: '/assets/gallery-skills.jpg',
     imgPosition: 'object-top',
   },
   {
     title: 'Payroll Records',
     description: 'Manage salary structure, process approved payroll and maintain payment history.',
     bullets: ['Salary structure', 'Approved payroll records', 'Payment history'],
-    image: '/assets/ads/csr-project-file.jpg',
+    image: '/assets/eltnoy-cbt-lab.jpg',
     imgPosition: 'object-center',
   },
   {
@@ -429,21 +429,21 @@ const SCHOOL_ERP_FEATURES: FeatureCardItem[] = [
     title: 'Parent Communication',
     description: 'Keep parents informed and engaged with timely updates and meeting management.',
     bullets: ['Approved notices', 'Parent portal', 'Meeting schedules'],
-    image: '/assets/gallery-women.jpg',
+    image: '/assets/academy/slide-3.jpg',
     imgPosition: 'object-top',
   },
   {
     title: 'Reports & Analytics',
     description: 'Generate clear reports and track key academic and operational activities.',
     bullets: ['Attendance and fees reports', 'Academic reports', 'Operational summaries'],
-    image: '/assets/ads/online-survey.jpg',
+    image: '/assets/eltnoy-hero-campus.jpg',
     imgPosition: 'object-center',
   },
   {
     title: 'Role-Based Access',
     description: 'Manage user roles and access permissions for secure and organised use.',
     bullets: ['Admin and teacher roles', 'Permissions', 'Access controls'],
-    image: '/assets/ads/utility-tool-suite.jpg',
+    image: '/assets/academy/slide-2.jpg',
     imgPosition: 'object-center',
   },
 ];
@@ -470,7 +470,7 @@ const LMS_FEATURES: FeatureCardItem[] = [
   {
     title: 'Live Classes',
     bullets: ['Create approved class links for teachers and students.', 'Host classes with participant controls and track attendance.'],
-    image: '/assets/ads/live-training-ngo.jpg',
+    image: '/assets/academy/slide-2.jpg',
     badgeText: 'Live Classroom',
   },
   {
@@ -502,28 +502,28 @@ const LMS_FEATURES: FeatureCardItem[] = [
   {
     title: 'Teacher Dashboard',
     bullets: ['Plan and manage lessons and class activities.', 'Review student progress and assignment submissions.'],
-    image: '/assets/hero-women.jpg',
+    image: '/assets/academy/slide-4.jpg',
   },
   {
     title: 'Learning Progress',
     bullets: ['Track course completions for each student.', 'View detailed assessment reports to understand learning progress.'],
-    image: '/assets/ads/online-survey.jpg',
+    image: '/assets/eltnoy-hero-campus.jpg',
     badgeText: '75% Progress',
   },
   {
     title: 'Certificates',
     bullets: ['Create approved completion certificates for courses.', 'Issue and manage certificate records easily.'],
-    image: '/assets/cert-80g.jpg',
+    image: '/assets/academy/slide-6.jpg',
   },
   {
     title: 'Communication & Announcements',
     bullets: ['Send important notices and announcements.', 'Share course updates and conduct moderated discussions.'],
-    image: '/assets/gallery-women.jpg',
+    image: '/assets/academy/slide-3.jpg',
   },
   {
     title: 'AI Learning Assistant',
     bullets: ['Get simple study explanations for key topics.', 'Generate practice prompts and get teacher review for learning support.'],
-    image: '/assets/ads/utility-tool-suite.jpg',
+    image: '/assets/eltnoy-institutions.jpg',
     badgeText: 'AI Powered',
   },
 ];
@@ -544,7 +544,7 @@ const LIVE_MEET_FEATURES: FeatureCardItem[] = [
   {
     title: 'HD Audio & Video Meetings',
     bullets: ['Use camera and microphone controls for smooth meetings.', 'Experience clear and high-quality virtual discussions.'],
-    image: '/assets/ads/live-training-ngo.jpg',
+    image: '/assets/gallery-skills.jpg',
     badgeText: 'HD Audio & Video',
   },
   {
@@ -562,19 +562,19 @@ const LIVE_MEET_FEATURES: FeatureCardItem[] = [
   {
     title: 'Meeting Scheduling',
     bullets: ['Schedule meetings with date and time, with automatic reminders.', 'Share meeting link invitations with participants.'],
-    image: '/assets/ads/ngo-staff-erp.jpg',
+    image: '/assets/eltnoy-hero-campus.jpg',
     badgeText: 'Schedule Meeting',
   },
   {
     title: 'Screen Sharing',
     bullets: ['Present slides, documents and other learning materials in real time.', 'Share your entire screen or a selected application window.'],
-    image: '/assets/gallery-skills.jpg',
+    image: '/assets/eltnoy-cbt-lab.jpg',
     badgeText: 'Screen Share',
   },
   {
     title: 'Digital Whiteboard',
     bullets: ['Draw and create diagrams during live sessions.', 'Explain concepts visually for better understanding.'],
-    image: '/assets/hero-skill.jpg',
+    image: '/assets/gallery-books.jpg',
     badgeText: 'Whiteboard',
   },
   {
@@ -586,19 +586,19 @@ const LIVE_MEET_FEATURES: FeatureCardItem[] = [
   {
     title: 'Host Controls',
     bullets: ['Mute, remove and manage screen sharing for participants.', 'Assign co-host permissions to trusted users.'],
-    image: '/assets/ads/ngo-mobile-app.jpg',
+    image: '/assets/academy/slide-3.jpg',
     badgeText: 'Host Controls',
   },
   {
     title: 'Meeting Chat',
     bullets: ['Use a moderated chat for focused and meaningful discussion.', 'Share permitted resources, such as documents and learning materials.'],
-    image: '/assets/ads/social-marketing.jpg',
+    image: '/assets/academy/slide-5.jpg',
     badgeText: 'Meeting Chat',
   },
   {
     title: 'Attendance & Reports',
     bullets: ['Track and view session participation for each meeting.', 'Export attendance records for further use and follow-up.'],
-    image: '/assets/ads/online-survey.jpg',
+    image: '/assets/eltnoy-institutions.jpg',
     badgeText: 'Attendance Report',
   },
   {
@@ -610,7 +610,7 @@ const LIVE_MEET_FEATURES: FeatureCardItem[] = [
   {
     title: 'Live Polls & Q&A',
     bullets: ['Create interactive questions such as polls and Q&A during the meeting.', 'Review and understand participant responses instantly.'],
-    image: '/assets/eltnoy-cbt-lab.jpg',
+    image: '/assets/academy/slide-6.jpg',
     badgeText: 'Live Poll & Q&A',
   },
 ];
@@ -631,7 +631,7 @@ const ONLINE_EXAM_FEATURES: FeatureCardItem[] = [
   {
     title: 'Exam Creation',
     bullets: ['Create and schedule online or OMR-style examinations.', 'Configure exam timing, sections and marking rules.'],
-    image: '/assets/ads/exam-tender.jpg',
+    image: '/assets/academy/slide-2.jpg',
     badgeText: 'Exam Setup',
   },
   {
@@ -655,7 +655,7 @@ const ONLINE_EXAM_FEATURES: FeatureCardItem[] = [
   {
     title: 'Admit Cards',
     bullets: ['Generate downloadable admit cards with QR verification.', 'Include exam centre, shift timing and instructions.'],
-    image: '/assets/cert-coi.jpg',
+    image: '/assets/academy/slide-1.jpg',
     badgeText: 'QR Admit Card',
   },
   {
@@ -679,25 +679,25 @@ const ONLINE_EXAM_FEATURES: FeatureCardItem[] = [
   {
     title: 'Evaluation & Marking',
     bullets: ['Instant auto-evaluation with positive and negative marking.', 'Publish official answer keys and review objections.'],
-    image: '/assets/ads/utility-tool-suite.jpg',
+    image: '/assets/academy/slide-4.jpg',
     badgeText: 'Auto Marking',
   },
   {
     title: 'Results & Rank Lists',
     bullets: ['Generate category-wise merit lists and scorecards.', 'Allow candidates to download verified result sheets.'],
-    image: '/assets/cert-80g.jpg',
+    image: '/assets/academy/slide-6.jpg',
     badgeText: 'Rank & Merit',
   },
   {
     title: 'Performance Analytics',
     bullets: ['Section-wise accuracy, time-spent and topper benchmarks.', 'Export detailed reports for faculty and management.'],
-    image: '/assets/ads/online-survey.jpg',
+    image: '/assets/eltnoy-hero-campus.jpg',
     badgeText: 'Analytics',
   },
   {
     title: 'Exam Access & Settings',
     bullets: ['Control login windows, roll-number verification and exam rules.', 'Role-based approvals before publishing papers or results.'],
-    image: '/assets/ads/cloud-storage.jpg',
+    image: '/assets/academy/slide-3.jpg',
     badgeText: 'Secure Access',
   },
 ];
@@ -730,7 +730,7 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
         title: 'NGO ERP',
         highlight: 'Manage your NGO. Amplify your impact.',
         subtitle: 'One digital platform for projects, people, donations and reporting.',
-        heroImage: '/assets/ads/ngo-staff-erp.jpg',
+        heroImage: '/assets/gallery-women.jpg',
         secondaryCtaLabel: 'View Pricing',
         extraCtaLabel: null as string | null,
         extraCtaPath: null as string | null,
@@ -766,7 +766,7 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
               title: 'ELTNOY Live Meet',
               highlight: 'Meet. Teach. Collaborate.',
               subtitle: 'Host online meetings, virtual classrooms, webinars and team training from one platform.',
-              heroImage: '/assets/ads/live-training-ngo.jpg',
+              heroImage: '/assets/gallery-skills.jpg',
               secondaryCtaLabel: 'View Pricing',
               extraCtaLabel: 'Launch Live Meet Room',
               extraCtaPath: '/live-meet',
@@ -1384,8 +1384,8 @@ export const ProductShowcasePage: React.FC<ProductShowcasePageProps> = ({
           <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-[0.85fr_1.4fr_auto] p-6 sm:p-8">
             <div className="hidden lg:block overflow-hidden rounded-2xl border border-white/20">
               <img
-                src="/assets/ads/ngo-staff-erp.jpg"
-                alt="ELTNOY Team"
+                src="/assets/mission-students.jpg"
+                alt="ELTNOY Digital Platform"
                 className="h-28 w-full object-cover object-top"
               />
             </div>
