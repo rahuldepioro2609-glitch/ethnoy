@@ -1018,6 +1018,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   superAdmin('POST', '/api/admin/marketing/enquiries'),
   superAdmin('PATCH', '/api/admin/marketing/enquiries/:id'),
   // Demo Trial, Time-Slotted Demo Account, Live Meet CRM, Post-Demo Rating & Super Admin Follow-Ups (server/demoTrials.ts).
+  entry('GET', '/api/public/demo-trials/availability', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/demo-trials/send-otp', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/demo-trials/verify-otp', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/demo-trials/book', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
@@ -1029,6 +1030,9 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/followups', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/complete', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   superAdmin('GET', '/api/admin/demo-trials'),
+  superAdmin('GET', '/api/admin/demo-trials/availability'),
+  superAdmin('PUT', '/api/admin/demo-trials/availability/settings'),
+  superAdmin('PUT', '/api/admin/demo-trials/availability/slot'),
   superAdmin('GET', '/api/admin/demo-trials/:id'),
   superAdmin('POST', '/api/admin/demo-trials/:id/followups'),
   superAdmin('PATCH', '/api/admin/demo-trials/:id/deal'),

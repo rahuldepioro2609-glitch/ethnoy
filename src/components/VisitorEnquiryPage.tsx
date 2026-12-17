@@ -110,6 +110,29 @@ interface BookedTicket {
   meetRoomCode: string;
 }
 
+interface PublicSlotAvailability {
+  id: string;
+  label: string;
+  isInstant: boolean;
+  status: 'available' | 'booked' | 'blocked' | 'past' | 'unavailable' | 'disabled';
+  isBlockedByAdmin: boolean;
+  bookedCount: number;
+  capacity: number;
+  note: string | null;
+}
+
+interface PublicDayAvailability {
+  date: string;
+  weekday: number;
+  isWeekdayDisabled: boolean;
+  instantDemoEnabled: boolean;
+  maxBookingsPerSlot: number;
+  availableCount: number;
+  bookedCount: number;
+  blockedCount: number;
+  slots: PublicSlotAvailability[];
+}
+
 function getTodayIstDate(): string {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 }
@@ -134,6 +157,8 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
   const [expectedUsers, setExpectedUsers] = useState('250 – 1,000 Users');
   const [slotDate, setSlotDate] = useState(getTodayIstDate);
   const [slotId, setSlotId] = useState('instant-60m');
+  const [dayAvailability, setDayAvailability] = useState<PublicDayAvailability | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
 
   // Email OTP state
   const [otpId, setOtpId] = useState<string | null>(null);
@@ -171,6 +196,35 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [Boolean(activeSession)]);
+
+  // Fetch live slot availability whenever the selected date changes
+  useEffect(() => {
+    let cancelled = false;
+    const fetchAvailability = async () => {
+      setAvailabilityLoading(true);
+      try {
+        const data = await apiRequest<PublicDayAvailability>(
+          `/api/public/demo-trials/availability?date=${encodeURIComponent(slotDate)}`,
+        );
+        if (cancelled) return;
+        setDayAvailability(data);
+        setSlotId((prev) => {
+          const current = data.slots.find((s) => s.id === prev);
+          if (current && current.status === 'available') return prev;
+          const firstOpen = data.slots.find((s) => s.status === 'available');
+          return firstOpen ? firstOpen.id : prev;
+        });
+      } catch {
+        if (!cancelled) setDayAvailability(null);
+      } finally {
+        if (!cancelled) setAvailabilityLoading(false);
+      }
+    };
+    void fetchAvailability();
+    return () => {
+      cancelled = true;
+    };
+  }, [slotDate]);
 
   // Reset verification if email changes
   useEffect(() => {
@@ -809,9 +863,28 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
 
                       {/* Demo Date & Time Slot */}
                       <div className="rounded-2xl border border-purple-200 bg-purple-50/60 p-3">
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-purple-950">
-                          <Calendar className="h-3.5 w-3.5 text-purple-700" />
-                          Choose Your Demo Date &amp; Time Slot *
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 text-xs font-extrabold text-purple-950">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Calendar className="h-3.5 w-3.5 text-purple-700" />
+                            Choose Your Demo Date &amp; Time Slot *
+                          </span>
+                          {availabilityLoading ? (
+                            <span className="text-[10px] font-bold text-purple-600">Checking live slots…</span>
+                          ) : dayAvailability ? (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                dayAvailability.availableCount > 0
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {dayAvailability.isWeekdayDisabled
+                                ? 'Weekly Off'
+                                : dayAvailability.availableCount > 0
+                                  ? `${dayAvailability.availableCount} slots available`
+                                  : 'No slots available'}
+                            </span>
+                          ) : null}
                         </div>
                         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                           <input
@@ -828,19 +901,38 @@ export const VisitorEnquiryPage: React.FC<VisitorEnquiryPageProps> = ({ onHome }
                             onChange={(e) => setSlotId(e.target.value)}
                             className="w-full rounded-xl border border-purple-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-900 focus:border-purple-500 focus:outline-none"
                           >
-                            {DEMO_SLOTS.map((slot) => (
-                              <option key={slot.id} value={slot.id}>{slot.label}</option>
-                            ))}
+                            {(dayAvailability?.slots ?? DEMO_SLOTS.map((s) => ({ ...s, status: 'available' as const }))).map((slot) => {
+                              const disabled = slot.status !== 'available';
+                              const suffix =
+                                slot.status === 'booked'
+                                  ? ' (Booked)'
+                                  : slot.status === 'blocked' || slot.status === 'unavailable' || slot.status === 'disabled'
+                                    ? ' (Unavailable)'
+                                    : slot.status === 'past'
+                                      ? ' (Time Passed)'
+                                      : '';
+                              return (
+                                <option key={slot.id} value={slot.id} disabled={disabled}>
+                                  {slot.label}{suffix}
+                                </option>
+                              );
+                            })}
                           </select>
                         </div>
-                        <p className="mt-1.5 text-[10px] font-semibold text-purple-800">
-                          Strict Time-Slot Access: Demo account sirf isi slot par open hoga.
-                        </p>
+                        {dayAvailability && dayAvailability.availableCount === 0 ? (
+                          <p className="mt-1.5 text-[10px] font-bold text-rose-700">
+                            Is date par koi live demo slot available nahi hai. Kripya koi doosri date chunein.
+                          </p>
+                        ) : (
+                          <p className="mt-1.5 text-[10px] font-semibold text-purple-800">
+                            Strict Time-Slot Access: Demo account sirf isi slot par open hoga.
+                          </p>
+                        )}
                       </div>
 
                       <button
                         type="submit"
-                        disabled={submitting || !verificationToken}
+                        disabled={submitting || !verificationToken || (dayAvailability !== null && dayAvailability.availableCount === 0)}
                         className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#4c1d95] via-[#6d28d9] to-[#7c3aed] py-3 text-sm font-black text-white shadow-lg shadow-purple-500/30 transition hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-55"
                       >
                         <Send className="h-4 w-4" />

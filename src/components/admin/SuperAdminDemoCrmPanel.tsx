@@ -1,23 +1,29 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
+  Bell,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Copy,
   FileText,
   IndianRupee,
+  Lock,
   Mail,
   MessageSquarePlus,
   Phone,
   ReceiptText,
   RefreshCw,
+  Save,
   Search,
   Send,
   Star,
   Ticket,
   TrendingUp,
+  Unlock,
   UserCheck,
+  Video,
   XCircle,
 } from 'lucide-react';
 import { apiRequest } from '../../api';
@@ -87,7 +93,89 @@ interface DemoSummary {
   avgRating: number | null;
 }
 
+interface DemoAvailabilitySlotBooking {
+  id: string;
+  ticketNumber: string;
+  fullName: string;
+  mobileLoginId: string;
+  email: string;
+  orgType: string;
+  orgName: string;
+  meetRoomCode: string;
+  demoStatus: string;
+  dealStatus: string;
+}
+
+interface DemoAvailabilitySlot {
+  id: string;
+  label: string;
+  isInstant: boolean;
+  status: 'available' | 'booked' | 'blocked' | 'past' | 'unavailable' | 'disabled';
+  isBlockedByAdmin: boolean;
+  bookedCount: number;
+  capacity: number;
+  note: string | null;
+  bookings?: DemoAvailabilitySlotBooking[];
+}
+
+interface DemoAvailabilityDay {
+  date: string;
+  weekday: number;
+  isWeekdayDisabled: boolean;
+  instantDemoEnabled: boolean;
+  maxBookingsPerSlot: number;
+  availableCount: number;
+  bookedCount: number;
+  blockedCount: number;
+  slots: DemoAvailabilitySlot[];
+}
+
+interface DemoAvailabilitySettings {
+  adminNotifyEmail: string;
+  instantDemoEnabled: boolean;
+  maxBookingsPerSlot: number;
+  disabledWeekdays: number[];
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+interface DemoUpcomingDay {
+  date: string;
+  weekday: number;
+  isWeekdayDisabled: boolean;
+  availableCount: number;
+  bookedCount: number;
+  blockedCount: number;
+}
+
+interface AdminAvailabilityResponse {
+  settings: DemoAvailabilitySettings;
+  resolvedAdminEmails: string[];
+  selectedDay: DemoAvailabilityDay;
+  upcomingDays: DemoUpcomingDay[];
+}
+
 type DealTab = 'all' | 'open' | 'follow_up' | 'closed_won' | 'closed_lost';
+
+const WEEKDAY_OPTIONS = [
+  { idx: 0, short: 'Sun', full: 'Sunday' },
+  { idx: 1, short: 'Mon', full: 'Monday' },
+  { idx: 2, short: 'Tue', full: 'Tuesday' },
+  { idx: 3, short: 'Wed', full: 'Wednesday' },
+  { idx: 4, short: 'Thu', full: 'Thursday' },
+  { idx: 5, short: 'Fri', full: 'Friday' },
+  { idx: 6, short: 'Sat', full: 'Saturday' },
+];
+
+function getTodayIstDate(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function formatShortDay(ymd: string): string {
+  const d = new Date(`${ymd}T00:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return ymd;
+  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
+}
 
 function fmtDateTime(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -105,6 +193,7 @@ function defaultNextFollowupLocal(): string {
 }
 
 export const SuperAdminDemoCrmPanel: React.FC = () => {
+  const [activeView, setActiveView] = useState<'crm' | 'availability'>('crm');
   const [tickets, setTickets] = useState<DemoTicketItem[]>([]);
   const [summary, setSummary] = useState<DemoSummary>({
     total: 0, open: 0, followUp: 0, closedWon: 0, closedLost: 0, totalWonInr: 0, avgRating: null,
@@ -140,6 +229,17 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
   const [savingDeal, setSavingDeal] = useState(false);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
 
+  // Live Demo Availability & Admin Mail Settings state
+  const [availabilityDate, setAvailabilityDate] = useState<string>(getTodayIstDate);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityData, setAvailabilityData] = useState<AdminAvailabilityResponse | null>(null);
+  const [adminNotifyEmailInput, setAdminNotifyEmailInput] = useState('');
+  const [instantDemoEnabledInput, setInstantDemoEnabledInput] = useState(true);
+  const [maxBookingsPerSlotInput, setMaxBookingsPerSlotInput] = useState(1);
+  const [disabledWeekdaysInput, setDisabledWeekdaysInput] = useState<number[]>([]);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [slotBusyId, setSlotBusyId] = useState<string | null>(null);
+
   const loadList = async () => {
     setLoading(true);
     setError(null);
@@ -155,6 +255,93 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const loadAvailability = async (dateOverride?: string) => {
+    const targetDate = dateOverride || availabilityDate;
+    setAvailabilityLoading(true);
+    try {
+      const data = await apiRequest<AdminAvailabilityResponse>(
+        `/api/admin/demo-trials/availability?date=${encodeURIComponent(targetDate)}`,
+      );
+      setAvailabilityData(data);
+      setAdminNotifyEmailInput(data.settings.adminNotifyEmail || '');
+      setInstantDemoEnabledInput(data.settings.instantDemoEnabled);
+      setMaxBookingsPerSlotInput(data.settings.maxBookingsPerSlot);
+      setDisabledWeekdaysInput(data.settings.disabledWeekdays || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load live demo availability.');
+    } finally {
+      setAvailabilityLoading(false);
+    }
+  };
+
+  const handleSaveAvailabilitySettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        settings: DemoAvailabilitySettings;
+        resolvedAdminEmails: string[];
+        message: string;
+      }>('/api/admin/demo-trials/availability/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          adminNotifyEmail: adminNotifyEmailInput.trim(),
+          instantDemoEnabled: instantDemoEnabledInput,
+          maxBookingsPerSlot: maxBookingsPerSlotInput,
+          disabledWeekdays: disabledWeekdaysInput,
+        }),
+      });
+      setNotice(res.message || 'Live Demo availability & Admin Notification Email settings saved.');
+      await loadAvailability(availabilityDate);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save availability settings.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleToggleSlotBlock = async (slot: DemoAvailabilitySlot) => {
+    setSlotBusyId(slot.id);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextBlocked = !slot.isBlockedByAdmin;
+      await apiRequest('/api/admin/demo-trials/availability/slot', {
+        method: 'PUT',
+        body: JSON.stringify({
+          slotDate: availabilityDate,
+          slotId: slot.id,
+          isBlocked: nextBlocked,
+          note: nextBlocked ? 'Marked unavailable by Super Admin' : '',
+        }),
+      });
+      setNotice(
+        nextBlocked
+          ? `Slot ${slot.label} (${availabilityDate}) blocked for public bookings.`
+          : `Slot ${slot.label} (${availabilityDate}) marked AVAILABLE for live demo.`,
+      );
+      await loadAvailability(availabilityDate);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update slot availability.');
+    } finally {
+      setSlotBusyId(null);
+    }
+  };
+
+  const toggleDisabledWeekday = (dayIdx: number) => {
+    setDisabledWeekdaysInput((prev) =>
+      prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx].sort(),
+    );
+  };
+
+  const openTicketInCrm = (ticketId: string) => {
+    setSelectedId(ticketId);
+    setActiveView('crm');
   };
 
   const loadDetail = async (id: string) => {
@@ -177,6 +364,10 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
   useEffect(() => {
     void loadList();
   }, []);
+
+  useEffect(() => {
+    void loadAvailability(availabilityDate);
+  }, [availabilityDate]);
 
   useEffect(() => {
     if (selectedId) {
@@ -328,13 +519,38 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
               Track time-slotted Demo Accounts, Live Meet follow-ups, PDF / Price List emails, Company Ratings, Close Deal (Lost), and Close with Deal (Won).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadList()}
-            className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/25"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-black/25 p-1 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setActiveView('crm')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition ${
+                  activeView === 'crm' ? 'bg-white text-purple-950 shadow' : 'text-purple-100 hover:bg-white/10'
+                }`}
+              >
+                <Ticket className="h-3.5 w-3.5" /> Demo Tickets &amp; CRM
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveView('availability')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 transition ${
+                  activeView === 'availability' ? 'bg-amber-400 text-purple-950 shadow' : 'text-purple-100 hover:bg-white/10'
+                }`}
+              >
+                <CalendarDays className="h-3.5 w-3.5" /> Live Demo Availability &amp; Mail
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                void loadList();
+                void loadAvailability(availabilityDate);
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/25"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading || availabilityLoading ? 'animate-spin' : ''}`} /> Refresh
+            </button>
+          </div>
         </div>
 
         {/* KPI Cards */}
@@ -367,6 +583,317 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-bold text-emerald-800">{notice}</div>
       )}
 
+      {activeView === 'availability' ? (
+        <div className="space-y-6">
+          {/* Admin Notification Email & Schedule Rules */}
+          <form
+            onSubmit={handleSaveAvailabilitySettings}
+            className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-purple-100 px-3 py-1 text-[11px] font-black text-purple-900">
+                  <Bell className="h-3.5 w-3.5" /> Admin Registration Alerts &amp; Demo Rules
+                </div>
+                <h3 className="mt-1.5 text-base font-black text-slate-900">
+                  Admin Notification Email &amp; Live Demo Capacity Settings
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Jab bhi koi visitor Live Demo register karega, booking details &amp; Live Meet link automatically neeche diye Admin Email(s) par bheja jayega.
+                </p>
+              </div>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-700 px-4 py-2 text-xs font-black text-white shadow hover:bg-purple-800 disabled:opacity-60"
+              >
+                <Save className="h-3.5 w-3.5" />
+                {savingSettings ? 'Saving…' : 'Save Settings'}
+              </button>
+            </div>
+
+            <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+              <div className="lg:col-span-5">
+                <label className="block text-xs font-black text-slate-700">
+                  Admin Notification Email(s) (comma separated)
+                </label>
+                <div className="relative mt-1.5">
+                  <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-purple-600" />
+                  <input
+                    type="text"
+                    value={adminNotifyEmailInput}
+                    onChange={(e) => setAdminNotifyEmailInput(e.target.value)}
+                    placeholder="admin@eltnoy.com, sales@eltnoy.com"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold text-slate-900 focus:border-purple-500 focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
+                  Active alert recipients:{' '}
+                  <span className="font-mono">
+                    {availabilityData?.resolvedAdminEmails?.join(', ') || 'support@eltnoy.com'}
+                  </span>
+                </p>
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="block text-xs font-black text-slate-700">
+                  Max Demos per Time Slot
+                </label>
+                <select
+                  value={maxBookingsPerSlotInput}
+                  onChange={(e) => setMaxBookingsPerSlotInput(Number(e.target.value))}
+                  className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-purple-500 focus:bg-white focus:outline-none"
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n} {n === 1 ? 'Demo / Slot (Exclusive)' : 'Demos / Slot'}
+                    </option>
+                  ))}
+                </select>
+                <label className="mt-2.5 inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={instantDemoEnabledInput}
+                    onChange={(e) => setInstantDemoEnabledInput(e.target.checked)}
+                    className="h-4 w-4 accent-purple-700"
+                  />
+                  Allow Instant 60-Min Demo
+                </label>
+              </div>
+
+              <div className="lg:col-span-4">
+                <label className="block text-xs font-black text-slate-700">
+                  Weekly Off Days (No Live Demo Bookings)
+                </label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {WEEKDAY_OPTIONS.map((day) => {
+                    const isOff = disabledWeekdaysInput.includes(day.idx);
+                    return (
+                      <button
+                        key={day.idx}
+                        type="button"
+                        onClick={() => toggleDisabledWeekday(day.idx)}
+                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-extrabold transition ${
+                          isOff
+                            ? 'border-rose-300 bg-rose-100 text-rose-800'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-purple-50'
+                        }`}
+                      >
+                        {day.short}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Red = Weekly Off (visitors cannot book on that weekday).
+                </p>
+              </div>
+            </div>
+          </form>
+
+          {/* 7-Day Live Demo Schedule Strip + Date Picker */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-black text-slate-900">
+                  <CalendarDays className="h-5 w-5 text-purple-700" />
+                  Live Demo Availability Calendar (IST)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Select any date to see kab live demo de sakte hain, booked visitor slots, and block/unblock individual time slots.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={availabilityDate}
+                  onChange={(e) => setAvailabilityDate(e.target.value)}
+                  className="rounded-xl border border-purple-200 bg-purple-50/60 px-3 py-2 text-xs font-black text-purple-950 focus:border-purple-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setAvailabilityDate(getTodayIstDate())}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  Today
+                </button>
+              </div>
+            </div>
+
+            {/* Next 7 Days Quick Strip */}
+            {availabilityData?.upcomingDays && (
+              <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                {availabilityData.upcomingDays.map((day) => {
+                  const active = day.date === availabilityDate;
+                  const weekdayLabel = WEEKDAY_OPTIONS[day.weekday]?.short || '';
+                  return (
+                    <button
+                      key={day.date}
+                      type="button"
+                      onClick={() => setAvailabilityDate(day.date)}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        active
+                          ? 'border-purple-600 bg-purple-600 text-white shadow-md'
+                          : day.isWeekdayDisabled
+                            ? 'border-rose-200 bg-rose-50/70 text-rose-900 hover:border-rose-300'
+                            : 'border-slate-200 bg-slate-50/70 text-slate-900 hover:border-purple-300 hover:bg-purple-50/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-bold">
+                        <span className={active ? 'text-amber-300' : 'text-purple-700'}>{weekdayLabel}</span>
+                        <span>{formatShortDay(day.date)}</span>
+                      </div>
+                      {day.isWeekdayDisabled ? (
+                        <div className={`mt-2 text-[11px] font-black ${active ? 'text-rose-200' : 'text-rose-700'}`}>Weekly Off</div>
+                      ) : (
+                        <div className="mt-2 space-y-0.5 text-[11px] font-bold">
+                          <div className={active ? 'text-emerald-200' : 'text-emerald-700'}>
+                            {day.availableCount} Free
+                          </div>
+                          <div className={active ? 'text-purple-100' : 'text-slate-600'}>
+                            {day.bookedCount} Booked{day.blockedCount > 0 ? ` · ${day.blockedCount} Off` : ''}
+                          </div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Selected Day Slot Grid */}
+            <div className="mt-5">
+              {availabilityLoading || !availabilityData ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-8 text-center text-xs font-semibold text-slate-500">
+                  Loading live demo slots for {availabilityDate}…
+                </div>
+              ) : (
+                <>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-black text-slate-800">
+                      Slots for <span className="text-purple-800">{availabilityData.selectedDay.date}</span> ({WEEKDAY_OPTIONS[availabilityData.selectedDay.weekday]?.full})
+                      {availabilityData.selectedDay.isWeekdayDisabled && (
+                        <span className="ml-2 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10px] font-black text-rose-700">
+                          WEEKLY OFF
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-[11px] font-bold">
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">
+                        Available: {availabilityData.selectedDay.availableCount}
+                      </span>
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">
+                        Booked: {availabilityData.selectedDay.bookedCount}
+                      </span>
+                      <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-rose-800">
+                        Blocked: {availabilityData.selectedDay.blockedCount}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                    {availabilityData.selectedDay.slots.map((slot) => {
+                      const statusStyle =
+                        slot.status === 'available'
+                          ? 'border-emerald-200 bg-emerald-50/50'
+                          : slot.status === 'booked'
+                            ? 'border-amber-300 bg-amber-50/60'
+                            : slot.status === 'blocked'
+                              ? 'border-rose-200 bg-rose-50/60'
+                              : 'border-slate-200 bg-slate-50/80';
+                      const badgeStyle =
+                        slot.status === 'available'
+                          ? 'bg-emerald-600 text-white'
+                          : slot.status === 'booked'
+                            ? 'bg-amber-500 text-slate-950'
+                            : slot.status === 'blocked'
+                              ? 'bg-rose-600 text-white'
+                              : 'bg-slate-300 text-slate-800';
+                      const badgeLabel =
+                        slot.status === 'available'
+                          ? 'Available'
+                          : slot.status === 'booked'
+                            ? 'Booked'
+                            : slot.status === 'blocked'
+                              ? 'Blocked'
+                              : slot.status === 'past'
+                                ? 'Passed'
+                                : 'Off';
+
+                      return (
+                        <div key={slot.id} className={`flex flex-col justify-between rounded-2xl border p-4 ${statusStyle}`}>
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-black text-slate-900">{slot.label}</div>
+                                <div className="mt-0.5 text-[11px] font-semibold text-slate-600">
+                                  Bookings: {slot.bookedCount} / {slot.capacity}
+                                </div>
+                              </div>
+                              <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${badgeStyle}`}>
+                                {badgeLabel}
+                              </span>
+                            </div>
+
+                            {slot.bookings && slot.bookings.length > 0 && (
+                              <div className="mt-3 space-y-2">
+                                {slot.bookings.map((b) => (
+                                  <button
+                                    key={b.id}
+                                    type="button"
+                                    onClick={() => openTicketInCrm(b.id)}
+                                    className="w-full rounded-xl border border-purple-200 bg-white p-2.5 text-left transition hover:border-purple-500 hover:shadow-sm"
+                                  >
+                                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                                      <span className="font-mono font-black text-purple-900">{b.ticketNumber}</span>
+                                      <span className="inline-flex items-center gap-1 font-bold text-purple-700">
+                                        <Video className="h-3 w-3" /> {b.meetRoomCode}
+                                      </span>
+                                    </div>
+                                    <div className="mt-1 text-xs font-black text-slate-900">
+                                      {b.fullName} · {b.orgName} ({b.orgType})
+                                    </div>
+                                    <div className="mt-0.5 text-[10px] font-semibold text-slate-600">
+                                      {b.mobileLoginId} · {b.email}
+                                    </div>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="mt-3 flex items-center justify-between gap-2 border-t border-black/5 pt-2.5">
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              {slot.isBlockedByAdmin ? 'Blocked by Admin' : slot.isInstant ? 'Instant Demo Slot' : 'Scheduled Slot'}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={slotBusyId === slot.id}
+                              onClick={() => void handleToggleSlotBlock(slot)}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition disabled:opacity-50 ${
+                                slot.isBlockedByAdmin
+                                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                  : 'bg-white text-rose-700 border border-rose-200 hover:bg-rose-50'
+                              }`}
+                            >
+                              {slot.isBlockedByAdmin ? (
+                                <><Unlock className="h-3 w-3" /> Mark Available</>
+                              ) : (
+                                <><Lock className="h-3 w-3" /> Block Slot</>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* Filter Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
         <div className="flex flex-wrap gap-1.5">
@@ -763,7 +1290,7 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
                         className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-700"
                       >
                         <Mail className="h-3 w-3 text-purple-600" />
-                        {m.mailType.replace('_', ' ')} · {m.deliveryStatus} · {fmtDateTime(m.createdAt)}
+                        {m.mailType.replace(/_/g, ' ')} · {m.recipientEmail} · {m.deliveryStatus} · {fmtDateTime(m.createdAt)}
                       </span>
                     ))}
                   </div>
@@ -773,6 +1300,8 @@ export const SuperAdminDemoCrmPanel: React.FC = () => {
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

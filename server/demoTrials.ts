@@ -369,87 +369,341 @@ async function ensureSchema(db: QueryClient): Promise<void> {
   if (schemaPromise) return schemaPromise;
   schemaPromise = (async () => {
     const check = await db.query<{ t: string | null }>(`SELECT to_regclass('public.demo_trial_otps') AS t`);
-    if (check.rows[0]?.t) return;
-    await db.query(`
-      CREATE TABLE IF NOT EXISTS demo_trial_otps (
-        id TEXT PRIMARY KEY,
-        email TEXT NOT NULL,
-        otp_hash TEXT NOT NULL,
-        expires_at TIMESTAMPTZ NOT NULL,
-        attempts INTEGER NOT NULL DEFAULT 0,
-        verified_at TIMESTAMPTZ,
-        verification_token_hash TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS idx_demo_trial_otps_email ON demo_trial_otps (lower(email), created_at DESC);
+    if (!check.rows[0]?.t) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS demo_trial_otps (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          otp_hash TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          verified_at TIMESTAMPTZ,
+          verification_token_hash TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_demo_trial_otps_email ON demo_trial_otps (lower(email), created_at DESC);
 
-      CREATE TABLE IF NOT EXISTS demo_trial_tickets (
-        id TEXT PRIMARY KEY,
-        ticket_number TEXT NOT NULL UNIQUE,
-        full_name TEXT NOT NULL,
-        mobile_login_id TEXT NOT NULL,
-        demo_pin TEXT NOT NULL,
-        email TEXT NOT NULL,
-        org_type TEXT NOT NULL,
-        org_name TEXT NOT NULL,
-        state TEXT NOT NULL,
-        district TEXT NOT NULL,
-        expected_users TEXT NOT NULL,
-        slot_date TEXT NOT NULL,
-        slot_label TEXT NOT NULL,
-        slot_start_at TIMESTAMPTZ NOT NULL,
-        slot_end_at TIMESTAMPTZ NOT NULL,
-        meet_room_code TEXT NOT NULL,
-        demo_status TEXT NOT NULL DEFAULT 'scheduled',
-        deal_status TEXT NOT NULL DEFAULT 'open',
-        deal_amount_inr NUMERIC(12, 2),
-        deal_plan_name TEXT,
-        deal_close_reason TEXT,
-        deal_closed_at TIMESTAMPTZ,
-        next_followup_at TIMESTAMPTZ,
-        next_followup_note TEXT,
-        rating_token TEXT NOT NULL,
-        rating_stars INTEGER,
-        rating_feedback TEXT,
-        rated_at TIMESTAMPTZ,
-        brochure_sent_at TIMESTAMPTZ,
-        price_list_sent_at TIMESTAMPTZ,
-        completion_mail_sent_at TIMESTAMPTZ,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS idx_demo_trial_tickets_mobile ON demo_trial_tickets (mobile_login_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_demo_trial_tickets_deal ON demo_trial_tickets (deal_status, created_at DESC);
+        CREATE TABLE IF NOT EXISTS demo_trial_tickets (
+          id TEXT PRIMARY KEY,
+          ticket_number TEXT NOT NULL UNIQUE,
+          full_name TEXT NOT NULL,
+          mobile_login_id TEXT NOT NULL,
+          demo_pin TEXT NOT NULL,
+          email TEXT NOT NULL,
+          org_type TEXT NOT NULL,
+          org_name TEXT NOT NULL,
+          state TEXT NOT NULL,
+          district TEXT NOT NULL,
+          expected_users TEXT NOT NULL,
+          slot_date TEXT NOT NULL,
+          slot_label TEXT NOT NULL,
+          slot_start_at TIMESTAMPTZ NOT NULL,
+          slot_end_at TIMESTAMPTZ NOT NULL,
+          meet_room_code TEXT NOT NULL,
+          demo_status TEXT NOT NULL DEFAULT 'scheduled',
+          deal_status TEXT NOT NULL DEFAULT 'open',
+          deal_amount_inr NUMERIC(12, 2),
+          deal_plan_name TEXT,
+          deal_close_reason TEXT,
+          deal_closed_at TIMESTAMPTZ,
+          next_followup_at TIMESTAMPTZ,
+          next_followup_note TEXT,
+          rating_token TEXT NOT NULL,
+          rating_stars INTEGER,
+          rating_feedback TEXT,
+          rated_at TIMESTAMPTZ,
+          brochure_sent_at TIMESTAMPTZ,
+          price_list_sent_at TIMESTAMPTZ,
+          completion_mail_sent_at TIMESTAMPTZ,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_demo_trial_tickets_mobile ON demo_trial_tickets (mobile_login_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_demo_trial_tickets_deal ON demo_trial_tickets (deal_status, created_at DESC);
 
-      CREATE TABLE IF NOT EXISTS demo_trial_followups (
-        id TEXT PRIMARY KEY,
-        ticket_id TEXT NOT NULL REFERENCES demo_trial_tickets(id) ON DELETE CASCADE,
-        followup_at TIMESTAMPTZ NOT NULL,
-        channel TEXT NOT NULL DEFAULT 'Call',
-        note TEXT NOT NULL,
-        outcome TEXT,
-        created_by_role TEXT NOT NULL,
-        created_by_name TEXT NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS idx_demo_trial_followups_ticket ON demo_trial_followups (ticket_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS demo_trial_followups (
+          id TEXT PRIMARY KEY,
+          ticket_id TEXT NOT NULL REFERENCES demo_trial_tickets(id) ON DELETE CASCADE,
+          followup_at TIMESTAMPTZ NOT NULL,
+          channel TEXT NOT NULL DEFAULT 'Call',
+          note TEXT NOT NULL,
+          outcome TEXT,
+          created_by_role TEXT NOT NULL,
+          created_by_name TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_demo_trial_followups_ticket ON demo_trial_followups (ticket_id, created_at DESC);
 
-      CREATE TABLE IF NOT EXISTS demo_trial_mail_logs (
-        id TEXT PRIMARY KEY,
-        ticket_id TEXT NOT NULL REFERENCES demo_trial_tickets(id) ON DELETE CASCADE,
-        mail_type TEXT NOT NULL,
-        recipient_email TEXT NOT NULL,
-        delivery_status TEXT NOT NULL,
-        sent_by TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-      );
-      CREATE INDEX IF NOT EXISTS idx_demo_trial_mail_logs_ticket ON demo_trial_mail_logs (ticket_id, created_at DESC);
-    `);
+        CREATE TABLE IF NOT EXISTS demo_trial_mail_logs (
+          id TEXT PRIMARY KEY,
+          ticket_id TEXT NOT NULL REFERENCES demo_trial_tickets(id) ON DELETE CASCADE,
+          mail_type TEXT NOT NULL,
+          recipient_email TEXT NOT NULL,
+          delivery_status TEXT NOT NULL,
+          sent_by TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_demo_trial_mail_logs_ticket ON demo_trial_mail_logs (ticket_id, created_at DESC);
+      `);
+    }
+
+    const availCheck = await db.query<{ t: string | null }>(`SELECT to_regclass('public.demo_trial_availability_settings') AS t`);
+    if (!availCheck.rows[0]?.t) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS demo_trial_availability_settings (
+          id TEXT PRIMARY KEY,
+          admin_notify_email TEXT,
+          instant_demo_enabled BOOLEAN NOT NULL DEFAULT true,
+          max_bookings_per_slot INTEGER NOT NULL DEFAULT 1,
+          disabled_weekdays JSONB NOT NULL DEFAULT '[]'::jsonb,
+          updated_by TEXT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        INSERT INTO demo_trial_availability_settings (id, instant_demo_enabled, max_bookings_per_slot, disabled_weekdays)
+        VALUES ('default', true, 1, '[]'::jsonb)
+        ON CONFLICT (id) DO NOTHING;
+
+        CREATE TABLE IF NOT EXISTS demo_trial_slot_blocks (
+          slot_date TEXT NOT NULL,
+          slot_id TEXT NOT NULL,
+          is_blocked BOOLEAN NOT NULL DEFAULT true,
+          note TEXT,
+          updated_by TEXT,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (slot_date, slot_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_demo_trial_slot_blocks_date ON demo_trial_slot_blocks (slot_date);
+      `);
+    }
   })().catch((err) => {
     schemaPromise = null;
     throw err;
   });
   return schemaPromise;
+}
+
+// ---------------------------------------------------------------------------
+// Live Demo Availability & Admin Notification Email Helpers
+// ---------------------------------------------------------------------------
+
+interface DemoAvailabilitySettings {
+  adminNotifyEmail: string;
+  instantDemoEnabled: boolean;
+  maxBookingsPerSlot: number;
+  disabledWeekdays: number[];
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+function getTodayIstDate(now = new Date()): string {
+  return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function addIstDays(baseDate: string, days: number): string {
+  const dt = new Date(`${baseDate}T12:00:00+05:30`);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+}
+
+function weekdayOfIstDate(slotDate: string): number {
+  const dt = new Date(`${slotDate}T12:00:00+05:30`);
+  return dt.getUTCDay();
+}
+
+function parseEmailList(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\s]+/)) {
+    const email = part.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) continue;
+    if (!seen.has(email)) {
+      seen.add(email);
+      out.push(email);
+    }
+  }
+  return out;
+}
+
+async function getAvailabilitySettings(db: QueryClient): Promise<DemoAvailabilitySettings> {
+  const { rows } = await db.query(
+    `SELECT admin_notify_email, instant_demo_enabled, max_bookings_per_slot, disabled_weekdays, updated_by, updated_at
+       FROM demo_trial_availability_settings
+      WHERE id = 'default'
+      LIMIT 1`,
+  );
+  const row = rows[0];
+  if (!row) {
+    return {
+      adminNotifyEmail: '',
+      instantDemoEnabled: true,
+      maxBookingsPerSlot: 1,
+      disabledWeekdays: [],
+      updatedBy: null,
+      updatedAt: null,
+    };
+  }
+  const rawDays: unknown[] = Array.isArray(row.disabled_weekdays) ? row.disabled_weekdays : [];
+  const disabledWeekdays = rawDays
+    .map((d: unknown) => Number(d))
+    .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6);
+  return {
+    adminNotifyEmail: row.admin_notify_email ? String(row.admin_notify_email) : '',
+    instantDemoEnabled: row.instant_demo_enabled !== false,
+    maxBookingsPerSlot: Math.max(1, Math.min(20, Number(row.max_bookings_per_slot || 1))),
+    disabledWeekdays,
+    updatedBy: row.updated_by ? String(row.updated_by) : null,
+    updatedAt: row.updated_at ? String(row.updated_at) : null,
+  };
+}
+
+async function resolveAdminNotificationEmails(
+  db: QueryClient,
+  settings: DemoAvailabilitySettings,
+): Promise<string[]> {
+  const fromSettings = parseEmailList(settings.adminNotifyEmail);
+  if (fromSettings.length > 0) return fromSettings;
+
+  const fromEnv = parseEmailList([
+    process.env.ADMIN_DEMO_NOTIFY_EMAIL,
+    process.env.ADMIN_NOTIFICATION_EMAIL,
+    process.env.SUPER_ADMIN_EMAIL,
+  ].filter(Boolean).join(','));
+  if (fromEnv.length > 0) return fromEnv;
+
+  try {
+    const { rows } = await db.query(
+      `SELECT contact_email, login_id
+         FROM users
+        WHERE role = 'official' AND is_super_admin = true AND account_status = 'approved'`,
+    );
+    const fromUsers = parseEmailList(
+      rows.flatMap((r) => [r.contact_email, r.login_id]).filter(Boolean).join(','),
+    );
+    if (fromUsers.length > 0) return fromUsers;
+  } catch {
+    // Fallback below if users table is unavailable in isolated tests
+  }
+
+  return ['support@eltnoy.com'];
+}
+
+async function computeDayAvailability(
+  db: QueryClient,
+  slotDate: string,
+  settings: DemoAvailabilitySettings,
+  includeTicketDetails: boolean,
+  now = new Date(),
+) {
+  const todayIst = getTodayIstDate(now);
+  const weekday = weekdayOfIstDate(slotDate);
+  const isWeekdayDisabled = settings.disabledWeekdays.includes(weekday);
+
+  const [blocksRes, ticketsRes] = await Promise.all([
+    db.query(
+      `SELECT slot_id, is_blocked, note, updated_by, updated_at
+         FROM demo_trial_slot_blocks
+        WHERE slot_date = $1`,
+      [slotDate],
+    ),
+    db.query(
+      `SELECT id, ticket_number, full_name, mobile_login_id, email, org_type, org_name,
+              slot_label, slot_start_at, slot_end_at, meet_room_code, demo_status, deal_status
+         FROM demo_trial_tickets
+        WHERE slot_date = $1
+        ORDER BY slot_start_at ASC, created_at ASC`,
+      [slotDate],
+    ),
+  ]);
+
+  const blockMap = new Map<string, { isBlocked: boolean; note: string | null }>();
+  for (const b of blocksRes.rows) {
+    blockMap.set(String(b.slot_id), {
+      isBlocked: Boolean(b.is_blocked),
+      note: b.note ? String(b.note) : null,
+    });
+  }
+
+  const slotRows = DEMO_TIME_SLOTS.map((slot) => {
+    const isInstant = slot.id === 'instant-60m';
+    const blockInfo = blockMap.get(slot.id);
+    const matchedTickets = ticketsRes.rows.filter((t) => {
+      const lbl = String(t.slot_label || '');
+      if (isInstant) return lbl.includes('(Instant)');
+      return lbl === slot.label;
+    });
+    const bookedCount = matchedTickets.length;
+    const capacity = isInstant ? 99 : settings.maxBookingsPerSlot;
+
+    let status: 'available' | 'booked' | 'blocked' | 'past' | 'unavailable' = 'available';
+    let note: string | null = blockInfo?.note ?? null;
+
+    if (isInstant) {
+      if (!settings.instantDemoEnabled || blockInfo?.isBlocked) {
+        status = 'blocked';
+        note = note || (!settings.instantDemoEnabled ? 'Instant demo disabled by Super Admin' : 'Blocked by Super Admin');
+      } else if (slotDate !== todayIst) {
+        status = 'unavailable';
+        note = 'Instant demo is only available for today';
+      } else if (isWeekdayDisabled) {
+        status = 'blocked';
+        note = 'Day marked unavailable by Super Admin';
+      }
+    } else {
+      const win = parseSlotWindow(slotDate, slot.id, now);
+      if (win && win.endAt.getTime() <= now.getTime()) {
+        status = 'past';
+      } else if (blockInfo?.isBlocked) {
+        status = 'blocked';
+        note = note || 'Blocked by Super Admin';
+      } else if (isWeekdayDisabled) {
+        status = 'blocked';
+        note = 'Day marked unavailable by Super Admin';
+      } else if (bookedCount >= settings.maxBookingsPerSlot) {
+        status = 'booked';
+      }
+    }
+
+    return {
+      id: slot.id,
+      label: slot.label,
+      isInstant,
+      status,
+      isBlockedByAdmin: Boolean(blockInfo?.isBlocked),
+      bookedCount,
+      capacity,
+      note,
+      ...(includeTicketDetails
+        ? {
+            bookings: matchedTickets.map((t) => ({
+              id: String(t.id),
+              ticketNumber: String(t.ticket_number),
+              fullName: String(t.full_name),
+              mobileLoginId: String(t.mobile_login_id),
+              email: String(t.email),
+              orgType: String(t.org_type),
+              orgName: String(t.org_name),
+              meetRoomCode: String(t.meet_room_code),
+              demoStatus: computeEffectiveDemoStatus(t, now),
+              dealStatus: String(t.deal_status),
+            })),
+          }
+        : {}),
+    };
+  });
+
+  const timedSlots = slotRows.filter((s) => !s.isInstant);
+  return {
+    date: slotDate,
+    weekday,
+    isWeekdayDisabled,
+    instantDemoEnabled: settings.instantDemoEnabled,
+    maxBookingsPerSlot: settings.maxBookingsPerSlot,
+    availableCount: timedSlots.filter((s) => s.status === 'available').length,
+    bookedCount: timedSlots.reduce((sum, s) => sum + s.bookedCount, 0),
+    blockedCount: timedSlots.filter((s) => s.status === 'blocked').length,
+    slots: slotRows,
+  };
 }
 
 function resolvePublicOrigin(req: Request): string {
@@ -528,6 +782,16 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     legacyHeaders: false,
     message: { error: 'Too many demo requests. Please try again in a few minutes.' },
   });
+
+  // 0. Public Live Demo Slot Availability for a selected date (YYYY-MM-DD)
+  router.get('/public/demo-trials/availability', publicDemoLimiter, asyncRoute(async (req, res) => {
+    await ensureSchema(database);
+    const rawDate = String(req.query.date || '').trim();
+    const slotDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getTodayIstDate();
+    const settings = await getAvailabilitySettings(database);
+    const day = await computeDayAvailability(database, slotDate, settings, false);
+    res.json(day);
+  }));
 
   // 1. Send 6-digit Email OTP before Demo Account creation
   router.post('/public/demo-trials/send-otp', publicDemoLimiter, asyncRoute(async (req, res) => {
@@ -711,6 +975,32 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
 
+    // Enforce Super Admin live demo availability schedule & slot capacity
+    const availabilitySettings = await getAvailabilitySettings(database);
+    const dayAvailability = await computeDayAvailability(database, data.slotDate, availabilitySettings, false);
+    const matchedSlot = dayAvailability.slots.find((s) => s.id === data.slotId);
+    if (matchedSlot) {
+      if (matchedSlot.status === 'blocked' || matchedSlot.status === 'unavailable') {
+        res.status(409).json({
+          error: matchedSlot.note
+            ? `Yeh demo slot abhi available nahi hai (${matchedSlot.note}). Kripya koi aur available time slot choose karein.`
+            : 'Yeh demo slot Super Admin dwara unavailable mark kiya gaya hai. Kripya koi aur available time slot choose karein.',
+        });
+        return;
+      }
+      if (matchedSlot.status === 'booked') {
+        res.status(409).json({
+          error: 'Yeh demo time slot already booked hai. Kripya koi aur available time slot choose karein.',
+        });
+        return;
+      }
+    } else if (availabilitySettings.disabledWeekdays.includes(weekdayOfIstDate(data.slotDate))) {
+      res.status(409).json({
+        error: 'Selected date par Live Demo available nahi hai. Kripya koi aur date choose karein.',
+      });
+      return;
+    }
+
     const id = randomUUID();
     const todayCompact = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const ticketNumber = `DEMO-${todayCompact}-${randomInt(1000, 9999)}`;
@@ -793,11 +1083,74 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       [randomUUID(), id, email, mailResult.status],
     );
 
+    // Send automatic Admin Notification Email to configured Super Admin email(s)
+    const adminEmails = await resolveAdminNotificationEmails(database, availabilitySettings);
+    let adminEmailDelivery: DemoMailResult['status'] = 'not_configured';
+    for (const adminEmail of adminEmails) {
+      const adminMail = await sendResendEmail({
+        to: adminEmail,
+        subject: `New Live Demo Registered — ${data.orgName} (${data.orgType}) | ${ticketNumber}`,
+        idempotencyKey: `demo-admin-notify-${ticketNumber}-${sha256(adminEmail).slice(0, 12)}`,
+        text: [
+          'New Live Demo Registration Alert (ELTNOY Technology)',
+          '',
+          `Ticket Number: ${ticketNumber}`,
+          `Visitor Name: ${data.fullName}`,
+          `Mobile Number (Demo ID): ${mobileLoginId}`,
+          `Email: ${email}`,
+          `Organisation: ${data.orgName} (${data.orgType})`,
+          `Location: ${data.district}, ${data.state}`,
+          `Expected Users: ${data.expectedUsers}`,
+          `Booked Demo Slot: ${slotIstText}`,
+          `Live Meet Room Code: ${meetRoomCode}`,
+          `Demo Access PIN: ${demoPin}`,
+          `Join Live Meet Link: ${liveMeetUrl}`,
+          '',
+          'Open Super Admin Dashboard -> Demo Trials CRM to view schedule, follow-ups, and availability.',
+        ].join('\n'),
+        html: `<div style="font-family:Arial,sans-serif;max-width:620px;margin:0 auto;color:#1e293b;">
+          <div style="background:linear-gradient(135deg,#1e1b4b,#4c1d95);color:#fff;padding:20px 24px;border-radius:14px 14px 0 0;">
+            <div style="font-size:18px;font-weight:800;">New Live Demo Registered!</div>
+            <div style="font-size:12px;color:#fde68a;margin-top:4px;">Ticket ${ticketNumber} · ${escapeHtml(data.orgName)} (${escapeHtml(data.orgType)})</div>
+          </div>
+          <div style="border:1px solid #e2e8f0;border-top:0;padding:22px 24px;border-radius:0 0 14px 14px;background:#fff;">
+            <p style="margin-top:0;">A new visitor has registered for a <strong>Live ERP Demo</strong>. Details below:</p>
+            <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:14px 16px;margin:14px 0;">
+              <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Ticket Number</td><td style="padding:5px 0;font-family:monospace;font-weight:900;color:#1e1b4b;">${ticketNumber}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Visitor Name</td><td style="padding:5px 0;font-weight:800;">${escapeHtml(data.fullName)}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Mobile (Demo ID)</td><td style="padding:5px 0;font-family:monospace;font-weight:800;">${mobileLoginId}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Email</td><td style="padding:5px 0;">${escapeHtml(email)}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Organisation</td><td style="padding:5px 0;font-weight:800;">${escapeHtml(data.orgName)} (${escapeHtml(data.orgType)})</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Location</td><td style="padding:5px 0;">${escapeHtml(data.district)}, ${escapeHtml(data.state)}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Expected Users</td><td style="padding:5px 0;">${escapeHtml(data.expectedUsers)}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Booked Slot (IST)</td><td style="padding:5px 0;font-weight:900;color:#5b21b6;">${escapeHtml(slotIstText)}</td></tr>
+                <tr><td style="padding:5px 0;color:#475569;font-weight:700;">Live Meet Room</td><td style="padding:5px 0;font-family:monospace;font-weight:700;">${meetRoomCode} (PIN: ${demoPin})</td></tr>
+              </table>
+            </div>
+            <p style="text-align:center;margin:18px 0 8px;">
+              <a href="${liveMeetUrl}" style="display:inline-block;background:#4c1d95;color:#fff;text-decoration:none;font-weight:800;padding:11px 22px;border-radius:10px;font-size:13px;">Open Demo Live Meet Room →</a>
+            </p>
+            <p style="font-size:11px;color:#64748b;margin-bottom:0;">Sent automatically by ELTNOY Live Demo Notification Engine.</p>
+          </div>
+        </div>`,
+      });
+      if (adminMail.status === 'sent' || adminEmailDelivery === 'not_configured') {
+        adminEmailDelivery = adminMail.status;
+      }
+      await database.query(
+        `INSERT INTO demo_trial_mail_logs (id, ticket_id, mail_type, recipient_email, delivery_status, sent_by)
+         VALUES ($1, $2, 'admin_notification', $3, $4, 'system')`,
+        [randomUUID(), id, adminEmail, adminMail.status],
+      );
+    }
+
     res.status(201).json({
       ok: true,
       ticket: serializeTicket(ticket),
       liveMeetUrl,
       emailDelivery: mailResult.status,
+      adminEmailDelivery,
       message: 'Demo Account created successfully! Confirmation details have been emailed to you.',
     });
   }));
@@ -1238,6 +1591,130 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
         totalWonInr: Number(s.total_won_inr || 0),
         avgRating: s.avg_rating !== null && s.avg_rating !== undefined ? Number(s.avg_rating) : null,
       },
+    });
+  }));
+
+  // Super Admin Live Demo Availability & Schedule Manager
+  router.get('/admin/demo-trials/availability', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema(database);
+    const rawDate = String(req.query.date || '').trim();
+    const todayIst = getTodayIstDate();
+    const selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayIst;
+    const settings = await getAvailabilitySettings(database);
+    const resolvedAdminEmails = await resolveAdminNotificationEmails(database, settings);
+    const selectedDay = await computeDayAvailability(database, selectedDate, settings, true);
+    const upcomingDates = Array.from({ length: 7 }, (_, idx) => addIstDays(todayIst, idx));
+    const upcomingDays = await Promise.all(
+      upcomingDates.map(async (d) => {
+        const day = d === selectedDate
+          ? selectedDay
+          : await computeDayAvailability(database, d, settings, false);
+        return {
+          date: day.date,
+          weekday: day.weekday,
+          isWeekdayDisabled: day.isWeekdayDisabled,
+          availableCount: day.availableCount,
+          bookedCount: day.bookedCount,
+          blockedCount: day.blockedCount,
+        };
+      }),
+    );
+    res.json({
+      settings,
+      resolvedAdminEmails,
+      selectedDay,
+      upcomingDays,
+    });
+  }));
+
+  router.put('/admin/demo-trials/availability/settings', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema(database);
+    const parsed = z.object({
+      adminNotifyEmail: z.string().trim().max(500).optional().default(''),
+      instantDemoEnabled: z.boolean(),
+      maxBookingsPerSlot: z.coerce.number().int().min(1).max(20).default(1),
+      disabledWeekdays: z.array(z.number().int().min(0).max(6)).max(7).default([]),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid availability settings.' });
+      return;
+    }
+    const rawEmail = parsed.data.adminNotifyEmail.trim();
+    if (rawEmail.length > 0 && parseEmailList(rawEmail).length === 0) {
+      res.status(400).json({ error: 'Enter at least one valid admin email address (comma-separated for multiple).' });
+      return;
+    }
+    const normalizedEmails = rawEmail.length > 0 ? parseEmailList(rawEmail).join(', ') : null;
+    const uniqueDays = Array.from(new Set(parsed.data.disabledWeekdays)).sort((a, b) => a - b);
+    const user = (req as AuthenticatedRequest).user;
+    await database.query(
+      `INSERT INTO demo_trial_availability_settings (
+         id, admin_notify_email, instant_demo_enabled, max_bookings_per_slot, disabled_weekdays, updated_by, updated_at
+       ) VALUES ('default', $1, $2, $3, $4::jsonb, $5, now())
+       ON CONFLICT (id) DO UPDATE SET
+         admin_notify_email = EXCLUDED.admin_notify_email,
+         instant_demo_enabled = EXCLUDED.instant_demo_enabled,
+         max_bookings_per_slot = EXCLUDED.max_bookings_per_slot,
+         disabled_weekdays = EXCLUDED.disabled_weekdays,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = now()`,
+      [
+        normalizedEmails,
+        parsed.data.instantDemoEnabled,
+        parsed.data.maxBookingsPerSlot,
+        JSON.stringify(uniqueDays),
+        user?.name || 'Super Admin',
+      ],
+    );
+    const settings = await getAvailabilitySettings(database);
+    const resolvedAdminEmails = await resolveAdminNotificationEmails(database, settings);
+    res.json({
+      ok: true,
+      settings,
+      resolvedAdminEmails,
+      message: 'Live Demo availability & Admin Notification Email settings saved.',
+    });
+  }));
+
+  router.put('/admin/demo-trials/availability/slot', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema(database);
+    const parsed = z.object({
+      slotDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, 'Select a valid date.'),
+      slotId: z.string().trim().min(3).max(40),
+      isBlocked: z.boolean(),
+      note: z.string().trim().max(240).optional().default(''),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid slot update.' });
+      return;
+    }
+    if (!DEMO_TIME_SLOTS.some((s) => s.id === parsed.data.slotId)) {
+      res.status(400).json({ error: 'Unknown demo time slot.' });
+      return;
+    }
+    const user = (req as AuthenticatedRequest).user;
+    await database.query(
+      `INSERT INTO demo_trial_slot_blocks (slot_date, slot_id, is_blocked, note, updated_by, updated_at)
+       VALUES ($1, $2, $3, $4, $5, now())
+       ON CONFLICT (slot_date, slot_id) DO UPDATE SET
+         is_blocked = EXCLUDED.is_blocked,
+         note = EXCLUDED.note,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = now()`,
+      [
+        parsed.data.slotDate,
+        parsed.data.slotId,
+        parsed.data.isBlocked,
+        parsed.data.note || null,
+        user?.name || 'Super Admin',
+      ],
+    );
+    const settings = await getAvailabilitySettings(database);
+    const selectedDay = await computeDayAvailability(database, parsed.data.slotDate, settings, true);
+    res.json({
+      ok: true,
+      selectedDay,
+      message: parsed.data.isBlocked ? 'Slot marked Unavailable (Blocked).' : 'Slot marked Available for Live Demo.',
     });
   }));
 

@@ -346,6 +346,9 @@ BEGIN
     ('demo_trial_tickets',                   'SELECT, INSERT',         ARRAY['demo_status', 'deal_status', 'deal_amount_inr', 'deal_plan_name', 'deal_close_reason', 'deal_closed_at', 'next_followup_at', 'next_followup_note', 'rating_stars', 'rating_feedback', 'rated_at', 'brochure_sent_at', 'price_list_sent_at', 'completion_mail_sent_at', 'updated_at']),
     ('demo_trial_followups',                 'SELECT, INSERT',         NULL),
     ('demo_trial_mail_logs',                 'SELECT, INSERT',         NULL),
+    -- Live Demo Availability Schedule & Admin Notification Settings (demoAvailabilityMigration.sql, 2 tables).
+    ('demo_trial_availability_settings',     'SELECT, INSERT',         ARRAY['admin_notify_email', 'instant_demo_enabled', 'max_bookings_per_slot', 'disabled_weekdays', 'updated_by', 'updated_at']),
+    ('demo_trial_slot_blocks',               'SELECT, INSERT',         ARRAY['is_blocked', 'note', 'updated_by', 'updated_at']),
     -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
     ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
