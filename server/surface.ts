@@ -1361,7 +1361,7 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
   exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
   institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility']),

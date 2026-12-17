@@ -2536,7 +2536,7 @@ export const LaunchScholarshipJobSection: React.FC<LaunchScholarshipJobSectionPr
                 </span>
               </div>
               <p className="mt-1 text-[11px] text-indigo-100">
-                100% White-Label A4 Prospectus (only your organisation name &amp; live form link — zero third-party branding). Activates after Super Admin approval.
+                100% Custom-Branded A4 Prospectus (only your organisation name &amp; live form link — zero third-party branding). Activates after Super Admin approval.
               </p>
             </div>
 

@@ -229,9 +229,9 @@ const MARKETPLACE_SERVICES: MarketplaceService[] = [
     priceLabel: '₹2,999 onwards',
     indicativePrice: 2999,
     commissionLabel: 'Premium SaaS · High Margin',
-    description: 'White-label district & state blood/health camp management portal under your NGO domain.',
+    description: 'Custom-branded district & state blood/health camp management portal under your NGO domain.',
     deliveryEta: '3–5 Days',
-    tag: 'White-Label',
+    tag: 'Custom Branded',
   },
   {
     id: 'grant-tender-alerts',

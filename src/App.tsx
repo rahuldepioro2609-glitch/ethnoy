@@ -22,6 +22,7 @@ const NgoPublicETestPortal = lazy(() => import('./components/ngo/NgoPublicETestP
 const CertificateCheckPage = lazy(() => import('./components/CertificateCheckPage').then((m) => ({ default: m.CertificateCheckPage })));
 const VisitorEnquiryPage = lazy(() => import('./components/VisitorEnquiryPage').then((m) => ({ default: m.VisitorEnquiryPage })));
 const DemoRatingPage = lazy(() => import('./components/DemoRatingPage').then((m) => ({ default: m.DemoRatingPage })));
+const ProductShowcasePage = lazy(() => import('./components/ProductShowcasePage').then((m) => ({ default: m.ProductShowcasePage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
@@ -705,6 +706,20 @@ export default function App() {
     return <Suspense fallback={RouteLoadingFallback}><DemoRatingPage onHome={() => navigate('/')} /></Suspense>;
   }
 
+  const productMatch = pathname.match(/^\/products\/(school-erp|lms|live-meet|online-exam)\/?$/);
+  if (productMatch) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <ProductShowcasePage
+          product={productMatch[1] as 'school-erp' | 'lms' | 'live-meet' | 'online-exam'}
+          onNavigate={navigate}
+          onBookDemo={() => navigate('/visitor-enquiry')}
+          onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
+        />
+      </Suspense>
+    );
+  }
+
   if (/^\/live-meet\/?$/.test(pathname)) {
     return (
       <Suspense fallback={RouteLoadingFallback}>
@@ -907,6 +922,7 @@ export default function App() {
 
       {/* Sticky Navbar: ELTNOY Logo, navigation links, search, and Request Demo CTA */}
       <StickyNavbar
+        onNavigate={navigate}
         onOpenSearch={() => setIsSearchOpen(true)}
         onOpenLogin={() => navigate(loggedInUser ? `/dashboard/${loggedInUser.accountRole}` : '/login')}
         account={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole } : null}

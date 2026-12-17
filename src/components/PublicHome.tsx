@@ -69,7 +69,7 @@ const HERO_TILES = [
     tileClass:
       'from-blue-500/40 via-blue-700/55 to-indigo-950/75 border-blue-400/70 shadow-[0_0_24px_rgba(59,130,246,0.32)]',
     iconBg: 'bg-blue-400/25 text-blue-100',
-    target: 'solutions',
+    target: '/products/school-erp',
   },
   {
     title: 'LMS',
@@ -78,7 +78,7 @@ const HERO_TILES = [
     tileClass:
       'from-purple-500/45 via-violet-700/60 to-purple-950/80 border-purple-400/75 shadow-[0_0_24px_rgba(168,85,247,0.36)]',
     iconBg: 'bg-purple-400/25 text-purple-100',
-    target: 'solutions',
+    target: '/products/lms',
   },
   {
     title: 'Live Meet',
@@ -87,7 +87,7 @@ const HERO_TILES = [
     tileClass:
       'from-amber-500/40 via-orange-700/55 to-amber-950/75 border-amber-400/70 shadow-[0_0_24px_rgba(245,158,11,0.32)]',
     iconBg: 'bg-amber-400/25 text-amber-100',
-    target: '/live-meet',
+    target: '/products/live-meet',
   },
   {
     title: 'Online Exam',
@@ -96,7 +96,7 @@ const HERO_TILES = [
     tileClass:
       'from-pink-500/40 via-fuchsia-700/55 to-purple-950/75 border-pink-400/70 shadow-[0_0_24px_rgba(236,72,153,0.34)]',
     iconBg: 'bg-pink-400/25 text-pink-100',
-    target: 'solutions',
+    target: '/products/online-exam',
   },
 ];
 
@@ -167,7 +167,7 @@ const COMPREHENSIVE_SOLUTIONS = [
     titleColor: 'text-[#1D4ED8]',
     arrowBg: 'bg-[#2563EB] hover:bg-[#1D4ED8]',
     borderAccent: 'hover:border-blue-300',
-    route: '/visitor-enquiry',
+    route: '/products/school-erp',
   },
   {
     title: 'LMS',
@@ -177,7 +177,7 @@ const COMPREHENSIVE_SOLUTIONS = [
     titleColor: 'text-[#6D28D9]',
     arrowBg: 'bg-[#7C3AED] hover:bg-[#6D28D9]',
     borderAccent: 'hover:border-purple-300',
-    route: '/live-eclass',
+    route: '/products/lms',
     overlayBadge: 'play',
   },
   {
@@ -188,7 +188,7 @@ const COMPREHENSIVE_SOLUTIONS = [
     titleColor: 'text-[#EA580C]',
     arrowBg: 'bg-[#F97316] hover:bg-[#EA580C]',
     borderAccent: 'hover:border-orange-300',
-    route: '/live-meet',
+    route: '/products/live-meet',
     overlayBadge: 'live',
   },
   {
@@ -199,14 +199,14 @@ const COMPREHENSIVE_SOLUTIONS = [
     titleColor: 'text-[#C026D3]',
     arrowBg: 'bg-[#D946EF] hover:bg-[#C026D3]',
     borderAccent: 'hover:border-fuchsia-300',
-    route: '/visitor-enquiry',
+    route: '/products/online-exam',
   },
 ];
 
 const CAPABILITY_BADGES = [
   { label: 'Secure & Scalable', icon: ShieldCheck },
   { label: 'Cloud Based', icon: Cloud },
-  { label: 'Multi-Tenant', icon: Layers },
+  { label: 'Role-Based Access', icon: Layers },
   { label: 'Mobile Ready', icon: Smartphone },
   { label: 'Customizable', icon: Settings },
   { label: 'Reports & Analytics', icon: BarChart3 },
@@ -224,7 +224,7 @@ const FEATURE_MODULES = [
   { label: 'Reports & Analytics', icon: BarChart3, color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-100' },
   { label: 'Notice & Communication', icon: Bell, color: 'text-rose-600', bg: 'bg-rose-50 border-rose-100' },
   { label: 'Project & CSR Management', icon: Settings, color: 'text-blue-700', bg: 'bg-blue-50 border-blue-100' },
-  { label: 'Multi-Tenant Platform', icon: Network, color: 'text-purple-700', bg: 'bg-purple-50 border-purple-100' },
+  { label: 'Dedicated Cloud Platform', icon: Network, color: 'text-purple-700', bg: 'bg-purple-50 border-purple-100' },
   { label: 'AI Assistant & Live Chat', icon: Bot, color: 'text-violet-700', bg: 'bg-violet-50 border-violet-100' },
 ];
 

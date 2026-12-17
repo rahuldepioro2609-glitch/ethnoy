@@ -222,7 +222,7 @@ function generatePriceListPdf(ticket: { fullName: string; orgName: string; orgTy
           '- Starter Plan (1 Year): Rs. 14,999 / year — Website + Basic ERP + Online Forms + Support.',
           '- Growth Plan (1 Year): Rs. 24,999 / year — Full ERP + LMS + Live Meet + Exams + Auto Receipts.',
           '- Enterprise 3-Year Pack: Rs. 59,999 (Save 20%) — All 8 Modules + Custom Domain + Priority SLA.',
-          '- Enterprise 5-Year Pack: Rs. 89,999 (Most Popular) — Complete Suite + White-Label + AI Assistant.',
+          '- Enterprise 5-Year Pack: Rs. 89,999 (Most Popular) — Complete Suite + Custom Branding + AI Assistant.',
         ],
       },
       {
@@ -237,7 +237,7 @@ function generatePriceListPdf(ticket: { fullName: string; orgName: string; orgTy
         heading: '3. Optional Add-Ons & Enterprise Services',
         lines: [
           '- Custom Domain & SSL Setup: Free with 3-Year & 5-Year Plans (Rs. 1,999/yr on Starter).',
-          '- Dedicated Android Mobile App (White-Labeled): Rs. 9,999 one-time setup.',
+          '- Dedicated Android Mobile App (Custom Branded): Rs. 9,999 one-time setup.',
           '- Extra Cloud Recording & LMS Storage: Starts at Rs. 499 / 50 GB.',
           '- Live Exam Quota Packs: Custom volume slabs starting from 500 to 1,00,000+ candidates.',
         ],
@@ -355,6 +355,8 @@ let schemaPromise: Promise<void> | null = null;
 async function ensureSchema(db: QueryClient): Promise<void> {
   if (schemaPromise) return schemaPromise;
   schemaPromise = (async () => {
+    const check = await db.query<{ t: string | null }>(`SELECT to_regclass('public.demo_trial_otps') AS t`);
+    if (check.rows[0]?.t) return;
     await db.query(`
       CREATE TABLE IF NOT EXISTS demo_trial_otps (
         id TEXT PRIMARY KEY,

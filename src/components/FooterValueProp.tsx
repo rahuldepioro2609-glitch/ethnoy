@@ -56,7 +56,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
               End-to-End Digital Infrastructure for Modern Institutions
             </h2>
             <p className="mt-3 text-sm leading-6 text-slate-600 sm:text-base">
-              ELTNOY Technology builds secure, multi-tenant ERP, LMS, Web Designing, Online
+              ELTNOY Technology builds secure, cloud-based ERP, LMS, Web Designing, Online
               Examination, and Live Meet platforms tailored for NGOs, schools, academies,
               and growing organizations across India.
             </p>
@@ -131,7 +131,7 @@ export const FooterValueProp: React.FC<FooterValuePropProps> = ({
               </div>
               <div>
                 <div className="text-xs font-bold leading-tight text-slate-900">
-                  Secure Multi-Tenant Cloud
+                  Secure Cloud Infrastructure
                 </div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
                   Isolated portals &amp; role access

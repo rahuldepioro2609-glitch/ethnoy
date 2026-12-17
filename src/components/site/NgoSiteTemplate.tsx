@@ -1022,7 +1022,7 @@ export const NgoSiteTemplate: React.FC<{
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
           Live Preview (GROW INDIA NGO Portal · ET-002) —{' '}
           {brandingRemoved
-            ? 'White-Label active (ELTNOY branding removed).'
+            ? 'Custom Branding active (ELTNOY branding removed).'
             : 'Default ELTNOY Technology branding active.'}
         </div>
       )}

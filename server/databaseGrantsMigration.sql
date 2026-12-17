@@ -341,6 +341,11 @@ BEGIN
     ('school_homework_submissions',          'SELECT, INSERT',         ARRAY['submission_text', 'attachment_url', 'status', 'marks_awarded', 'teacher_feedback', 'reviewed_by_account_id', 'reviewed_at', 'submitted_at', 'updated_at']),
     ('school_test_attempts',                 'SELECT, INSERT',         ARRAY['answers_json', 'score', 'max_score', 'percentage', 'passed', 'status', 'submitted_at', 'updated_at']),
     ('school_audit_events',                  'SELECT, INSERT',         NULL),
+    -- ELTNOY Demo Trial, Time-Slotted Demo Account & Follow-Up CRM (demoTrialsMigration.sql, 4 tables).
+    ('demo_trial_otps',                      'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
+    ('demo_trial_tickets',                   'SELECT, INSERT',         ARRAY['demo_status', 'deal_status', 'deal_amount_inr', 'deal_plan_name', 'deal_close_reason', 'deal_closed_at', 'next_followup_at', 'next_followup_note', 'rating_stars', 'rating_feedback', 'rated_at', 'brochure_sent_at', 'price_list_sent_at', 'completion_mail_sent_at', 'updated_at']),
+    ('demo_trial_followups',                 'SELECT, INSERT',         NULL),
+    ('demo_trial_mail_logs',                 'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

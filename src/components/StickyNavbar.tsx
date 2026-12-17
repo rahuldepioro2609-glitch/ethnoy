@@ -26,6 +26,7 @@ import { useLanguage } from '../utils/languageContext';
 import { DOC_UTILITY_TOOL_META, type DocUtilityConversionKind } from '../utils/docUtility';
 
 interface StickyNavbarProps {
+  onNavigate?: (path: string) => void;
   onOpenSearch: () => void;
   onOpenLogin: () => void;
   account: { name: string; role: 'candidate' | 'center' | 'official' } | null;
@@ -55,6 +56,7 @@ const scrollToSection = (id: string) => {
 };
 
 export const StickyNavbar: React.FC<StickyNavbarProps> = ({
+  onNavigate,
   onOpenSearch,
   onOpenLogin,
   account,
@@ -373,11 +375,11 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-purple-100 bg-white py-2 text-slate-800 shadow-xl z-50">
                   {[
                     { label: 'NGO ERP', desc: 'Projects, volunteers, donations & impact', action: () => scrollToSection('eltnoy-solutions') },
-                    { label: 'School ERP', desc: 'Admissions, fees, academics & staff', action: () => scrollToSection('eltnoy-solutions') },
-                    { label: 'LMS (Learning Management)', desc: 'Online courses, assignments & tracking', action: () => scrollToSection('eltnoy-solutions') },
-                    { label: 'Live Meet', desc: 'Interactive online classes & meetings', action: () => (onOpenLiveMeet ? onOpenLiveMeet() : scrollToSection('eltnoy-solutions')) },
-                    { label: 'Live E-Class', desc: 'Virtual classrooms & scheduled batches', action: () => (onOpenLiveEClass ? onOpenLiveEClass() : scrollToSection('eltnoy-solutions')) },
-                    { label: 'Online Exam Suite', desc: 'CBT exams, auto-evaluation & results', action: () => scrollToSection('eltnoy-solutions') },
+                    { label: 'School ERP', desc: 'Exams, marksheets, HR, payroll, transport & more', action: () => (onNavigate ? onNavigate('/products/school-erp') : scrollToSection('eltnoy-solutions')) },
+                    { label: 'LMS (Learning Management)', desc: 'Courses, live classes, VOD & AI assistant', action: () => (onNavigate ? onNavigate('/products/lms') : scrollToSection('eltnoy-solutions')) },
+                    { label: 'ELTNOY Live Meet', desc: 'Interactive MCQ teaching, webinars & meetings', action: () => (onNavigate ? onNavigate('/products/live-meet') : onOpenLiveMeet?.()) },
+                    { label: 'Live E-Class Portal', desc: 'Virtual classrooms & scheduled batches', action: () => (onOpenLiveEClass ? onOpenLiveEClass() : scrollToSection('eltnoy-solutions')) },
+                    { label: 'Online Exam Suite', desc: 'CBT & OMR tests, admit cards, ranks & analytics', action: () => (onNavigate ? onNavigate('/products/online-exam') : scrollToSection('eltnoy-solutions')) },
                   ].map((item) => (
                     <button
                       key={item.label}
@@ -417,7 +419,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                   {[
                     { label: '12+ Core ERP Modules', desc: 'Members, students, fees, ID cards & reports', action: () => scrollToSection('eltnoy-modules') },
                     { label: 'AI Assistant & Live Chat', desc: '24×7 AI mentor for NGOs & institutions', action: () => window.dispatchEvent(new CustomEvent('eltnoy:open-ai-chat')) },
-                    { label: 'Multi-Tenant Architecture', desc: 'Dedicated domain & isolated data per org', action: () => scrollToSection('about-eltnoy') },
+                    { label: 'Dedicated Cloud Architecture', desc: 'Dedicated domain & isolated data per org', action: () => scrollToSection('about-eltnoy') },
                     { label: 'Document & Image Utility', desc: 'PDF, Word & Image converter suite', action: () => (onOpenUtility ? onOpenUtility() : onOpenInstituteDashboard()) },
                   ].map((item) => (
                     <button

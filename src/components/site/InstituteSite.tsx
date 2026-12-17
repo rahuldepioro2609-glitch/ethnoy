@@ -412,8 +412,8 @@ const InstitutionalSiteView: React.FC<{
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
           Live Preview ({industryLabel} Template{orgMeta ? ` · ${orgMeta.name}` : ''}) —{' '}
           {brandingRemoved
-            ? 'White-Label active (ELTNOY Technology watermark removed).'
-            : 'Default ELTNOY Technology branding active (removable via ₹20,000 White-Label upgrade).'}
+            ? 'Custom Branding active (ELTNOY Technology watermark removed).'
+            : 'Default ELTNOY Technology branding active (removable via ₹20,000 Custom Branding upgrade).'}
         </div>
       )}
 

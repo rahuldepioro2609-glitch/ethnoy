@@ -451,7 +451,7 @@ export const SchoolSiteTemplate: React.FC<{
         <div className="bg-amber-100 px-4 py-1.5 text-center text-xs font-bold text-amber-950">
           Live Preview (Dedicated School Front Web Page Design) —{' '}
           {brandingRemoved
-            ? 'White-Label active (ELTNOY watermark removed).'
+            ? 'Custom Branding active (ELTNOY watermark removed).'
             : 'Default ELTNOY Technology branding active.'}
         </div>
       )}
