@@ -2844,8 +2844,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       },
       approvedImpactMetrics: Array.isArray(contentRes.rows[0]?.impact_metrics) ? contentRes.rows[0].impact_metrics : [],
       paymentGateway: {
-        upiId: String(upiRow?.upi_id || '8816876007@jio'),
-        upiPayeeName: String(upiRow?.upi_payee_name || 'ELTNOY'),
+        upiId: String(upiRow?.upi_id || ''),
+        upiPayeeName: String(upiRow?.upi_payee_name || institute.instituteName || 'Organization'),
       },
     });
   }));

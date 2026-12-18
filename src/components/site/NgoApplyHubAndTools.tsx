@@ -700,14 +700,18 @@ export const NgoUtilityToolsPage: React.FC<NgoUtilityToolsPageProps> = ({ name, 
     if (pdfImages.length === 0 || typeof window === 'undefined') return;
     const win = window.open('', '_blank', 'width=900,height=700');
     if (!win) return;
+    const escHtml = (value: string) =>
+      String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const safeTitle = escHtml(name || 'Organization');
     const pagesHtml = pdfImages
+      .filter((img) => /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(img.dataUrl))
       .map(
         (img) =>
-          `<div class="page"><img src="${img.dataUrl}" alt="" /></div>`,
+          `<div class="page"><img src="${escHtml(img.dataUrl)}" alt="" /></div>`,
       )
       .join('');
     win.document.open();
-    win.document.write(`<!doctype html><html><head><meta charset="utf-8" /><title>${name} — Document PDF</title><style>
+    win.document.write(`<!doctype html><html><head><meta charset="utf-8" /><title>${safeTitle} — Document PDF</title><style>
       body { margin: 0; padding: 0; background: #fff; }
       .page { page-break-after: always; display: flex; align-items: center; justify-content: center; min-height: 98vh; padding: 16px; box-sizing: border-box; }
       .page:last-child { page-break-after: auto; }

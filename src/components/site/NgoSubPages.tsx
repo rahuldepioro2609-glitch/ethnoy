@@ -5004,7 +5004,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           tagline: data.site.tagline || 'Education | Empowerment | Equality | Opportunity',
           managerName: creatorName,
           managerDesignation: creatorDesignation,
-          siteSlug: siteSlug || 'growindiango',
+          siteSlug: siteSlug || data.site.username || '',
         }}
         onNavigate={(p) => onNavigatePage(p)}
       />
@@ -5034,7 +5034,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
           managerName: creatorName,
           managerDesignation: creatorDesignation,
           tagline: data.site.tagline || '',
-          siteSlug: siteSlug || 'growindiango',
+          siteSlug: siteSlug || data.site.username || '',
         }}
       />
     );
@@ -5367,7 +5367,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoPartnershipForm
-        siteSlug={siteSlug || 'growindiango'}
+        siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -5387,7 +5387,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
       <NgoVolunteerPortal
         embedded
         initialMode={page === 'volunteer-portal' ? 'login' : 'register'}
-        siteSlug={siteSlug || 'growindiango'}
+        siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -5405,7 +5405,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoInstitutionalCollaborationForm
-        siteSlug={siteSlug || 'growindiango'}
+        siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}
@@ -5423,7 +5423,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoInternshipPage
-        siteSlug={siteSlug || 'growindiango'}
+        siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
       />
@@ -5433,7 +5433,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
   if (page === 'crowdfunding') {
     return (
       <NgoCrowdfundingPage
-        siteSlug={siteSlug || 'growindiango'}
+        siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         onNavigatePage={onNavigatePage}
@@ -6054,7 +6054,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     }
     return (
       <NgoDonationForm
-        siteSlug={siteSlug || 'growindiango'}
+        siteSlug={siteSlug || data.site.username || ''}
         orgName={name}
         logoSrc={data.media.logo ? mediaUrl(data.media.logo) : '/assets/grow-india-logo.svg'}
         upiId={activeUpiId}

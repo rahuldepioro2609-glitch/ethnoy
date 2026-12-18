@@ -321,7 +321,7 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
   const getCampaignShareUrl = (campaign: CrowdfundingCampaign) => {
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://eltnoy.com';
     const pathname = typeof window !== 'undefined' ? (window.location?.pathname || '/') : '/';
-    const basePath = pathname.startsWith('/i/') ? `/i/${encodeURIComponent(siteSlug || 'growindiango')}` : '/';
+    const basePath = pathname.startsWith('/i/') && siteSlug ? `/i/${encodeURIComponent(siteSlug)}` : '/';
     return `${origin}${basePath}?page=crowdfunding&campaign=${encodeURIComponent(campaign.id)}`;
   };
 
@@ -453,8 +453,13 @@ export const NgoCrowdfundingPage: React.FC<NgoCrowdfundingPageProps> = ({
 
     setSubmitting(true);
     const refId = `GI-CF-${Date.now().toString().slice(-6)}`;
+    if (!siteSlug) {
+      setSubmitError('Organization site context is missing. Please reload the page.');
+      setSubmitting(false);
+      return;
+    }
     try {
-      const response = await fetch(`/api/ngo/${encodeURIComponent(siteSlug || 'growindiango')}/contact`, {
+      const response = await fetch(`/api/ngo/${encodeURIComponent(siteSlug)}/contact`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

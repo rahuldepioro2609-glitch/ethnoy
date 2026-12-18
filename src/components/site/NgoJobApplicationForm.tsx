@@ -406,7 +406,8 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
     razorpayPaymentId?: string;
     utrNumber?: string;
   }) => {
-    const slug = siteSlug || 'growindiango';
+    const slug = (siteSlug || '').trim();
+    if (!slug) throw new Error('Organization site context is missing. Please reload the page.');
     const res = await fetch(`/api/public/sites/${encodeURIComponent(slug)}/apply-form`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -557,7 +558,8 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
 
     setBusy(true);
     try {
-      const slug = siteSlug || 'growindiango';
+      const slug = (siteSlug || '').trim();
+      if (!slug) throw new Error('Organization site context is missing. Please reload the page.');
       // Pre-check duplicate Email / Mobile BEFORE opening Razorpay so candidate never pays twice
       const checkRes = await fetch(`/api/public/sites/${encodeURIComponent(slug)}/apply-form/check-eligibility`, {
         method: 'POST',

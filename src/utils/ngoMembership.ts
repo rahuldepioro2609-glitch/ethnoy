@@ -319,7 +319,7 @@ export function buildMemberVerifyUrl(
     return `${origin}/?page=verify-member&id=${code}`;
   }
   const baseOrigin = (originOverride || 'https://eltnoy.com').replace(/\/+$/, '');
-  const cleanSlug = encodeURIComponent(siteSlug || 'growindiango');
+  const cleanSlug = encodeURIComponent((siteSlug || '').trim());
   if (/growindiango\.org$/i.test(baseOrigin)) {
     return `${baseOrigin}/?page=verify-member&id=${code}`;
   }

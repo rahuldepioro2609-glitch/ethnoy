@@ -197,7 +197,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     setVerifiedMember(null);
     try {
       const res = await fetch(
-        `/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/memberships/verify?code=${encodeURIComponent(cleaned)}`,
+        `/api/ngo/${encodeURIComponent(org.siteSlug || '')}/memberships/verify?code=${encodeURIComponent(cleaned)}`,
       );
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.member) {
@@ -336,7 +336,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     }
     setSubmitting(true);
     try {
-      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/memberships`, {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug || '')}/memberships`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -386,7 +386,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
     }
     setLoginSubmitting(true);
     try {
-      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/member/login`, {
+      const res = await fetch(`/api/ngo/${encodeURIComponent(org.siteSlug || '')}/member/login`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
@@ -1091,7 +1091,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                               setRazorpayBusy(true);
                               try {
                                 const result = await openNgoRazorpayCheckout({
-                                  siteSlug: org.siteSlug || 'growindiango',
+                                  siteSlug: org.siteSlug || '',
                                   orgName: org.orgName,
                                   amountInr: activeCategoryConfig.feeInr,
                                   purpose: `NGO Membership (${activeCategoryConfig.label})`,
@@ -1305,8 +1305,8 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                 subtitle="Verify with the 6-digit OTP sent to your registered email."
                 identifierLabel="Membership No. / Email / Mobile"
                 identifierPlaceholder="GI-M000001 or member@example.com"
-                startEndpoint={`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/member/forgot-password/start`}
-                confirmEndpoint={`/api/ngo/${encodeURIComponent(org.siteSlug || 'growindiango')}/member/forgot-password/confirm`}
+                startEndpoint={`/api/ngo/${encodeURIComponent(org.siteSlug || '')}/member/forgot-password/start`}
+                confirmEndpoint={`/api/ngo/${encodeURIComponent(org.siteSlug || '')}/member/forgot-password/confirm`}
                 minPasswordLength={6}
                 accentColor="emerald"
                 onSuccess={(id) => {
@@ -1770,7 +1770,7 @@ export const NgoMembershipPage: React.FC<NgoMembershipPageProps> = ({
                               setRazorpayBusy(true);
                               try {
                                 const result = await openNgoRazorpayCheckout({
-                                  siteSlug: org.siteSlug || 'growindiango',
+                                  siteSlug: org.siteSlug || '',
                                   orgName: org.orgName,
                                   amountInr: chosen.feeInr,
                                   purpose: `Membership Renewal (${chosen.label})`,

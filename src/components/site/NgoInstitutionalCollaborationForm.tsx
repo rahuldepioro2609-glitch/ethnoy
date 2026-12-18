@@ -129,8 +129,8 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
   siteSlug,
   orgName,
   logoSrc,
-  upiId = '8816876007@jio',
-  upiPayeeName = 'ELTNOY',
+  upiId = '',
+  upiPayeeName = '',
   customFeeInr,
   razorpayConfig,
   onBack,
@@ -185,8 +185,8 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
     status: string;
   } | null>(null);
 
-  const activeUpiId = upiId || '8816876007@jio';
-  const activePayee = upiPayeeName || 'ELTNOY';
+  const activeUpiId = (upiId || '').trim();
+  const activePayee = (upiPayeeName || '').trim() || orgName;
 
   const paymentUpiUri = useMemo(() => {
     return buildUpiUri({
