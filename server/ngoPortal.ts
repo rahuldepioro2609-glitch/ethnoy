@@ -143,6 +143,8 @@ export function verifyNgoLiveHostToken(
   }
 }
 
+const SAFE_RASTER_IMAGE_DATA_URL_RE = /^data:image\/(png|jpe?g|webp|gif);base64,/i;
+
 export function isRazorpayAllowedForSlug(slug: string): boolean {
   const normalized = slug.trim().toLowerCase();
   if (!normalized) return false;
@@ -2265,7 +2267,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     );
     if (existing.rows[0]) {
       response.status(409).json({
-        error: `This email is already registered with OTR Registration Number ${String(existing.rows[0].login_id)}. Please use Registered Candidate Login.`,
+        error: 'This email is already registered. Please use Registered Candidate Login or Forgot Password to recover your OTR number.',
       });
       return;
     }
@@ -2297,14 +2299,19 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       organizationName: institute.instituteName,
     }).catch(() => ({ status: 'failed' as const }));
 
+    if (emailResult.status !== 'sent' && process.env.NODE_ENV !== 'test') {
+      response.status(503).json({
+        error: 'Unable to send OTP email right now. Please try again in a few minutes.',
+      });
+      return;
+    }
+
     response.status(201).json({
       otpId,
       email: emailLower,
       emailDelivery: emailResult.status,
       expiresInSeconds: 600,
-      message: emailResult.status === 'sent'
-        ? `A 6-digit OTP has been sent to ${emailLower}.`
-        : 'OTP generated. If you do not receive the email within a minute, click Resend OTP.',
+      message: `A 6-digit OTP has been sent to ${emailLower}.`,
     });
   }));
 
@@ -3190,14 +3197,19 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       organizationName,
     }).catch(() => ({ status: 'failed' as const }));
 
+    if (emailResult.status !== 'sent' && process.env.NODE_ENV !== 'test') {
+      response.status(503).json({
+        error: 'Unable to send OTP email right now. Please try again in a few minutes.',
+      });
+      return;
+    }
+
     response.status(201).json({
       ok: true,
       email: emailLower,
       emailDelivery: emailResult.status,
       expiresInSeconds: 600,
-      message: emailResult.status === 'sent'
-        ? `A 6-digit OTP has been sent to ${emailLower}.`
-        : 'OTP generated. If you do not receive the email within a minute, click Resend OTP.',
+      message: `A 6-digit OTP has been sent to ${emailLower}.`,
     });
   }));
 
@@ -5624,7 +5636,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const d = parsed.data;
-    const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
+    const safePhoto = d.photoDataUrl && SAFE_RASTER_IMAGE_DATA_URL_RE.test(d.photoDataUrl) ? d.photoDataUrl : null;
     const orgMeta = await resolveInstituteOrgMeta(instituteId);
     const validity = computeMembershipValidity(d.category, new Date());
     const id = randomUUID();
@@ -5689,7 +5701,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const d = parsed.data;
-    const safePhoto = d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null;
+    const safePhoto = d.photoDataUrl && SAFE_RASTER_IMAGE_DATA_URL_RE.test(d.photoDataUrl) ? d.photoDataUrl : null;
     const rawPassword = (d.password && d.password.trim()) || d.mobile.replace(/\D/g, '').slice(-10) || 'Member@123';
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const validity = computeMembershipValidity(d.category, new Date());
@@ -5742,7 +5754,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
             occupation: d.occupation,
             qualification: d.qualification,
             qualificationDocuments: (d.qualificationDocuments || []).filter(
-              (doc) => doc.dataUrl.startsWith('data:image/') || doc.dataUrl.startsWith('data:application/pdf'),
+              (doc) => SAFE_RASTER_IMAGE_DATA_URL_RE.test(doc.dataUrl) || doc.dataUrl.startsWith('data:application/pdf;base64,'),
             ),
             address: d.address,
             city: d.city,
@@ -5986,7 +5998,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     );
     const row = rows[0] as Record<string, unknown> | undefined;
     if (!row) {
-      response.status(401).json({ error: 'Member not found. Check your Membership No., Email, or Mobile.' });
+      response.status(401).json({ error: 'Invalid Membership No., Email, Mobile, or Password.' });
       return;
     }
     if (String(row.status) === 'rejected') {
@@ -6002,7 +6014,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       passwordOk = Boolean(fallbackMobile && password.replace(/\D/g, '').slice(-10) === fallbackMobile);
     }
     if (!passwordOk) {
-      response.status(401).json({ error: 'Incorrect password. Please try again.' });
+      response.status(401).json({ error: 'Invalid Membership No., Email, Mobile, or Password.' });
       return;
     }
     const token = newSessionToken();
@@ -6075,7 +6087,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ...(d.dateOfBirth !== undefined ? { dateOfBirth: d.dateOfBirth } : {}),
     };
     const nextPhoto = d.photoDataUrl !== undefined
-      ? (d.photoDataUrl && d.photoDataUrl.startsWith('data:image/') ? d.photoDataUrl : null)
+      ? (d.photoDataUrl && SAFE_RASTER_IMAGE_DATA_URL_RE.test(d.photoDataUrl) ? d.photoDataUrl : null)
       : (row.photo_data_url ? String(row.photo_data_url) : null);
 
     const { rows } = await database.query(
@@ -6129,10 +6141,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: 'Current password is incorrect.' });
       return;
     }
-    const newHash = await bcrypt.hash(parsed.data.newPassword, 10);
+    const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
     await database.query(
       'UPDATE ngo_memberships SET password_hash = $2, updated_at = now() WHERE id = $1',
       [String(row.id), newHash],
+    );
+    // Revoke all other active sessions for this member while keeping current session valid.
+    await database.query(
+      'UPDATE ngo_member_sessions SET revoked_at = now() WHERE member_id = $1 AND revoked_at IS NULL AND token_hash <> $2',
+      [String(row.id), session.tokenHash],
     );
     response.json({ ok: true, message: 'Password updated successfully.' });
   }));
