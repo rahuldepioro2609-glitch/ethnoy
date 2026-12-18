@@ -85,6 +85,7 @@ import {
   type McqThemeKey,
   type McqWallet,
 } from './types';
+import { McqCastHomeFeed } from './McqCastHomeFeed';
 
 interface McqStudioPageProps {
   initialChannelHandle?: string;
@@ -333,7 +334,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   loggedInUser,
 }) => {
   const [tab, setTab] = useState<StudioTab>(
-    initialChannelHandle ? 'channel-view' : loggedInUser ? 'dashboard' : 'auth',
+    initialChannelHandle ? 'channel-view' : 'explore',
   );
   const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
   const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
@@ -978,7 +979,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     if (!teacherAuthChecked || initialChannelHandle) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('session') || params.get('test') || params.get('channel')) return;
-    if (isSignedIn && (tab === 'auth' || tab === 'explore')) {
+    if (isSignedIn && tab === 'auth') {
       setTab('dashboard');
     }
   }, [teacherAuthChecked, isSignedIn, initialChannelHandle]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1542,6 +1543,49 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         ? `Free Trial: ${wallet.freeTrialsRemaining}/${MCQ_FREE_TRIAL_VIDEOS} (${MCQ_FREE_TRIAL_MINUTES}m)`
         : 'Live Balance: 0h 00m'
     : '3 Free Videos (30m each)';
+
+  if (tab === 'explore') {
+    return (
+      <McqCastHomeFeed
+        channels={publicChannels}
+        sessions={sessions}
+        recordings={publicRecordings}
+        followingIds={followingIds}
+        teacherAccount={teacherAccount}
+        studentAccount={studentAccount}
+        isSignedIn={isSignedIn}
+        onHomePlatform={onHome}
+        onOpenTeacherLogin={() => {
+          setAuthMode('login');
+          setTab('auth');
+        }}
+        onOpenStudentLogin={() => {
+          setAuthMode('student');
+          setTab('auth');
+        }}
+        onOpenTeacherDashboard={() => setTab('dashboard')}
+        onOpenTeacherStudio={() => setTab(isSignedIn ? 'studio' : 'auth')}
+        onOpenMyChannel={() => {
+          if (isSignedIn) setTab('my-channel');
+          else openTeacherAuth('login');
+        }}
+        onOpenRecordings={() => setTab('recordings')}
+        onOpenChannel={(handle) => void openChannelPage(handle, true)}
+        onOpenSession={(sessionId) => void openStudentViewer(sessionId)}
+        onFollowChannel={(handle) => {
+          const ch = publicChannels.find((c) => c.handle === handle);
+          if (ch) void handleToggleFollow(ch);
+          else {
+            setAuthMode('student');
+            setTab('auth');
+          }
+        }}
+        onShare={(label, sharePath, text) => void shareLink(label, sharePath, text)}
+        onTeacherLogout={() => void handleTeacherLogout()}
+        onStudentLogout={() => void handleStudentLogout()}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F4F3FB] text-slate-900">
@@ -2793,8 +2837,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
               </div>
             )}
 
-            {/* ================= 1. EXPLORE: CHANNELS, LIVE & TEST SERIES ================= */}
-            {tab === 'explore' && (
+            {/* ================= 1. EXPLORE: CHANNELS, LIVE & TEST SERIES (replaced by McqCastHomeFeed) ================= */}
+            {false && (
               <div className="space-y-6">
                 {/* Hero */}
                 <section className="rounded-3xl bg-gradient-to-r from-[#0B1942] via-[#26125E] to-[#0A5A46] p-6 text-white shadow-md sm:p-7">
