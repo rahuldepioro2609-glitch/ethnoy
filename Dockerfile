@@ -54,6 +54,7 @@ COPY --from=build /app/src/utils/launchPortal.ts ./src/utils/launchPortal.ts
 COPY --from=build /app/src/utils/ngoFundingEngine.ts ./src/utils/ngoFundingEngine.ts
 COPY --from=build /app/src/utils/ngoSocialManager.ts ./src/utils/ngoSocialManager.ts
 COPY --from=build /app/src/utils/ngoETest.ts ./src/utils/ngoETest.ts
+COPY --from=build /app/src/modules/mcqStudio/types.ts ./src/modules/mcqStudio/types.ts
 
 USER 10001:10001
 EXPOSE 4000
