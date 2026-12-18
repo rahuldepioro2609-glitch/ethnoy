@@ -6,12 +6,48 @@ import { z } from 'zod';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
 import { requireCenterPermission } from './centerRbac.js';
 import { pool } from './db.js';
-import { registerSchoolDomainV2Routes, resolveAuthorizedStudentId } from './schoolDomainV2.js';
+import {
+  getTeacherAssignmentScope,
+  isClassAllowedForTeacher,
+  isStudentAuthorizedForTeacher,
+  normalizeClassLabel,
+  recordSchoolAudit,
+  registerSchoolDomainV2Routes,
+  resolveAuthorizedStudentId,
+} from './schoolDomainV2.js';
 
 type Row = Record<string, unknown>;
 
 export interface SchoolMobileQueryClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
+}
+
+interface TransactionalPoolClient extends SchoolMobileQueryClient {
+  release?: () => void;
+}
+
+export async function withOptionalTransaction<T>(
+  database: SchoolMobileQueryClient,
+  fn: (client: SchoolMobileQueryClient) => Promise<T>,
+): Promise<T> {
+  const poolLike = database as SchoolMobileQueryClient & {
+    connect?: () => Promise<TransactionalPoolClient>;
+  };
+  if (typeof poolLike.connect !== 'function') {
+    return fn(database);
+  }
+  const client = await poolLike.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release?.();
+  }
 }
 
 export type SchoolAppRole = 'student' | 'parent' | 'teacher' | 'school_admin';
@@ -190,13 +226,29 @@ const markAttendanceSchema = z.object({
   })).min(1).max(200),
 }).strict();
 
+export function isValidCalendarDate(ymd: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return false;
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+const safeOptionalUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((val) => val === '' || /^https?:\/\//i.test(val), 'Attachment URL must start with http:// or https://.')
+  .optional()
+  .default('');
+
 const createHomeworkSchema = z.object({
   batchName: z.string().trim().min(1).max(120).default('All Classes'),
   subject: z.string().trim().min(1).max(80).default('General'),
   title: z.string().trim().min(2, 'Homework title is required.').max(180),
   description: z.string().trim().max(2000).optional().default(''),
   dueDate: z.string().trim().max(40).optional().default(''),
-  attachmentUrl: z.string().trim().max(500).optional().default(''),
+  attachmentUrl: safeOptionalUrlSchema,
+  status: z.enum(['draft', 'published']).optional().default('published'),
 }).strict();
 
 const createFeeSchema = z.object({
@@ -239,7 +291,32 @@ const createLiveClassMobileSchema = z.object({
   batchName: z.string().trim().min(1).max(80).default('All Classes'),
   provider: z.enum(['youtube_live', 'zoom', 'obs', 'eltnoy']).default('youtube_live'),
   scheduleLabel: z.string().trim().min(1).max(120).default('Today · Live'),
-  joinUrl: z.string().trim().max(500).optional().default(''),
+  joinUrl: safeOptionalUrlSchema,
+}).strict();
+
+const createTestMobileSchema = z.object({
+  title: z.string().trim().min(2, 'Assessment title is required.').max(180),
+  subject: z.string().trim().min(1, 'Subject is required.').max(80),
+  classBatch: z.string().trim().min(1, 'Class is required.').max(120),
+  durationMinutes: z.coerce.number().int().min(5).max(300).default(30),
+  totalMarks: z.coerce.number().min(1).max(1000).default(20),
+  passingMarks: z.coerce.number().min(0).max(1000).default(8),
+  negativeMarking: z.union([z.coerce.number().min(0).max(100), z.boolean()]).optional().default(0),
+  status: z.enum(['draft', 'published']).optional().default('draft'),
+  questions: z.array(z.object({
+    id: z.string().trim().max(80).optional(),
+    prompt: z.string().trim().min(2).max(1000),
+    optionA: z.string().trim().min(1).max(300),
+    optionB: z.string().trim().min(1).max(300),
+    optionC: z.string().trim().min(1).max(300),
+    optionD: z.string().trim().min(1).max(300),
+    correctOption: z.enum(['A', 'B', 'C', 'D']).default('A'),
+    marks: z.coerce.number().min(1).max(100).default(1),
+  })).max(100).optional().default([]),
+}).strict();
+
+const updateTestStatusSchema = z.object({
+  status: z.enum(['draft', 'published']),
 }).strict();
 
 export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = pool): Router {
@@ -446,6 +523,22 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
       return;
     }
     const d = parsed.data;
+    if (d.linkedStudentAccountId) {
+      if (!UUID_RE.test(d.linkedStudentAccountId)) {
+        response.status(400).json({ error: 'Invalid linked student ID.' });
+        return;
+      }
+      const studentCheck = await database.query(
+        `SELECT id FROM school_app_accounts
+          WHERE id = $1 AND institute_id = $2 AND role = 'student' AND removed_at IS NULL
+          LIMIT 1`,
+        [d.linkedStudentAccountId, instituteId],
+      );
+      if (!studentCheck.rows[0]) {
+        response.status(404).json({ error: 'Linked student account was not found in this school.' });
+        return;
+      }
+    }
     const sets: string[] = [];
     const params: unknown[] = [];
     if (d.fullName !== undefined) { params.push(d.fullName); sets.push(`full_name = $${params.length}`); }
@@ -476,6 +569,14 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
     if (!rows[0]) {
       response.status(404).json({ error: 'School app account not found.' });
       return;
+    }
+    if (d.status === 'suspended' || d.password !== undefined) {
+      await database.query(
+        `UPDATE school_app_sessions
+            SET revoked_at = now()
+          WHERE account_id = $1 AND institute_id = $2 AND revoked_at IS NULL`,
+        [accountId, instituteId],
+      );
     }
     response.json({ account: mapAccountRow(rows[0]) });
   }));
@@ -724,13 +825,22 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
           ),
     ]);
 
+    const teacherScope = p.role === 'teacher' ? await getTeacherAssignmentScope(database, p) : null;
+    const allowBatch = (batch: unknown) =>
+      !teacherScope || isClassAllowedForTeacher(teacherScope, String(batch ?? ''));
+
     const hub = (hubRes.rows[0]?.state_json && typeof hubRes.rows[0].state_json === 'object'
       ? (hubRes.rows[0].state_json as Record<string, unknown>)
       : {}) as Record<string, unknown>;
-    const liveClasses = Array.isArray(hub.liveClasses) ? hub.liveClasses : [];
-    const recordedVideos = Array.isArray(hub.recordedVideos) ? hub.recordedVideos : [];
-    const pdfMaterials = Array.isArray(hub.pdfMaterials) ? hub.pdfMaterials : [];
-    const tests = Array.isArray(hub.tests) ? (hub.tests as Array<Record<string, unknown>>).filter((t) => t.status === 'published') : [];
+    const liveClasses = (Array.isArray(hub.liveClasses) ? (hub.liveClasses as Array<Record<string, unknown>>) : [])
+      .filter((c) => allowBatch(c.batchName));
+    const recordedVideos = (Array.isArray(hub.recordedVideos) ? (hub.recordedVideos as Array<Record<string, unknown>>) : [])
+      .filter((v) => allowBatch(v.batchName));
+    const pdfMaterials = (Array.isArray(hub.pdfMaterials) ? (hub.pdfMaterials as Array<Record<string, unknown>>) : [])
+      .filter((m) => allowBatch(m.batchName));
+    const tests = Array.isArray(hub.tests)
+      ? (hub.tests as Array<Record<string, unknown>>).filter((t) => t.status === 'published' && allowBatch(t.classBatch))
+      : [];
 
     const roleCounts: Record<string, number> = {};
     for (const r of accountsRes.rows) roleCounts[String(r.role)] = Number(r.cnt ?? 0);
@@ -748,9 +858,11 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
 
     let feePaidInr = 0;
     let feePendingInr = 0;
-    for (const r of feesRes.rows) {
-      if (r.status === 'paid') feePaidInr += Number(r.total_inr ?? 0);
-      else feePendingInr += Number(r.total_inr ?? 0);
+    if (p.role !== 'teacher') {
+      for (const r of feesRes.rows) {
+        if (r.status === 'paid') feePaidInr += Number(r.total_inr ?? 0);
+        else feePendingInr += Number(r.total_inr ?? 0);
+      }
     }
 
     const audienceAllowed = new Set<string>(['all']);
@@ -759,12 +871,14 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
     else if (p.role === 'teacher') audienceAllowed.add('teachers');
     else { audienceAllowed.add('students'); audienceAllowed.add('parents'); audienceAllowed.add('teachers'); }
 
+    const scopedHomework = homeworkRes.rows.filter((r) => allowBatch(r.batch_name));
+
     response.json({
       institute,
       role: p.role,
       kpis: {
         studentsCount: roleCounts.student ?? 0,
-        parentsCount: roleCounts.parent ?? 0,
+        parentsCount: p.role === 'teacher' ? 0 : (roleCounts.parent ?? 0),
         teachersCount: roleCounts.teacher ?? 0,
         liveClassesCount: liveClasses.length,
         recordedVideosCount: recordedVideos.length,
@@ -777,7 +891,7 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         feePendingInr,
       },
       upcomingLiveClasses: liveClasses.slice(0, 5),
-      recentHomework: homeworkRes.rows.slice(0, 5).map((r) => ({
+      recentHomework: scopedHomework.slice(0, 5).map((r) => ({
         id: String(r.id),
         batchName: String(r.batch_name),
         subject: String(r.subject),
@@ -807,42 +921,54 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
 
   router.get('/mobile/v1/school/lms', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const hubRes = await database
-      .query('SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 LIMIT 1', [p.instituteId])
-      .catch(() => ({ rows: [] as Row[] }));
+    const [hubRes, teacherScope] = await Promise.all([
+      database
+        .query('SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 LIMIT 1', [p.instituteId])
+        .catch(() => ({ rows: [] as Row[] })),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
     const hub = (hubRes.rows[0]?.state_json && typeof hubRes.rows[0].state_json === 'object'
       ? (hubRes.rows[0].state_json as Record<string, unknown>)
       : {}) as Record<string, unknown>;
 
-    const liveClasses = Array.isArray(hub.liveClasses) ? hub.liveClasses : [];
+    const allowBatch = (batch: unknown) =>
+      !teacherScope || isClassAllowedForTeacher(teacherScope, String(batch ?? ''));
+
+    const liveClasses = (Array.isArray(hub.liveClasses) ? (hub.liveClasses as Array<Record<string, unknown>>) : [])
+      .filter((c) => allowBatch(c.batchName));
     const recordedVideos = Array.isArray(hub.recordedVideos)
-      ? (hub.recordedVideos as Array<Record<string, unknown>>).map((v) => ({
-          id: v.id,
-          title: v.title,
-          subject: v.subject,
-          batchName: v.batchName,
-          durationLabel: v.durationLabel,
-          sourceType: v.sourceType,
-          youtubeUrl: v.youtubeUrl,
-          fileName: v.fileName,
-          createdAt: v.createdAt,
-        }))
+      ? (hub.recordedVideos as Array<Record<string, unknown>>)
+          .filter((v) => allowBatch(v.batchName))
+          .map((v) => ({
+            id: v.id,
+            title: v.title,
+            subject: v.subject,
+            batchName: v.batchName,
+            durationLabel: v.durationLabel,
+            sourceType: v.sourceType,
+            youtubeUrl: v.youtubeUrl,
+            fileName: v.fileName,
+            createdAt: v.createdAt,
+          }))
       : [];
     const pdfMaterials = Array.isArray(hub.pdfMaterials)
-      ? (hub.pdfMaterials as Array<Record<string, unknown>>).map((m) => ({
-          id: m.id,
-          title: m.title,
-          subject: m.subject,
-          batchName: m.batchName,
-          category: m.category,
-          fileName: m.fileName,
-          sizeBytes: m.sizeBytes,
-          createdAt: m.createdAt,
-        }))
+      ? (hub.pdfMaterials as Array<Record<string, unknown>>)
+          .filter((m) => allowBatch(m.batchName))
+          .map((m) => ({
+            id: m.id,
+            title: m.title,
+            subject: m.subject,
+            batchName: m.batchName,
+            category: m.category,
+            fileName: m.fileName,
+            sizeBytes: m.sizeBytes,
+            createdAt: m.createdAt,
+          }))
       : [];
+    const includeAnswerKey = p.role === 'teacher' || p.role === 'school_admin';
     const tests = Array.isArray(hub.tests)
       ? (hub.tests as Array<Record<string, unknown>>)
-          .filter((t) => p.role === 'teacher' || p.role === 'school_admin' || t.status === 'published')
+          .filter((t) => (includeAnswerKey || t.status === 'published') && allowBatch(t.classBatch))
           .map((t) => {
             const rawQuestions = Array.isArray(t.questions) ? (t.questions as Array<Record<string, unknown>>) : [];
             return {
@@ -863,7 +989,7 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
                 optionB: String(q.optionB ?? ''),
                 optionC: String(q.optionC ?? ''),
                 optionD: String(q.optionD ?? ''),
-                correctOption: String(q.correctOption ?? 'A') as 'A' | 'B' | 'C' | 'D',
+                ...(includeAnswerKey ? { correctOption: String(q.correctOption ?? 'A') as 'A' | 'B' | 'C' | 'D' } : {}),
                 marks: Number(q.marks ?? 1),
               })),
             };
@@ -885,13 +1011,13 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         return;
       }
       const d = parsed.data;
-      const hubRes = await database
-        .query('SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 LIMIT 1', [p.instituteId])
-        .catch(() => ({ rows: [] as Row[] }));
-      const existing = (hubRes.rows[0]?.state_json && typeof hubRes.rows[0].state_json === 'object'
-        ? (hubRes.rows[0].state_json as Record<string, unknown>)
-        : {}) as Record<string, unknown>;
-      const liveClasses = Array.isArray(existing.liveClasses) ? [...existing.liveClasses] : [];
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        if (!isClassAllowedForTeacher(scope, d.batchName)) {
+          response.status(403).json({ error: 'You are not assigned to schedule a live class for this class.' });
+          return;
+        }
+      }
       const newClass = {
         id: randomUUID(),
         title: d.title,
@@ -906,14 +1032,168 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         obsPlaybackUrl: d.provider === 'obs' ? d.joinUrl : '',
         createdAt: new Date().toISOString(),
       };
-      const nextState = { ...existing, liveClasses: [newClass, ...liveClasses] };
-      await database.query(
-        `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
-         VALUES ($1, $2::jsonb, now())
-         ON CONFLICT (institute_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
-        [p.instituteId, JSON.stringify(nextState)],
-      );
+      await withOptionalTransaction(database, async (tx) => {
+        const hubRes = await tx.query(
+          'SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 FOR UPDATE',
+          [p.instituteId],
+        );
+        const existing = (hubRes.rows[0]?.state_json && typeof hubRes.rows[0].state_json === 'object'
+          ? (hubRes.rows[0].state_json as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        const liveClasses = Array.isArray(existing.liveClasses) ? [...existing.liveClasses] : [];
+        const nextState = { ...existing, liveClasses: [newClass, ...liveClasses] };
+        await tx.query(
+          `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
+          [p.instituteId, JSON.stringify(nextState)],
+        );
+      });
+      await recordSchoolAudit(database, p, 'live_class.scheduled', 'institute_lms_hub', newClass.id, {
+        batchName: d.batchName,
+        subject: d.subject,
+      });
       response.status(201).json({ liveClass: newClass });
+    }),
+  );
+
+  router.post(
+    '/mobile/v1/school/lms/tests',
+    requireSchoolMobileAuth,
+    requireMobileRoles('teacher', 'school_admin'),
+    asyncRoute(async (request, response) => {
+      const p = (request as SchoolMobileRequest).schoolMobile!;
+      const parsed = createTestMobileSchema.safeParse(request.body);
+      if (!parsed.success) {
+        response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid assessment details.' });
+        return;
+      }
+      const d = parsed.data;
+      if (d.passingMarks > d.totalMarks) {
+        response.status(400).json({ error: 'Passing marks cannot exceed total marks.' });
+        return;
+      }
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        if (!isClassAllowedForTeacher(scope, d.classBatch)) {
+          response.status(403).json({ error: 'You are not assigned to create assessments for this class.' });
+          return;
+        }
+      }
+      const normalizedQuestions = d.questions.map((q, idx) => ({
+        id: q.id || `q-${idx + 1}`,
+        prompt: q.prompt,
+        optionA: q.optionA,
+        optionB: q.optionB,
+        optionC: q.optionC,
+        optionD: q.optionD,
+        correctOption: q.correctOption,
+        marks: q.marks,
+      }));
+      const normalizedNegativeMarking =
+        typeof d.negativeMarking === 'boolean' ? (d.negativeMarking ? 0.25 : 0) : d.negativeMarking;
+      const newTest = {
+        id: randomUUID(),
+        title: d.title,
+        subject: d.subject,
+        classBatch: d.classBatch,
+        durationMinutes: d.durationMinutes,
+        totalMarks: d.totalMarks,
+        passingMarks: d.passingMarks,
+        negativeMarking: normalizedNegativeMarking,
+        status: d.status,
+        questionCount: normalizedQuestions.length,
+        questions: normalizedQuestions,
+        createdByAccountId: p.accountId,
+        createdByName: p.fullName,
+        createdAt: new Date().toISOString(),
+        publishedAt: d.status === 'published' ? new Date().toISOString() : null,
+      };
+      await withOptionalTransaction(database, async (tx) => {
+        const hubRes = await tx.query(
+          'SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 FOR UPDATE',
+          [p.instituteId],
+        );
+        const existing = (hubRes.rows[0]?.state_json && typeof hubRes.rows[0].state_json === 'object'
+          ? (hubRes.rows[0].state_json as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        const tests = Array.isArray(existing.tests) ? [...(existing.tests as Array<Record<string, unknown>>)] : [];
+        const nextState = { ...existing, tests: [newTest, ...tests] };
+        await tx.query(
+          `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
+          [p.instituteId, JSON.stringify(nextState)],
+        );
+      });
+      await recordSchoolAudit(database, p, 'assessment.created', 'institute_lms_hub', newTest.id, {
+        classBatch: d.classBatch,
+        subject: d.subject,
+        status: d.status,
+      });
+      response.status(201).json({ test: newTest });
+    }),
+  );
+
+  router.patch(
+    '/mobile/v1/school/lms/tests/:id/status',
+    requireSchoolMobileAuth,
+    requireMobileRoles('teacher', 'school_admin'),
+    asyncRoute(async (request, response) => {
+      const p = (request as SchoolMobileRequest).schoolMobile!;
+      const testId = String(request.params.id ?? '').trim();
+      if (!testId || testId.length > 120) {
+        response.status(400).json({ error: 'Invalid assessment ID.' });
+        return;
+      }
+      const parsed = updateTestStatusSchema.safeParse(request.body);
+      if (!parsed.success) {
+        response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status.' });
+        return;
+      }
+      const teacherScope = p.role === 'teacher' ? await getTeacherAssignmentScope(database, p) : null;
+      const outcome = await withOptionalTransaction(database, async (tx) => {
+        const hubRes = await tx.query(
+          'SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 FOR UPDATE',
+          [p.instituteId],
+        );
+        const existing = (hubRes.rows[0]?.state_json && typeof hubRes.rows[0].state_json === 'object'
+          ? (hubRes.rows[0].state_json as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        const tests = Array.isArray(existing.tests) ? [...(existing.tests as Array<Record<string, unknown>>)] : [];
+        const idx = tests.findIndex((t) => String(t.id ?? '') === testId);
+        if (idx === -1) {
+          return { ok: false as const, status: 404, error: 'Assessment not found.' };
+        }
+        const target = tests[idx];
+        if (teacherScope && !isClassAllowedForTeacher(teacherScope, String(target.classBatch ?? ''))) {
+          return { ok: false as const, status: 403, error: 'You are not assigned to update assessments for this class.' };
+        }
+        const updatedTest = {
+          ...target,
+          status: parsed.data.status,
+          publishedAt: parsed.data.status === 'published' ? (target.publishedAt ?? new Date().toISOString()) : null,
+          updatedAt: new Date().toISOString(),
+        };
+        tests[idx] = updatedTest;
+        const nextState = { ...existing, tests };
+        await tx.query(
+          `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
+          [p.instituteId, JSON.stringify(nextState)],
+        );
+        return { ok: true as const, updatedTest, classBatch: String(target.classBatch ?? '') };
+      });
+      if (!outcome.ok) {
+        response.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      await recordSchoolAudit(database, p, 'assessment.status_updated', 'institute_lms_hub', testId, {
+        classBatch: outcome.classBatch,
+        status: parsed.data.status,
+      });
+      response.json({ test: outcome.updatedTest });
     }),
   );
 
@@ -923,9 +1203,13 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
 
   router.get('/mobile/v1/school/attendance', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const dateParam = typeof request.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(request.query.date)
-      ? request.query.date
-      : todayIstDate();
+    const rawDate = typeof request.query.date === 'string' ? request.query.date.trim() : '';
+    if (rawDate && !isValidCalendarDate(rawDate)) {
+      response.status(400).json({ error: 'Date must be a valid YYYY-MM-DD calendar date.' });
+      return;
+    }
+    const dateParam = rawDate || todayIstDate();
+    const classLabelFilter = typeof request.query.classLabel === 'string' ? request.query.classLabel.trim() : '';
 
     if (p.role === 'student' || p.role === 'parent') {
       const authz = await resolveAuthorizedStudentId(database, p, typeof request.query.studentId === 'string' ? request.query.studentId : null);
@@ -965,6 +1249,12 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
       return;
     }
 
+    const teacherScope = p.role === 'teacher' ? await getTeacherAssignmentScope(database, p) : null;
+    if (teacherScope && classLabelFilter && !isClassAllowedForTeacher(teacherScope, classLabelFilter)) {
+      response.status(403).json({ error: 'You are not assigned to view attendance for this class.' });
+      return;
+    }
+
     // Teacher / School Admin: return student roster with marked status for dateParam
     const [studentsRes, markedRes] = await Promise.all([
       database.query(
@@ -985,9 +1275,16 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
     for (const r of markedRes.rows) {
       markedByStudent.set(String(r.student_account_id), { status: String(r.status), remarks: String(r.remarks ?? '') });
     }
+    const normalizedFilter = classLabelFilter ? normalizeClassLabel(classLabelFilter) : '';
+    const filteredStudents = studentsRes.rows.filter((s) => {
+      const studentClass = String(s.class_or_batch ?? '');
+      if (teacherScope && !isClassAllowedForTeacher(teacherScope, studentClass)) return false;
+      if (normalizedFilter && normalizeClassLabel(studentClass) !== normalizedFilter) return false;
+      return true;
+    });
     response.json({
       date: dateParam,
-      roster: studentsRes.rows.map((s) => {
+      roster: filteredStudents.map((s) => {
         const sid = String(s.id);
         const marked = markedByStudent.get(sid);
         return {
@@ -1014,22 +1311,68 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         return;
       }
       const dateStr = parsed.data.attendanceDate || todayIstDate();
-      let savedCount = 0;
-      for (const entry of parsed.data.entries) {
-        await database.query(
-          `INSERT INTO school_app_attendance
-             (id, institute_id, student_account_id, batch_name, attendance_date, status, remarks, marked_by_account_id)
-           VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8)
-           ON CONFLICT (institute_id, student_account_id, attendance_date)
-           DO UPDATE SET status = EXCLUDED.status,
-                         remarks = EXCLUDED.remarks,
-                         batch_name = EXCLUDED.batch_name,
-                         marked_by_account_id = EXCLUDED.marked_by_account_id,
-                         updated_at = now()`,
-          [randomUUID(), p.instituteId, entry.studentAccountId, parsed.data.batchName, dateStr, entry.status, entry.remarks, p.accountId],
-        );
-        savedCount += 1;
+      if (!isValidCalendarDate(dateStr)) {
+        response.status(400).json({ error: 'Attendance date must be a valid YYYY-MM-DD calendar date.' });
+        return;
       }
+
+      const studentIds = Array.from(new Set(parsed.data.entries.map((e) => e.studentAccountId)));
+      const studentRes = await database.query(
+        `SELECT id, class_or_batch
+           FROM school_app_accounts
+          WHERE institute_id = $1 AND role = 'student' AND status = 'active' AND removed_at IS NULL AND id = ANY($2::uuid[])`,
+        [p.instituteId, studentIds],
+      );
+      const studentClassById = new Map<string, string>();
+      for (const row of studentRes.rows) {
+        studentClassById.set(String(row.id), String(row.class_or_batch ?? ''));
+      }
+      for (const sid of studentIds) {
+        if (!studentClassById.has(sid)) {
+          response.status(404).json({ error: 'One or more students were not found in this school.' });
+          return;
+        }
+      }
+
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        if (parsed.data.batchName && !isClassAllowedForTeacher(scope, parsed.data.batchName)) {
+          response.status(403).json({ error: 'You are not assigned to mark attendance for this class.' });
+          return;
+        }
+        for (const sid of studentIds) {
+          const studentClass = studentClassById.get(sid) ?? '';
+          if (!isClassAllowedForTeacher(scope, studentClass)) {
+            response.status(403).json({ error: 'One or more students are outside your assigned classes.' });
+            return;
+          }
+        }
+      }
+
+      const savedCount = await withOptionalTransaction(database, async (tx) => {
+        let count = 0;
+        for (const entry of parsed.data.entries) {
+          const resolvedBatch = parsed.data.batchName || studentClassById.get(entry.studentAccountId) || '';
+          await tx.query(
+            `INSERT INTO school_app_attendance
+               (id, institute_id, student_account_id, batch_name, attendance_date, status, remarks, marked_by_account_id)
+             VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8)
+             ON CONFLICT (institute_id, student_account_id, attendance_date)
+             DO UPDATE SET status = EXCLUDED.status,
+                           remarks = EXCLUDED.remarks,
+                           batch_name = EXCLUDED.batch_name,
+                           marked_by_account_id = EXCLUDED.marked_by_account_id,
+                           updated_at = now()`,
+            [randomUUID(), p.instituteId, entry.studentAccountId, resolvedBatch, dateStr, entry.status, entry.remarks, p.accountId],
+          );
+          count += 1;
+        }
+        return count;
+      });
+      await recordSchoolAudit(database, p, 'attendance.marked', 'school_app_attendance', dateStr, {
+        count: savedCount,
+        batchName: parsed.data.batchName,
+      });
       response.json({ saved: true, date: dateStr, count: savedCount });
     }),
   );
@@ -1040,15 +1383,22 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
 
   router.get('/mobile/v1/school/homework', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const { rows } = await database.query(
-      `SELECT id, batch_name, subject, title, description, due_date, attachment_url, created_by_name, created_at
-         FROM school_app_homework
-        WHERE institute_id = $1 AND removed_at IS NULL AND status = 'published'
-        ORDER BY created_at DESC LIMIT 100`,
-      [p.instituteId],
-    );
+    const isStaff = p.role === 'teacher' || p.role === 'school_admin';
+    const [{ rows }, teacherScope] = await Promise.all([
+      database.query(
+        `SELECT id, batch_name, subject, title, description, due_date, attachment_url, status, created_by_account_id, created_by_name, created_at
+           FROM school_app_homework
+          WHERE institute_id = $1 AND removed_at IS NULL${isStaff ? '' : " AND status = 'published'"}
+          ORDER BY created_at DESC LIMIT 100`,
+        [p.instituteId],
+      ),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
+    const scopedRows = teacherScope
+      ? rows.filter((r) => String(r.created_by_account_id ?? '') === p.accountId || isClassAllowedForTeacher(teacherScope, String(r.batch_name ?? '')))
+      : rows;
     response.json({
-      homework: rows.map((r) => ({
+      homework: scopedRows.map((r) => ({
         id: String(r.id),
         batchName: String(r.batch_name ?? 'All Classes'),
         subject: String(r.subject ?? 'General'),
@@ -1056,6 +1406,7 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         description: String(r.description ?? ''),
         dueDate: String(r.due_date ?? ''),
         attachmentUrl: String(r.attachment_url ?? ''),
+        status: String(r.status ?? 'published') as 'draft' | 'published',
         createdByName: String(r.created_by_name ?? 'Teacher'),
         createdAt: isoString(r.created_at),
       })),
@@ -1074,14 +1425,26 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         return;
       }
       const d = parsed.data;
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        if (!isClassAllowedForTeacher(scope, d.batchName)) {
+          response.status(403).json({ error: 'You are not assigned to publish homework for this class.' });
+          return;
+        }
+      }
       const { rows } = await database.query(
         `INSERT INTO school_app_homework
-           (id, institute_id, batch_name, subject, title, description, due_date, attachment_url, created_by_account_id, created_by_name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           (id, institute_id, batch_name, subject, title, description, due_date, attachment_url, status, created_by_account_id, created_by_name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING *`,
-        [randomUUID(), p.instituteId, d.batchName, d.subject, d.title, d.description, d.dueDate, d.attachmentUrl, p.accountId, p.fullName],
+        [randomUUID(), p.instituteId, d.batchName, d.subject, d.title, d.description, d.dueDate, d.attachmentUrl, d.status, p.accountId, p.fullName],
       );
       const r = rows[0];
+      await recordSchoolAudit(database, p, 'homework.created', 'school_app_homework', String(r.id), {
+        batchName: d.batchName,
+        subject: d.subject,
+        status: d.status,
+      });
       response.status(201).json({
         homework: {
           id: String(r.id),
@@ -1091,6 +1454,7 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
           description: String(r.description ?? ''),
           dueDate: String(r.due_date ?? ''),
           attachmentUrl: String(r.attachment_url ?? ''),
+          status: String(r.status ?? d.status) as 'draft' | 'published',
           createdByName: String(r.created_by_name),
           createdAt: isoString(r.created_at),
         },
@@ -1102,7 +1466,7 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
   // 7. FEES & RECEIPTS
   // =========================================================================
 
-  router.get('/mobile/v1/school/fees', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
+  router.get('/mobile/v1/school/fees', requireSchoolMobileAuth, requireMobileRoles('student', 'parent', 'school_admin'), asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
     const authz = await resolveAuthorizedStudentId(database, p, typeof request.query.studentId === 'string' ? request.query.studentId : null);
     if (!authz.ok) { response.status(authz.status).json({ error: authz.error }); return; }
@@ -1167,6 +1531,16 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         return;
       }
       const d = parsed.data;
+      const studentCheck = await database.query(
+        `SELECT id FROM school_app_accounts
+          WHERE id = $1 AND institute_id = $2 AND role = 'student' AND removed_at IS NULL
+          LIMIT 1`,
+        [d.studentAccountId, p.instituteId],
+      );
+      if (!studentCheck.rows[0]) {
+        response.status(404).json({ error: 'Student account was not found in this school.' });
+        return;
+      }
       const id = randomUUID();
       const receiptRef = d.status === 'paid' ? (d.receiptRef || `RCP-${id.slice(0, 8).toUpperCase()}`) : d.receiptRef;
       const { rows } = await database.query(
@@ -1311,26 +1685,32 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
       response.json({ reportCards: [] });
       return;
     }
-    const { rows } = studentId
-      ? await database.query(
-          `SELECT rc.*, a.full_name AS student_name, a.class_or_batch
-             FROM school_app_report_cards rc
-             JOIN school_app_accounts a ON a.id = rc.student_account_id
-            WHERE rc.institute_id = $1 AND rc.student_account_id = $2
-            ORDER BY rc.published_at DESC LIMIT 100`,
-          [p.instituteId, studentId],
-        )
-      : await database.query(
-          `SELECT rc.*, a.full_name AS student_name, a.class_or_batch
-             FROM school_app_report_cards rc
-             JOIN school_app_accounts a ON a.id = rc.student_account_id
-            WHERE rc.institute_id = $1
-            ORDER BY rc.published_at DESC LIMIT 200`,
-          [p.instituteId],
-        );
+    const [{ rows }, teacherScope] = await Promise.all([
+      studentId
+        ? database.query(
+            `SELECT rc.*, a.full_name AS student_name, a.class_or_batch
+               FROM school_app_report_cards rc
+               JOIN school_app_accounts a ON a.id = rc.student_account_id
+              WHERE rc.institute_id = $1 AND rc.student_account_id = $2
+              ORDER BY rc.published_at DESC LIMIT 100`,
+            [p.instituteId, studentId],
+          )
+        : database.query(
+            `SELECT rc.*, a.full_name AS student_name, a.class_or_batch
+               FROM school_app_report_cards rc
+               JOIN school_app_accounts a ON a.id = rc.student_account_id
+              WHERE rc.institute_id = $1
+              ORDER BY rc.published_at DESC LIMIT 200`,
+            [p.instituteId],
+          ),
+      p.role === 'teacher' && !studentId ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
+    const scopedRows = teacherScope
+      ? rows.filter((r) => isClassAllowedForTeacher(teacherScope, String(r.class_or_batch ?? '')))
+      : rows;
 
     response.json({
-      reportCards: rows.map((r) => {
+      reportCards: scopedRows.map((r) => {
         const obtained = Number(r.marks_obtained ?? 0);
         const max = Number(r.max_marks ?? 100);
         const percentage = max > 0 ? Number(((obtained / max) * 100).toFixed(1)) : 0;
@@ -1364,6 +1744,27 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
         return;
       }
       const d = parsed.data;
+      if (d.marksObtained > d.maxMarks) {
+        response.status(400).json({ error: 'Marks obtained cannot exceed maximum marks.' });
+        return;
+      }
+      const studentCheck = await database.query(
+        `SELECT id, class_or_batch FROM school_app_accounts
+          WHERE id = $1 AND institute_id = $2 AND role = 'student' AND status = 'active' AND removed_at IS NULL
+          LIMIT 1`,
+        [d.studentAccountId, p.instituteId],
+      );
+      if (!studentCheck.rows[0]) {
+        response.status(404).json({ error: 'Student account was not found in this school.' });
+        return;
+      }
+      if (p.role === 'teacher') {
+        const authorized = await isStudentAuthorizedForTeacher(database, p, d.studentAccountId);
+        if (!authorized) {
+          response.status(403).json({ error: 'You are not assigned to publish results for this student.' });
+          return;
+        }
+      }
       const pct = d.maxMarks > 0 ? (d.marksObtained / d.maxMarks) * 100 : 0;
       const autoGrade = d.grade || (pct >= 90 ? 'A+' : pct >= 75 ? 'A' : pct >= 60 ? 'B' : pct >= 45 ? 'C' : pct >= 33 ? 'D' : 'E');
       const { rows } = await database.query(
@@ -1373,6 +1774,11 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
          RETURNING *`,
         [randomUUID(), p.instituteId, d.studentAccountId, d.examTitle, d.subject, d.marksObtained, d.maxMarks, autoGrade, d.remarks, p.accountId],
       );
+      await recordSchoolAudit(database, p, 'report_card.published', 'school_app_report_cards', String(rows[0].id), {
+        studentAccountId: d.studentAccountId,
+        examTitle: d.examTitle,
+        subject: d.subject,
+      });
       response.status(201).json({ reportCard: rows[0] });
     }),
   );
@@ -1387,6 +1793,37 @@ export function createSchoolMobileAppRouter(database: SchoolMobileQueryClient = 
     requireMobileRoles('teacher', 'school_admin'),
     asyncRoute(async (request, response) => {
       const p = (request as SchoolMobileRequest).schoolMobile!;
+      if (p.role === 'teacher') {
+        const [scope, { rows }] = await Promise.all([
+          getTeacherAssignmentScope(database, p),
+          database.query(
+            `SELECT id, institute_id, role, full_name, class_or_batch, roll_or_emp_code, status
+               FROM school_app_accounts
+              WHERE institute_id = $1 AND role = 'student' AND status = 'active' AND removed_at IS NULL
+              ORDER BY class_or_batch ASC, full_name ASC LIMIT 500`,
+            [p.instituteId],
+          ),
+        ]);
+        const scoped = rows.filter((r) => isClassAllowedForTeacher(scope, String(r.class_or_batch ?? '')));
+        response.json({
+          accounts: scoped.map((row) => ({
+            id: String(row.id),
+            instituteId: String(row.institute_id),
+            role: 'student' as SchoolAppRole,
+            fullName: String(row.full_name ?? ''),
+            loginId: '',
+            mobile: '',
+            email: '',
+            classOrBatch: String(row.class_or_batch ?? ''),
+            rollOrEmpCode: String(row.roll_or_emp_code ?? ''),
+            linkedStudentAccountId: null,
+            status: String(row.status ?? 'active') as 'active' | 'suspended',
+            lastLoginAt: null,
+            createdAt: null,
+          })),
+        });
+        return;
+      }
       const { rows } = await database.query(
         `SELECT * FROM school_app_accounts
           WHERE institute_id = $1 AND removed_at IS NULL

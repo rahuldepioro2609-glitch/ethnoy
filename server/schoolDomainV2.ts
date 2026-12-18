@@ -1,11 +1,14 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import type { NextFunction, Request, RequestHandler, Response, Router } from 'express';
 import { z } from 'zod';
-import type {
-  SchoolAppRole,
-  SchoolMobileQueryClient,
-  SchoolMobileRequest,
-  SchoolMobileSessionPrincipal,
+import {
+  isValidCalendarDate,
+  withOptionalTransaction,
+  type SchoolAppRole,
+  type SchoolMobileQueryClient,
+  type SchoolMobileRequest,
+  type SchoolMobileSessionPrincipal,
 } from './schoolMobileApp.js';
 
 type Row = Record<string, unknown>;
@@ -154,11 +157,191 @@ export async function getApprovedParentChildren(
   return [...childrenById.values()];
 }
 
+export interface TeacherAssignmentScope {
+  classSectionIds: Set<string>;
+  classLabels: string[];
+  classLabelsLower: Set<string>;
+  subjectIds: Set<string>;
+  subjectNamesLower: Set<string>;
+}
+
+const GENERIC_CLASS_LABELS = new Set([
+  '',
+  'all',
+  'all classes',
+  'faculty',
+  'teacher',
+  'teachers',
+  'staff',
+  'administration',
+]);
+
+export function normalizeClassLabel(label: string | null | undefined): string {
+  return String(label ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function addClassLabelVariants(
+  target: Set<string>,
+  displayLabels: string[],
+  raw: string | null | undefined,
+): void {
+  const cleaned = String(raw ?? '').trim();
+  const norm = normalizeClassLabel(cleaned);
+  if (!norm || GENERIC_CLASS_LABELS.has(norm)) return;
+  if (!target.has(norm)) {
+    target.add(norm);
+    displayLabels.push(cleaned);
+  }
+  const withoutPrefix = norm.replace(/^class\s+/, '');
+  if (withoutPrefix && withoutPrefix !== norm) {
+    target.add(withoutPrefix);
+  } else if (!norm.startsWith('class ') && /^\d+[a-z-]/i.test(norm)) {
+    target.add(`class ${norm}`);
+  }
+}
+
+/**
+ * Resolves the authoritative set of classes and subjects assigned to the signed-in teacher
+ * strictly from verified session identity (never from client-supplied IDs).
+ */
+export async function getTeacherAssignmentScope(
+  database: SchoolMobileQueryClient,
+  principal: SchoolMobileSessionPrincipal,
+): Promise<TeacherAssignmentScope> {
+  const classSectionIds = new Set<string>();
+  const classLabels: string[] = [];
+  const classLabelsLower = new Set<string>();
+  const subjectIds = new Set<string>();
+  const subjectNamesLower = new Set<string>();
+
+  if (principal.role !== 'teacher') {
+    return { classSectionIds, classLabels, classLabelsLower, subjectIds, subjectNamesLower };
+  }
+
+  for (const part of String(principal.classOrBatch ?? '').split(/[,;]/)) {
+    addClassLabelVariants(classLabelsLower, classLabels, part);
+  }
+
+  const [clsRes, subjRes, ttRes] = await Promise.all([
+    database
+      .query(
+        `SELECT id, grade_name, section_name
+           FROM school_class_sections
+          WHERE institute_id = $1 AND status = 'active' AND class_teacher_account_id = $2`,
+        [principal.instituteId, principal.accountId],
+      )
+      .catch(() => ({ rows: [] as Row[] })),
+    database
+      .query(
+        `SELECT s.id, s.class_section_id, s.name, c.grade_name, c.section_name
+           FROM school_subjects s
+           JOIN school_class_sections c ON c.id = s.class_section_id
+          WHERE s.institute_id = $1 AND s.status <> 'archived' AND s.teacher_account_id = $2`,
+        [principal.instituteId, principal.accountId],
+      )
+      .catch(() => ({ rows: [] as Row[] })),
+    database
+      .query(
+        `SELECT class_section_id, class_label, subject_id, subject_name
+           FROM school_timetable_entries
+          WHERE institute_id = $1 AND status = 'active' AND teacher_account_id = $2`,
+        [principal.instituteId, principal.accountId],
+      )
+      .catch(() => ({ rows: [] as Row[] })),
+  ]);
+
+  for (const r of clsRes.rows) {
+    if (r.id) classSectionIds.add(String(r.id));
+    addClassLabelVariants(
+      classLabelsLower,
+      classLabels,
+      `${String(r.grade_name ?? '')}-${String(r.section_name ?? '')}`,
+    );
+  }
+  for (const r of subjRes.rows) {
+    if (r.id) subjectIds.add(String(r.id));
+    if (r.class_section_id) classSectionIds.add(String(r.class_section_id));
+    addClassLabelVariants(
+      classLabelsLower,
+      classLabels,
+      `${String(r.grade_name ?? '')}-${String(r.section_name ?? '')}`,
+    );
+    const sName = String(r.name ?? '').trim().toLowerCase();
+    if (sName) subjectNamesLower.add(sName);
+  }
+  for (const r of ttRes.rows) {
+    if (r.class_section_id) classSectionIds.add(String(r.class_section_id));
+    if (r.subject_id) subjectIds.add(String(r.subject_id));
+    addClassLabelVariants(classLabelsLower, classLabels, String(r.class_label ?? ''));
+    const sName = String(r.subject_name ?? '').trim().toLowerCase();
+    if (sName) subjectNamesLower.add(sName);
+  }
+
+  return { classSectionIds, classLabels, classLabelsLower, subjectIds, subjectNamesLower };
+}
+
+export function isClassAllowedForTeacher(
+  scope: TeacherAssignmentScope,
+  classLabel?: string | null,
+  classSectionId?: string | null,
+): boolean {
+  if (classSectionId && scope.classSectionIds.has(classSectionId)) return true;
+  const norm = normalizeClassLabel(classLabel);
+  if (!norm || GENERIC_CLASS_LABELS.has(norm)) return false;
+  return scope.classLabelsLower.has(norm);
+}
+
+export async function isStudentAuthorizedForTeacher(
+  database: SchoolMobileQueryClient,
+  principal: SchoolMobileSessionPrincipal,
+  studentAccountId: string,
+  preloadedScope?: TeacherAssignmentScope,
+): Promise<{ authorized: boolean; existsInSchool: boolean; classOrBatch: string }> {
+  const stuRes = await database.query(
+    `SELECT id, class_or_batch
+       FROM school_app_accounts
+      WHERE id = $1 AND institute_id = $2 AND role = 'student' AND removed_at IS NULL
+      LIMIT 1`,
+    [studentAccountId, principal.instituteId],
+  );
+  const stu = stuRes.rows[0];
+  if (!stu) {
+    return { authorized: false, existsInSchool: false, classOrBatch: '' };
+  }
+  const studentClass = String(stu.class_or_batch ?? '');
+  if (principal.role === 'school_admin') {
+    return { authorized: true, existsInSchool: true, classOrBatch: studentClass };
+  }
+  const scope = preloadedScope ?? (await getTeacherAssignmentScope(database, principal));
+  if (isClassAllowedForTeacher(scope, studentClass, null)) {
+    return { authorized: true, existsInSchool: true, classOrBatch: studentClass };
+  }
+  if (scope.classSectionIds.size > 0) {
+    const enrollRes = await database
+      .query(
+        `SELECT class_section_id FROM school_enrollments
+          WHERE institute_id = $1 AND student_account_id = $2 AND status = 'active'`,
+        [principal.instituteId, studentAccountId],
+      )
+      .catch(() => ({ rows: [] as Row[] }));
+    for (const r of enrollRes.rows) {
+      if (scope.classSectionIds.has(String(r.class_section_id))) {
+        return { authorized: true, existsInSchool: true, classOrBatch: studentClass };
+      }
+    }
+  }
+  return { authorized: false, existsInSchool: true, classOrBatch: studentClass };
+}
+
 /**
  * Resolves the target studentAccountId strictly within tenant and role boundaries.
  * - Student: only their own accountId (403 if requesting another student's ID).
  * - Parent: only an explicitly approved linked child (403 if requesting an unlinked studentId).
- * - Teacher / School Admin: optional studentId verified to belong to the active institute.
+ * - Teacher: optional studentId verified to belong to the active institute AND an assigned class.
+ * - School Admin: optional studentId verified to belong to the active institute.
  */
 export async function resolveAuthorizedStudentId(
   database: SchoolMobileQueryClient,
@@ -190,14 +373,12 @@ export async function resolveAuthorizedStudentId(
     if (!UUID_RE.test(reqId)) {
       return { ok: false, status: 400, error: 'Invalid student ID format.' };
     }
-    const existsRes = await database.query(
-      `SELECT id FROM school_app_accounts
-        WHERE id = $1 AND institute_id = $2 AND role = 'student' AND removed_at IS NULL
-        LIMIT 1`,
-      [reqId, principal.instituteId],
-    );
-    if (!existsRes.rows[0]) {
+    const check = await isStudentAuthorizedForTeacher(database, principal, reqId);
+    if (!check.existsInSchool) {
       return { ok: false, status: 404, error: 'Student not found in this school.' };
+    }
+    if (!check.authorized) {
+      return { ok: false, status: 403, error: 'You are not assigned to this student’s class.' };
     }
     return { ok: true, studentId: reqId };
   }
@@ -209,6 +390,7 @@ export async function resolveAuthorizedStudentId(
 const switchOrgSchema = z.object({
   instituteId: z.string().trim().min(2).max(120),
   role: z.enum(['student', 'parent', 'teacher', 'school_admin']).optional(),
+  password: z.string().min(1).max(128).optional(),
 }).strict();
 
 const createAcademicYearSchema = z.object({
@@ -351,15 +533,13 @@ export function registerSchoolDomainV2Routes(
         });
       }
     } else {
-      // Find all approved schools where this exact login_id (or verified mobile/email) holds an active account
+      // Find approved schools where this exact login_id holds an active account at the same role (plus current account)
       const selfAccRes = await database.query(
         `SELECT login_id, mobile, email FROM school_app_accounts WHERE id = $1 LIMIT 1`,
         [p.accountId],
       );
       const selfAcc = selfAccRes.rows[0];
       const loginId = String(selfAcc?.login_id ?? p.loginId).trim();
-      const mobile = String(selfAcc?.mobile ?? '').trim();
-      const email = String(selfAcc?.email ?? '').trim();
 
       const { rows } = await database.query(
         `SELECT a.id AS account_id, a.institute_id, a.role,
@@ -375,13 +555,12 @@ export function registerSchoolDomainV2Routes(
             AND a.status = 'active'
             AND ${SCHOOL_ONLY_SQL_PREDICATE}
             AND (
-              lower(a.login_id) = lower($1)
-              OR ($2 <> '' AND a.mobile = $2)
-              OR ($3 <> '' AND lower(a.email) = lower($3))
+              a.id = $1
+              OR (lower(a.login_id) = lower($2) AND a.role = $3)
             )
           ORDER BY (a.institute_id = $4) DESC, institute_name ASC
           LIMIT 50`,
-        [loginId, mobile, email, p.instituteId],
+        [p.accountId, loginId, p.role, p.instituteId],
       );
       for (const r of rows) {
         memberships.push({
@@ -407,7 +586,7 @@ export function registerSchoolDomainV2Routes(
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid organization selection.' });
       return;
     }
-    const { instituteId: targetInstituteId, role: requestedRole } = parsed.data;
+    const { instituteId: targetInstituteId, role: requestedRole, password } = parsed.data;
 
     if (p.accountSource === 'center_owner') {
       if (targetInstituteId !== p.instituteId) {
@@ -424,10 +603,8 @@ export function registerSchoolDomainV2Routes(
     );
     const selfAcc = selfAccRes.rows[0];
     const loginId = String(selfAcc?.login_id ?? p.loginId).trim();
-    const mobile = String(selfAcc?.mobile ?? '').trim();
-    const email = String(selfAcc?.email ?? '').trim();
 
-    const params: unknown[] = [targetInstituteId, loginId, mobile, email];
+    const params: unknown[] = [targetInstituteId, loginId];
     let roleClause = '';
     if (requestedRole) {
       params.push(requestedRole);
@@ -448,11 +625,7 @@ export function registerSchoolDomainV2Routes(
           AND a.removed_at IS NULL
           AND a.status = 'active'
           AND ${SCHOOL_ONLY_SQL_PREDICATE}
-          AND (
-            lower(a.login_id) = lower($2)
-            OR ($3 <> '' AND a.mobile = $3)
-            OR ($4 <> '' AND lower(a.email) = lower($4))
-          )
+          AND lower(a.login_id) = lower($2)
           ${roleClause}
         LIMIT 1`,
       params,
@@ -462,6 +635,13 @@ export function registerSchoolDomainV2Routes(
     if (!target) {
       response.status(403).json({ error: 'You do not have an active membership in that school.' });
       return;
+    }
+    if (String(target.id) !== p.accountId) {
+      const passwordValid = Boolean(password) && (await bcrypt.compare(password!, String(target.password_hash ?? '')));
+      if (!passwordValid) {
+        response.status(401).json({ error: 'Password verification is required to switch to another school or role account.' });
+        return;
+      }
     }
 
     const rawToken = randomBytes(32).toString('base64url');
@@ -835,51 +1015,106 @@ export function registerSchoolDomainV2Routes(
         return;
       }
       const d = parsed.data;
+      if (!isValidCalendarDate(d.startDate) || !isValidCalendarDate(d.endDate)) {
+        response.status(400).json({ error: 'Start date and end date must be valid YYYY-MM-DD calendar dates.' });
+        return;
+      }
       if (d.endDate < d.startDate) {
         response.status(400).json({ error: 'End date must be on or after start date.' });
         return;
       }
-      if (d.isCurrent) {
-        await database.query(
-          `UPDATE school_academic_years SET is_current = false, updated_at = now() WHERE institute_id = $1 AND is_current = true`,
-          [p.instituteId],
-        );
-      }
       const id = randomUUID();
-      const { rows } = await database.query(
-        `INSERT INTO school_academic_years
-           (id, institute_id, label, start_date, end_date, is_current, created_by_account_id)
-         VALUES ($1, $2, $3, $4::date, $5::date, $6, $7)
-         RETURNING *`,
-        [id, p.instituteId, d.label, d.startDate, d.endDate, d.isCurrent, p.accountId],
-      );
+      const academicYear = await withOptionalTransaction(database, async (tx) => {
+        if (d.isCurrent) {
+          await tx.query(
+            `UPDATE school_academic_years SET is_current = false, updated_at = now() WHERE institute_id = $1 AND is_current = true`,
+            [p.instituteId],
+          );
+        }
+        const { rows } = await tx.query(
+          `INSERT INTO school_academic_years
+             (id, institute_id, label, start_date, end_date, is_current, created_by_account_id)
+           VALUES ($1, $2, $3, $4::date, $5::date, $6, $7)
+           RETURNING *`,
+          [id, p.instituteId, d.label, d.startDate, d.endDate, d.isCurrent, p.accountId],
+        );
+        return rows[0];
+      });
       await recordSchoolAudit(database, p, 'academic_year.created', 'academic_year', id, { label: d.label });
-      response.status(201).json({ academicYear: rows[0] });
+      response.status(201).json({ academicYear });
     }),
   );
 
   router.get('/mobile/v1/school/classes', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const { rows } = await database.query(
-      `SELECT c.*, t.full_name AS class_teacher_name
-         FROM school_class_sections c
-         LEFT JOIN school_app_accounts t ON t.id = c.class_teacher_account_id
-        WHERE c.institute_id = $1 AND c.status = 'active'
-        ORDER BY c.grade_name ASC, c.section_name ASC LIMIT 100`,
-      [p.instituteId],
-    );
-    response.json({
-      classes: rows.map((r) => ({
-        id: String(r.id),
-        academicYearId: r.academic_year_id ? String(r.academic_year_id) : null,
-        gradeName: String(r.grade_name),
-        sectionName: String(r.section_name),
-        displayName: `${String(r.grade_name)}-${String(r.section_name)}`,
-        roomLabel: String(r.room_label ?? ''),
-        classTeacherAccountId: r.class_teacher_account_id ? String(r.class_teacher_account_id) : null,
-        classTeacherName: String(r.class_teacher_name ?? ''),
-      })),
-    });
+    const [clsRes, enrollRes, stuAccRes, teacherScope] = await Promise.all([
+      database.query(
+        `SELECT c.*, t.full_name AS class_teacher_name
+           FROM school_class_sections c
+           LEFT JOIN school_app_accounts t ON t.id = c.class_teacher_account_id
+          WHERE c.institute_id = $1 AND c.status = 'active'
+          ORDER BY c.grade_name ASC, c.section_name ASC LIMIT 100`,
+        [p.instituteId],
+      ),
+      database
+        .query(
+          `SELECT class_section_id, count(DISTINCT student_account_id)::int AS cnt
+             FROM school_enrollments
+            WHERE institute_id = $1 AND status = 'active'
+            GROUP BY class_section_id`,
+          [p.instituteId],
+        )
+        .catch(() => ({ rows: [] as Row[] })),
+      database
+        .query(
+          `SELECT lower(trim(coalesce(class_or_batch, ''))) AS cls_key, count(*)::int AS cnt
+             FROM school_app_accounts
+            WHERE institute_id = $1 AND role = 'student' AND status = 'active' AND removed_at IS NULL
+            GROUP BY lower(trim(coalesce(class_or_batch, '')))`,
+          [p.instituteId],
+        )
+        .catch(() => ({ rows: [] as Row[] })),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
+
+    const enrollCountBySection = new Map<string, number>();
+    for (const r of enrollRes.rows) {
+      enrollCountBySection.set(String(r.class_section_id), Number(r.cnt ?? 0));
+    }
+    const accountCountByLabel = new Map<string, number>();
+    for (const r of stuAccRes.rows) {
+      const k = normalizeClassLabel(String(r.cls_key ?? ''));
+      if (k) accountCountByLabel.set(k, (accountCountByLabel.get(k) ?? 0) + Number(r.cnt ?? 0));
+    }
+
+    const mapped = clsRes.rows
+      .map((r) => {
+        const id = String(r.id);
+        const displayName = `${String(r.grade_name)}-${String(r.section_name)}`;
+        const normDisplay = normalizeClassLabel(displayName);
+        const enrollCnt = enrollCountBySection.get(id) ?? 0;
+        const accCnt = accountCountByLabel.get(normDisplay) ?? 0;
+        return {
+          id,
+          academicYearId: r.academic_year_id ? String(r.academic_year_id) : null,
+          gradeName: String(r.grade_name),
+          sectionName: String(r.section_name),
+          displayName,
+          roomLabel: String(r.room_label ?? ''),
+          classTeacherAccountId: r.class_teacher_account_id ? String(r.class_teacher_account_id) : null,
+          classTeacherName: String(r.class_teacher_name ?? ''),
+          studentCount: Math.max(enrollCnt, accCnt),
+        };
+      })
+      .filter((c) => {
+        if (p.role !== 'teacher' || !teacherScope) return true;
+        return (
+          c.classTeacherAccountId === p.accountId ||
+          isClassAllowedForTeacher(teacherScope, c.displayName, c.id)
+        );
+      });
+
+    response.json({ classes: mapped });
   }));
 
   router.post(
@@ -894,6 +1129,28 @@ export function registerSchoolDomainV2Routes(
         return;
       }
       const d = parsed.data;
+      if (d.academicYearId) {
+        const ayRes = await database.query(
+          `SELECT id FROM school_academic_years WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+          [d.academicYearId, p.instituteId],
+        );
+        if (!ayRes.rows[0]) {
+          response.status(404).json({ error: 'Academic year not found in this school.' });
+          return;
+        }
+      }
+      if (d.classTeacherAccountId) {
+        const tRes = await database.query(
+          `SELECT id FROM school_app_accounts
+            WHERE id = $1 AND institute_id = $2 AND role IN ('teacher', 'school_admin') AND removed_at IS NULL
+            LIMIT 1`,
+          [d.classTeacherAccountId, p.instituteId],
+        );
+        if (!tRes.rows[0]) {
+          response.status(404).json({ error: 'Class teacher account not found in this school.' });
+          return;
+        }
+      }
       const id = randomUUID();
       const { rows } = await database.query(
         `INSERT INTO school_class_sections
@@ -920,7 +1177,7 @@ export function registerSchoolDomainV2Routes(
     }
     const studentId = authz.studentId;
 
-    const [subjectsRes, lessonsRes, progressRes] = await Promise.all([
+    const [subjectsRes, lessonsRes, progressRes, teacherScope] = await Promise.all([
       database.query(
         `SELECT s.*, c.grade_name, c.section_name, t.full_name AS teacher_name
            FROM school_subjects s
@@ -942,6 +1199,7 @@ export function registerSchoolDomainV2Routes(
             [p.instituteId, studentId],
           )
         : Promise.resolve({ rows: [] as Row[] }),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
     ]);
 
     const progressByLesson = new Map<string, number>();
@@ -958,9 +1216,11 @@ export function registerSchoolDomainV2Routes(
       lessonsBySubject.set(sid, arr);
     }
 
-    response.json({
-      subjects: subjectsRes.rows.map((r) => {
+    const subjects = subjectsRes.rows
+      .map((r) => {
         const subjectId = String(r.id);
+        const classSectionId = String(r.class_section_id);
+        const classLabel = `${String(r.grade_name)}-${String(r.section_name)}`;
         const lessonIds = lessonsBySubject.get(subjectId) ?? [];
         let progressPct = 0;
         if (lessonIds.length > 0 && studentId) {
@@ -969,8 +1229,8 @@ export function registerSchoolDomainV2Routes(
         }
         return {
           id: subjectId,
-          classSectionId: String(r.class_section_id),
-          classLabel: `${String(r.grade_name)}-${String(r.section_name)}`,
+          classSectionId,
+          classLabel,
           name: String(r.name),
           code: String(r.code ?? ''),
           iconKey: String(r.icon_key ?? 'book'),
@@ -981,8 +1241,16 @@ export function registerSchoolDomainV2Routes(
           lessonCount: lessonIds.length,
           progressPct,
         };
-      }),
-    });
+      })
+      .filter((s) => {
+        if (p.role !== 'teacher' || !teacherScope) return true;
+        return (
+          s.teacherAccountId === p.accountId ||
+          isClassAllowedForTeacher(teacherScope, s.classLabel, s.classSectionId)
+        );
+      });
+
+    response.json({ subjects });
   }));
 
   router.post(
@@ -998,12 +1266,32 @@ export function registerSchoolDomainV2Routes(
       }
       const d = parsed.data;
       const clsCheck = await database.query(
-        `SELECT id FROM school_class_sections WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+        `SELECT id, grade_name, section_name FROM school_class_sections WHERE id = $1 AND institute_id = $2 LIMIT 1`,
         [d.classSectionId, p.instituteId],
       );
       if (!clsCheck.rows[0]) {
         response.status(404).json({ error: 'Class section not found in this school.' });
         return;
+      }
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        const classLabel = `${String(clsCheck.rows[0].grade_name ?? '')}-${String(clsCheck.rows[0].section_name ?? '')}`;
+        if (!isClassAllowedForTeacher(scope, classLabel, d.classSectionId)) {
+          response.status(403).json({ error: 'You are not assigned to this class section.' });
+          return;
+        }
+      }
+      if (p.role === 'school_admin' && d.teacherAccountId) {
+        const tRes = await database.query(
+          `SELECT id FROM school_app_accounts
+            WHERE id = $1 AND institute_id = $2 AND role IN ('teacher', 'school_admin') AND removed_at IS NULL
+            LIMIT 1`,
+          [d.teacherAccountId, p.instituteId],
+        );
+        if (!tRes.rows[0]) {
+          response.status(404).json({ error: 'Teacher account not found in this school.' });
+          return;
+        }
       }
       const id = randomUUID();
       const teacherId = p.role === 'teacher' ? p.accountId : (d.teacherAccountId || null);
@@ -1014,6 +1302,10 @@ export function registerSchoolDomainV2Routes(
          RETURNING *`,
         [id, p.instituteId, d.classSectionId, d.name, d.code, d.iconKey, d.accentColor, teacherId],
       );
+      await recordSchoolAudit(database, p, 'subject.created', 'subject', id, {
+        classSectionId: d.classSectionId,
+        name: d.name,
+      });
       response.status(201).json({ subject: rows[0] });
     }),
   );
@@ -1030,12 +1322,15 @@ export function registerSchoolDomainV2Routes(
         return;
       }
       const d = parsed.data;
-      const [clsRes, stuRes] = await Promise.all([
+      const [clsRes, stuRes, ayRes] = await Promise.all([
         database.query(`SELECT id FROM school_class_sections WHERE id = $1 AND institute_id = $2 LIMIT 1`, [d.classSectionId, p.instituteId]),
         database.query(`SELECT id FROM school_app_accounts WHERE id = $1 AND institute_id = $2 AND role = 'student' AND removed_at IS NULL LIMIT 1`, [d.studentAccountId, p.instituteId]),
+        d.academicYearId
+          ? database.query(`SELECT id FROM school_academic_years WHERE id = $1 AND institute_id = $2 LIMIT 1`, [d.academicYearId, p.instituteId])
+          : Promise.resolve({ rows: [{ id: 'ok' }] }),
       ]);
-      if (!clsRes.rows[0] || !stuRes.rows[0]) {
-        response.status(404).json({ error: 'Class section or student not found in this school.' });
+      if (!clsRes.rows[0] || !stuRes.rows[0] || !ayRes.rows[0]) {
+        response.status(404).json({ error: 'Academic year, class section, or student not found in this school.' });
         return;
       }
       const id = randomUUID();
@@ -1058,21 +1353,84 @@ export function registerSchoolDomainV2Routes(
 
   router.get('/mobile/v1/school/timetable', requireSchoolMobileAuth, asyncRoute(async (request, response) => {
     const p = (request as SchoolMobileRequest).schoolMobile!;
-    const dayParam = typeof request.query.dayOfWeek === 'string' ? Number(request.query.dayOfWeek) : null;
+    const requestedStudentId = typeof request.query.studentId === 'string' ? request.query.studentId : null;
+    const authz = await resolveAuthorizedStudentId(database, p, requestedStudentId);
+    if (!authz.ok) {
+      response.status(authz.status).json({ error: authz.error });
+      return;
+    }
+
+    const rawDate = typeof request.query.date === 'string' ? request.query.date.trim() : '';
+    let resolvedDate: string | null = null;
+    let derivedDayFromDate: number | null = null;
+    if (rawDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+        response.status(400).json({ error: 'Invalid date format. Expected YYYY-MM-DD.' });
+        return;
+      }
+      const parsedDate = new Date(`${rawDate}T00:00:00Z`);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== rawDate) {
+        response.status(400).json({ error: 'Invalid calendar date.' });
+        return;
+      }
+      resolvedDate = rawDate;
+      const utcDay = parsedDate.getUTCDay(); // 0=Sun..6=Sat
+      derivedDayFromDate = utcDay === 0 ? 7 : utcDay;
+    }
+
+    const rawDay = typeof request.query.dayOfWeek === 'string' ? request.query.dayOfWeek.trim() : '';
+    let dayParam: number | null = derivedDayFromDate;
+    if (rawDay) {
+      const parsedDay = Number(rawDay);
+      if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 7) {
+        response.status(400).json({ error: 'dayOfWeek must be an integer between 1 and 7.' });
+        return;
+      }
+      dayParam = parsedDay;
+    }
+
     const params: unknown[] = [p.instituteId];
     let where = `institute_id = $1 AND status = 'active'`;
-    if (dayParam && Number.isInteger(dayParam) && dayParam >= 1 && dayParam <= 7) {
+    if (dayParam !== null) {
       params.push(dayParam);
       where += ` AND day_of_week = $${params.length}`;
     }
-    const { rows } = await database.query(
-      `SELECT * FROM school_timetable_entries
-        WHERE ${where}
-        ORDER BY day_of_week ASC, start_time ASC LIMIT 200`,
-      params,
-    );
+
+    // Scope students strictly to their own class/section (plus school-wide entries)
+    if (p.role === 'student' && p.classOrBatch && p.classOrBatch.trim()) {
+      params.push(p.classOrBatch.trim());
+      where += ` AND (lower(coalesce(class_label, '')) = lower($${params.length}) OR lower(coalesce(class_label, '')) IN ('', 'all classes', 'all'))`;
+    }
+
+    const [ttRes, teacherScope] = await Promise.all([
+      database.query(
+        `SELECT * FROM school_timetable_entries
+          WHERE ${where}
+          ORDER BY day_of_week ASC, start_time ASC LIMIT 200`,
+        params,
+      ),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
+
+    const filteredRows = ttRes.rows.filter((r) => {
+      if (p.role !== 'teacher' || !teacherScope) return true;
+      const entryTeacherId = r.teacher_account_id ? String(r.teacher_account_id) : null;
+      if (entryTeacherId === p.accountId) return true;
+      const entryClassLabel = String(r.class_label ?? '');
+      const entryClassId = r.class_section_id ? String(r.class_section_id) : null;
+      if (isClassAllowedForTeacher(teacherScope, entryClassLabel, entryClassId)) return true;
+      const entryType = String(r.entry_type ?? 'class');
+      if (entryType === 'break' || entryType === 'assembly') {
+        const normLabel = normalizeClassLabel(entryClassLabel);
+        return normLabel === '' || normLabel === 'all classes' || normLabel === 'all';
+      }
+      return false;
+    });
+
     response.json({
-      entries: rows.map((r) => ({
+      date: resolvedDate,
+      dayOfWeek: dayParam,
+      entries: filteredRows.map((r) => ({
         id: String(r.id),
         classSectionId: r.class_section_id ? String(r.class_section_id) : null,
         classLabel: String(r.class_label ?? 'All Classes'),
@@ -1101,6 +1459,45 @@ export function registerSchoolDomainV2Routes(
         return;
       }
       const d = parsed.data;
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        if (!isClassAllowedForTeacher(scope, d.classLabel, d.classSectionId || null)) {
+          response.status(403).json({ error: 'You can only schedule periods for your assigned classes.' });
+          return;
+        }
+      }
+      if (d.classSectionId) {
+        const clsRes = await database.query(
+          `SELECT id FROM school_class_sections WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+          [d.classSectionId, p.instituteId],
+        );
+        if (!clsRes.rows[0]) {
+          response.status(404).json({ error: 'Class section not found in this school.' });
+          return;
+        }
+      }
+      if (d.subjectId) {
+        const subRes = await database.query(
+          `SELECT id FROM school_subjects WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+          [d.subjectId, p.instituteId],
+        );
+        if (!subRes.rows[0]) {
+          response.status(404).json({ error: 'Subject not found in this school.' });
+          return;
+        }
+      }
+      if (p.role === 'school_admin' && d.teacherAccountId) {
+        const tRes = await database.query(
+          `SELECT id FROM school_app_accounts
+            WHERE id = $1 AND institute_id = $2 AND role IN ('teacher', 'school_admin') AND removed_at IS NULL
+            LIMIT 1`,
+          [d.teacherAccountId, p.instituteId],
+        );
+        if (!tRes.rows[0]) {
+          response.status(404).json({ error: 'Teacher account not found in this school.' });
+          return;
+        }
+      }
       const id = randomUUID();
       const { rows } = await database.query(
         `INSERT INTO school_timetable_entries
@@ -1115,8 +1512,8 @@ export function registerSchoolDomainV2Routes(
           d.classLabel,
           d.subjectId || null,
           d.subjectName,
-          d.teacherAccountId || (p.role === 'teacher' ? p.accountId : null),
-          d.teacherName || p.fullName,
+          p.role === 'teacher' ? p.accountId : (d.teacherAccountId || null),
+          p.role === 'teacher' ? p.fullName : (d.teacherName || p.fullName),
           d.dayOfWeek,
           d.startTime,
           d.endTime,
@@ -1125,6 +1522,11 @@ export function registerSchoolDomainV2Routes(
           d.changeNotice,
         ],
       );
+      await recordSchoolAudit(database, p, 'timetable.created', 'timetable_entry', id, {
+        classLabel: d.classLabel,
+        subjectName: d.subjectName,
+        dayOfWeek: d.dayOfWeek,
+      });
       response.status(201).json({ entry: rows[0] });
     }),
   );
@@ -1155,7 +1557,7 @@ export function registerSchoolDomainV2Routes(
       where += ` AND subject_id = $${params.length}`;
     }
 
-    const [lessonsRes, progressRes] = await Promise.all([
+    const [lessonsRes, progressRes, teacherScope] = await Promise.all([
       database.query(
         `SELECT * FROM school_lessons WHERE ${where} ORDER BY chapter_order ASC, created_at ASC LIMIT 200`,
         params,
@@ -1167,6 +1569,7 @@ export function registerSchoolDomainV2Routes(
             [p.instituteId, authz.studentId],
           )
         : Promise.resolve({ rows: [] as Row[] }),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
     ]);
 
     const progressMap = new Map<string, { progressPct: number; completedAt: string | null }>();
@@ -1177,8 +1580,19 @@ export function registerSchoolDomainV2Routes(
       });
     }
 
+    const filteredLessons = lessonsRes.rows.filter((r) => {
+      if (p.role !== 'teacher' || !teacherScope) return true;
+      if (r.created_by_account_id && String(r.created_by_account_id) === p.accountId) return true;
+      if (r.subject_id && teacherScope.subjectIds.has(String(r.subject_id))) return true;
+      return isClassAllowedForTeacher(
+        teacherScope,
+        String(r.class_label ?? ''),
+        r.class_section_id ? String(r.class_section_id) : null,
+      );
+    });
+
     response.json({
-      lessons: lessonsRes.rows.map((r) => {
+      lessons: filteredLessons.map((r) => {
         const lid = String(r.id);
         const prog = progressMap.get(lid);
         return {
@@ -1213,6 +1627,36 @@ export function registerSchoolDomainV2Routes(
         return;
       }
       const d = parsed.data;
+      if (p.role === 'teacher') {
+        const scope = await getTeacherAssignmentScope(database, p);
+        const allowed =
+          (d.subjectId && scope.subjectIds.has(d.subjectId)) ||
+          isClassAllowedForTeacher(scope, d.classLabel, d.classSectionId || null);
+        if (!allowed) {
+          response.status(403).json({ error: 'You can only publish lessons for your assigned classes or subjects.' });
+          return;
+        }
+      }
+      if (d.subjectId) {
+        const subRes = await database.query(
+          `SELECT id FROM school_subjects WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+          [d.subjectId, p.instituteId],
+        );
+        if (!subRes.rows[0]) {
+          response.status(404).json({ error: 'Subject not found in this school.' });
+          return;
+        }
+      }
+      if (d.classSectionId) {
+        const clsRes = await database.query(
+          `SELECT id FROM school_class_sections WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+          [d.classSectionId, p.instituteId],
+        );
+        if (!clsRes.rows[0]) {
+          response.status(404).json({ error: 'Class section not found in this school.' });
+          return;
+        }
+      }
       const id = randomUUID();
       const { rows } = await database.query(
         `INSERT INTO school_lessons
@@ -1238,6 +1682,11 @@ export function registerSchoolDomainV2Routes(
           p.accountId,
         ],
       );
+      await recordSchoolAudit(database, p, 'lesson.created', 'lesson', id, {
+        classLabel: d.classLabel,
+        subjectName: d.subjectName,
+        title: d.title,
+      });
       response.status(201).json({ lesson: rows[0] });
     }),
   );
@@ -1318,22 +1767,36 @@ export function registerSchoolDomainV2Routes(
       where += ` AND s.homework_id = $${params.length}`;
     }
 
-    const { rows } = await database.query(
-      `SELECT s.*, a.full_name AS student_name, a.class_or_batch, h.title AS homework_title, h.subject
-         FROM school_homework_submissions s
-         JOIN school_app_accounts a ON a.id = s.student_account_id
-         JOIN school_app_homework h ON h.id = s.homework_id
-        WHERE ${where}
-        ORDER BY s.submitted_at DESC LIMIT 200`,
-      params,
-    );
+    const [subRes, teacherScope] = await Promise.all([
+      database.query(
+        `SELECT s.*, a.full_name AS student_name, a.class_or_batch,
+                h.title AS homework_title, h.subject, h.batch_name, h.due_date, h.created_by_account_id AS hw_created_by
+           FROM school_homework_submissions s
+           JOIN school_app_accounts a ON a.id = s.student_account_id
+           JOIN school_app_homework h ON h.id = s.homework_id
+          WHERE ${where}
+          ORDER BY s.submitted_at DESC LIMIT 200`,
+        params,
+      ),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
+
+    const filteredRows = subRes.rows.filter((r) => {
+      if (p.role !== 'teacher' || !teacherScope) return true;
+      if (r.hw_created_by && String(r.hw_created_by) === p.accountId) return true;
+      return (
+        isClassAllowedForTeacher(teacherScope, String(r.class_or_batch ?? '')) ||
+        isClassAllowedForTeacher(teacherScope, String(r.batch_name ?? ''))
+      );
+    });
 
     response.json({
-      submissions: rows.map((r) => ({
+      submissions: filteredRows.map((r) => ({
         id: String(r.id),
         homeworkId: String(r.homework_id),
         homeworkTitle: String(r.homework_title ?? ''),
         subject: String(r.subject ?? ''),
+        dueDate: String(r.due_date ?? ''),
         studentAccountId: String(r.student_account_id),
         studentName: String(r.student_name ?? ''),
         classOrBatch: String(r.class_or_batch ?? ''),
@@ -1408,6 +1871,31 @@ export function registerSchoolDomainV2Routes(
         response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid review payload.' });
         return;
       }
+      if (p.role === 'teacher') {
+        const subMetaRes = await database.query(
+          `SELECT s.id, a.class_or_batch, h.batch_name, h.created_by_account_id
+             FROM school_homework_submissions s
+             JOIN school_app_accounts a ON a.id = s.student_account_id
+             JOIN school_app_homework h ON h.id = s.homework_id
+            WHERE s.id = $1 AND s.institute_id = $2
+            LIMIT 1`,
+          [submissionId, p.instituteId],
+        );
+        const subMeta = subMetaRes.rows[0];
+        if (!subMeta) {
+          response.status(404).json({ error: 'Submission not found in this school.' });
+          return;
+        }
+        const scope = await getTeacherAssignmentScope(database, p);
+        const authorized =
+          (subMeta.created_by_account_id && String(subMeta.created_by_account_id) === p.accountId) ||
+          isClassAllowedForTeacher(scope, String(subMeta.class_or_batch ?? '')) ||
+          isClassAllowedForTeacher(scope, String(subMeta.batch_name ?? ''));
+        if (!authorized) {
+          response.status(403).json({ error: 'You are not assigned to review submissions for this class.' });
+          return;
+        }
+      }
       const { rows } = await database.query(
         `UPDATE school_homework_submissions
             SET status = $1,
@@ -1455,16 +1943,25 @@ export function registerSchoolDomainV2Routes(
       params.push(authz.studentId);
       where += ` AND t.student_account_id = $${params.length}`;
     }
-    const { rows } = await database.query(
-      `SELECT t.*, a.full_name AS student_name, a.class_or_batch
-         FROM school_test_attempts t
-         JOIN school_app_accounts a ON a.id = t.student_account_id
-        WHERE ${where}
-        ORDER BY t.submitted_at DESC NULLS LAST, t.created_at DESC LIMIT 100`,
-      params,
-    );
+    const [attRes, teacherScope] = await Promise.all([
+      database.query(
+        `SELECT t.*, a.full_name AS student_name, a.class_or_batch
+           FROM school_test_attempts t
+           JOIN school_app_accounts a ON a.id = t.student_account_id
+          WHERE ${where}
+          ORDER BY t.submitted_at DESC NULLS LAST, t.created_at DESC LIMIT 100`,
+        params,
+      ),
+      p.role === 'teacher' ? getTeacherAssignmentScope(database, p) : Promise.resolve(null),
+    ]);
+
+    const filteredRows = attRes.rows.filter((r) => {
+      if (p.role !== 'teacher' || !teacherScope) return true;
+      return isClassAllowedForTeacher(teacherScope, String(r.class_or_batch ?? ''));
+    });
+
     response.json({
-      attempts: rows.map((r) => ({
+      attempts: filteredRows.map((r) => ({
         id: String(r.id),
         testId: String(r.test_id),
         testTitle: String(r.test_title ?? ''),
@@ -1513,8 +2010,34 @@ export function registerSchoolDomainV2Routes(
         return;
       }
 
+      const testClassNorm = normalizeClassLabel(String(test.classBatch ?? ''));
+      const studentClassNorm = normalizeClassLabel(p.classOrBatch);
+      if (
+        testClassNorm &&
+        !GENERIC_CLASS_LABELS.has(testClassNorm) &&
+        studentClassNorm &&
+        testClassNorm !== studentClassNorm
+      ) {
+        response.status(403).json({ error: 'This online test is not assigned to your class.' });
+        return;
+      }
+
+      const existingAttempt = await database.query(
+        `SELECT id FROM school_test_attempts
+          WHERE institute_id = $1 AND test_id = $2 AND student_account_id = $3
+          LIMIT 1`,
+        [p.instituteId, testId, p.accountId],
+      );
+      if (existingAttempt.rows[0]) {
+        response.status(409).json({ error: 'You have already submitted an attempt for this online test.' });
+        return;
+      }
+
       const rawQuestions = Array.isArray(test.questions) ? (test.questions as Array<Record<string, unknown>>) : [];
-      const negativeMarking = Number(test.negativeMarking ?? 0);
+      const negativeMarking =
+        typeof test.negativeMarking === 'boolean'
+          ? (test.negativeMarking ? 0.25 : 0)
+          : Math.max(0, Number(test.negativeMarking ?? 0) || 0);
       let score = 0;
       let maxScore = 0;
       let correctCount = 0;
