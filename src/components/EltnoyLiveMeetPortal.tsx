@@ -223,7 +223,7 @@ const RemoteVideoTile: React.FC<{
 
   const hasLiveVideo = Boolean(
     peer.stream
-    && peer.stream.getVideoTracks().some((t) => t.readyState === 'live')
+    && peer.stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted)
     && (peer.camOn || peer.screenSharing),
   );
 
@@ -391,7 +391,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [handRaised, setHandRaised] = useState(false);
   const [participantChatOpen, setParticipantChatOpen] = useState(false);
   const [participantSidebarOpen, setParticipantSidebarOpen] = useState(true);
-  const [elapsedSeconds, setElapsedSeconds] = useState(1845);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(1720);
 
   // Chat messages & WebRTC media state
@@ -687,6 +687,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       .catch((err: unknown) => {
         if (cancelled) return;
         const domName = err instanceof DOMException ? err.name : '';
+        // If camera failed while mic is also requested, fall back to audio-only instead of killing the mic
+        if (camOn && micOn && (domName === 'NotFoundError' || domName === 'DevicesNotFoundError' || domName === 'OverconstrainedError' || domName === 'NotReadableError')) {
+          setMediaError('Camera is unavailable on this device — continuing with microphone audio only.');
+          setCamOn(false);
+          return;
+        }
         if (domName === 'NotAllowedError' || domName === 'PermissionDeniedError') {
           setMediaError('Camera or microphone permission was denied. Please allow access in your browser address bar and try again.');
         } else if (domName === 'NotFoundError' || domName === 'DevicesNotFoundError') {
@@ -943,6 +949,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     stopScreenShare();
     setMediaError('');
     setHandRaised(false);
+    setElapsedSeconds(0);
     setActiveDemoSession(null);
     setView('gateway');
   };

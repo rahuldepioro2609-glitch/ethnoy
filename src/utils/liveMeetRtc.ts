@@ -95,6 +95,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const makingOfferRef = useRef<Set<string>>(new Set());
   const needsRenegotiationRef = useRef<Set<string>>(new Set());
+  const disconnectTimersRef = useRef<Map<string, number>>(new Map());
   const lastChatTsRef = useRef<number>(0);
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const screenStreamRef = useRef<MediaStream | null>(screenStream);
@@ -150,6 +151,11 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         // ignore
       }
       peersMapRef.current.delete(remotePeerId);
+    }
+    const timer = disconnectTimersRef.current.get(remotePeerId);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      disconnectTimersRef.current.delete(remotePeerId);
     }
     remoteStreamsRef.current.delete(remotePeerId);
     peerRolesRef.current.delete(remotePeerId);
@@ -253,6 +259,25 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         setRemotePeers((prev) =>
           prev.map((p) => (p.peerId === remotePeerId ? { ...p, connectionState: state } : p)),
         );
+        const existingTimer = disconnectTimersRef.current.get(remotePeerId);
+        if (existingTimer !== undefined) {
+          window.clearTimeout(existingTimer);
+          disconnectTimersRef.current.delete(remotePeerId);
+        }
+        if (state === 'disconnected') {
+          const timerId = window.setTimeout(() => {
+            disconnectTimersRef.current.delete(remotePeerId);
+            if (pc.connectionState === 'disconnected' && pc.signalingState === 'stable') {
+              try {
+                pc.restartIce();
+              } catch {
+                // ignore
+              }
+              void createOfferForPeer(room, remotePeerId, pc);
+            }
+          }, 3500);
+          disconnectTimersRef.current.set(remotePeerId, timerId);
+        }
       };
 
       return pc;
@@ -282,13 +307,18 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         closePeerConnection(id);
       }
       setRemotePeers([]);
+      setChatMessages([]);
       setRoomConnected(false);
       return;
     }
 
     let cancelled = false;
-    const myPeerId = peerIdRef.current;
+    let pollInFlight = false;
+    // Generate a fresh peerId for every room join/switch so remote peers never reuse stale PCs
+    const myPeerId = makePeerId();
+    peerIdRef.current = myPeerId;
     lastChatTsRef.current = 0;
+    setChatMessages([]);
 
     const handleSignals = async (signals: SignalEnvelope[]) => {
       for (const sig of signals) {
@@ -427,7 +457,8 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     };
 
     const pollRoom = async () => {
-      if (cancelled) return;
+      if (cancelled || pollInFlight) return;
+      pollInFlight = true;
       try {
         const st = statusRef.current;
         const qs = new URLSearchParams({
@@ -470,6 +501,8 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         }
       } catch {
         // ignore transient poll error
+      } finally {
+        pollInFlight = false;
       }
     };
 

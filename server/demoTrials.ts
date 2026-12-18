@@ -1190,11 +1190,10 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const { rows } = await database.query(
-      `SELECT * FROM demo_trial_tickets WHERE mobile_login_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      `SELECT * FROM demo_trial_tickets WHERE mobile_login_id = $1 ORDER BY created_at DESC LIMIT 10`,
       [mobileLoginId],
     );
-    const ticket = rows[0];
-    if (!ticket) {
+    if (rows.length === 0) {
       res.status(404).json({
         code: 'DEMO_ACCOUNT_NOT_FOUND',
         error: 'Is mobile number se koi Demo Account booked nahi hai. Pehle Free Demo form bharkar apna time slot book karein.',
@@ -1202,12 +1201,24 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
 
-    if (parsed.data.demoPin && parsed.data.demoPin.trim().length > 0 && parsed.data.demoPin.trim() !== String(ticket.demo_pin)) {
-      res.status(401).json({
-        code: 'INVALID_DEMO_PIN',
-        error: 'Galat Demo PIN. Apne confirmation email me bheja gaya 6-digit Demo PIN enter karein.',
-      });
-      return;
+    const enteredPin = parsed.data.demoPin?.trim() || '';
+    let ticket = rows[0];
+    if (enteredPin.length > 0) {
+      const pinMatch = rows.find((r) => String(r.demo_pin) === enteredPin);
+      if (!pinMatch) {
+        res.status(401).json({
+          code: 'INVALID_DEMO_PIN',
+          error: 'Galat Demo PIN. Apne confirmation email me bheja gaya 6-digit Demo PIN enter karein.',
+        });
+        return;
+      }
+      ticket = pinMatch;
+    } else {
+      // Prefer a ticket whose booked slot is currently active right now
+      const activeTicket = rows.find((r) =>
+        evaluateDemoSlotWindow(new Date(String(r.slot_start_at)), new Date(String(r.slot_end_at)), String(r.demo_status)).allowed,
+      );
+      if (activeTicket) ticket = activeTicket;
     }
 
     const check = evaluateDemoSlotWindow(
@@ -1964,9 +1975,17 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }));
   }
 
+  // Periodic garbage collection for abandoned Live Meet rooms so memory never leaks
+  const roomGcInterval = setInterval(() => {
+    for (const [code, rm] of liveMeetRooms.entries()) {
+      pruneRoomPeers(code, rm);
+    }
+  }, 60_000);
+  roomGcInterval.unref?.();
+
   const liveMeetRtcLimiter = rateLimit({
     windowMs: 60 * 1000,
-    limit: 300,
+    limit: 1200,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'Too many Live Meet signaling requests. Please wait a moment.' },
@@ -2076,20 +2095,22 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const room = getOrCreateLiveRoom(roomCode);
-    const queue = room.signals.get(parsed.data.toPeerId) ?? [];
-    queue.push({
-      id: randomUUID(),
-      fromPeerId: parsed.data.fromPeerId,
-      toPeerId: parsed.data.toPeerId,
-      type: parsed.data.type,
-      payload: parsed.data.payload,
-      createdAt: Date.now(),
-    });
-    if (queue.length > MAX_SIGNALS_PER_PEER) {
-      queue.splice(0, queue.length - MAX_SIGNALS_PER_PEER);
+    if (room.peers.has(parsed.data.toPeerId)) {
+      const queue = room.signals.get(parsed.data.toPeerId) ?? [];
+      queue.push({
+        id: randomUUID(),
+        fromPeerId: parsed.data.fromPeerId,
+        toPeerId: parsed.data.toPeerId,
+        type: parsed.data.type,
+        payload: parsed.data.payload,
+        createdAt: Date.now(),
+      });
+      if (queue.length > MAX_SIGNALS_PER_PEER) {
+        queue.splice(0, queue.length - MAX_SIGNALS_PER_PEER);
+      }
+      room.signals.set(parsed.data.toPeerId, queue);
+      room.updatedAt = Date.now();
     }
-    room.signals.set(parsed.data.toPeerId, queue);
-    room.updatedAt = Date.now();
     res.json({ ok: true });
   });
 
