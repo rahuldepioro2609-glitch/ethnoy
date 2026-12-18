@@ -386,7 +386,7 @@ export const NgoSiteTemplate: React.FC<{
 
 
   const [verifiedStats, setVerifiedStats] = useState<NgoVerifiedStats | null>(null);
-  const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '8816876007@jio', upiPayeeName: 'ELTNOY' });
+  const [paymentGateway, setPaymentGateway] = useState<NgoPaymentGatewayConfig>({ upiId: '', upiPayeeName: data.site.title || data.institute?.name || 'Organization' });
   const [razorpayConfig, setRazorpayConfig] = useState<NgoRazorpayConfig>({ enabled: false, keyId: null });
   const [feedTeam, setFeedTeam] = useState<HomepageTeamMember[]>([]);
   const [feedStories, setFeedStories] = useState<HomepageStory[]>([]);
@@ -525,14 +525,17 @@ export const NgoSiteTemplate: React.FC<{
   const aboutText = cms?.about?.trim() || data.site.about || '';
   const missionText = cms?.mission?.trim() || aboutText || 'Working for Education, Skill Development, Women Empowerment, Child Welfare and Inclusive Social Development across India.';
   const visionText = cms?.vision?.trim() || 'Building an Educated, Skilled and Compassionate India where every deserving student and family thrives with dignity.';
+  const isGrowIndiaSlug = /^grow-?india/i.test(siteSlug || '');
+  const normalizeGrowIndiaPhone = (raw?: string | null) => {
+    const trimmed = (raw || '').trim();
+    if (isGrowIndiaSlug && /6265388460/.test(trimmed)) return '+91-9424487905';
+    return trimmed;
+  };
   const contactEmail = cms?.contactEmail?.trim() || data.institute?.email || 'growindia.ngo@gmail.com';
-  const rawInstitutePhone = data.institute?.phone?.trim() || '';
-  const resolvedInstitutePhone = siteSlug === 'growindiango' && (!rawInstitutePhone || /6265388460/.test(rawInstitutePhone))
-    ? '+91-9424487905'
-    : rawInstitutePhone;
-  const contactPhone = cms?.contactPhone?.trim() || resolvedInstitutePhone || '+91-9424487905';
+  const resolvedInstitutePhone = normalizeGrowIndiaPhone(data.institute?.phone) || (isGrowIndiaSlug ? '+91-9424487905' : '');
+  const contactPhone = normalizeGrowIndiaPhone(cms?.contactPhone) || resolvedInstitutePhone || '+91-9424487905';
   const websiteDisplay = data.institute?.website?.trim() || 'www.growindiango.org';
-  const whatsappRaw = (cms?.whatsappNumber?.trim() || contactPhone || '919424487905').replace(/[^0-9]/g, '');
+  const whatsappRaw = (normalizeGrowIndiaPhone(cms?.whatsappNumber) || contactPhone || '919424487905').replace(/[^0-9]/g, '');
   const address = cms?.address?.trim() || [
     data.institute?.address,
     data.institute?.district,
@@ -718,6 +721,7 @@ export const NgoSiteTemplate: React.FC<{
     setActivePage(resolvedPage);
     setMobileNavOpen(false);
     setLoginMenuOpen(false);
+    setNotifMenuOpen(false);
     setApplyMenuOpen(false);
     setOpenNavDropdown(null);
     if (typeof window !== 'undefined' && !preview) {
@@ -752,12 +756,13 @@ export const NgoSiteTemplate: React.FC<{
   };
 
   const hero = cms?.hero;
-  const heroImageSrc = hero?.imageId
+  const customHeroImageSrc = hero?.imageId
     ? mediaUrl(hero.imageId)
     : data.media.banner
       ? mediaUrl(data.media.banner)
-      : '/assets/hero-education.jpg';
-  const heroSlides = [
+      : '';
+  const heroImageSrc = customHeroImageSrc || '/assets/hero-education.jpg';
+  const defaultHeroSlides = [
     '/assets/hero-education.jpg',
     '/assets/hero-scholarship.jpg',
     '/assets/hero-skill.jpg',
@@ -765,6 +770,9 @@ export const NgoSiteTemplate: React.FC<{
     '/assets/hero-health.jpg',
     '/assets/hero-environment.jpg',
   ];
+  const heroSlides = customHeroImageSrc && !defaultHeroSlides.includes(customHeroImageSrc)
+    ? [customHeroImageSrc, ...defaultHeroSlides]
+    : defaultHeroSlides;
 
   const galleryPhotos = [
     { src: '/assets/gallery-books.jpg', caption: 'Free Books & Study Kit Distribution' },
@@ -1206,7 +1214,18 @@ export const NgoSiteTemplate: React.FC<{
             </div>
             <button
               type="button"
-              onClick={() => navigatePage('live-meet')}
+              onClick={() => {
+                if (typeof window !== 'undefined' && activeLiveMeet?.roomCode) {
+                  try {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('room', activeLiveMeet.roomCode);
+                    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+                  } catch {
+                    // ignore
+                  }
+                }
+                navigatePage('live-meet');
+              }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-[11px] font-black text-[#B91C1C] shadow-xs hover:bg-rose-50"
             >
               Join Live Meet →
@@ -1343,40 +1362,24 @@ export const NgoSiteTemplate: React.FC<{
               </span>
               <div className="min-w-0 flex-1 overflow-hidden pl-2 [mask-image:linear-gradient(to_right,transparent_0%,black_3%,black_97%,transparent_100%)]">
                 <div className="portal-news-track flex w-max items-center gap-6 pr-6 whitespace-nowrap">
-                  {[...displayUpdates, ...displayUpdates].map((item, idx) => {
-                    const hasExternal = Boolean(item.linkUrl && /^https?:\/\//i.test(item.linkUrl));
-                    const inner = (
+                  {[...allNotificationBoxItems, ...allNotificationBoxItems].map((item, idx) => (
+                    <button
+                      key={`${item.id}-hz-${idx}`}
+                      type="button"
+                      onClick={() => handleNotificationItemClick(item)}
+                      className="inline-flex items-center hover:underline"
+                    >
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#102B55] transition hover:text-[#087A35]">
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#FF8A00]" />
+                        <span className={`h-1.5 w-1.5 rounded-full ${item.kind === 'form' ? 'bg-[#087A35]' : 'bg-[#FF8A00]'}`} />
                         <span>{item.title}</span>
                         {item.badgeText && (
-                          <span className="rounded bg-[#EF4444] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                          <span className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase text-white ${item.kind === 'form' ? 'bg-[#087A35]' : 'bg-[#EF4444]'}`}>
                             {item.badgeText}
                           </span>
                         )}
                       </span>
-                    );
-                    return hasExternal ? (
-                      <a
-                        key={`${item.id}-hz-${idx}`}
-                        href={item.linkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center hover:underline"
-                      >
-                        {inner}
-                      </a>
-                    ) : (
-                      <button
-                        key={`${item.id}-hz-${idx}`}
-                        type="button"
-                        onClick={() => navigatePage('notices')}
-                        className="inline-flex items-center hover:underline"
-                      >
-                        {inner}
-                      </button>
-                    );
-                  })}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

@@ -444,6 +444,9 @@ export function createNgoETestRouter(): express.Router {
     response.json({ ngo, exams: liveExams });
   }));
 
+  const activeETestSessions = new Map<string, { startedAtMs: number; startedAtIso: string; expiresAtMs: number; phoneDigits: string }>();
+  const normalizePhone10 = (v: string) => v.replace(/\D/g, '').slice(-10);
+
   router.post('/public/sites/:username/etests/:examCode/start', publicETestLimiter, asyncRoute(async (request, response) => {
     const parsed = candidateStartSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -468,7 +471,11 @@ export function createNgoETestRouter(): express.Router {
       return;
     }
     const emailLower = parsed.data.candidateEmail.trim().toLowerCase();
-    const alreadySubmitted = examAttempts.find((a) => a.candidateEmail.toLowerCase() === emailLower);
+    const phoneDigits = normalizePhone10(parsed.data.candidatePhone || '');
+    const alreadySubmitted = examAttempts.find(
+      (a) => a.candidateEmail.toLowerCase() === emailLower
+        || (phoneDigits.length === 10 && normalizePhone10(a.candidatePhone || '') === phoneDigits),
+    );
     if (alreadySubmitted) {
       response.status(409).json({
         error: `You have already completed this E-Test (Roll No: ${alreadySubmitted.rollNumber}, Score: ${alreadySubmitted.score}/${alreadySubmitted.maxScore}).`,
@@ -484,7 +491,22 @@ export function createNgoETestRouter(): express.Router {
       return;
     }
 
-    const startedAt = new Date().toISOString();
+    const nowMs = Date.now();
+    const startedAt = new Date(nowMs).toISOString();
+    const sessionKey = `${ngo.instituteId}:${exam.id}:${emailLower}`;
+    // Prune expired sessions opportunistically
+    for (const [k, s] of activeETestSessions.entries()) {
+      if (s.expiresAtMs < nowMs - 10 * 60_000) activeETestSessions.delete(k);
+    }
+    if (!activeETestSessions.has(sessionKey)) {
+      activeETestSessions.set(sessionKey, {
+        startedAtMs: nowMs,
+        startedAtIso: startedAt,
+        expiresAtMs: nowMs + (exam.durationMinutes * 60 + 120) * 1000,
+        phoneDigits,
+      });
+    }
+    const serverStartedAt = activeETestSessions.get(sessionKey)!.startedAtIso;
     // Sanitize questions: NEVER send correctOption or explanation before submission!
     const safeQuestions = exam.questions.map((q, idx) => ({
       id: q.id,
@@ -508,7 +530,7 @@ export function createNgoETestRouter(): express.Router {
         showInstantResult: exam.showInstantResult,
         issueCertificate: exam.issueCertificate,
       },
-      startedAt,
+      startedAt: serverStartedAt,
       questions: safeQuestions,
     });
   }));
@@ -544,17 +566,34 @@ export function createNgoETestRouter(): express.Router {
         response.status(409).json({ error: 'Maximum attempts reached for this E-Test.' });
         return;
       }
-      if (examAttempts.some((a) => a.candidateEmail.toLowerCase() === emailLower)) {
+      const submitPhoneDigits = normalizePhone10(input.candidatePhone || '');
+      if (
+        examAttempts.some(
+          (a) => a.candidateEmail.toLowerCase() === emailLower
+            || (submitPhoneDigits.length === 10 && normalizePhone10(a.candidatePhone || '') === submitPhoneDigits),
+        )
+      ) {
         await client.query('ROLLBACK');
-        response.status(409).json({ error: 'An attempt for this email has already been submitted.' });
+        response.status(409).json({ error: 'An attempt for this email or mobile number has already been submitted.' });
         return;
       }
 
+      const sessionKey = `${ngo.instituteId}:${exam.id}:${emailLower}`;
+      const serverSession = activeETestSessions.get(sessionKey);
+      const nowMs = Date.now();
+      if (serverSession && nowMs > serverSession.expiresAtMs) {
+        activeETestSessions.delete(sessionKey);
+        await client.query('ROLLBACK');
+        response.status(410).json({ error: 'Your E-Test time window has expired and can no longer be submitted.' });
+        return;
+      }
+      activeETestSessions.delete(sessionKey);
+
       const scored = scoreNgoETest(exam, input.responses as Record<string, NgoETestOptionKey>);
-      const nowIso = new Date().toISOString();
-      const startMs = Date.parse(input.startedAt);
-      const durationSeconds = Number.isFinite(startMs)
-        ? Math.max(1, Math.min(exam.durationMinutes * 60 + 60, Math.round((Date.now() - startMs) / 1000)))
+      const nowIso = new Date(nowMs).toISOString();
+      const effectiveStartMs = serverSession ? serverSession.startedAtMs : Date.parse(input.startedAt);
+      const durationSeconds = Number.isFinite(effectiveStartMs)
+        ? Math.max(1, Math.min(exam.durationMinutes * 60 + 60, Math.round((nowMs - effectiveStartMs) / 1000)))
         : exam.durationMinutes * 60;
 
       const year = new Date().getFullYear();

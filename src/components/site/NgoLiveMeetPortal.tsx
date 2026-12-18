@@ -1,4 +1,37 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveMeetRoom, type LiveMeetRemotePeer } from '../../utils/liveMeetRtc';
+
+const NgoRemotePeerMedia: React.FC<{ peer: LiveMeetRemotePeer; compact?: boolean }> = ({ peer, compact }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const hasVideo = Boolean(peer.stream && peer.stream.getVideoTracks().some((t) => t.readyState === 'live') && (peer.camOn || peer.screenSharing));
+
+  useEffect(() => {
+    if (videoRef.current && peer.stream) {
+      videoRef.current.srcObject = peer.stream;
+      videoRef.current.play().catch(() => undefined);
+    }
+    if (audioRef.current && peer.stream) {
+      audioRef.current.srcObject = peer.stream;
+      audioRef.current.play().catch(() => undefined);
+    }
+  }, [peer.stream, hasVideo]);
+
+  return (
+    <>
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      {hasVideo && (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className={compact ? 'absolute inset-0 w-full h-full object-cover rounded-xl' : 'absolute inset-0 w-full h-full object-cover'}
+        />
+      )}
+    </>
+  );
+};
 import {
   AlertCircle,
   ArrowLeft,
@@ -810,6 +843,37 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
       screenVideoRef.current.play().catch(() => undefined);
     }
   }, [screenSharing, orgSidebarTab, view]);
+
+  // Combine live camera + mic tracks into a single MediaStream for real WebRTC peer-to-peer streaming
+  const rtcLocalStream = useMemo(() => {
+    if (typeof MediaStream === 'undefined') return null;
+    const tracks: MediaStreamTrack[] = [];
+    if (camLive && camStreamRef.current) {
+      tracks.push(...camStreamRef.current.getVideoTracks().filter((t) => t.readyState === 'live'));
+    }
+    if (micLive && micStreamRef.current) {
+      tracks.push(...micStreamRef.current.getAudioTracks().filter((t) => t.readyState === 'live'));
+    }
+    return tracks.length > 0 ? new MediaStream(tracks) : null;
+  }, [camLive, micLive]);
+
+  const rtcRoom = useLiveMeetRoom({
+    enabled: view !== 'gateway' && Boolean(activeMeeting?.roomCode),
+    roomCode: activeMeeting?.roomCode || '',
+    name: view === 'org-room' ? (orgSessionUser.name || org.orgName) : (participantSession.name || 'Participant'),
+    role: view === 'org-room' ? 'host' : 'participant',
+    roleLabel: view === 'org-room' ? (orgSessionUser.designation || 'Host') : participantSession.role.label,
+    localStream: rtcLocalStream,
+    screenStream: screenSharing ? screenStreamRef.current : null,
+    micOn: micOn && micLive,
+    camOn: camOn && camLive,
+    screenSharing,
+    handRaised,
+    onHostMute: (fromName) => {
+      setMicOn(false);
+      setMediaNotice(`${fromName} muted your microphone.`);
+    },
+  });
 
   const handleToggleScreenShare = async () => {
     if (screenSharing) {
@@ -1668,17 +1732,30 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
 
                   {/* 5-Tile Bottom Strip: 4 Co-Speaker Camera Slots + 5th Slot = PDF Upload / Presentation Board */}
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    {rtcRoom.remotePeers.slice(4).map((extraPeer) => (
+                      <NgoRemotePeerMedia key={`org-extra-audio-${extraPeer.peerId}`} peer={extraPeer} compact />
+                    ))}
                     {[0, 1, 2, 3].map((slotIdx) => {
-                      const guest = attendanceList.filter((a) => a.status !== 'Host')[slotIdx];
+                      const remotePeer = rtcRoom.remotePeers[slotIdx];
+                      const guest = !remotePeer ? attendanceList.filter((a) => a.status !== 'Host')[slotIdx] : null;
                       return (
                         <div
                           key={`org-cam-slot-${slotIdx}`}
-                          className="rounded-xl border border-white/15 bg-[#0E2240] p-2.5 flex flex-col items-center justify-center text-center min-h-[96px] relative"
+                          className="rounded-xl border border-white/15 bg-[#0E2240] p-2.5 flex flex-col items-center justify-center text-center min-h-[96px] relative overflow-hidden"
                         >
-                          <span className="absolute top-1.5 left-2 text-[9px] font-mono text-slate-400">
+                          {remotePeer && <NgoRemotePeerMedia peer={remotePeer} compact />}
+                          <span className="absolute top-1.5 left-2 z-10 text-[9px] font-mono text-slate-300 bg-black/50 px-1.5 rounded">
                             Cam {slotIdx + 1}
                           </span>
-                          {guest ? (
+                          {remotePeer ? (
+                            <>
+                              <span className="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-200 flex items-center justify-center text-xs font-black">
+                                {remotePeer.name.charAt(0).toUpperCase()}
+                              </span>
+                              <p className="relative z-10 text-[11px] font-extrabold text-white truncate max-w-full mt-1.5 bg-black/45 px-2 rounded">{remotePeer.name}</p>
+                              <p className="relative z-10 text-[9px] text-emerald-300 truncate max-w-full bg-black/45 px-1.5 rounded">{remotePeer.roleLabel}</p>
+                            </>
+                          ) : guest ? (
                             <>
                               <span className="w-9 h-9 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-200 flex items-center justify-center text-xs font-black">
                                 {guest.name.charAt(0).toUpperCase()}
@@ -2381,23 +2458,31 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
             )}
 
             {/* Host Stage + Participant Self Video */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
-              <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-gradient-to-br from-[#1B2A4A] to-[#0E172E] min-h-[260px] flex flex-col items-center justify-center p-6 text-center text-white">
-                <div className="w-20 h-20 rounded-full bg-white p-2 shadow-lg flex items-center justify-center mb-3">
-                  <img src={org.logoSrc} alt={org.orgName} className="w-full h-full object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
-                </div>
-                <p className="text-base font-black">{activeMeeting.hostName || org.managerName || org.orgName}</p>
-                <p className="text-xs text-emerald-300 font-bold mt-0.5">Organization Host • {org.orgName}</p>
-                {activeMeeting.description && (
-                  <p className="text-xs text-slate-300 mt-2 max-w-sm">{activeMeeting.description}</p>
-                )}
-                <div className="absolute bottom-2.5 left-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center">
-                    <Mic className="w-3 h-3 text-white" />
-                  </span>
-                  Host ({activeMeeting.hostName || 'Organization'})
-                </div>
-              </div>
+            {(() => {
+              const primaryHostPeer = rtcRoom.remotePeers.find((p) => p.role === 'host') ?? rtcRoom.remotePeers[0] ?? null;
+              const otherRemotePeers = rtcRoom.remotePeers.filter((p) => p.peerId !== primaryHostPeer?.peerId);
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
+                  {otherRemotePeers.map((p) => (
+                    <NgoRemotePeerMedia key={`part-extra-${p.peerId}`} peer={p} compact />
+                  ))}
+                  <div className="relative rounded-xl overflow-hidden border-2 border-white/25 bg-gradient-to-br from-[#1B2A4A] to-[#0E172E] min-h-[260px] flex flex-col items-center justify-center p-6 text-center text-white">
+                    {primaryHostPeer && <NgoRemotePeerMedia peer={primaryHostPeer} />}
+                    <div className="w-20 h-20 rounded-full bg-white p-2 shadow-lg flex items-center justify-center mb-3">
+                      <img src={org.logoSrc} alt={org.orgName} className="w-full h-full object-contain" onError={(e) => { if (!e.currentTarget.src.endsWith('/assets/grow-india-logo.svg')) e.currentTarget.src = '/assets/grow-india-logo.svg'; }} />
+                    </div>
+                    <p className="text-base font-black">{primaryHostPeer?.name || activeMeeting.hostName || org.managerName || org.orgName}</p>
+                    <p className="text-xs text-emerald-300 font-bold mt-0.5">Organization Host • {org.orgName}</p>
+                    {activeMeeting.description && (
+                      <p className="text-xs text-slate-300 mt-2 max-w-sm">{activeMeeting.description}</p>
+                    )}
+                    <div className="absolute bottom-2.5 left-2.5 z-10 bg-black/70 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
+                      <span className={`w-5 h-5 rounded-full flex items-center justify-center ${primaryHostPeer?.micOn === false ? 'bg-rose-500' : 'bg-emerald-500'}`}>
+                        <Mic className="w-3 h-3 text-white" />
+                      </span>
+                      Host ({primaryHostPeer?.name || activeMeeting.hostName || 'Organization'})
+                    </div>
+                  </div>
 
               <div className="relative rounded-xl overflow-hidden border-2 border-emerald-400/70 bg-gradient-to-br from-[#1C2A4D] to-[#121C36] min-h-[260px] flex items-center justify-center">
                 {camOn && camLive ? (
@@ -2438,7 +2523,9 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
                   )}
                 </div>
               </div>
-            </div>
+                </div>
+              );
+            })()}
 
             {/* 5-Tile Bottom Strip: 4 Co-Participant Camera Slots + Slot 5 = Live PDF Presentation Board (Click for Full Screen, View Only) */}
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">

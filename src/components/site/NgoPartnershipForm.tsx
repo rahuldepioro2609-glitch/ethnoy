@@ -90,8 +90,8 @@ export const NgoPartnershipForm: React.FC<{
   siteSlug,
   orgName,
   logoSrc,
-  upiId = '8816876007@jio',
-  upiPayeeName = 'ELTNOY',
+  upiId = '',
+  upiPayeeName = 'Organization',
   customFeeInr,
   razorpayConfig,
   onBack,
@@ -133,7 +133,7 @@ export const NgoPartnershipForm: React.FC<{
   const [applicationRef, setApplicationRef] = useState<string | null>(null);
   const [utrInput, setUtrInput] = useState('');
   const [razorpayBusy, setRazorpayBusy] = useState(false);
-  const [razorpayPaymentRef, setRazorpayPaymentRef] = useState<{ referenceNumber: string; utrNumber: string; status: string } | null>(null);
+  const [razorpayPaymentRef, setRazorpayPaymentRef] = useState<{ referenceNumber: string; orderId?: string; utrNumber: string; status: string } | null>(null);
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [paymentReceipt, setPaymentReceipt] = useState<{
     referenceNumber: string;
@@ -141,8 +141,8 @@ export const NgoPartnershipForm: React.FC<{
     status: string;
   } | null>(null);
 
-  const activeUpiId = upiId || '8816876007@jio';
-  const activePayee = upiPayeeName || 'ELTNOY';
+  const activeUpiId = upiId || '';
+  const activePayee = upiPayeeName || orgName || 'Organization';
 
   const paymentUpiUri = useMemo(() => {
     return buildUpiUri({
@@ -223,6 +223,9 @@ export const NgoPartnershipForm: React.FC<{
           mobile: form.mobile.trim(),
           subject: `Partnership Application — ${form.orgName.trim()}`.slice(0, 160),
           message: summary,
+          ...(razorpayPaymentRef?.orderId && razorpayPaymentRef?.utrNumber
+            ? { razorpayOrderId: razorpayPaymentRef.orderId, razorpayPaymentId: razorpayPaymentRef.utrNumber }
+            : {}),
         }),
       });
       if (!res.ok) {
@@ -788,6 +791,7 @@ export const NgoPartnershipForm: React.FC<{
                         setUtrInput(result.paymentId);
                         setRazorpayPaymentRef({
                           referenceNumber: result.referenceNumber,
+                          orderId: result.orderId,
                           utrNumber: result.paymentId,
                           status: 'verified',
                         });

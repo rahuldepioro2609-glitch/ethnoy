@@ -388,7 +388,7 @@ export const NgoSubPages: React.FC<NgoSubPageProps> = ({
     verified?: boolean;
   } | null>(null);
 
-  const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
+  const activeUpiId = paymentGateway?.upiId || '';
   const activeUpiPayee = paymentGateway?.upiPayeeName || 'ELTNOY';
   const parsedAmountInr = Number(donateForm.amountInr);
   const donationAmountPaise = donateForm.amountInr.trim() !== '' && Number.isFinite(parsedAmountInr) && parsedAmountInr >= 10 && parsedAmountInr <= 500000

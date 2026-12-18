@@ -97,6 +97,8 @@ export function verifyRazorpayWebhookSignature(
   return timingSafeEqual(expectedBuf, actualBuf);
 }
 
+const EPHEMERAL_NGO_LIVE_MEET_SECRET = randomBytes(32).toString('hex');
+
 export function isRazorpayAllowedForSlug(slug: string): boolean {
   const normalized = slug.trim().toLowerCase();
   if (!normalized) return false;
@@ -106,6 +108,30 @@ export function isRazorpayAllowedForSlug(slug: string): boolean {
     .map((entry) => entry.trim().toLowerCase())
     .filter(Boolean);
   return allowed.includes(normalized);
+}
+
+async function isRazorpayPaymentAlreadyConsumed(
+  database: NgoDbPool,
+  instituteId: string,
+  paymentRef: string,
+): Promise<boolean> {
+  const clean = paymentRef.trim();
+  if (!clean) return false;
+  const [progRes, memRes, walletRes] = await Promise.all([
+    database.query(
+      `SELECT 1 FROM ngo_program_applications WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
+      [instituteId, clean],
+    ).catch(() => ({ rows: [] })),
+    database.query(
+      `SELECT 1 FROM ngo_memberships WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
+      [instituteId, clean],
+    ).catch(() => ({ rows: [] })),
+    database.query(
+      `SELECT 1 FROM institute_wallet_entries WHERE institute_id = $1 AND payment_reference IN ($2, $3) LIMIT 1`,
+      [instituteId, `APP-RZP-${clean}`, `APP-UPI-${clean}`],
+    ).catch(() => ({ rows: [] })),
+  ]);
+  return Boolean(progRes.rows[0] || memRes.rows[0] || walletRes.rows[0]);
 }
 
 export interface NgoDbClient {
@@ -324,6 +350,8 @@ const contactEnquirySchema = z.object({
   email: z.string().trim().email('Enter a valid email address.').max(254),
   subject: z.string().trim().min(2, 'Subject is required.').max(160),
   message: z.string().trim().min(5, 'Message must be at least 5 characters.').max(2000),
+  razorpayOrderId: z.string().trim().max(80).optional(),
+  razorpayPaymentId: z.string().trim().max(80).optional(),
 }).strict();
 
 const donationSubmitSchema = z.object({
@@ -1293,7 +1321,23 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const id = randomUUID();
-    const { fullName, mobile, email, subject, message } = parsed.data;
+    const { fullName, mobile, email, subject, message, razorpayOrderId, razorpayPaymentId } = parsed.data;
+    if (razorpayOrderId && razorpayPaymentId) {
+      const payCheck = await database.query(
+        `SELECT id FROM ngo_donations
+         WHERE institute_id = $1 AND razorpay_order_id = $2 AND razorpay_payment_id = $3 AND status = 'verified'
+         LIMIT 1`,
+        [institute.instituteId, razorpayOrderId, razorpayPaymentId],
+      );
+      if (!payCheck.rows[0]) {
+        response.status(402).json({ error: 'Razorpay payment could not be verified. Please complete payment first.' });
+        return;
+      }
+      if (await isRazorpayPaymentAlreadyConsumed(database, institute.instituteId, razorpayPaymentId)) {
+        response.status(409).json({ error: 'This Razorpay payment has already been used for another application.' });
+        return;
+      }
+    }
     await database.query(
       `INSERT INTO ngo_contact_enquiries (id, institute_id, full_name, mobile, email, subject, message)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
@@ -1381,16 +1425,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(409).json({ error: 'This UPI UTR / Transaction ID has already been submitted.' });
       return;
     }
-    if (cleanCampaignId) {
-      await database.query(
-        `UPDATE ngo_crowdfunding_campaigns
-         SET raised_paise = raised_paise + $1,
-             supporters_count = supporters_count + 1,
-             updated_at = now()
-         WHERE id = $2 AND institute_id = $3 AND status = 'active'`,
-        [amountPaise, cleanCampaignId, institute.instituteId],
-      ).catch(() => undefined);
-    }
+    // Note: Manual UPI donations stay in 'pending_verification' until an NGO Admin verifies them;
+    // crowdfunding campaign totals are only incremented upon verification.
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
     const resolvedOrgName = orgMeta?.name || institute.instituteName;
     const refCode = String(rows[0].donation_code);
@@ -1545,8 +1581,18 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           response.status(400).json({ error: 'Razorpay payment could not be verified or amount is insufficient.' });
           return;
         }
+        if (await isRazorpayPaymentAlreadyConsumed(database, examInstituteId, razorpayPaymentId)) {
+          response.status(409).json({ error: 'This Razorpay payment has already been used for another application.' });
+          return;
+        }
         isRazorpayPayment = true;
         normalizedPaymentRef = razorpayPaymentId;
+      } else if (
+        isRazorpayAllowedForSlug(String(request.params.username || ''))
+        && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim())
+      ) {
+        response.status(402).json({ error: 'Please complete the application fee payment via Razorpay Checkout to submit this form.' });
+        return;
       } else if (isValidUtr(rawUtr)) {
         normalizedPaymentRef = normalizeUtr(rawUtr);
       } else {
@@ -1812,6 +1858,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
           response.status(402).json({
             error: `Paid amount (₹${Math.round(paidPaise / 100)}) is less than the required application fee (₹${Math.round(computedFeePaise / 100)}).`,
           });
+          return;
+        }
+        if (await isRazorpayPaymentAlreadyConsumed(database, institute.instituteId, d.razorpayPaymentId)) {
+          response.status(409).json({ error: 'This Razorpay payment has already been used for another application.' });
           return;
         }
         verifiedPaymentRef = d.razorpayPaymentId;
@@ -2428,6 +2478,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const razorpayPaymentId = (d.razorpayPaymentId ?? '').trim();
     let isRazorpayPayment = false;
     let paymentRef = '';
+    const rzpRequiredForScholarship = isRazorpayAllowedForSlug(institute.slug)
+      && Boolean((process.env.RAZORPAY_KEY_ID || '').trim() && (process.env.RAZORPAY_KEY_SECRET || '').trim());
     if (razorpayOrderId && razorpayPaymentId) {
       const rzpCheck = await database.query(
         `SELECT amount_paise FROM ngo_donations
@@ -2439,8 +2491,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         response.status(400).json({ error: 'Razorpay payment could not be verified or amount is insufficient.' });
         return;
       }
+      if (await isRazorpayPaymentAlreadyConsumed(database, institute.instituteId, razorpayPaymentId)) {
+        response.status(409).json({ error: 'This Razorpay payment has already been used for another application.' });
+        return;
+      }
       isRazorpayPayment = true;
       paymentRef = razorpayPaymentId;
+    } else if (rzpRequiredForScholarship) {
+      response.status(402).json({ error: 'Please complete the scholarship fee payment via Razorpay Checkout to submit this form.' });
+      return;
     } else if (isValidUtr(d.utrNumber)) {
       paymentRef = normalizeUtr(d.utrNumber);
     } else {
@@ -4208,18 +4267,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       response.status(400).json({ error: 'Payment signature verification failed. No donation was marked as paid.' });
       return;
     }
-    const prevRes = await database.query(
-      `SELECT status, campaign_id FROM ngo_donations
-       WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
-       LIMIT 1`,
-      [institute.instituteId, orderId],
-    );
-    if (!prevRes.rows[0]) {
-      response.status(404).json({ error: 'Matching Razorpay donation order was not found.' });
-      return;
-    }
-    const wasAlreadyVerified = String(prevRes.rows[0].status) === 'verified';
-    let rows: Record<string, unknown>[];
+    // Atomically transition from non-verified -> verified so concurrent webhook + client /verify never double-credit campaigns.
+    let rows: Record<string, unknown>[] = [];
+    let transitionedToVerified = false;
     try {
       const res = await database.query(
         `UPDATE ngo_donations
@@ -4230,13 +4280,14 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
              verified_at = COALESCE(verified_at, now()),
              review_notes = 'Verified cryptographically via Razorpay HMAC-SHA256',
              updated_at = now()
-         WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
+         WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay' AND status <> 'verified'
          RETURNING id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
                    donor_type, want_80g, campaign_id, purpose, amount_paise, status, razorpay_payment_id,
                    created_at, verified_at`,
         [institute.instituteId, orderId, paymentId, signature],
       );
       rows = res.rows;
+      transitionedToVerified = rows.length > 0;
     } catch (caught: unknown) {
       if ((caught as { code?: string })?.code !== '42501') throw caught;
       const fallbackRes = await database.query(
@@ -4247,20 +4298,33 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
              verified_at = COALESCE(verified_at, now()),
              review_notes = 'Verified cryptographically via Razorpay HMAC-SHA256',
              updated_at = now()
-         WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
+         WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay' AND status <> 'verified'
          RETURNING id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
                    donor_type, want_80g, campaign_id, purpose, amount_paise, status, razorpay_payment_id,
                    created_at, verified_at`,
         [institute.instituteId, orderId, paymentId, signature],
       );
       rows = fallbackRes.rows;
+      transitionedToVerified = rows.length > 0;
+    }
+    if (!rows[0]) {
+      const existingRes = await database.query(
+        `SELECT id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
+                donor_type, want_80g, campaign_id, purpose, amount_paise, status, razorpay_payment_id,
+                created_at, verified_at
+         FROM ngo_donations
+         WHERE institute_id = $1 AND razorpay_order_id = $2 AND payment_gateway = 'razorpay'
+         LIMIT 1`,
+        [institute.instituteId, orderId],
+      );
+      rows = existingRes.rows;
     }
     if (!rows[0]) {
       response.status(404).json({ error: 'Matching Razorpay donation order was not found.' });
       return;
     }
     const row = rows[0];
-    if (!wasAlreadyVerified && row.campaign_id) {
+    if (transitionedToVerified && row.campaign_id) {
       await database.query(
         `UPDATE ngo_crowdfunding_campaigns
          SET raised_paise = raised_paise + $1,
@@ -4274,7 +4338,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const resolvedOrgName = orgMeta?.name || institute.instituteName;
     const refCode = String(row.donation_code);
     const amountLabel = formatInrFromPaise(Number(row.amount_paise));
-    if (!wasAlreadyVerified && row.donor_email) {
+    if (transitionedToVerified && row.donor_email) {
       const receiptPayload = {
         receiptType: 'Donation Receipt' as const,
         referenceCode: refCode,
@@ -4435,7 +4499,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
            updated_at = now()
        WHERE id = $1 AND institute_id = $2
        RETURNING id, donation_code, donor_name, donor_mobile, donor_email, donor_pan, donor_address,
-                 donor_type, want_80g, purpose, amount_paise,
+                 donor_type, want_80g, campaign_id, purpose, amount_paise,
                  utr_number, payment_gateway, razorpay_order_id, razorpay_payment_id,
                  status, review_notes, verified_at, created_at`,
       [donationId, instituteId, rawStatus, adminUser.id, reviewNotes],
@@ -4444,6 +4508,16 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     if (!row) {
       response.status(404).json({ error: 'Donation record not found.' });
       return;
+    }
+    if (rawStatus === 'verified' && !wasAlreadyVerified && row.campaign_id) {
+      await database.query(
+        `UPDATE ngo_crowdfunding_campaigns
+         SET raised_paise = raised_paise + $1,
+             supporters_count = supporters_count + 1,
+             updated_at = now()
+         WHERE id = $2 AND institute_id = $3 AND status = 'active'`,
+        [Number(row.amount_paise || 0), String(row.campaign_id), instituteId],
+      ).catch(() => undefined);
     }
     if (rawStatus === 'verified' && !wasAlreadyVerified && row.donor_email) {
       const orgMeta = await resolveInstituteOrgMeta(instituteId, adminUser.name || 'Organization').catch(() => null);
@@ -5567,12 +5641,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         response.status(400).json({ error: `Verified Razorpay payment of at least ₹${validity.category.feeInr.toLocaleString('en-IN')} is required for ${validity.category.label}.` });
         return;
       }
-      const reused = await database.query(
-        `SELECT id FROM ngo_memberships WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
-        [institute.instituteId, paymentRef],
-      );
-      if (reused.rows[0]) {
-        response.status(409).json({ error: 'This Razorpay payment has already been used for a membership registration.' });
+      if (await isRazorpayPaymentAlreadyConsumed(database, institute.instituteId, paymentRef)) {
+        response.status(409).json({ error: 'This Razorpay payment has already been used for another application or membership.' });
         return;
       }
     }
@@ -6095,12 +6165,8 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         response.status(400).json({ error: `Verified Razorpay payment of at least ₹${nextCat.feeInr.toLocaleString('en-IN')} is required for ${nextCat.label} renewal.` });
         return;
       }
-      const reused = await database.query(
-        `SELECT id FROM ngo_memberships WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
-        [instituteId, paymentRef],
-      );
-      if (reused.rows[0]) {
-        response.status(409).json({ error: 'This Razorpay payment has already been used for a membership or renewal.' });
+      if (await isRazorpayPaymentAlreadyConsumed(database, instituteId, paymentRef)) {
+        response.status(409).json({ error: 'This Razorpay payment has already been used for another application or membership.' });
         return;
       }
     }
@@ -6187,7 +6253,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
   }).strict();
 
   const liveMeetHostSecret = () =>
-    (process.env.SESSION_SECRET || process.env.JWT_SECRET || 'eltnoy-ngo-live-meet-host-secret').trim();
+    (process.env.SESSION_SECRET || process.env.JWT_SECRET || EPHEMERAL_NGO_LIVE_MEET_SECRET).trim();
 
   const signNgoLiveHostToken = (payload: { instituteId: string; loginId: string; name: string }): string => {
     const body = Buffer.from(
@@ -7006,7 +7072,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         utrNumber: String(row.razorpay_payment_id || row.utr_number || ''),
         donorName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
         donorPanMasked: maskedPan,
-        donorAddress: String(row.donor_address || ''),
+        donorAddress: '',
         donorType: String(row.donor_type || 'Individual'),
         want80G: Boolean(row.want_80g),
         purpose: String(row.purpose || 'General Donation'),
@@ -7367,13 +7433,19 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       registrationNumber: params.accountCode,
     }).catch(() => ({ status: 'failed' as const }));
     const maskedEmail = maskResetEmail(params.email);
+    if (emailResult.status !== 'sent' && process.env.NODE_ENV !== 'test') {
+      ngoPasswordResetOtps.delete(resetId);
+      return {
+        deliveryFailed: true as const,
+        error: `Could not send OTP email to ${maskedEmail}. Please try again in a moment.`,
+      };
+    }
     return {
+      deliveryFailed: false as const,
       resetId,
       maskedEmail,
       emailDelivery: emailResult.status,
-      message: emailResult.status === 'sent'
-        ? `A 6-digit password reset OTP has been sent to ${maskedEmail}.`
-        : `Password reset OTP generated for ${maskedEmail}. If you do not receive it shortly, please retry.`,
+      message: `A 6-digit password reset OTP has been sent to ${maskedEmail}.`,
     };
   };
 
@@ -7457,6 +7529,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       displayName: String(row.applicant_name || 'Member'),
       accountCode: String(row.membership_code || ''),
     });
+    if (payload.deliveryFailed) { response.status(503).json({ error: payload.error }); return; }
     response.json(payload);
   }));
 
@@ -7534,6 +7607,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       displayName: String(staff.full_name || 'Staff Member'),
       accountCode: String(staff.staff_code || ''),
     });
+    if (payload.deliveryFailed) { response.status(503).json({ error: payload.error }); return; }
     response.json(payload);
   }));
 
@@ -7595,6 +7669,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       displayName: String(user.display_name || 'Volunteer'),
       accountCode: String(user.volunteer_code || user.login_id || ''),
     });
+    if (payload.deliveryFailed) { response.status(503).json({ error: payload.error }); return; }
     response.json(payload);
   }));
 
@@ -7666,6 +7741,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       displayName: String(user.display_name || 'Student'),
       accountCode: String(user.student_code || user.login_id || ''),
     });
+    if (payload.deliveryFailed) { response.status(503).json({ error: payload.error }); return; }
     response.json(payload);
   }));
 

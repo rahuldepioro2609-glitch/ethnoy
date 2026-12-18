@@ -239,7 +239,7 @@ export const NgoJobApplicationForm: React.FC<NgoJobApplicationFormProps> = ({
 
   const feeInr = computeFeeInr(category);
   const feePaise = feeInr * 100;
-  const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
+  const activeUpiId = paymentGateway?.upiId || '';
   const activePayee = paymentGateway?.upiPayeeName || organizationName;
 
   const upiUri = useMemo(() => {

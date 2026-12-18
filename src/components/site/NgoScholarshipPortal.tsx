@@ -287,7 +287,7 @@ export const NgoScholarshipPortal: React.FC<NgoScholarshipPortalProps> = ({
     ? Math.round(customFeeInr * 100)
     : NGO_SCHOLARSHIP_FORM_FEE_PAISE;
   const feeSplit = useMemo(() => calculateNgoScholarshipFeeSplit(effectiveFeePaise), [effectiveFeePaise]);
-  const activeUpiId = paymentGateway?.upiId || '8816876007@jio';
+  const activeUpiId = paymentGateway?.upiId || '';
   const activeUpiPayee = paymentGateway?.upiPayeeName || organizationName || 'Grow India';
   const scholarshipUpiUri = useMemo(
     () =>

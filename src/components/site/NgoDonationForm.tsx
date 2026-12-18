@@ -183,8 +183,8 @@ export const NgoDonationForm: React.FC<{
   siteSlug,
   orgName,
   logoSrc,
-  upiId = '8816876007@jio',
-  upiPayeeName = 'ELTNOY',
+  upiId = '',
+  upiPayeeName = 'Organization',
   initialDonateAmount = '1000',
   campaignId,
   campaignTitle,
@@ -303,7 +303,7 @@ export const NgoDonationForm: React.FC<{
     }
   }, [siteSlug]);
 
-  const activeUpiId = upiId || '8816876007@jio';
+  const activeUpiId = upiId || '';
   const activePayee = upiPayeeName || 'ELTNOY';
   const parsedAmount = Number(form.amountInr);
   const amountPaise = Number.isFinite(parsedAmount) && parsedAmount >= 1 && parsedAmount <= 500000
