@@ -91,8 +91,10 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
   const peerIdRef = useRef<string>(makePeerId());
   const peersMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const peerRolesRef = useRef<Map<string, 'host' | 'participant'>>(new Map());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const makingOfferRef = useRef<Set<string>>(new Set());
+  const needsRenegotiationRef = useRef<Set<string>>(new Set());
   const lastChatTsRef = useRef<number>(0);
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const screenStreamRef = useRef<MediaStream | null>(screenStream);
@@ -150,8 +152,10 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       peersMapRef.current.delete(remotePeerId);
     }
     remoteStreamsRef.current.delete(remotePeerId);
+    peerRolesRef.current.delete(remotePeerId);
     pendingIceRef.current.delete(remotePeerId);
     makingOfferRef.current.delete(remotePeerId);
+    needsRenegotiationRef.current.delete(remotePeerId);
   }, []);
 
   const syncTracksToPeerConnection = useCallback(
@@ -219,25 +223,29 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         }
       };
 
-      pc.ontrack = (event) => {
-        const target = remoteStreamsRef.current.get(remotePeerId) ?? new MediaStream();
-        if (event.streams && event.streams[0]) {
-          for (const t of event.streams[0].getTracks()) {
-            if (!target.getTracks().some((existingTrack) => existingTrack.id === t.id)) {
-              target.addTrack(t);
-            }
-          }
-        } else if (event.track) {
-          if (!target.getTracks().some((existingTrack) => existingTrack.id === event.track.id)) {
-            target.addTrack(event.track);
-          }
-        }
-        // Clone MediaStream reference so React re-renders the <video> element reliably
-        const freshStream = new MediaStream(target.getTracks());
+      const publishRemoteStream = () => {
+        const current = remoteStreamsRef.current.get(remotePeerId);
+        const liveTracks = current ? current.getTracks().filter((t) => t.readyState !== 'ended') : [];
+        const freshStream = new MediaStream(liveTracks);
         remoteStreamsRef.current.set(remotePeerId, freshStream);
         setRemotePeers((prev) =>
           prev.map((p) => (p.peerId === remotePeerId ? { ...p, stream: freshStream } : p)),
         );
+      };
+
+      pc.ontrack = (event) => {
+        const target = remoteStreamsRef.current.get(remotePeerId) ?? new MediaStream();
+        const incomingTracks = event.streams && event.streams[0] ? event.streams[0].getTracks() : event.track ? [event.track] : [];
+        for (const t of incomingTracks) {
+          if (t.readyState === 'ended') continue;
+          if (!target.getTracks().some((existingTrack) => existingTrack.id === t.id)) {
+            target.addTrack(t);
+          }
+          t.onunmute = () => publishRemoteStream();
+          t.onended = () => publishRemoteStream();
+        }
+        remoteStreamsRef.current.set(remotePeerId, target);
+        publishRemoteStream();
       };
 
       pc.onconnectionstatechange = () => {
@@ -258,8 +266,11 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     for (const [remotePeerId, pc] of peersMapRef.current.entries()) {
       if (pc.connectionState === 'closed' || pc.connectionState === 'failed') continue;
       syncTracksToPeerConnection(pc);
-      if (pc.signalingState === 'stable') {
+      if (pc.signalingState === 'stable' && !makingOfferRef.current.has(remotePeerId)) {
+        needsRenegotiationRef.current.delete(remotePeerId);
         void createOfferForPeer(normalizedRoom, remotePeerId, pc);
+      } else {
+        needsRenegotiationRef.current.add(remotePeerId);
       }
     }
   }, [enabled, normalizedRoom, localStream, screenStream, micOn, camOn, screenSharing, syncTracksToPeerConnection, createOfferForPeer]);
@@ -288,6 +299,15 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         if (sig.type === 'offer') {
           const pc = getOrCreatePeerConnection(normalizedRoom, fromId);
           try {
+            const remoteRole = peerRolesRef.current.get(fromId) ?? (statusRef.current.role === 'host' ? 'participant' : 'host');
+            const polite = !shouldInitiateOffer(myPeerId, statusRef.current.role, fromId, remoteRole);
+            const offerCollision = makingOfferRef.current.has(fromId) || pc.signalingState !== 'stable';
+            if (offerCollision && !polite) {
+              continue;
+            }
+            if (offerCollision && polite) {
+              await pc.setLocalDescription({ type: 'rollback' });
+            }
             const desc = sig.payload as RTCSessionDescriptionInit;
             await pc.setRemoteDescription(new RTCSessionDescription(desc));
             syncTracksToPeerConnection(pc);
@@ -299,6 +319,10 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
             const answer = await pc.createAnswer();
             await pc.setLocalDescription(answer);
             await sendSignal(normalizedRoom, fromId, 'answer', pc.localDescription);
+            if (needsRenegotiationRef.current.has(fromId) && pc.signalingState === 'stable') {
+              needsRenegotiationRef.current.delete(fromId);
+              void createOfferForPeer(normalizedRoom, fromId, pc);
+            }
           } catch {
             // ignore malformed/stale offer
           }
@@ -313,6 +337,10 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
               pendingIceRef.current.delete(fromId);
               for (const cand of queued) {
                 await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              }
+              if (needsRenegotiationRef.current.has(fromId) && (pc.signalingState as RTCSignalingState) === 'stable') {
+                needsRenegotiationRef.current.delete(fromId);
+                void createOfferForPeer(normalizedRoom, fromId, pc);
               }
             }
           } catch {
@@ -345,6 +373,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
 
       // Establish connections with new peers
       for (const peer of others) {
+        peerRolesRef.current.set(peer.peerId, peer.role);
         const existingPc = peersMapRef.current.get(peer.peerId);
         if (!existingPc || existingPc.connectionState === 'failed' || existingPc.connectionState === 'closed') {
           const pc = getOrCreatePeerConnection(normalizedRoom, peer.peerId);

@@ -203,6 +203,7 @@ const RemoteVideoTile: React.FC<{
   highlight?: boolean;
 }> = ({ peer, compact = false, highlight = false }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -211,9 +212,12 @@ const RemoteVideoTile: React.FC<{
       if (el.srcObject !== peer.stream) {
         el.srcObject = peer.stream;
       }
-      void el.play().catch(() => {});
+      el.play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => setAutoplayBlocked(true));
     } else {
       el.srcObject = null;
+      setAutoplayBlocked(false);
     }
   }, [peer.stream]);
 
@@ -272,6 +276,25 @@ const RemoteVideoTile: React.FC<{
         <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-[#0B224B] text-[10px] font-black flex items-center gap-1 shadow">
           <Hand className="w-3 h-3" /> Hand
         </span>
+      )}
+
+      {autoplayBlocked && peer.stream && (
+        <button
+          type="button"
+          onClick={() => {
+            const el = videoRef.current;
+            if (el) {
+              el.play()
+                .then(() => setAutoplayBlocked(false))
+                .catch(() => {});
+            }
+          }}
+          className="absolute inset-0 z-10 bg-black/55 backdrop-blur-xs flex items-center justify-center p-3"
+        >
+          <span className="inline-flex items-center gap-2 rounded-full bg-emerald-500 hover:bg-emerald-400 text-[#071630] px-4 py-2 text-xs font-black shadow-lg">
+            <Volume2 className="w-4 h-4" /> Tap to Enable Audio &amp; Video
+          </span>
+        </button>
       )}
 
       <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
@@ -380,6 +403,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const urlRoomSpecifiedRef = useRef(false);
 
   const activeRoleConfig = useMemo(
     () => ELTNOY_MEET_ROLES.find((r) => r.id === selectedRole) ?? ELTNOY_MEET_ROLES[0],
@@ -393,13 +417,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
   const activeRoomCode = useMemo(() => {
     if (view === 'org-room') {
-      return (selectedHostTicket?.meetRoomCode || orgMeetingCode || 'ELT-MEET-2026').trim().toUpperCase();
+      return (orgMeetingCode || 'ELT-MEET-2026').trim().toUpperCase();
     }
     if (view === 'participant-room') {
       return (activeDemoSession?.meetRoomCode || 'ELT-MEET-2026').trim().toUpperCase();
     }
     return '';
-  }, [view, selectedHostTicket, orgMeetingCode, activeDemoSession]);
+  }, [view, orgMeetingCode, activeDemoSession]);
 
   const {
     remotePeers,
@@ -442,7 +466,10 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       const ticket = params.get('ticket')?.trim() ?? '';
       const pin = params.get('pin')?.trim() ?? '';
       if (hostMode === '1' || hostMode === 'true') {
-        if (room) setOrgMeetingCode(room);
+        if (room) {
+          urlRoomSpecifiedRef.current = true;
+          setOrgMeetingCode(room.toUpperCase());
+        }
         if (ticket) setSelectedTicketNumber(ticket);
         setOrgSessionUser({
           name: 'Super Admin Host',
@@ -485,10 +512,23 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       }
       const list = Array.isArray(data.tickets) ? data.tickets : [];
       setHostDemoTickets(list);
+      let matchedTicket: DemoTicketItem | null = null;
       setSelectedTicketNumber((prev) => {
-        if (prev && list.some((t) => t.ticketNumber === prev)) return prev;
+        if (prev) {
+          const found = list.find((t) => t.ticketNumber === prev);
+          if (found) {
+            matchedTicket = found;
+            return prev;
+          }
+          if (urlRoomSpecifiedRef.current) return prev;
+        }
+        matchedTicket = list[0] ?? null;
         return list[0]?.ticketNumber ?? '';
       });
+      if (!urlRoomSpecifiedRef.current && matchedTicket && (matchedTicket as DemoTicketItem).meetRoomCode) {
+        const code = (matchedTicket as DemoTicketItem).meetRoomCode.trim().toUpperCase();
+        setOrgMeetingCode((prev) => (prev === 'ELT-MEET-2026' ? code : prev));
+      }
     } catch (err) {
       setHostCrmFeedback({
         type: 'err',
@@ -596,8 +636,17 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   }, [screenSharing, view, stopScreenShare]);
 
   useEffect(() => {
+    return () => {
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
-    const stopStream = () => {
+    const stopCurrentStream = () => {
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
@@ -609,7 +658,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     };
 
     if ((!camOn && !micOn) || view === 'gateway') {
-      stopStream();
+      stopCurrentStream();
       return;
     }
 
@@ -627,12 +676,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
+        const prevStream = localStreamRef.current;
         localStreamRef.current = stream;
         setLocalStreamState(stream);
         setMediaError('');
-        if (localVideoRef.current && camOn) {
-          localVideoRef.current.srcObject = stream;
-          void localVideoRef.current.play().catch(() => {});
+        if (prevStream && prevStream !== stream) {
+          prevStream.getTracks().forEach((t) => t.stop());
         }
       })
       .catch((err: unknown) => {
@@ -651,9 +700,22 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
     return () => {
       cancelled = true;
-      stopStream();
     };
   }, [camOn, micOn, view]);
+
+  // Re-attach local camera stream whenever <video ref={localVideoRef}> remounts (e.g. after stopping screen share or switching sidebar tabs)
+  useEffect(() => {
+    const el = localVideoRef.current;
+    if (!el) return;
+    if (camOn && !screenSharing && localStreamState) {
+      if (el.srcObject !== localStreamState) {
+        el.srcObject = localStreamState;
+      }
+      void el.play().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [camOn, screenSharing, localStreamState, view, orgSidebarTab]);
 
   const handleOrgLogin = (e: React.FormEvent) => {
     e.preventDefault();
@@ -991,7 +1053,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setOrgActionBanner(`Room Code: ${orgMeetingCode} • Logged in as ${orgSessionUser.orgId}`)}
+              onClick={() => setOrgActionBanner(`Room Code: ${activeRoomCode} • Logged in as ${orgSessionUser.orgId}`)}
               className="relative p-2 rounded-full bg-white/10 hover:bg-white/20"
               aria-label="Room Info"
             >
@@ -1421,8 +1483,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                         <select
                           value={selectedHostTicket?.ticketNumber ?? ''}
                           onChange={(e) => {
-                            setSelectedTicketNumber(e.target.value);
+                            const nextVal = e.target.value;
+                            setSelectedTicketNumber(nextVal);
                             setHostCrmFeedback(null);
+                            const chosen = hostDemoTickets.find((t) => t.ticketNumber === nextVal);
+                            if (chosen?.meetRoomCode) {
+                              setOrgMeetingCode(chosen.meetRoomCode.trim().toUpperCase());
+                              setOrgActionBanner(`Switched Live Room to ${chosen.meetRoomCode.trim().toUpperCase()} for Ticket ${chosen.ticketNumber}.`);
+                            }
                           }}
                           className="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-bold text-[#0B224B] focus:outline-none focus:border-purple-600"
                         >
@@ -1650,7 +1718,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                     </div>
                     <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                       {filteredOrgRoster.map((p) => (
-                        <div key={p.name} className="flex items-center justify-between gap-2 text-xs">
+                        <div key={p.id} className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="grid w-7 h-7 rounded-full bg-blue-100 text-[#13429A] place-items-center text-[11px] font-black shrink-0">
                               {p.name.slice(0, 1)}
@@ -1664,7 +1732,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {p.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-slate-400" />}
-                            <Video className="w-3.5 h-3.5 text-[#13429A]" />
+                            {p.cam ? <Video className="w-3.5 h-3.5 text-[#13429A]" /> : <VideoOff className="w-3.5 h-3.5 text-slate-400" />}
                           </div>
                         </div>
                       ))}
