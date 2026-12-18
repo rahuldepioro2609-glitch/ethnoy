@@ -2,7 +2,7 @@
  * ELTNOY Demo Trial, Time-Slotted Demo Account, Live Meet Presenter CRM,
  * Post-Demo Company Rating, and Super Admin Follow-Up & Deal Close Engine.
  */
-import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { type AuthenticatedRequest, requireAuth, requireRoles, requireSuperAdmin } from './auth.js';
 import { pool } from './db.js';
 import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
+import { verifyNgoLiveHostToken } from './ngoPortal.js';
 import { PINNED_SURFACE_HOSTNAMES } from './surface.js';
 
 type QueryClient = { query: typeof pool.query };
@@ -1972,6 +1973,8 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
   interface LiveMeetRoomState {
     peers: Map<string, LiveMeetPeerRecord>;
+    peerTokens: Map<string, string>;
+    hostPeerId: string | null;
     signals: Map<string, LiveMeetSignalRecord[]>;
     commands: Map<string, LiveMeetModerationCommand[]>;
     kickedPeers: Set<string>;
@@ -2045,6 +2048,8 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     if (!room) {
       room = {
         peers: new Map(),
+        peerTokens: new Map(),
+        hostPeerId: null,
         signals: new Map(),
         commands: new Map(),
         kickedPeers: new Set(),
@@ -2063,18 +2068,32 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     return room;
   }
 
+  function verifyRoomPeerToken(room: LiveMeetRoomState, peerId: string, providedToken: unknown): boolean {
+    const expected = room.peerTokens.get(peerId);
+    if (!expected || typeof providedToken !== 'string') return false;
+    const actual = providedToken.trim();
+    if (!actual) return false;
+    const a = Buffer.from(expected, 'utf8');
+    const b = Buffer.from(actual, 'utf8');
+    if (a.length !== b.length) return false;
+    return timingSafeEqual(a, b);
+  }
+
   function pruneRoomPeers(roomCode: string, room: LiveMeetRoomState): void {
     const cutoff = Date.now() - PEER_STALE_MS;
     for (const [pid, peer] of room.peers.entries()) {
       if (peer.lastSeen < cutoff) {
         room.peers.delete(pid);
+        room.peerTokens.delete(pid);
         room.signals.delete(pid);
         room.commands.delete(pid);
+        if (room.hostPeerId === pid) room.hostPeerId = null;
       }
     }
     for (const [pid, wp] of room.waitingPeers.entries()) {
       if (wp.lastSeen < cutoff) {
         room.waitingPeers.delete(pid);
+        if (!room.peers.has(pid)) room.peerTokens.delete(pid);
       }
     }
     if (room.peers.size === 0 && room.waitingPeers.size === 0 && Date.now() - room.updatedAt > 5 * 60_000) {
@@ -2204,7 +2223,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     res.json({ ok: true, id: String(rows[0].id), status: String(rows[0].status) });
   }));
 
-  router.post('/public/live-meet/rooms/:roomCode/join', liveMeetRtcLimiter, (req, res) => {
+  router.post('/public/live-meet/rooms/:roomCode/join', liveMeetRtcLimiter, asyncRoute(async (req, res) => {
     const roomCode = normalizeRoomCode(req.params.roomCode);
     if (!roomCode) {
       res.status(400).json({ error: 'Invalid Live Meet room code.' });
@@ -2219,6 +2238,8 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       camOn: z.boolean().optional().default(false),
       screenSharing: z.boolean().optional().default(false),
       handRaised: z.boolean().optional().default(false),
+      hostToken: z.string().trim().max(2048).optional(),
+      peerToken: z.string().trim().max(256).optional(),
     }).safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid Live Meet join payload.' });
@@ -2227,6 +2248,52 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
     const room = getOrCreateLiveRoom(roomCode);
     pruneRoomPeers(roomCode, room);
+
+    // Block previously kicked peers from re-entering the room.
+    if (room.kickedPeers.has(parsed.data.peerId)) {
+      res.status(403).json({
+        code: 'KICKED',
+        error: 'Host ne aapko is Live Meet se remove kar diya hai.',
+      });
+      return;
+    }
+
+    // Prevent unauthenticated host impersonation & hijacking.
+    if (parsed.data.role === 'host') {
+      const ngoMeetingRes = await database.query(
+        `SELECT institute_id FROM ngo_live_meetings WHERE lower(room_code) = lower($1) LIMIT 1`,
+        [roomCode],
+      ).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+      const ngoInstituteId = ngoMeetingRes.rows[0]?.institute_id ? String(ngoMeetingRes.rows[0].institute_id) : '';
+      if (ngoInstituteId) {
+        const suppliedHostToken = String(req.headers['x-live-meet-host-token'] || parsed.data.hostToken || '').trim();
+        const verifiedHost = verifyNgoLiveHostToken(suppliedHostToken, ngoInstituteId);
+        if (!verifiedHost) {
+          res.status(403).json({
+            code: 'HOST_AUTH_REQUIRED',
+            error: 'Valid Organization Host session required to join this Live Meet as Host.',
+          });
+          return;
+        }
+      }
+      if (room.hostPeerId && room.hostPeerId !== parsed.data.peerId && room.peers.has(room.hostPeerId)) {
+        res.status(403).json({
+          code: 'HOST_ALREADY_ACTIVE',
+          error: 'Is Live Meet room me Host pehle se active hai. Participant ke roop me join karein.',
+        });
+        return;
+      }
+    }
+
+    // Prevent hijacking an existing active peerId without its matching peerToken.
+    if (room.peers.has(parsed.data.peerId) && !verifyRoomPeerToken(room, parsed.data.peerId, parsed.data.peerToken)) {
+      res.status(403).json({
+        code: 'PEER_ID_IN_USE',
+        error: 'This session ID is already active in the room. Please refresh and rejoin.',
+      });
+      return;
+    }
+
     if (room.locked && parsed.data.role !== 'host') {
       res.status(403).json({
         code: 'ROOM_LOCKED',
@@ -2235,8 +2302,15 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
     const now = Date.now();
+    const existingToken = room.peerTokens.get(parsed.data.peerId);
+    const peerToken = existingToken && verifyRoomPeerToken(room, parsed.data.peerId, parsed.data.peerToken)
+      ? existingToken
+      : randomBytes(24).toString('hex');
+    room.peerTokens.set(parsed.data.peerId, peerToken);
+
     if (parsed.data.role !== 'host' && room.waitingRoomEnabled && !room.admittedPeers.has(parsed.data.peerId)) {
       if (room.rejectedPeers.has(parsed.data.peerId)) {
+        room.peerTokens.delete(parsed.data.peerId);
         res.status(403).json({
           code: 'WAITING_REJECTED',
           error: 'Host ne aapki join request decline kar di hai.',
@@ -2256,6 +2330,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       res.json({
         ok: true,
         roomCode,
+        peerToken,
         waiting: true,
         waitingRoomEnabled: true,
         locked: room.locked,
@@ -2266,11 +2341,20 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       });
       return;
     }
-    room.kickedPeers.delete(parsed.data.peerId);
     room.rejectedPeers.delete(parsed.data.peerId);
     room.waitingPeers.delete(parsed.data.peerId);
+    if (parsed.data.role === 'host') {
+      room.hostPeerId = parsed.data.peerId;
+    }
     room.peers.set(parsed.data.peerId, {
-      ...parsed.data,
+      peerId: parsed.data.peerId,
+      name: parsed.data.name,
+      role: parsed.data.role,
+      roleLabel: parsed.data.roleLabel,
+      micOn: parsed.data.micOn,
+      camOn: parsed.data.camOn,
+      screenSharing: parsed.data.screenSharing,
+      handRaised: parsed.data.handRaised,
       lastSeen: now,
     });
     if (!room.signals.has(parsed.data.peerId)) {
@@ -2284,6 +2368,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     res.json({
       ok: true,
       roomCode,
+      peerToken,
       waiting: false,
       waitingRoomEnabled: room.waitingRoomEnabled,
       waitingPeers: parsed.data.role === 'host' ? serializeWaitingPeers(room) : [],
@@ -2293,18 +2378,27 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       polls: room.polls,
       whiteboard: room.whiteboardStrokes,
     });
-  });
+  }));
 
   router.get('/public/live-meet/rooms/:roomCode/poll', liveMeetRtcLimiter, (req, res) => {
     const roomCode = normalizeRoomCode(req.params.roomCode);
     const peerId = String(req.query.peerId || '').trim();
+    const peerToken = String(req.headers['x-live-meet-peer-token'] || req.query.peerToken || '').trim();
     if (!roomCode || peerId.length < 4 || peerId.length > 120) {
       res.status(400).json({ error: 'Invalid room code or peer ID.' });
       return;
     }
 
     const room = getOrCreateLiveRoom(roomCode);
+    if (!verifyRoomPeerToken(room, peerId, peerToken)) {
+      res.status(401).json({
+        code: 'PEER_AUTH_REQUIRED',
+        error: 'Session expired or not joined. Please rejoin the Live Meet room.',
+      });
+      return;
+    }
     if (room.rejectedPeers.has(peerId)) {
+      room.peerTokens.delete(peerId);
       res.status(403).json({
         code: 'WAITING_REJECTED',
         error: 'Host ne aapki join request decline kar di hai.',
@@ -2314,6 +2408,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     if (room.kickedPeers.has(peerId)) {
       const queuedCommands = room.commands.get(peerId) ?? [];
       room.commands.delete(peerId);
+      room.peerTokens.delete(peerId);
       res.json({
         ok: true,
         kicked: true,
@@ -2329,25 +2424,27 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
     const now = Date.now();
     const existing = room.peers.get(peerId);
-    const roleParam = String(req.query.role || '') === 'host' ? 'host' : 'participant';
-    if (!existing && room.locked && roleParam !== 'host') {
+    // Never allow /poll to escalate a non-host peer to 'host'.
+    const effectiveRole: 'host' | 'participant' = existing?.role === 'host' ? 'host' : 'participant';
+    if (!existing && room.locked) {
       res.status(403).json({
         code: 'ROOM_LOCKED',
         error: 'This Live Meet room is locked by the Host.',
       });
       return;
     }
-    const nameParam = String(req.query.name || '').trim().slice(0, 120) || existing?.name || 'Participant';
-    const roleLabelParam = String(req.query.roleLabel || '').trim().slice(0, 120) || existing?.roleLabel || 'Participant';
+    const waitingEntry = room.waitingPeers.get(peerId);
+    const nameParam = String(req.query.name || '').trim().slice(0, 120) || existing?.name || waitingEntry?.name || 'Participant';
+    const roleLabelParam = String(req.query.roleLabel || '').trim().slice(0, 120) || existing?.roleLabel || waitingEntry?.roleLabel || 'Participant';
 
-    if (!existing && roleParam !== 'host' && room.waitingRoomEnabled && !room.admittedPeers.has(peerId)) {
+    if (!existing && room.waitingRoomEnabled && !room.admittedPeers.has(peerId)) {
       room.waitingPeers.set(peerId, {
         peerId,
         name: nameParam,
         roleLabel: roleLabelParam,
         micOn: req.query.micOn === '1',
         camOn: req.query.camOn === '1',
-        joinedAt: room.waitingPeers.get(peerId)?.joinedAt ?? now,
+        joinedAt: waitingEntry?.joinedAt ?? now,
         lastSeen: now,
       });
       room.updatedAt = now;
@@ -2371,7 +2468,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     room.peers.set(peerId, {
       peerId,
       name: nameParam,
-      role: existing?.role ?? roleParam,
+      role: effectiveRole,
       roleLabel: roleLabelParam,
       micOn: req.query.micOn === '1',
       camOn: req.query.camOn === '1',
@@ -2392,7 +2489,6 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       ? room.messages.filter((m) => m.ts > sinceTs)
       : room.messages;
 
-    const effectiveRole = existing?.role ?? roleParam;
     res.json({
       ok: true,
       waiting: false,
@@ -2416,6 +2512,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
     const parsed = z.object({
       hostPeerId: z.string().trim().min(4).max(120),
+      peerToken: z.string().trim().max(256).optional(),
       action: z.enum(['mute', 'mute_all', 'kick', 'lock', 'unlock', 'waiting_on', 'waiting_off', 'admit', 'admit_all', 'reject']),
       targetPeerId: z.string().trim().min(4).max(120).optional(),
     }).safeParse(req.body);
@@ -2425,9 +2522,10 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const room = getOrCreateLiveRoom(roomCode);
+    const token = req.headers['x-live-meet-peer-token'] || parsed.data.peerToken;
     const hostPeer = room.peers.get(parsed.data.hostPeerId);
-    if (!hostPeer || hostPeer.role !== 'host') {
-      res.status(403).json({ error: 'Only an active Host can moderate this room.' });
+    if (!hostPeer || hostPeer.role !== 'host' || !verifyRoomPeerToken(room, parsed.data.hostPeerId, token)) {
+      res.status(403).json({ error: 'Only an authenticated active Host can moderate this room.' });
       return;
     }
 
@@ -2538,6 +2636,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
     const parsed = z.object({
       peerId: z.string().trim().min(4).max(120),
+      peerToken: z.string().trim().max(256).optional(),
       action: z.enum(['create', 'vote', 'close']),
       question: z.string().trim().min(2).max(240).optional(),
       options: z.array(z.string().trim().min(1).max(120)).min(2).max(6).optional(),
@@ -2549,8 +2648,9 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
     const room = getOrCreateLiveRoom(roomCode);
+    const token = req.headers['x-live-meet-peer-token'] || parsed.data.peerToken;
     const caller = room.peers.get(parsed.data.peerId);
-    if (!caller) {
+    if (!caller || !verifyRoomPeerToken(room, parsed.data.peerId, token)) {
       res.status(403).json({ error: 'Join the room before interacting with polls.' });
       return;
     }
@@ -2618,6 +2718,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
     const parsed = z.object({
       peerId: z.string().trim().min(4).max(120),
+      peerToken: z.string().trim().max(256).optional(),
       action: z.enum(['stroke', 'undo', 'clear']),
       stroke: z.object({
         color: z.string().trim().min(3).max(32),
@@ -2633,8 +2734,9 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       return;
     }
     const room = getOrCreateLiveRoom(roomCode);
+    const token = req.headers['x-live-meet-peer-token'] || parsed.data.peerToken;
     const caller = room.peers.get(parsed.data.peerId);
-    if (!caller) {
+    if (!caller || !verifyRoomPeerToken(room, parsed.data.peerId, token)) {
       res.status(403).json({ error: 'Join the room before using the whiteboard.' });
       return;
     }
@@ -2686,6 +2788,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
     const parsed = z.object({
       fromPeerId: z.string().trim().min(4).max(120),
+      peerToken: z.string().trim().max(256).optional(),
       toPeerId: z.string().trim().min(4).max(120),
       type: z.enum(['offer', 'answer', 'ice']),
       payload: z.unknown(),
@@ -2696,6 +2799,11 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const room = getOrCreateLiveRoom(roomCode);
+    const token = req.headers['x-live-meet-peer-token'] || parsed.data.peerToken;
+    if (!room.peers.has(parsed.data.fromPeerId) || !verifyRoomPeerToken(room, parsed.data.fromPeerId, token)) {
+      res.status(403).json({ error: 'Only active joined peers can exchange WebRTC signals.' });
+      return;
+    }
     if (room.peers.has(parsed.data.toPeerId)) {
       const queue = room.signals.get(parsed.data.toPeerId) ?? [];
       queue.push({
@@ -2723,6 +2831,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
     const parsed = z.object({
       peerId: z.string().trim().min(4).max(120),
+      peerToken: z.string().trim().max(256).optional(),
       sender: z.string().trim().min(1).max(120),
       text: z.string().trim().min(1).max(1000),
     }).safeParse(req.body);
@@ -2732,10 +2841,17 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const room = getOrCreateLiveRoom(roomCode);
+    const token = req.headers['x-live-meet-peer-token'] || parsed.data.peerToken;
+    const caller = room.peers.get(parsed.data.peerId);
+    if (!caller || !verifyRoomPeerToken(room, parsed.data.peerId, token)) {
+      res.status(403).json({ error: 'Join the room before sending chat messages.' });
+      return;
+    }
     const now = Date.now();
+    const canonicalSender = caller.role === 'host' ? `${caller.name} (Host)` : caller.name;
     const message: LiveMeetChatRecord = {
       id: randomUUID(),
-      sender: parsed.data.sender,
+      sender: canonicalSender || parsed.data.sender,
       time: new Date(now).toLocaleTimeString('en-IN', {
         hour: '2-digit',
         minute: '2-digit',
@@ -2756,13 +2872,17 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
   router.post('/public/live-meet/rooms/:roomCode/leave', liveMeetRtcLimiter, (req, res) => {
     const roomCode = normalizeRoomCode(req.params.roomCode);
     const peerId = typeof req.body?.peerId === 'string' ? req.body.peerId.trim() : '';
+    const peerToken = req.headers['x-live-meet-peer-token'] || (typeof req.body?.peerToken === 'string' ? req.body.peerToken : '');
     if (roomCode && peerId) {
       const room = liveMeetRooms.get(roomCode);
-      if (room) {
+      if (room && verifyRoomPeerToken(room, peerId, peerToken)) {
         room.peers.delete(peerId);
+        room.waitingPeers.delete(peerId);
+        room.peerTokens.delete(peerId);
         room.signals.delete(peerId);
         room.commands.delete(peerId);
-        if (room.peers.size === 0) {
+        if (room.hostPeerId === peerId) room.hostPeerId = null;
+        if (room.peers.size === 0 && room.waitingPeers.size === 0) {
           liveMeetRooms.delete(roomCode);
         }
       }

@@ -99,6 +99,50 @@ export function verifyRazorpayWebhookSignature(
 
 const EPHEMERAL_NGO_LIVE_MEET_SECRET = randomBytes(32).toString('hex');
 
+const liveMeetHostSecret = () =>
+  (process.env.SESSION_SECRET || process.env.JWT_SECRET || EPHEMERAL_NGO_LIVE_MEET_SECRET).trim();
+
+export function signNgoLiveHostToken(payload: { instituteId: string; loginId: string; name: string }): string {
+  const body = Buffer.from(
+    JSON.stringify({ ...payload, exp: Date.now() + 6 * 60 * 60 * 1000 }),
+    'utf8',
+  ).toString('base64url');
+  const sig = createHmac('sha256', liveMeetHostSecret()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+export function verifyNgoLiveHostToken(
+  token: string | undefined,
+  expectedInstituteId: string,
+): { instituteId: string; loginId: string; name: string } | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.trim().split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+  const expectedSig = createHmac('sha256', liveMeetHostSecret()).update(body).digest('base64url');
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
+      instituteId?: string;
+      loginId?: string;
+      name?: string;
+      exp?: number;
+    };
+    if (!parsed.instituteId || parsed.instituteId !== expectedInstituteId) return null;
+    if (!parsed.exp || parsed.exp < Date.now()) return null;
+    return {
+      instituteId: parsed.instituteId,
+      loginId: String(parsed.loginId || ''),
+      name: String(parsed.name || 'Host'),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function isRazorpayAllowedForSlug(slug: string): boolean {
   const normalized = slug.trim().toLowerCase();
   if (!normalized) return false;
@@ -6252,49 +6296,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     password: z.string().min(1, 'Password is required.').max(200),
   }).strict();
 
-  const liveMeetHostSecret = () =>
-    (process.env.SESSION_SECRET || process.env.JWT_SECRET || EPHEMERAL_NGO_LIVE_MEET_SECRET).trim();
-
-  const signNgoLiveHostToken = (payload: { instituteId: string; loginId: string; name: string }): string => {
-    const body = Buffer.from(
-      JSON.stringify({ ...payload, exp: Date.now() + 6 * 60 * 60 * 1000 }),
-      'utf8',
-    ).toString('base64url');
-    const sig = createHmac('sha256', liveMeetHostSecret()).update(body).digest('base64url');
-    return `${body}.${sig}`;
-  };
-
-  const verifyNgoLiveHostToken = (
-    token: string | undefined,
-    expectedInstituteId: string,
-  ): { instituteId: string; loginId: string; name: string } | null => {
-    if (!token || typeof token !== 'string') return null;
-    const parts = token.trim().split('.');
-    if (parts.length !== 2) return null;
-    const [body, sig] = parts;
-    if (!body || !sig) return null;
-    const expectedSig = createHmac('sha256', liveMeetHostSecret()).update(body).digest('base64url');
-    const a = Buffer.from(sig, 'utf8');
-    const b = Buffer.from(expectedSig, 'utf8');
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
-    try {
-      const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as {
-        instituteId?: string;
-        loginId?: string;
-        name?: string;
-        exp?: number;
-      };
-      if (!parsed.instituteId || parsed.instituteId !== expectedInstituteId) return null;
-      if (!parsed.exp || parsed.exp < Date.now()) return null;
-      return {
-        instituteId: parsed.instituteId,
-        loginId: String(parsed.loginId || ''),
-        name: String(parsed.name || 'Host'),
-      };
-    } catch {
-      return null;
-    }
-  };
+  // signNgoLiveHostToken & verifyNgoLiveHostToken are exported at module scope above.
 
   const formatPublicLiveMeet = (row: Record<string, unknown>) => ({
     id: String(row.id),

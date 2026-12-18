@@ -863,6 +863,7 @@ export const NgoLiveMeetPortal: React.FC<NgoLiveMeetPortalProps> = ({ org, onNav
     name: view === 'org-room' ? (orgSessionUser.name || org.orgName) : (participantSession.name || 'Participant'),
     role: view === 'org-room' ? 'host' : 'participant',
     roleLabel: view === 'org-room' ? (orgSessionUser.designation || 'Host') : participantSession.role.label,
+    hostToken: view === 'org-room' ? hostToken : undefined,
     localStream: rtcLocalStream,
     screenStream: screenSharing ? screenStreamRef.current : null,
     micOn: micOn && micLive,

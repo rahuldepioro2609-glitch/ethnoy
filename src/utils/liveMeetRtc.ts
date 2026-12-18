@@ -84,6 +84,7 @@ interface UseLiveMeetRoomParams {
   name: string;
   role: 'host' | 'participant';
   roleLabel: string;
+  hostToken?: string;
   localStream: MediaStream | null;
   screenStream: MediaStream | null;
   micOn: boolean;
@@ -129,6 +130,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     name,
     role,
     roleLabel,
+    hostToken,
     localStream,
     screenStream,
     micOn,
@@ -143,6 +145,8 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
   } = params;
 
   const peerIdRef = useRef<string>(makePeerId());
+  const peerTokenRef = useRef<string>('');
+  const hostTokenRef = useRef<string>(hostToken || '');
   const rtcConfigRef = useRef<RTCConfiguration>({ iceServers: DEFAULT_ICE_SERVERS });
   const peersMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
@@ -157,6 +161,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
   const statusRef = useRef({ micOn, camOn, screenSharing, handRaised, name, role, roleLabel });
   const callbacksRef = useRef({ onHostMute, onHostKick, onRoomLocked, onWaitingRejected });
 
+  hostTokenRef.current = hostToken || '';
   localStreamRef.current = localStream;
   screenStreamRef.current = screenStream;
   statusRef.current = { micOn, camOn, screenSharing, handRaised, name, role, roleLabel };
@@ -193,6 +198,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           credentials: 'same-origin',
           body: JSON.stringify({
             fromPeerId: peerIdRef.current,
+            peerToken: peerTokenRef.current,
             toPeerId,
             type,
             payload,
@@ -577,12 +583,18 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       await loadIceConfig();
       if (cancelled) return;
       try {
+        const joinHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (statusRef.current.role === 'host' && hostTokenRef.current) {
+          joinHeaders['x-live-meet-host-token'] = hostTokenRef.current;
+        }
         const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/join`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: joinHeaders,
           credentials: 'same-origin',
           body: JSON.stringify({
             peerId: myPeerId,
+            ...(peerTokenRef.current ? { peerToken: peerTokenRef.current } : {}),
+            ...(statusRef.current.role === 'host' && hostTokenRef.current ? { hostToken: hostTokenRef.current } : {}),
             name: statusRef.current.name,
             role: statusRef.current.role,
             roleLabel: statusRef.current.roleLabel,
@@ -596,6 +608,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
         const data = (await res.json().catch(() => ({}))) as {
           code?: string;
           error?: string;
+          peerToken?: string;
           waiting?: boolean;
           waitingRoomEnabled?: boolean;
           waitingPeers?: LiveMeetWaitingPeer[];
@@ -605,6 +618,11 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           polls?: LiveMeetPoll[];
           whiteboard?: LiveMeetWhiteboardStroke[];
         };
+        if (res.status === 403 && data.code === 'KICKED') {
+          setRoomConnected(false);
+          callbacksRef.current.onHostKick?.('Host');
+          return;
+        }
         if (res.status === 403 && data.code === 'ROOM_LOCKED') {
           setRoomLocked(true);
           setRoomConnected(false);
@@ -618,6 +636,9 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           return;
         }
         if (!res.ok) return;
+        if (typeof data.peerToken === 'string' && data.peerToken) {
+          peerTokenRef.current = data.peerToken;
+        }
         setWaitingForHost(Boolean(data.waiting));
         setWaitingRoomEnabled(Boolean(data.waitingRoomEnabled));
         if (Array.isArray(data.waitingPeers)) setWaitingPeers(data.waitingPeers);
@@ -638,11 +659,16 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
 
     const pollRoom = async () => {
       if (cancelled || pollInFlight) return;
+      if (!peerTokenRef.current) {
+        await joinRoom();
+        return;
+      }
       pollInFlight = true;
       try {
         const st = statusRef.current;
         const qs = new URLSearchParams({
           peerId: myPeerId,
+          peerToken: peerTokenRef.current,
           since: String(lastChatTsRef.current),
           micOn: st.micOn ? '1' : '0',
           camOn: st.camOn ? '1' : '0',
@@ -656,6 +682,10 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           `/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/poll?${qs.toString()}`,
           { credentials: 'same-origin' },
         );
+        if (res.status === 401) {
+          peerTokenRef.current = '';
+          return;
+        }
         if (cancelled) return;
         const data = (await res.json().catch(() => ({}))) as {
           code?: string;
@@ -744,28 +774,40 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       void pollRoom();
     }, 1200);
 
-    const handleBeforeUnload = () => {
+    let leaveBeaconSent = false;
+    const handleUnload = () => {
+      if (leaveBeaconSent) return;
+      leaveBeaconSent = true;
       if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-        const blob = new Blob([JSON.stringify({ peerId: myPeerId })], { type: 'application/json' });
+        const blob = new Blob(
+          [JSON.stringify({ peerId: myPeerId, peerToken: peerTokenRef.current })],
+          { type: 'application/json' },
+        );
         navigator.sendBeacon(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/leave`, blob);
       }
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleUnload);
+    window.addEventListener('pagehide', handleUnload);
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('beforeunload', handleUnload);
+      window.removeEventListener('pagehide', handleUnload);
       for (const id of Array.from(peersMapRef.current.keys())) {
         closePeerConnection(id);
       }
-      fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/leave`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({ peerId: myPeerId }),
-        keepalive: true,
-      }).catch(() => {});
+      if (!leaveBeaconSent) {
+        leaveBeaconSent = true;
+        fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/leave`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ peerId: myPeerId, peerToken: peerTokenRef.current }),
+          keepalive: true,
+        }).catch(() => {});
+      }
+      peerTokenRef.current = '';
     };
   }, [enabled, normalizedRoom, closePeerConnection, getOrCreatePeerConnection, createOfferForPeer, sendSignal, syncTracksToPeerConnection]);
 
@@ -779,6 +821,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           credentials: 'same-origin',
           body: JSON.stringify({
             peerId: peerIdRef.current,
+            peerToken: peerTokenRef.current,
             sender: statusRef.current.role === 'host' ? `${statusRef.current.name} (Host)` : statusRef.current.name,
             text: text.trim(),
           }),
@@ -807,6 +850,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           credentials: 'same-origin',
           body: JSON.stringify({
             hostPeerId: peerIdRef.current,
+            peerToken: peerTokenRef.current,
             action,
             ...(targetPeerId ? { targetPeerId } : {}),
           }),
@@ -846,7 +890,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ peerId: peerIdRef.current, ...payload }),
+          body: JSON.stringify({ peerId: peerIdRef.current, peerToken: peerTokenRef.current, ...payload }),
         });
         if (!res.ok) return false;
         const data = (await res.json().catch(() => ({}))) as { polls?: LiveMeetPoll[] };
@@ -870,7 +914,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'same-origin',
-          body: JSON.stringify({ peerId: peerIdRef.current, ...payload }),
+          body: JSON.stringify({ peerId: peerIdRef.current, peerToken: peerTokenRef.current, ...payload }),
         });
         if (!res.ok) return false;
         const data = (await res.json().catch(() => ({}))) as { whiteboard?: LiveMeetWhiteboardStroke[] };
