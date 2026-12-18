@@ -69,6 +69,27 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const UPI_ID_REGEX = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/;
 const MAX_RECEIPT_BYTES_CAP = 5 * 1024 * 1024;
 
+function isValidCalendarDate(isoDate: string): boolean {
+  if (!ISO_DATE.test(isoDate)) return false;
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, day));
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+}
+
+function todayIstDateString(now: Date = new Date()): string {
+  // India Standard Time is fixed UTC+05:30
+  return new Date(now.getTime() + 330 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+async function isInstituteNgo(client: SubscriptionQueryClient, instituteId: string): Promise<boolean> {
+  const [websiteRes, identRes] = await Promise.all([
+    client.query('SELECT site_template, organization_type_code FROM institute_websites WHERE institute_id = $1 LIMIT 1', [instituteId]).catch(() => ({ rows: [] as Row[] })),
+    client.query('SELECT organization_type_code FROM institute_identifiers WHERE institute_id = $1 LIMIT 1', [instituteId]).catch(() => ({ rows: [] as Row[] })),
+  ]);
+  const orgTypeCode = String(websiteRes.rows[0]?.organization_type_code || identRes.rows[0]?.organization_type_code || 'ET-001');
+  return orgTypeCode === 'ET-002' || String(websiteRes.rows[0]?.site_template || '') === 'ngo';
+}
+
 export const isSubscriptionSchemaMissing = (error: unknown): boolean =>
   typeof error === 'object' && error !== null && ['42P01', '42703'].includes(String((error as { code?: string }).code));
 
@@ -398,8 +419,11 @@ export async function recordRegistrationSubscriptionPayment(
   if (!isValidUtr(params.utrNumber)) {
     throw new HttpError(400, 'Enter a valid UTR / UPI Transaction ID (at least 6 alphanumeric characters).', 'INVALID_UTR');
   }
-  if (!ISO_DATE.test(params.paymentDate)) {
+  if (!isValidCalendarDate(params.paymentDate)) {
     throw new HttpError(400, 'Enter a valid payment date (YYYY-MM-DD).', 'INVALID_DATE');
+  }
+  if (params.paymentDate > todayIstDateString()) {
+    throw new HttpError(400, 'Payment date cannot be in the future.', 'INVALID_DATE');
   }
   const utrNorm = normalizeUtr(params.utrNumber);
   const submittedPaise = Math.round(params.amountPaidInr * 100);
@@ -603,6 +627,16 @@ export async function activateSubscriptionWithCoupon(
     throw new HttpError(400, 'Selected subscription package is not active.', 'INVALID_PACKAGE');
   }
   const pkg = mapPackage(pkgRes.rows[0]);
+  const callerIsNgo = await isInstituteNgo(client, params.instituteId);
+  if (callerIsNgo ? pkg.audience !== 'ngo' : pkg.audience === 'ngo') {
+    throw new HttpError(
+      400,
+      callerIsNgo
+        ? 'Please select an NGO subscription package for your organization.'
+        : 'NGO-only subscription packages cannot be used for non-NGO institutes.',
+      'PACKAGE_AUDIENCE_MISMATCH',
+    );
+  }
   const couponRow = couponRes.rows[0];
   checkSubscriptionCouponRow(couponRow, pkg.code);
 
@@ -1137,8 +1171,10 @@ export function createInstituteSubscriptionRouter(
     if (!isValidUtr(data.utrNumber)) {
       throw new HttpError(400, 'Enter a valid UTR / UPI Transaction ID (6–40 alphanumeric characters).', 'INVALID_UTR');
     }
-    const todayStr = new Date().toISOString().slice(0, 10);
-    if (data.paymentDate > todayStr) {
+    if (!isValidCalendarDate(data.paymentDate)) {
+      throw new HttpError(400, 'Enter a valid payment date (YYYY-MM-DD).', 'INVALID_DATE');
+    }
+    if (data.paymentDate > todayIstDateString()) {
       throw new HttpError(400, 'Payment date cannot be in the future.', 'INVALID_DATE');
     }
 
@@ -1166,6 +1202,9 @@ export function createInstituteSubscriptionRouter(
     try {
       const utrNormalized = normalizeUtr(data.utrNumber);
       const submittedAmountPaise = Math.round(data.amountPaidInr * 100);
+      if (!Number.isSafeInteger(submittedAmountPaise) || submittedAmountPaise <= 0) {
+        throw new HttpError(400, 'Enter a valid amount paid in INR (at least ₹0.01).', 'INVALID_AMOUNT');
+      }
 
       const created = await inTransaction(database, async (client) => {
         const [pkgRes, settingsRes, existingSubRes, dupRes] = await Promise.all([
@@ -1190,6 +1229,16 @@ export function createInstituteSubscriptionRouter(
         }
 
         const pkg = mapPackage(pkgRes.rows[0]);
+        const callerIsNgo = await isInstituteNgo(client, user.id);
+        if (callerIsNgo ? pkg.audience !== 'ngo' : pkg.audience === 'ngo') {
+          throw new HttpError(
+            400,
+            callerIsNgo
+              ? 'Please select an NGO subscription package for your organization.'
+              : 'NGO-only subscription packages cannot be used for non-NGO institutes.',
+            'PACKAGE_AUDIENCE_MISMATCH',
+          );
+        }
         const settings = mapSettings(settingsRes.rows[0]);
 
         const existingSub = existingSubRes.rows[0];
@@ -2174,6 +2223,7 @@ export function createInstituteSubscriptionRouter(
           admin.id,
         ],
       );
+      if (!rows[0]) throw new HttpError(404, 'Payment settings row not found.', 'NOT_FOUND');
       await recordPaymentSettingsHistory(client, rows[0], 'updated', admin.id);
       await client.query(
         `INSERT INTO payment_audit_logs (id, payment_id, institute_id, action, actor_id, actor_role, details)
@@ -2378,6 +2428,8 @@ export function createInstituteSubscriptionRouter(
     const admin = userOf(request);
 
     const updated = await inTransaction(database, async (client) => {
+      const { rows: instRows } = await client.query(`SELECT id FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [id.data]);
+      if (!instRows[0]) throw new HttpError(404, 'Institute not found.', 'NOT_FOUND');
       const { rows } = await client.query(
         `INSERT INTO institute_homepage_listings (
            id, institute_id, is_eligible, is_approved, is_visible, display_order, tagline_override, approved_by, approved_at, updated_by
@@ -2427,9 +2479,14 @@ export function createInstituteSubscriptionRouter(
     const id = INSTITUTE_ID.safeParse(request.params.instituteId);
     if (!id.success) throw new HttpError(404, 'Institute not found.', 'NOT_FOUND');
     const data = parseBody(updateDomainRenewalSchema, request);
+    if (data.nextRenewalDueAt && !isValidCalendarDate(data.nextRenewalDueAt)) {
+      throw new HttpError(400, 'Enter a valid nextRenewalDueAt date (YYYY-MM-DD).', 'INVALID_DATE');
+    }
     const admin = userOf(request);
 
     const updated = await inTransaction(database, async (client) => {
+      const { rows: instRows } = await client.query(`SELECT id FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [id.data]);
+      if (!instRows[0]) throw new HttpError(404, 'Institute not found.', 'NOT_FOUND');
       const now = new Date();
       const defaultDue = addYearsUtc(now, 1).toISOString();
       const feePaise = data.annualFeeInr !== undefined ? Math.round(data.annualFeeInr * 100) : null;
@@ -2514,7 +2571,7 @@ export function createInstituteSubscriptionRouter(
       ? request.query.status
       : null;
     const rawSearch = typeof request.query.search === 'string' ? request.query.search.trim().slice(0, 80) : '';
-    const search = rawSearch ? `%${rawSearch.replace(/[\%_]/g, (m) => `\${m}`)}%` : null;
+    const search = rawSearch ? `%${rawSearch.replace(/[\\%_]/g, (m) => `\\${m}`)}%` : null;
     const [listRes, countsRes] = await Promise.all([
       database.query(
         `SELECT c.id, c.code, c.payment_channel, c.exam_code, c.issued_to_name, c.issued_to_email,
@@ -2555,6 +2612,15 @@ export function createInstituteSubscriptionRouter(
     const scopeTag = rawPkg ? `${SUB_COUPON_PREFIX}${rawPkg.toUpperCase()}` : `${SUB_COUPON_PREFIX}ALL`;
 
     const created = await inTransaction(database, async (client) => {
+      if (rawPkg && rawPkg.toUpperCase() !== 'ALL') {
+        const { rows: pkgCheck } = await client.query(
+          'SELECT code FROM subscription_packages WHERE LOWER(code) = LOWER($1) LIMIT 1',
+          [rawPkg],
+        );
+        if (!pkgCheck[0]) {
+          throw new HttpError(400, 'Selected packageCode does not match any subscription package.', 'INVALID_PACKAGE');
+        }
+      }
       const rowsOut: Row[] = [];
       for (let i = 0; i < quantity; i += 1) {
         const code = data.customCode

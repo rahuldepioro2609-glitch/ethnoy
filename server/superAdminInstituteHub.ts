@@ -47,6 +47,8 @@ interface DonationSettlementResult {
   donationCode?: string;
   utrNumber?: string;
   amountPaise?: number;
+  httpStatus?: number;
+  error?: string;
 }
 
 async function settlePendingNgoDonationInTx(
@@ -54,6 +56,7 @@ async function settlePendingNgoDonationInTx(
   request: Request,
   superAdminId: string,
   donationId: string,
+  expectedInstituteId: string | null,
   decision: 'verify' | 'reject',
   reviewNotes: string,
 ): Promise<DonationSettlementResult> {
@@ -67,6 +70,15 @@ async function settlePendingNgoDonationInTx(
   const donation = locked.rows[0];
   if (!donation) {
     return { settled: false, status: null, walletCredited: false };
+  }
+  if (expectedInstituteId && String(donation.institute_id) !== expectedInstituteId) {
+    return {
+      settled: false,
+      status: 'cross_tenant_mismatch',
+      walletCredited: false,
+      httpStatus: 403,
+      error: 'Donation record does not belong to this organization.',
+    };
   }
   if (
     String(donation.status) !== 'pending_verification' ||
@@ -96,34 +108,43 @@ async function settlePendingNgoDonationInTx(
        RETURNING id`,
       [walletEntryId, donation.institute_id, donation.amount_paise, description, paymentReference, superAdminId],
     );
-    const creditedWalletId = insertedWallet.rows[0] ? walletEntryId : null;
+    if (!insertedWallet.rows[0]) {
+      return {
+        settled: false,
+        status: 'duplicate_utr',
+        walletCredited: false,
+        donationCode: String(donation.donation_code),
+        utrNumber: utr,
+        amountPaise: Number(donation.amount_paise ?? 0),
+        httpStatus: 409,
+        error: 'This UTR payment reference has already been credited to a wallet.',
+      };
+    }
     await client.query(
       `UPDATE ngo_donations
           SET status = 'verified',
-              wallet_entry_id = COALESCE($2, wallet_entry_id),
+              wallet_entry_id = $2,
               verified_by = $3,
               verified_at = now(),
               review_notes = CASE WHEN $4 <> '' THEN $4 ELSE review_notes END,
               updated_at = now()
         WHERE id = $1`,
-      [donationId, creditedWalletId, superAdminId, reviewNotes],
+      [donationId, walletEntryId, superAdminId, reviewNotes],
     );
-    if (creditedWalletId) {
-      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
-        action: 'wallet.credited',
-        actor: auditActor(request),
-        organizationId: String(donation.institute_id),
-        resourceId: creditedWalletId,
-        metadata: {
-          amount_paise: Number(donation.amount_paise),
-          payment_reference: paymentReference,
-        },
-      });
-    }
+    await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+      action: 'wallet.credited',
+      actor: auditActor(request),
+      organizationId: String(donation.institute_id),
+      resourceId: walletEntryId,
+      metadata: {
+        amount_paise: Number(donation.amount_paise),
+        payment_reference: paymentReference,
+      },
+    });
     return {
       settled: true,
       status: 'verified',
-      walletCredited: Boolean(creditedWalletId),
+      walletCredited: true,
       donationCode: String(donation.donation_code),
       utrNumber: utr,
       amountPaise: Number(donation.amount_paise ?? 0),
@@ -622,8 +643,8 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         database,
         `SELECT id
            FROM institute_website_media
-          WHERE institute_id = $1 AND kind = 'logo'
-          ORDER BY uploaded_at DESC
+          WHERE institute_id = $1 AND kind = 'logo' AND removed_at IS NULL
+          ORDER BY created_at DESC
           LIMIT 1`,
         [instituteId],
       ),
@@ -1295,9 +1316,15 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             request,
             superAdminId,
             targetDonationId,
+            rows[0].institute_id ? String(rows[0].institute_id) : null,
             parsed.data.verificationStatus === 'verified' ? 'verify' : 'reject',
             parsed.data.reviewNotes || `Student ${String(rows[0].student_code)} payment ${parsed.data.verificationStatus}`,
           );
+          if (paymentResult.httpStatus) {
+            await client.query('ROLLBACK');
+            response.status(paymentResult.httpStatus).json({ error: paymentResult.error });
+            return;
+          }
         }
       }
       await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
@@ -1383,9 +1410,15 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
             request,
             superAdminId,
             targetDonationId,
+            rows[0].institute_id ? String(rows[0].institute_id) : null,
             parsed.data.verificationStatus === 'verified' ? 'verify' : 'reject',
             parsed.data.reviewNotes || `Volunteer ${String(rows[0].volunteer_code)} payment ${parsed.data.verificationStatus}`,
           );
+          if (paymentResult.httpStatus) {
+            await client.query('ROLLBACK');
+            response.status(paymentResult.httpStatus).json({ error: paymentResult.error });
+            return;
+          }
         }
       }
       await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
@@ -1446,6 +1479,11 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
         response.status(404).json({ error: 'Partnership application not found.' });
         return;
       }
+      if (String(enq.status) === 'resolved' || String(enq.status) === 'closed') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: `Partnership application is already ${String(enq.status)}.` });
+        return;
+      }
       let targetDonationId = parsed.data.donationId ?? null;
       if (!targetDonationId && enq.institute_id) {
         const matchRes = await client.query(
@@ -1471,9 +1509,15 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
           request,
           superAdminId,
           targetDonationId,
+          enq.institute_id ? String(enq.institute_id) : null,
           parsed.data.decision === 'approve' ? 'verify' : 'reject',
           parsed.data.reviewNotes || `Partnership payment ${parsed.data.decision}d`,
         );
+        if (paymentResult.httpStatus) {
+          await client.query('ROLLBACK');
+          response.status(paymentResult.httpStatus).json({ error: paymentResult.error });
+          return;
+        }
       }
       const nextStatus = parsed.data.decision === 'approve' ? 'resolved' : 'closed';
       const noteText =
@@ -1629,13 +1673,18 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
 
   router.post('/admin/institutes/:id/ngo-staff', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.id || '');
-    if (!UUID_RE.test(instituteId)) {
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
       response.status(400).json({ error: 'Invalid institute ID.' });
       return;
     }
     const parsed = superAdminCreateStaffSchema.safeParse(request.body);
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid staff details.' });
+      return;
+    }
+    const instRes = await database.query(`SELECT id FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [instituteId]);
+    if (!instRes.rows[0]) {
+      response.status(404).json({ error: 'Institute not found.' });
       return;
     }
     const d = parsed.data;
@@ -1652,24 +1701,35 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     const staffCode = `STF-${year}-${randomBytes(3).toString('hex').toUpperCase()}`;
     const passwordHash = await bcrypt.hash(d.password, 10);
     const actorId = (request as AuthenticatedRequest).user!.id;
-    const { rows } = await database.query(
-      `INSERT INTO ngo_staff_members (
-         id, staff_code, institute_id, username, full_name, email, mobile,
-         designation, department, location, role_label, password_hash, status, approved_by, approved_at
-       ) VALUES ($1, $2, $3, lower($4), $5, lower($6), $7, $8, $9, $10, $11, $12, 'active', $13, now())
-       RETURNING id, staff_code, username, full_name, email, mobile, designation, department, location, role_label, status, created_at`,
-      [
-        staffId, staffCode, instituteId, d.username, d.fullName, d.email, d.mobile,
-        d.designation, d.department, d.location, d.roleLabel, passwordHash, actorId,
-      ],
-    );
+    let insertedRow: Row;
+    try {
+      const { rows } = await database.query(
+        `INSERT INTO ngo_staff_members (
+           id, staff_code, institute_id, username, full_name, email, mobile,
+           designation, department, location, role_label, password_hash, status, approved_by, approved_at
+         ) VALUES ($1, $2, $3, lower($4), $5, lower($6), $7, $8, $9, $10, $11, $12, 'active', $13, now())
+         RETURNING id, staff_code, username, full_name, email, mobile, designation, department, location, role_label, status, created_at`,
+        [
+          staffId, staffCode, instituteId, d.username, d.fullName, d.email, d.mobile,
+          d.designation, d.department, d.location, d.roleLabel, passwordHash, actorId,
+        ],
+      );
+      insertedRow = rows[0];
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505') {
+        response.status(409).json({ error: 'Staff username or email already exists for this NGO.' });
+        return;
+      }
+      throw error;
+    }
     await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
       actor: auditActor(request),
       action: 'ngo_staff.created',
+      organizationId: instituteId,
       resourceId: staffId,
       metadata: { staff_code: staffCode, role_label: d.roleLabel },
     });
-    response.status(201).json({ staff: rows[0] });
+    response.status(201).json({ staff: insertedRow });
   }));
 
   const superAdminStaffStatusSchema = z.object({
@@ -1689,31 +1749,43 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       return;
     }
     const actorId = (request as AuthenticatedRequest).user!.id;
-    const { rows } = await database.query(
-      `UPDATE ngo_staff_members
-       SET status = $2,
-           status_reason = $3,
-           approved_by = CASE WHEN $2 = 'active' THEN $4 ELSE approved_by END,
-           approved_at = CASE WHEN $2 = 'active' THEN COALESCE(approved_at, now()) ELSE approved_at END,
-           updated_at = now()
-       WHERE id = $1
-       RETURNING id, institute_id, staff_code, status, status_reason, approved_at`,
-      [staffId, parsed.data.status, parsed.data.statusReason, actorId],
-    );
-    if (!rows[0]) {
-      response.status(404).json({ error: 'Staff member not found.' });
-      return;
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `UPDATE ngo_staff_members
+         SET status = $2,
+             status_reason = $3,
+             approved_by = CASE WHEN $2 = 'active' THEN $4 ELSE approved_by END,
+             approved_at = CASE WHEN $2 = 'active' THEN COALESCE(approved_at, now()) ELSE approved_at END,
+             updated_at = now()
+         WHERE id = $1
+         RETURNING id, institute_id, staff_code, status, status_reason, approved_at`,
+        [staffId, parsed.data.status, parsed.data.statusReason, actorId],
+      );
+      if (!rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Staff member not found.' });
+        return;
+      }
+      if (parsed.data.status !== 'active') {
+        await client.query('UPDATE ngo_staff_sessions SET revoked_at = now() WHERE staff_id = $1 AND revoked_at IS NULL', [staffId]);
+      }
+      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+        actor: auditActor(request),
+        action: 'ngo_staff.status_changed',
+        organizationId: rows[0].institute_id ? String(rows[0].institute_id) : null,
+        resourceId: staffId,
+        metadata: { new_status: parsed.data.status },
+      });
+      await client.query('COMMIT');
+      response.json({ staff: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
-    if (parsed.data.status === 'suspended') {
-      await database.query('UPDATE ngo_staff_sessions SET revoked_at = now() WHERE staff_id = $1 AND revoked_at IS NULL', [staffId]);
-    }
-    await recordAuditEvent(database as Parameters<typeof recordAuditEvent>[0], {
-      actor: auditActor(request),
-      action: 'ngo_staff.status_changed',
-      resourceId: staffId,
-      metadata: { new_status: parsed.data.status },
-    });
-    response.json({ staff: rows[0] });
   }));
 
   const superAdminStaffReportReviewSchema = z.object({
@@ -1755,7 +1827,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
 
   router.post('/admin/ngo-volunteers/:userId/assignments', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const userId = String(request.params.userId || '');
-    if (!UUID_RE.test(userId)) {
+    if (!INSTITUTE_ID_RE.test(userId)) {
       response.status(400).json({ error: 'Invalid volunteer user ID.' });
       return;
     }
@@ -1764,34 +1836,45 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid assignment payload.' });
       return;
     }
-    const volRes = await database.query(
-      `SELECT institute_id FROM volunteer_profiles WHERE user_id = $1 LIMIT 1`,
-      [userId],
-    );
-    const instituteId = volRes.rows[0]?.institute_id ? String(volRes.rows[0].institute_id) : null;
-    if (!instituteId) {
-      response.status(404).json({ error: 'Volunteer profile not found or not linked to an NGO.' });
-      return;
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const volRes = await client.query(
+        `SELECT institute_id FROM volunteer_profiles WHERE user_id = $1 LIMIT 1`,
+        [userId],
+      );
+      const instituteId = volRes.rows[0]?.institute_id ? String(volRes.rows[0].institute_id) : null;
+      if (!instituteId) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Volunteer profile not found or not linked to an NGO.' });
+        return;
+      }
+      const assignmentId = randomUUID();
+      const { rows } = await client.query(
+        `INSERT INTO ngo_volunteer_assignments (id, institute_id, volunteer_user_id, project_title, role_title, location, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'assigned')
+         RETURNING id, project_title, role_title, location, status, hours_logged, created_at`,
+        [assignmentId, instituteId, userId, parsed.data.projectTitle, parsed.data.roleTitle, parsed.data.location],
+      );
+      await client.query(
+        `INSERT INTO ngo_notifications (id, institute_id, user_id, title, body, category)
+         VALUES ($1, $2, $3, $4, $5, 'assignment')`,
+        [
+          randomUUID(),
+          instituteId,
+          userId,
+          `New Assignment: ${parsed.data.projectTitle}`,
+          `You have been assigned as ${parsed.data.roleTitle}${parsed.data.location ? ` at ${parsed.data.location}` : ''}.`,
+        ],
+      );
+      await client.query('COMMIT');
+      response.status(201).json({ assignment: rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
-    const assignmentId = randomUUID();
-    const { rows } = await database.query(
-      `INSERT INTO ngo_volunteer_assignments (id, institute_id, volunteer_user_id, project_title, role_title, location, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'assigned')
-       RETURNING id, project_title, role_title, location, status, hours_logged, created_at`,
-      [assignmentId, instituteId, userId, parsed.data.projectTitle, parsed.data.roleTitle, parsed.data.location],
-    );
-    await database.query(
-      `INSERT INTO ngo_notifications (id, institute_id, user_id, title, body, category)
-       VALUES ($1, $2, $3, $4, $5, 'assignment')`,
-      [
-        randomUUID(),
-        instituteId,
-        userId,
-        `New Assignment: ${parsed.data.projectTitle}`,
-        `You have been assigned as ${parsed.data.roleTitle}${parsed.data.location ? ` at ${parsed.data.location}` : ''}.`,
-      ],
-    );
-    response.status(201).json({ assignment: rows[0] });
   }));
 
   const superAdminAssignNgoSubSchema = z.object({
@@ -1800,7 +1883,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
 
   router.post('/admin/institutes/:id/ngo-subscription', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.id || '');
-    if (!UUID_RE.test(instituteId)) {
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
       response.status(400).json({ error: 'Invalid institute ID.' });
       return;
     }
@@ -1809,61 +1892,115 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid subscription package.' });
       return;
     }
-    const pkgRes = await database.query(
-      `SELECT * FROM subscription_packages WHERE (id = $1 OR code = $1) AND is_active = TRUE LIMIT 1`,
-      [parsed.data.packageId],
-    );
-    const pkg = pkgRes.rows[0];
-    if (!pkg) {
-      response.status(404).json({ error: 'Subscription package not found.' });
-      return;
-    }
-    const now = new Date();
-    const validityYears = Number(pkg.validity_years || 1);
-    const validityMonths = pkg.validity_months ? Number(pkg.validity_months) : null;
-    const expiresAt = new Date(now.getTime());
-    if (validityMonths && validityMonths > 0) {
-      expiresAt.setUTCMonth(expiresAt.getUTCMonth() + validityMonths);
-    } else {
-      expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + validityYears);
-    }
     const actorId = (request as AuthenticatedRequest).user!.id;
-    const subId = randomUUID();
-    const { rows } = await database.query(
-      `INSERT INTO institute_subscriptions (
-         id, institute_id, package_id, package_code, package_name, validity_years,
-         status, starts_at, expires_at, verified_by, verified_at, future_service_discount_percent
-       ) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, NOW(), $10)
-       ON CONFLICT (institute_id) DO UPDATE SET
-         package_id = EXCLUDED.package_id,
-         package_code = EXCLUDED.package_code,
-         package_name = EXCLUDED.package_name,
-         validity_years = EXCLUDED.validity_years,
-         status = 'active',
-         starts_at = EXCLUDED.starts_at,
-         expires_at = EXCLUDED.expires_at,
-         verified_by = EXCLUDED.verified_by,
-         verified_at = NOW(),
-         future_service_discount_percent = EXCLUDED.future_service_discount_percent,
-         updated_at = NOW()
-       RETURNING id, package_code, package_name, status, starts_at, expires_at`,
-      [
-        subId,
-        instituteId,
-        String(pkg.id),
-        String(pkg.code),
-        String(pkg.name),
-        validityYears,
-        now.toISOString(),
-        expiresAt.toISOString(),
-        actorId,
-        Number(pkg.future_service_discount_percent ?? 0),
-      ],
-    );
-    response.json({
-      subscription: rows[0],
-      message: `Activated ${String(pkg.name)} until ${expiresAt.toISOString().slice(0, 10)}.`,
-    });
+    const client = await database.connect();
+    try {
+      await client.query('BEGIN');
+      const [instRes, pkgRes, existingSubRes] = await Promise.all([
+        client.query(`SELECT id FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [instituteId]),
+        client.query(`SELECT * FROM subscription_packages WHERE (id = $1 OR code = $1) AND is_active = TRUE LIMIT 1`, [parsed.data.packageId]),
+        client.query(`SELECT * FROM institute_subscriptions WHERE institute_id = $1 FOR UPDATE`, [instituteId]),
+      ]);
+      if (!instRes.rows[0]) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Institute not found.' });
+        return;
+      }
+      const pkg = pkgRes.rows[0];
+      if (!pkg) {
+        await client.query('ROLLBACK');
+        response.status(404).json({ error: 'Subscription package not found.' });
+        return;
+      }
+      const existingSub = existingSubRes.rows[0];
+      const now = new Date();
+      const validityYears = Number(pkg.validity_years || 1);
+      const validityMonths = pkg.validity_months ? Number(pkg.validity_months) : null;
+      const previousExpires = existingSub?.expires_at ? new Date(String(existingSub.expires_at)) : null;
+      const isCurrentlyActive = Boolean(existingSub && String(existingSub.status) === 'active' && previousExpires && previousExpires.getTime() > now.getTime());
+      const baseStart = isCurrentlyActive && previousExpires ? previousExpires : now;
+      const newStartsAt = isCurrentlyActive && existingSub?.starts_at ? new Date(String(existingSub.starts_at)) : now;
+      const expiresAt = new Date(baseStart.getTime());
+      if (validityMonths && validityMonths > 0) {
+        expiresAt.setUTCMonth(expiresAt.getUTCMonth() + validityMonths);
+      } else {
+        expiresAt.setUTCFullYear(expiresAt.getUTCFullYear() + validityYears);
+      }
+      const subId = existingSub ? String(existingSub.id) : randomUUID();
+      const { rows } = await client.query(
+        `INSERT INTO institute_subscriptions (
+           id, institute_id, package_id, package_code, package_name, validity_years,
+           status, starts_at, expires_at, verified_by, verified_at, future_service_discount_percent
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, NOW(), $10)
+         ON CONFLICT (institute_id) DO UPDATE SET
+           package_id = EXCLUDED.package_id,
+           package_code = EXCLUDED.package_code,
+           package_name = EXCLUDED.package_name,
+           validity_years = EXCLUDED.validity_years,
+           status = 'active',
+           starts_at = EXCLUDED.starts_at,
+           expires_at = EXCLUDED.expires_at,
+           verified_by = EXCLUDED.verified_by,
+           verified_at = NOW(),
+           future_service_discount_percent = EXCLUDED.future_service_discount_percent,
+           updated_at = NOW()
+         RETURNING id, package_code, package_name, status, starts_at, expires_at`,
+        [
+          subId,
+          instituteId,
+          String(pkg.id),
+          String(pkg.code),
+          String(pkg.name),
+          validityYears,
+          newStartsAt.toISOString(),
+          expiresAt.toISOString(),
+          actorId,
+          Number(pkg.future_service_discount_percent ?? 0),
+        ],
+      );
+      await client.query(
+        `INSERT INTO institute_homepage_listings (
+           id, institute_id, is_eligible, is_approved, is_visible, approved_by, approved_at, updated_by
+         ) VALUES ($1,$2,TRUE,TRUE,TRUE,$3,NOW(),$3)
+         ON CONFLICT (institute_id) DO UPDATE SET
+           is_eligible = TRUE,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = NOW()`,
+        [randomUUID(), instituteId, actorId],
+      );
+      await client.query(
+        `INSERT INTO payment_audit_logs (id, payment_id, institute_id, action, actor_id, actor_role, details)
+         VALUES ($1,NULL,$2,'subscription_granted_by_admin',$3,'super_admin',$4::jsonb)`,
+        [
+          randomUUID(),
+          instituteId,
+          actorId,
+          JSON.stringify({ packageCode: String(pkg.code), packageName: String(pkg.name), expiresAt: expiresAt.toISOString() }),
+        ],
+      );
+      await recordAuditEvent(client as Parameters<typeof recordAuditEvent>[0], {
+        action: 'subscription.payment_verified',
+        actor: auditActor(request),
+        organizationId: instituteId,
+        resourceId: subId,
+        metadata: {
+          payment_ref: `ADMIN-GRANT-${subId.slice(0, 8).toUpperCase()}`,
+          package_code: String(pkg.code),
+          amount_paise: 0,
+          validity_years: validityYears,
+        },
+      });
+      await client.query('COMMIT');
+      response.json({
+        subscription: rows[0],
+        message: `Activated ${String(pkg.name)} until ${expiresAt.toISOString().slice(0, 10)}.`,
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }));
 
   const adminWebsiteControlsSchema = z.object({
@@ -1925,7 +2062,7 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     try {
       await client.query('BEGIN');
       const userRes = await client.query(
-        `SELECT id, display_name, registration_number FROM users WHERE id = $1 AND role = 'institute' FOR UPDATE`,
+        `SELECT id, display_name, registration_number FROM users WHERE id = $1 AND role = 'center' FOR UPDATE`,
         [instituteId],
       );
       const instUser = userRes.rows[0];
@@ -2027,11 +2164,11 @@ export function createSuperAdminInstituteHubRouter(database: PoolLike = pool as 
     const targetEmail = toOverride && toOverride.includes('@') ? toOverride : actorEmail;
 
     const [usersRes, websitesRes, examsRes, donationsRes, withdrawalsRes] = await Promise.all([
-      safeQuery(database, `SELECT id, display_name, account_status FROM users WHERE role = 'institute'`),
+      safeQuery(database, `SELECT id, display_name, account_status FROM users WHERE role = 'center'`),
       safeQuery(database, `SELECT institute_id, status, requested_slug FROM institute_websites`),
       safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE lifecycle_status = 'pending_approval')::int AS pending FROM institute_exams GROUP BY institute_id`),
       safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending_verification' AND COALESCE(payment_gateway, 'upi_qr') <> 'razorpay')::int AS pending FROM ngo_donations GROUP BY institute_id`),
-      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending')::int AS pending FROM institute_wallet_withdrawals GROUP BY institute_id`),
+      safeQuery(database, `SELECT institute_id, COUNT(*) FILTER (WHERE status = 'pending')::int AS pending FROM institute_withdrawals GROUP BY institute_id`),
     ]);
 
     const websiteById = new Map(websitesRes.rows.map((r) => [String(r.institute_id), r]));
