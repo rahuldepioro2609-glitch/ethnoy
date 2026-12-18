@@ -161,7 +161,7 @@ async function isRazorpayPaymentAlreadyConsumed(
 ): Promise<boolean> {
   const clean = paymentRef.trim();
   if (!clean) return false;
-  const [progRes, memRes, walletRes] = await Promise.all([
+  const [progRes, memRes, walletRes, contactRes] = await Promise.all([
     database.query(
       `SELECT 1 FROM ngo_program_applications WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
       [instituteId, clean],
@@ -174,8 +174,12 @@ async function isRazorpayPaymentAlreadyConsumed(
       `SELECT 1 FROM institute_wallet_entries WHERE institute_id = $1 AND payment_reference IN ($2, $3) LIMIT 1`,
       [instituteId, `APP-RZP-${clean}`, `APP-UPI-${clean}`],
     ).catch(() => ({ rows: [] })),
+    database.query(
+      `SELECT 1 FROM ngo_contact_enquiries WHERE institute_id = $1 AND message LIKE $2 LIMIT 1`,
+      [instituteId, `%[RZP-PAY:${clean}]%`],
+    ).catch(() => ({ rows: [] })),
   ]);
-  return Boolean(progRes.rows[0] || memRes.rows[0] || walletRes.rows[0]);
+  return Boolean(progRes.rows[0] || memRes.rows[0] || walletRes.rows[0] || contactRes.rows[0]);
 }
 
 export interface NgoDbClient {
@@ -396,6 +400,7 @@ const contactEnquirySchema = z.object({
   message: z.string().trim().min(5, 'Message must be at least 5 characters.').max(2000),
   razorpayOrderId: z.string().trim().max(80).optional(),
   razorpayPaymentId: z.string().trim().max(80).optional(),
+  expectedFeePaise: z.coerce.number().int().min(0).max(50_000_000).optional(),
 }).strict();
 
 const donationSubmitSchema = z.object({
@@ -1365,27 +1370,32 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       return;
     }
     const id = randomUUID();
-    const { fullName, mobile, email, subject, message, razorpayOrderId, razorpayPaymentId } = parsed.data;
+    const { fullName, mobile, email, subject, message, razorpayOrderId, razorpayPaymentId, expectedFeePaise } = parsed.data;
+    let storedMessage = message;
     if (razorpayOrderId && razorpayPaymentId) {
       const payCheck = await database.query(
-        `SELECT id FROM ngo_donations
+        `SELECT id, amount_paise FROM ngo_donations
          WHERE institute_id = $1 AND razorpay_order_id = $2 AND razorpay_payment_id = $3 AND status = 'verified'
          LIMIT 1`,
         [institute.instituteId, razorpayOrderId, razorpayPaymentId],
       );
-      if (!payCheck.rows[0]) {
-        response.status(402).json({ error: 'Razorpay payment could not be verified. Please complete payment first.' });
+      const paidPaise = Number(payCheck.rows[0]?.amount_paise ?? 0);
+      const requiredPaise = Math.max(100, Number(expectedFeePaise ?? 0));
+      if (!payCheck.rows[0] || paidPaise < requiredPaise) {
+        response.status(402).json({ error: 'Razorpay payment could not be verified or paid amount is insufficient.' });
         return;
       }
       if (await isRazorpayPaymentAlreadyConsumed(database, institute.instituteId, razorpayPaymentId)) {
         response.status(409).json({ error: 'This Razorpay payment has already been used for another application.' });
         return;
       }
+      const payTag = `[RZP-PAY:${razorpayPaymentId}]`;
+      if (!storedMessage.includes(payTag)) { storedMessage = `${storedMessage.slice(0, 1940)} ${payTag}`; }
     }
     await database.query(
       `INSERT INTO ngo_contact_enquiries (id, institute_id, full_name, mobile, email, subject, message)
        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [id, institute.instituteId, fullName, mobile, email.toLowerCase(), subject, message],
+      [id, institute.instituteId, fullName, mobile, email.toLowerCase(), subject, storedMessage],
     );
     response.status(201).json({
       enquiryId: id,
@@ -4461,8 +4471,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       const orderId = typeof entity.order_id === 'string' ? entity.order_id : '';
       const paymentId = typeof entity.id === 'string' ? entity.id : '';
       if (orderId && paymentId) {
+        let transitionedRow: Record<string, unknown> | undefined;
         try {
-          await database.query(
+          const whRes = await database.query(
             `UPDATE ngo_donations
              SET status = 'verified',
                  utr_number = CASE WHEN utr_number LIKE 'RZP-%' THEN $2 ELSE utr_number END,
@@ -4470,21 +4481,36 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
                  verified_at = COALESCE(verified_at, now()),
                  review_notes = 'Captured via verified Razorpay webhook',
                  updated_at = now()
-             WHERE razorpay_order_id = $1 AND payment_gateway = 'razorpay'`,
+             WHERE razorpay_order_id = $1 AND payment_gateway = 'razorpay' AND status <> 'verified'
+             RETURNING id, institute_id, campaign_id, amount_paise`,
             [orderId, paymentId],
           );
+          transitionedRow = whRes.rows[0] as Record<string, unknown> | undefined;
         } catch (caught: unknown) {
           if ((caught as { code?: string })?.code !== '42501') throw caught;
-          await database.query(
+          const whFallback = await database.query(
             `UPDATE ngo_donations
              SET status = 'verified',
                  razorpay_payment_id = COALESCE(razorpay_payment_id, $2),
                  verified_at = COALESCE(verified_at, now()),
                  review_notes = 'Captured via verified Razorpay webhook',
                  updated_at = now()
-             WHERE razorpay_order_id = $1 AND payment_gateway = 'razorpay'`,
+             WHERE razorpay_order_id = $1 AND payment_gateway = 'razorpay' AND status <> 'verified'
+             RETURNING id, institute_id, campaign_id, amount_paise`,
             [orderId, paymentId],
           );
+          transitionedRow = whFallback.rows[0] as Record<string, unknown> | undefined;
+        }
+        // Credit linked crowdfunding campaign atomically if webhook verified this donation first.
+        if (transitionedRow && transitionedRow.campaign_id) {
+          await database.query(
+            `UPDATE ngo_crowdfunding_campaigns
+             SET raised_paise = raised_paise + $1,
+                 supporters_count = supporters_count + 1,
+                 updated_at = now()
+             WHERE id = $2 AND institute_id = $3`,
+            [Number(transitionedRow.amount_paise || 0), String(transitionedRow.campaign_id), String(transitionedRow.institute_id)],
+          ).catch(() => {});
         }
       }
     }
@@ -7112,8 +7138,18 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
     const resolvedOrgName = orgMeta?.name || institute.instituteName;
     const refCode = String(row.donation_code);
+    const isAnonymous = String(row.donor_type) === 'Anonymous Donation';
     const rawPan = String(row.donor_pan || '');
-    const maskedPan = rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan;
+    const maskedPan = !isAnonymous && rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : '';
+    const rawEmail = String(row.donor_email || '').trim();
+    const atIdx = rawEmail.indexOf('@');
+    const maskedEmail = !isAnonymous && atIdx > 1
+      ? `${rawEmail[0]}${'*'.repeat(Math.min(5, atIdx - 1))}${rawEmail.slice(atIdx)}`
+      : '';
+    const rawDigits = String(row.donor_mobile || '').replace(/\D/g, '');
+    const maskedMobile = !isAnonymous && rawDigits.length >= 4
+      ? `${'*'.repeat(Math.max(6, rawDigits.length - 4))}${rawDigits.slice(-4)}`
+      : '';
     const isRazorpay = String(row.payment_gateway || '') === 'razorpay' || String(row.utr_number || '').startsWith('pay_');
     const issuedDate = row.created_at
       ? new Date(String(row.created_at)).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
@@ -7123,9 +7159,9 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       referenceCode: refCode,
       organizationName: resolvedOrgName,
       organizationRegNo: orgMeta?.registrationNumber || '',
-      recipientName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
-      recipientEmail: String(row.donor_email || ''),
-      recipientPhone: String(row.donor_mobile || ''),
+      recipientName: isAnonymous ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
+      recipientEmail: maskedEmail,
+      recipientPhone: maskedMobile,
       amountLabel: formatInrFromPaise(Number(row.amount_paise)),
       paymentMode: isRazorpay ? 'Razorpay Online' : 'UPI / QR',
       paymentReference: String(row.utr_number || ''),
@@ -7134,7 +7170,6 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         { label: 'Purpose / Cause', value: String(row.purpose || 'General Welfare') },
         { label: 'Donor Type', value: String(row.donor_type || 'Individual') },
         ...(maskedPan ? [{ label: 'PAN (80G)', value: maskedPan }] : []),
-        ...(row.donor_address ? [{ label: 'Address', value: String(row.donor_address) }] : []),
       ],
       issuedAt: issuedDate,
     });
@@ -7147,7 +7182,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     response.send(pdfBuffer);
   }));
 
-  // Public Verified Donors & Transparency Wall (privacy-safe: no email, mobile, PAN, or address)
+  // Public Verified Donors & Transparency Wall (verified donations only; privacy-safe)
   router.get('/ngo/:username/donations/recent', asyncRoute(async (request, response) => {
     const institute = await resolveLiveInstituteBySlug(database, String(request.params.username || ''));
     if (!institute) {
@@ -7159,7 +7194,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
         `SELECT donation_code, donor_name, donor_type, purpose, amount_paise, status, created_at
          FROM ngo_donations
          WHERE institute_id = $1
-           AND (status = 'verified' OR (status = 'pending_verification' AND payment_gateway <> 'razorpay'))
+           AND status = 'verified'
          ORDER BY created_at DESC
          LIMIT 16`,
         [institute.instituteId],
@@ -7172,7 +7207,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
            COALESCE(SUM(amount_paise) FILTER (WHERE status = 'verified'), 0)::bigint AS verified_paise
          FROM ngo_donations
          WHERE institute_id = $1
-           AND (status = 'verified' OR (status = 'pending_verification' AND payment_gateway <> 'razorpay'))`,
+           AND status = 'verified'`,
         [institute.instituteId],
       ),
     ]);

@@ -172,7 +172,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
 
   const [utrInput, setUtrInput] = useState('');
   const [razorpayBusy, setRazorpayBusy] = useState(false);
-  const [razorpayPaymentRef, setRazorpayPaymentRef] = useState<{ referenceNumber: string; utrNumber: string; status: string } | null>(null);
+  const [razorpayPaymentRef, setRazorpayPaymentRef] = useState<{ referenceNumber: string; utrNumber: string; orderId?: string; status: string } | null>(null);
   const lang = useNgoLang();
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -269,6 +269,13 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
           mobile: form.mobile.trim(),
           subject: `Organisational Collaboration — ${form.institutionName.trim()}`.slice(0, 160),
           message: summary,
+          ...(razorpayPaymentRef?.orderId && razorpayPaymentRef?.utrNumber
+            ? {
+                razorpayOrderId: razorpayPaymentRef.orderId,
+                razorpayPaymentId: razorpayPaymentRef.utrNumber,
+                expectedFeePaise: effectiveFeePaise,
+              }
+            : {}),
         }),
       });
       if (!res.ok) {
@@ -905,6 +912,7 @@ export const NgoInstitutionalCollaborationForm: React.FC<{
                         setRazorpayPaymentRef({
                           referenceNumber: result.referenceNumber,
                           utrNumber: result.paymentId,
+                          orderId: result.orderId,
                           status: 'verified',
                         });
                       } catch (caught) {

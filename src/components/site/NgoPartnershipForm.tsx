@@ -224,7 +224,11 @@ export const NgoPartnershipForm: React.FC<{
           subject: `Partnership Application — ${form.orgName.trim()}`.slice(0, 160),
           message: summary,
           ...(razorpayPaymentRef?.orderId && razorpayPaymentRef?.utrNumber
-            ? { razorpayOrderId: razorpayPaymentRef.orderId, razorpayPaymentId: razorpayPaymentRef.utrNumber }
+            ? {
+                razorpayOrderId: razorpayPaymentRef.orderId,
+                razorpayPaymentId: razorpayPaymentRef.utrNumber,
+                expectedFeePaise: effectiveFeePaise,
+              }
             : {}),
         }),
       });
