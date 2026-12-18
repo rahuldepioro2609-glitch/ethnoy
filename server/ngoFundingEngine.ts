@@ -132,41 +132,52 @@ function generateShortCode(prefix: 'IMP' | 'P2P'): string {
 
 function resolveRequestOrigin(request: Request): string {
   const proto = request.protocol === 'https' || request.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
-  const host = request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com';
+  const rawHost = String(
+    request.get('x-eltnoy-original-host') || request.get('x-forwarded-host') || request.get('host') || 'eltnoy.com',
+  ).split(',')[0].trim();
+  const host = /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(rawHost) ? rawHost : 'eltnoy.com';
   return `${proto}://${host}`;
 }
 
-async function loadFundingState(db: QueryClient, instituteId: string): Promise<{
-  draftJson: Record<string, unknown>;
-  state: NgoFundingEngineState;
-}> {
+async function loadFundingState(
+  db: QueryClient,
+  instituteId: string,
+  options?: { forUpdate?: boolean },
+): Promise<{ state: NgoFundingEngineState }> {
+  if (options?.forUpdate) {
+    await db.query(
+      `INSERT INTO website_content (institute_id, draft_json, updated_at)
+       VALUES ($1, '{}'::jsonb, NOW())
+       ON CONFLICT (institute_id) DO NOTHING`,
+      [instituteId],
+    );
+  }
   const { rows } = await db.query(
-    `SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
+    `SELECT draft_json -> 'ngoFundingEngine' AS raw FROM website_content WHERE institute_id = $1 LIMIT 1${options?.forUpdate ? ' FOR UPDATE' : ''}`,
     [instituteId],
   );
-  const draftJson = rows[0]?.draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
-    ? { ...(rows[0].draft_json as Record<string, unknown>) }
-    : {};
   return {
-    draftJson,
-    state: normalizeNgoFundingEngineState(draftJson.ngoFundingEngine),
+    state: normalizeNgoFundingEngineState(rows[0]?.raw),
   };
 }
 
 async function saveFundingState(
   db: QueryClient,
   instituteId: string,
-  draftJson: Record<string, unknown>,
   nextState: NgoFundingEngineState,
 ): Promise<void> {
-  const merged = { ...draftJson, ngoFundingEngine: nextState };
   await db.query(
     `INSERT INTO website_content (institute_id, draft_json, updated_at)
-     VALUES ($1, $2::jsonb, NOW())
+     VALUES ($1, jsonb_build_object('ngoFundingEngine', $2::jsonb), NOW())
      ON CONFLICT (institute_id) DO UPDATE SET
-       draft_json = EXCLUDED.draft_json,
+       draft_json = jsonb_set(
+         COALESCE(website_content.draft_json, '{}'::jsonb),
+         '{ngoFundingEngine}',
+         $2::jsonb,
+         true
+       ),
        updated_at = NOW()`,
-    [instituteId, JSON.stringify(merged)],
+    [instituteId, JSON.stringify(nextState)],
   );
 }
 
@@ -288,7 +299,6 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid impact entry.' });
       return;
     }
-    const { draftJson, state } = await loadFundingState(database, user.id);
     const nowIso = new Date().toISOString();
     const amountPaise = Math.round(parsed.data.amountInr * 100);
     const newEntry: ImpactLedgerEntry = {
@@ -306,12 +316,13 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    const nextState: NgoFundingEngineState = {
-      ...state,
-      ledgerEntries: [newEntry, ...state.ledgerEntries].slice(0, 200),
-    };
-    await runAuditedTransaction(database, async (client) => {
-      await saveFundingState(client, user.id, draftJson, nextState);
+    const nextState = await runAuditedTransaction(database, async (client) => {
+      const { state } = await loadFundingState(client, user.id, { forUpdate: true });
+      const updatedState: NgoFundingEngineState = {
+        ...state,
+        ledgerEntries: [newEntry, ...state.ledgerEntries].slice(0, 200),
+      };
+      await saveFundingState(client, user.id, updatedState);
       await recordAuditEvent(client, {
         action: 'ngo_funding.ledger_created',
         actor: auditActor(request),
@@ -323,6 +334,7 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
           amount_paise: newEntry.amountPaise,
         },
       });
+      return updatedState;
     });
     const metrics = await computeLiveMetrics(database, user.id, nextState);
     response.status(201).json({ entry: newEntry, state: nextState, metrics });
@@ -337,39 +349,34 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid update.' });
       return;
     }
-    const { draftJson, state } = await loadFundingState(database, user.id);
-    const existing = state.ledgerEntries.find((e) => e.id === entryId);
-    if (!existing) {
-      response.status(404).json({ error: 'Impact ledger entry not found.' });
-      return;
-    }
-
     const removed = parsed.data.remove === true;
     const nowIso = new Date().toISOString();
-    let updatedEntry: ImpactLedgerEntry | null = null;
-    const nextEntries = removed
-      ? state.ledgerEntries.filter((e) => e.id !== entryId)
-      : state.ledgerEntries.map((e) => {
-          if (e.id !== entryId) return e;
-          updatedEntry = {
-            ...e,
-            title: parsed.data.title ?? e.title,
-            category: (parsed.data.category as ImpactLedgerCategory | undefined) ?? e.category,
-            amountPaise: parsed.data.amountInr !== undefined ? Math.round(parsed.data.amountInr * 100) : e.amountPaise,
-            beneficiariesCount: parsed.data.beneficiariesCount ?? e.beneficiariesCount,
-            location: parsed.data.location ?? e.location,
-            spentDate: parsed.data.spentDate ?? e.spentDate,
-            voucherRef: parsed.data.voucherRef ?? e.voucherRef,
-            proofNotes: parsed.data.proofNotes ?? e.proofNotes,
-            isPublished: parsed.data.isPublished ?? e.isPublished,
-            updatedAt: nowIso,
-          };
-          return updatedEntry;
-        });
-
-    const nextState: NgoFundingEngineState = { ...state, ledgerEntries: nextEntries };
-    await runAuditedTransaction(database, async (client) => {
-      await saveFundingState(client, user.id, draftJson, nextState);
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { state } = await loadFundingState(client, user.id, { forUpdate: true });
+      const existing = state.ledgerEntries.find((e) => e.id === entryId);
+      if (!existing) return null;
+      let updatedEntry = null as ImpactLedgerEntry | null;
+      const nextEntries = removed
+        ? state.ledgerEntries.filter((e) => e.id !== entryId)
+        : state.ledgerEntries.map((e) => {
+            if (e.id !== entryId) return e;
+            updatedEntry = {
+              ...e,
+              title: parsed.data.title ?? e.title,
+              category: (parsed.data.category as ImpactLedgerCategory | undefined) ?? e.category,
+              amountPaise: parsed.data.amountInr !== undefined ? Math.round(parsed.data.amountInr * 100) : e.amountPaise,
+              beneficiariesCount: parsed.data.beneficiariesCount ?? e.beneficiariesCount,
+              location: parsed.data.location ?? e.location,
+              spentDate: parsed.data.spentDate ?? e.spentDate,
+              voucherRef: parsed.data.voucherRef ?? e.voucherRef,
+              proofNotes: parsed.data.proofNotes ?? e.proofNotes,
+              isPublished: parsed.data.isPublished ?? e.isPublished,
+              updatedAt: nowIso,
+            };
+            return updatedEntry;
+          });
+      const nextState: NgoFundingEngineState = { ...state, ledgerEntries: nextEntries };
+      await saveFundingState(client, user.id, nextState);
       await recordAuditEvent(client, {
         action: 'ngo_funding.ledger_updated',
         actor: auditActor(request),
@@ -381,9 +388,14 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
           removed,
         },
       });
+      return { updatedEntry, nextState };
     });
-    const metrics = await computeLiveMetrics(database, user.id, nextState);
-    response.status(200).json({ entry: updatedEntry, removed, state: nextState, metrics });
+    if (!txResult) {
+      response.status(404).json({ error: 'Impact ledger entry not found.' });
+      return;
+    }
+    const metrics = await computeLiveMetrics(database, user.id, txResult.nextState);
+    response.status(200).json({ entry: txResult.updatedEntry, removed, state: txResult.nextState, metrics });
   }));
 
   // 4. Create a Peer-to-Peer "My Cause" micro-fundraiser
@@ -394,7 +406,6 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid fundraiser details.' });
       return;
     }
-    const { draftJson, state } = await loadFundingState(database, user.id);
     const nowIso = new Date().toISOString();
     const goalPaise = Math.round(parsed.data.goalInr * 100);
     const newFundraiser: PeerFundraiser = {
@@ -412,12 +423,13 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    const nextState: NgoFundingEngineState = {
-      ...state,
-      peerFundraisers: [newFundraiser, ...state.peerFundraisers].slice(0, 150),
-    };
-    await runAuditedTransaction(database, async (client) => {
-      await saveFundingState(client, user.id, draftJson, nextState);
+    const nextState = await runAuditedTransaction(database, async (client) => {
+      const { state } = await loadFundingState(client, user.id, { forUpdate: true });
+      const updatedState: NgoFundingEngineState = {
+        ...state,
+        peerFundraisers: [newFundraiser, ...state.peerFundraisers].slice(0, 150),
+      };
+      await saveFundingState(client, user.id, updatedState);
       await recordAuditEvent(client, {
         action: 'ngo_funding.p2p_created',
         actor: auditActor(request),
@@ -428,6 +440,7 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
           goal_paise: newFundraiser.goalPaise,
         },
       });
+      return updatedState;
     });
     const metrics = await computeLiveMetrics(database, user.id, nextState);
     response.status(201).json({ fundraiser: newFundraiser, state: nextState, metrics });
@@ -442,49 +455,44 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid fundraiser update.' });
       return;
     }
-    const { draftJson, state } = await loadFundingState(database, user.id);
-    const existing = state.peerFundraisers.find((f) => f.id === fundraiserId);
-    if (!existing) {
-      response.status(404).json({ error: 'Peer fundraiser not found.' });
-      return;
-    }
-
     const removed = parsed.data.remove === true;
     const nowIso = new Date().toISOString();
-    let updated: PeerFundraiser | null = null;
-    const nextList = removed
-      ? state.peerFundraisers.filter((f) => f.id !== fundraiserId)
-      : state.peerFundraisers.map((f) => {
-          if (f.id !== fundraiserId) return f;
-          const nextRaised = parsed.data.addRaisedInr !== undefined
-            ? f.raisedPaise + Math.round(parsed.data.addRaisedInr * 100)
-            : parsed.data.raisedInr !== undefined
-              ? Math.round(parsed.data.raisedInr * 100)
-              : f.raisedPaise;
-          const nextSupporters = parsed.data.supportersCount !== undefined
-            ? parsed.data.supportersCount
-            : parsed.data.addRaisedInr !== undefined
-              ? f.supportersCount + 1
-              : f.supportersCount;
-          updated = {
-            ...f,
-            championName: parsed.data.championName ?? f.championName,
-            championRole: parsed.data.championRole ?? f.championRole,
-            title: parsed.data.title ?? f.title,
-            story: parsed.data.story ?? f.story,
-            linkedCause: parsed.data.linkedCause ?? f.linkedCause,
-            goalPaise: parsed.data.goalInr !== undefined ? Math.round(parsed.data.goalInr * 100) : f.goalPaise,
-            raisedPaise: nextRaised,
-            supportersCount: nextSupporters,
-            status: (parsed.data.status as PeerFundraiserStatus | undefined) ?? f.status,
-            updatedAt: nowIso,
-          };
-          return updated;
-        });
-
-    const nextState: NgoFundingEngineState = { ...state, peerFundraisers: nextList };
-    await runAuditedTransaction(database, async (client) => {
-      await saveFundingState(client, user.id, draftJson, nextState);
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { state } = await loadFundingState(client, user.id, { forUpdate: true });
+      const existing = state.peerFundraisers.find((f) => f.id === fundraiserId);
+      if (!existing) return null;
+      let updated = null as PeerFundraiser | null;
+      const nextList = removed
+        ? state.peerFundraisers.filter((f) => f.id !== fundraiserId)
+        : state.peerFundraisers.map((f) => {
+            if (f.id !== fundraiserId) return f;
+            const nextRaised = parsed.data.addRaisedInr !== undefined
+              ? f.raisedPaise + Math.round(parsed.data.addRaisedInr * 100)
+              : parsed.data.raisedInr !== undefined
+                ? Math.round(parsed.data.raisedInr * 100)
+                : f.raisedPaise;
+            const nextSupporters = parsed.data.supportersCount !== undefined
+              ? parsed.data.supportersCount
+              : parsed.data.addRaisedInr !== undefined
+                ? f.supportersCount + 1
+                : f.supportersCount;
+            updated = {
+              ...f,
+              championName: parsed.data.championName ?? f.championName,
+              championRole: parsed.data.championRole ?? f.championRole,
+              title: parsed.data.title ?? f.title,
+              story: parsed.data.story ?? f.story,
+              linkedCause: parsed.data.linkedCause ?? f.linkedCause,
+              goalPaise: parsed.data.goalInr !== undefined ? Math.round(parsed.data.goalInr * 100) : f.goalPaise,
+              raisedPaise: nextRaised,
+              supportersCount: nextSupporters,
+              status: (parsed.data.status as PeerFundraiserStatus | undefined) ?? f.status,
+              updatedAt: nowIso,
+            };
+            return updated;
+          });
+      const nextState: NgoFundingEngineState = { ...state, peerFundraisers: nextList };
+      await saveFundingState(client, user.id, nextState);
       await recordAuditEvent(client, {
         action: 'ngo_funding.p2p_updated',
         actor: auditActor(request),
@@ -496,9 +504,14 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
           raised_paise: updated?.raisedPaise ?? existing.raisedPaise,
         },
       });
+      return { updated, nextState };
     });
-    const metrics = await computeLiveMetrics(database, user.id, nextState);
-    response.status(200).json({ fundraiser: updated, removed, state: nextState, metrics });
+    if (!txResult) {
+      response.status(404).json({ error: 'Peer fundraiser not found.' });
+      return;
+    }
+    const metrics = await computeLiveMetrics(database, user.id, txResult.nextState);
+    response.status(200).json({ fundraiser: txResult.updated, removed, state: txResult.nextState, metrics });
   }));
 
   // 6. 1-Click Auto CSR Pitch & Utilization PDF Generator
@@ -510,19 +523,36 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
       return;
     }
 
-    const { draftJson, state } = await loadFundingState(database, user.id);
-    const nextCsrDefaults = {
-      ...state.csrDefaults,
-      csr1Number: parsed.data.csr1Number !== undefined ? parsed.data.csr1Number : state.csrDefaults.csr1Number,
-      darpanId: parsed.data.darpanId !== undefined ? parsed.data.darpanId : state.csrDefaults.darpanId,
-      has80G: parsed.data.has80G !== undefined ? parsed.data.has80G : state.csrDefaults.has80G,
-      has12A: parsed.data.has12A !== undefined ? parsed.data.has12A : state.csrDefaults.has12A,
-      contactPerson: parsed.data.contactPerson !== undefined ? parsed.data.contactPerson : state.csrDefaults.contactPerson,
-      contactPhone: parsed.data.contactPhone !== undefined ? parsed.data.contactPhone : state.csrDefaults.contactPhone,
-    };
-    const effectiveState: NgoFundingEngineState = { ...state, csrDefaults: nextCsrDefaults };
-    const metrics = await computeLiveMetrics(database, user.id, effectiveState);
     const proposedAskPaise = Math.round(parsed.data.proposedAskInr * 100);
+    const effectiveState = await runAuditedTransaction(database, async (client) => {
+      const { state } = await loadFundingState(client, user.id, { forUpdate: parsed.data.saveDefaults });
+      const nextCsrDefaults = {
+        ...state.csrDefaults,
+        csr1Number: parsed.data.csr1Number !== undefined ? parsed.data.csr1Number : state.csrDefaults.csr1Number,
+        darpanId: parsed.data.darpanId !== undefined ? parsed.data.darpanId : state.csrDefaults.darpanId,
+        has80G: parsed.data.has80G !== undefined ? parsed.data.has80G : state.csrDefaults.has80G,
+        has12A: parsed.data.has12A !== undefined ? parsed.data.has12A : state.csrDefaults.has12A,
+        contactPerson: parsed.data.contactPerson !== undefined ? parsed.data.contactPerson : state.csrDefaults.contactPerson,
+        contactPhone: parsed.data.contactPhone !== undefined ? parsed.data.contactPhone : state.csrDefaults.contactPhone,
+      };
+      const nextState: NgoFundingEngineState = { ...state, csrDefaults: nextCsrDefaults };
+      if (parsed.data.saveDefaults) {
+        await saveFundingState(client, user.id, nextState);
+      }
+      await recordAuditEvent(client, {
+        action: 'ngo_funding.csr_pitch_generated',
+        actor: auditActor(request),
+        organizationId: user.id,
+        resourceId: user.id,
+        metadata: {
+          target_company: parsed.data.targetCompany,
+          ask_paise: proposedAskPaise,
+        },
+      });
+      return nextState;
+    });
+
+    const metrics = await computeLiveMetrics(database, user.id, effectiveState);
     const origin = resolveRequestOrigin(request);
     const publicLedgerUrl = metrics.slug
       ? buildPublicImpactLedgerUrl(origin, metrics.slug)
@@ -541,22 +571,6 @@ export function createNgoFundingEngineRouter(database: NgoFundingPool = pool): R
     });
     const pdfBuffer = buildPdfFromBlocks(blocks, `${metrics.ngoName} - CSR Partnership Proposal`);
     const fileName = `${sanitizeFileSlug(metrics.ngoName)}-csr-pitch-${sanitizeFileSlug(parsed.data.targetCompany)}.pdf`;
-
-    await runAuditedTransaction(database, async (client) => {
-      if (parsed.data.saveDefaults) {
-        await saveFundingState(client, user.id, draftJson, effectiveState);
-      }
-      await recordAuditEvent(client, {
-        action: 'ngo_funding.csr_pitch_generated',
-        actor: auditActor(request),
-        organizationId: user.id,
-        resourceId: user.id,
-        metadata: {
-          target_company: parsed.data.targetCompany,
-          ask_paise: proposedAskPaise,
-        },
-      });
-    });
 
     response.status(200).json({
       fileName,

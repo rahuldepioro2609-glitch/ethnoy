@@ -29,6 +29,14 @@ const asyncRoute =
     Promise.resolve(fn(req, res, next)).catch(next);
   };
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sanitizeHttpUrl(value: unknown, maxLen = 400): string {
+  const s = String(value ?? '').trim().slice(0, maxLen);
+  if (!s) return '';
+  return /^https?:\/\//i.test(s) ? s : '';
+}
+
 function generatePostCode(): string {
   const year = new Date().getFullYear();
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
@@ -47,7 +55,23 @@ async function ensureWebsiteRow(client: { query: (sql: string, params?: unknown[
 async function readSocialState(
   client: { query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> },
   institutionId: string,
+  options?: { forUpdate?: boolean },
 ): Promise<{ state: NgoSocialManagerState; ngoName: string; username: string | null }> {
+  if (options?.forUpdate) {
+    await ensureWebsiteRow(client, institutionId);
+    const locked = await client.query(
+      `SELECT draft_json -> 'ngoSocialManager' AS social_json
+         FROM website_content
+        WHERE institute_id = $1
+        FOR UPDATE`,
+      [institutionId],
+    );
+    return {
+      state: normalizeNgoSocialManagerState(locked.rows[0]?.social_json),
+      ngoName: 'NGO Organization',
+      username: null,
+    };
+  }
   const res = await client.query(
     `SELECT u.display_name AS ngo_name,
             iw.slug AS username,
@@ -155,7 +179,7 @@ export function createNgoSocialManagerRouter(): Router {
       const plan = SOCIAL_MANAGER_PLANS[planId];
 
       const updatedSub = await runAuditedTransaction(pool, async (client) => {
-        const { state } = await readSocialState(client, institutionId);
+        const { state } = await readSocialState(client, institutionId, { forUpdate: true });
         const nowIso = new Date().toISOString();
         state.subscription = {
           ...state.subscription,
@@ -192,7 +216,7 @@ export function createNgoSocialManagerRouter(): Router {
       const body = (request.body ?? {}) as Record<string, unknown>;
 
       const updated = await runAuditedTransaction(pool, async (client) => {
-        const { state } = await readSocialState(client, institutionId);
+        const { state } = await readSocialState(client, institutionId, { forUpdate: true });
         const sub = resolveSocialSubscription(state.subscription);
         if (!sub.isActive) {
           return { locked: true as const };
@@ -209,7 +233,7 @@ export function createNgoSocialManagerRouter(): Router {
           linkedin: String(body.linkedin ?? state.channels.linkedin).trim().slice(0, 260),
           youtube: String(body.youtube ?? state.channels.youtube).trim().slice(0, 260),
           defaultHashtags: String(body.defaultHashtags ?? state.channels.defaultHashtags).trim().slice(0, 400),
-          defaultCtaUrl: String(body.defaultCtaUrl ?? state.channels.defaultCtaUrl).trim().slice(0, 300),
+          defaultCtaUrl: body.defaultCtaUrl !== undefined ? sanitizeHttpUrl(body.defaultCtaUrl, 300) : sanitizeHttpUrl(state.channels.defaultCtaUrl, 300),
           brandColorHex: cleanHex(body.brandColorHex),
         };
         await writeSocialState(client, institutionId, state);
@@ -257,7 +281,7 @@ export function createNgoSocialManagerRouter(): Router {
       const scheduledFor = String(body.scheduledFor ?? '').trim().slice(0, 64) || null;
 
       const result = await runAuditedTransaction(pool, async (client) => {
-        const { state } = await readSocialState(client, institutionId);
+        const { state } = await readSocialState(client, institutionId, { forUpdate: true });
         const sub = resolveSocialSubscription(state.subscription);
         if (!sub.isActive) return { locked: true as const };
 
@@ -268,8 +292,8 @@ export function createNgoSocialManagerRouter(): Router {
           title,
           caption,
           hashtags: String(body.hashtags ?? state.channels.defaultHashtags).trim().slice(0, 400),
-          ctaUrl: String(body.ctaUrl ?? state.channels.defaultCtaUrl).trim().slice(0, 300),
-          mediaUrl: String(body.mediaUrl ?? '').trim().slice(0, 400),
+          ctaUrl: sanitizeHttpUrl(body.ctaUrl ?? state.channels.defaultCtaUrl, 300),
+          mediaUrl: sanitizeHttpUrl(body.mediaUrl ?? '', 400),
           posterHeadline: String(body.posterHeadline ?? title).trim().slice(0, 120),
           posterSubtext: String(body.posterSubtext ?? '').trim().slice(0, 220),
           posterBadge: String(body.posterBadge ?? 'NGO UPDATE').trim().slice(0, 60),
@@ -277,7 +301,7 @@ export function createNgoSocialManagerRouter(): Router {
           status,
           scheduledFor,
           publishedAt: status === 'published' ? nowIso : null,
-          livePostUrl: String(body.livePostUrl ?? '').trim().slice(0, 400),
+          livePostUrl: sanitizeHttpUrl(body.livePostUrl ?? '', 400),
           campaignTag: String(body.campaignTag ?? 'General').trim().slice(0, 64),
           metrics: { reach: 0, likes: 0, shares: 0, clicks: 0 },
           createdAt: nowIso,
@@ -313,7 +337,7 @@ export function createNgoSocialManagerRouter(): Router {
       if (!postId) return response.status(400).json({ error: 'Post ID is required.' });
 
       const result = await runAuditedTransaction(pool, async (client) => {
-        const { state } = await readSocialState(client, institutionId);
+        const { state } = await readSocialState(client, institutionId, { forUpdate: true });
         const sub = resolveSocialSubscription(state.subscription);
         if (!sub.isActive) return { locked: true as const };
 
@@ -348,9 +372,9 @@ export function createNgoSocialManagerRouter(): Router {
           title: body.title !== undefined ? String(body.title).trim().slice(0, 140) || existing.title : existing.title,
           caption: body.caption !== undefined ? String(body.caption).trim().slice(0, 4000) : existing.caption,
           hashtags: body.hashtags !== undefined ? String(body.hashtags).trim().slice(0, 400) : existing.hashtags,
-          ctaUrl: body.ctaUrl !== undefined ? String(body.ctaUrl).trim().slice(0, 300) : existing.ctaUrl,
+          ctaUrl: body.ctaUrl !== undefined ? sanitizeHttpUrl(body.ctaUrl, 300) : existing.ctaUrl,
           scheduledFor: body.scheduledFor !== undefined ? (String(body.scheduledFor).trim().slice(0, 64) || null) : existing.scheduledFor,
-          livePostUrl: body.livePostUrl !== undefined ? String(body.livePostUrl).trim().slice(0, 400) : existing.livePostUrl,
+          livePostUrl: body.livePostUrl !== undefined ? sanitizeHttpUrl(body.livePostUrl, 400) : existing.livePostUrl,
           status: nextStatus,
           publishedAt: nextStatus === 'published' && !existing.publishedAt ? new Date().toISOString() : existing.publishedAt,
           metrics: rawMetrics
@@ -431,13 +455,15 @@ export function createNgoSocialManagerRouter(): Router {
       const body = (request.body ?? {}) as Record<string, unknown>;
       const action = String(body.action ?? '').trim() as 'approve' | 'reject' | 'revoke';
       const note = String(body.note ?? '').trim().slice(0, 300);
-      if (!institutionId) return response.status(400).json({ error: 'Institution ID is required.' });
+      if (!UUID_RE.test(institutionId)) return response.status(400).json({ error: 'Valid Institution ID is required.' });
       if (!['approve', 'reject', 'revoke'].includes(action)) {
         return response.status(400).json({ error: 'Action must be approve, reject, or revoke.' });
       }
+      const instCheck = await pool.query('SELECT id FROM users WHERE id = $1 LIMIT 1', [institutionId]);
+      if (!instCheck.rows[0]) return response.status(404).json({ error: 'Institution not found.' });
 
       const resolved = await runAuditedTransaction(pool, async (client) => {
-        const { state } = await readSocialState(client, institutionId);
+        const { state } = await readSocialState(client, institutionId, { forUpdate: true });
         const plan = SOCIAL_MANAGER_PLANS[state.subscription.planId] ?? SOCIAL_MANAGER_PLANS.annual;
         const now = new Date();
         let expiresAtIso = '';

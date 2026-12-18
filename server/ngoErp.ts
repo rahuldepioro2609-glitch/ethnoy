@@ -183,8 +183,9 @@ export function registerNgoErpRoutes(router: express.Router, deps: NgoErpDeps): 
       filters.push(`category = $${values.length}`);
     }
     if (search) {
-      values.push(`%${search}%`);
-      filters.push(`(lower(full_name) LIKE $${values.length} OR lower(beneficiary_code) LIKE $${values.length} OR lower(village_or_city) LIKE $${values.length} OR lower(district) LIKE $${values.length})`);
+      const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
+      values.push(`%${escapedSearch}%`);
+      filters.push(`(lower(full_name) LIKE $${values.length} ESCAPE '\\' OR lower(beneficiary_code) LIKE $${values.length} ESCAPE '\\' OR lower(village_or_city) LIKE $${values.length} ESCAPE '\\' OR lower(district) LIKE $${values.length} ESCAPE '\\')`);
     }
     const { rows } = await database.query(
       `SELECT id, beneficiary_code, full_name, category, phone, gender, age,
@@ -544,7 +545,7 @@ export function registerNgoErpRoutes(router: express.Router, deps: NgoErpDeps): 
         type: String(r.entry_type) as 'income' | 'expense',
         category: String(r.category),
         title: String(r.title),
-        amount: Math.round(Number(r.amount_paise || 0) / 100),
+        amount: Number((Number(r.amount_paise || 0) / 100).toFixed(2)),
         mode: String(r.payment_mode || 'UPI') as 'UPI' | 'Bank Transfer' | 'Cash' | 'CSR Grant',
         referenceNo: String(r.reference_no || ''),
         grantId: r.grant_id ? String(r.grant_id) : '',
@@ -561,6 +562,30 @@ export function registerNgoErpRoutes(router: express.Router, deps: NgoErpDeps): 
       return;
     }
     const d = parsed.data;
+    const cleanGrantId = d.grantId || null;
+    const cleanDriveId = d.driveId || null;
+    if (cleanGrantId) {
+      if (!UUID_RE.test(cleanGrantId)) {
+        response.status(400).json({ error: 'Invalid linked grant ID.' });
+        return;
+      }
+      const gCheck = await database.query('SELECT id FROM ngo_grants WHERE id = $1 AND institute_id = $2 LIMIT 1', [cleanGrantId, instituteId]);
+      if (!gCheck.rows[0]) {
+        response.status(400).json({ error: 'Selected grant was not found for this organization.' });
+        return;
+      }
+    }
+    if (cleanDriveId) {
+      if (!UUID_RE.test(cleanDriveId)) {
+        response.status(400).json({ error: 'Invalid linked drive ID.' });
+        return;
+      }
+      const dCheck = await database.query('SELECT id FROM ngo_relief_drives WHERE id = $1 AND institute_id = $2 LIMIT 1', [cleanDriveId, instituteId]);
+      if (!dCheck.rows[0]) {
+        response.status(400).json({ error: 'Selected relief drive was not found for this organization.' });
+        return;
+      }
+    }
     const id = randomUUID();
     const amountPaise = Math.round(d.amountInr * 100);
     const { rows } = await database.query(
@@ -570,7 +595,7 @@ export function registerNgoErpRoutes(router: express.Router, deps: NgoErpDeps): 
        RETURNING id, entry_date, entry_type, category, title, amount_paise, payment_mode, reference_no, grant_id, drive_id`,
       [
         id, instituteId, d.date, d.type, d.category, d.title, amountPaise, d.mode,
-        d.referenceNo, d.grantId || null, d.driveId || null,
+        d.referenceNo, cleanGrantId, cleanDriveId,
       ],
     );
     const r = rows[0];
@@ -581,7 +606,7 @@ export function registerNgoErpRoutes(router: express.Router, deps: NgoErpDeps): 
         type: String(r.entry_type) as 'income' | 'expense',
         category: String(r.category),
         title: String(r.title),
-        amount: Math.round(Number(r.amount_paise || 0) / 100),
+        amount: Number((Number(r.amount_paise || 0) / 100).toFixed(2)),
         mode: String(r.payment_mode || 'UPI'),
         referenceNo: String(r.reference_no || ''),
         grantId: r.grant_id ? String(r.grant_id) : '',

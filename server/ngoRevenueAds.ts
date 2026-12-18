@@ -195,12 +195,15 @@ export function createNgoRevenueAdsRouter(): Router {
     ...CENTER,
     asyncRoute(async (request, response) => {
       const id = cleanStr(request.params.id, 80);
-      if (!id) return response.status(400).json({ error: 'Invalid promo id.' });
+      if (!id || id === '__global_marquee__' || id === '__launch_portal_settings__') {
+        return response.status(400).json({ error: 'Invalid promo id.' });
+      }
       try {
         await pool.query(
           `UPDATE ngo_sidebar_promo_ads
               SET clicks_count = clicks_count + 1, updated_at = NOW()
-            WHERE id = $1`,
+            WHERE id = $1
+              AND id NOT IN ('__global_marquee__', '__launch_portal_settings__')`,
           [id],
         );
       } catch {
@@ -666,17 +669,9 @@ export function createNgoRevenueAdsRouter(): Router {
         }
       }
 
-      const existing = await pool.query(
-        `SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
-        [authUser.id],
-      );
-      const currentDraft = existing.rows[0]?.draft_json && typeof existing.rows[0].draft_json === 'object' && !Array.isArray(existing.rows[0].draft_json)
-        ? { ...(existing.rows[0].draft_json as Record<string, unknown>) }
-        : {};
       const updatedAt = new Date().toISOString();
       const nextValue = rawUrl || null;
-      const merged = {
-        ...currentDraft,
+      const patchObj = {
         dashboardBannerUrl: nextValue,
         dashboardBannerUpdatedAt: updatedAt,
       };
@@ -685,9 +680,9 @@ export function createNgoRevenueAdsRouter(): Router {
         `INSERT INTO website_content (institute_id, draft_json, updated_at)
          VALUES ($1, $2::jsonb, NOW())
          ON CONFLICT (institute_id) DO UPDATE SET
-           draft_json = EXCLUDED.draft_json,
+           draft_json = COALESCE(website_content.draft_json, '{}'::jsonb) || $2::jsonb,
            updated_at = NOW()`,
-        [authUser.id, JSON.stringify(merged)],
+        [authUser.id, JSON.stringify(patchObj)],
       );
 
       return response.json({
