@@ -7,7 +7,7 @@
 // - Local MediaRecorder support (zero server video hosting) + optional compressed cloud add-on
 // - Auto Test Series generation on session end + PDF Notes marketplace (10% commission, ₹1,000 min payout)
 
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
@@ -36,7 +36,47 @@ interface McqAuthRequest extends AuthenticatedRequest {
 
 const MCQ_TEACHER_COOKIE = 'mcq_teacher_session';
 const MCQ_TEACHER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MCQ_OTP_TTL_MS = 10 * 60 * 1000;
 const RESEND_EMAILS_URL = new URL('https://api.resend.com/emails');
+
+const VERHOEFF_D = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [1, 2, 3, 4, 0, 6, 7, 8, 9, 5],
+  [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
+  [3, 4, 0, 1, 2, 8, 9, 5, 6, 7],
+  [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+  [5, 9, 8, 7, 6, 0, 4, 3, 2, 1],
+  [6, 5, 9, 8, 7, 1, 0, 4, 3, 2],
+  [7, 6, 5, 9, 8, 2, 1, 0, 4, 3],
+  [8, 7, 6, 5, 9, 3, 2, 1, 0, 4],
+  [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+];
+const VERHOEFF_P = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  [1, 5, 7, 6, 2, 8, 3, 0, 9, 4],
+  [5, 8, 0, 3, 7, 9, 6, 1, 4, 2],
+  [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+  [9, 4, 5, 3, 1, 2, 6, 8, 7, 0],
+  [4, 2, 8, 6, 5, 7, 3, 9, 0, 1],
+  [2, 7, 9, 3, 8, 0, 6, 4, 1, 5],
+  [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+];
+
+function isValidAadhaarNumber(raw: string): boolean {
+  const digits = raw.replace(/\D/g, '');
+  if (!/^[2-9]\d{11}$/.test(digits)) return false;
+  let c = 0;
+  for (let i = 0; i < digits.length; i += 1) {
+    const digit = Number(digits[digits.length - 1 - i]);
+    c = VERHOEFF_D[c][VERHOEFF_P[i % 8][digit]];
+  }
+  return c === 0;
+}
+
+function hashAadhaarDigits(digits: string): string {
+  const salt = (process.env.AADHAAR_HASH_SALT || process.env.SESSION_SECRET || 'eltnoy-mcqcast-kyc-v1').trim();
+  return createHash('sha256').update(`${salt}:${digits}`).digest('hex');
+}
 
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
@@ -478,10 +518,24 @@ const adminPayoutDecisionSchema = z.object({
   adminNote: z.string().trim().max(300).optional().default(''),
 }).strict();
 
+const teacherOtpSendSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  fullName: z.string().trim().max(120).optional().default(''),
+}).strict();
+
+const teacherOtpVerifySchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  otp: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit OTP sent to your email'),
+}).strict();
+
 const teacherRegisterSchema = z.object({
   fullName: z.string().trim().min(2, 'Enter your full name').max(120),
   email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  emailVerificationToken: z.string().trim().min(16, 'Please verify your email with the 6-digit OTP first').max(128),
   phone: z.string().trim().min(7, 'Enter a valid mobile number').max(24),
+  aadhaarNumber: z.string().trim().refine(isValidAadhaarNumber, 'Enter a valid 12-digit Aadhaar number'),
+  aadhaarName: z.string().trim().min(2, 'Enter full name as printed on Aadhaar').max(120),
+  kycConsent: z.boolean().refine((v) => v === true, 'Please accept the Aadhaar KYC verification consent'),
   channelName: z.string().trim().min(2, 'Enter your coaching or channel name').max(120),
   subject: z.string().trim().min(2).max(80).optional().default('General'),
   bio: z.string().trim().max(800).optional().default(''),
@@ -494,7 +548,7 @@ const teacherLoginSchema = z.object({
 }).strict();
 
 const teacherResubmitSchema = z.object({
-  fullName: z.string().trim().min(2).max(120),
+  fullName: z.string().trim().min(2).max(120).optional(),
   phone: z.string().trim().min(7).max(24),
   channelName: z.string().trim().min(2).max(120),
   subject: z.string().trim().min(2).max(80).optional().default('General'),
@@ -515,6 +569,10 @@ function mapTeacherRow(row: Row): McqTeacherAccount {
     channelName: String(row.channel_name),
     subject: String(row.subject ?? 'General'),
     bio: String(row.bio ?? ''),
+    emailVerified: Boolean(row.email_verified),
+    emailVerifiedAt: iso(row.email_verified_at),
+    aadhaarLast4: String(row.aadhaar_last4 ?? ''),
+    aadhaarName: String(row.aadhaar_name ?? ''),
     status: String(row.status) as 'pending_approval' | 'approved' | 'rejected',
     adminNote: String(row.admin_note ?? ''),
     approvedAt: iso(row.approved_at),
@@ -881,14 +939,17 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
   async function notifyAdminOfTeacherRequest(teacher: McqTeacherAccount, isResubmit = false): Promise<boolean> {
     const adminEmails = await resolveAdminEmails();
+    const maskedAadhaar = teacher.aadhaarLast4 ? `XXXX XXXX ${teacher.aadhaarLast4}` : 'Not provided';
     const subject = isResubmit
       ? `MCQCast Teacher Re-Approval Request: ${teacher.fullName} (${teacher.channelName})`
-      : `New MCQCast Teacher Approval Request: ${teacher.fullName} (${teacher.channelName})`;
+      : `New Verified MCQCast Teacher Request: ${teacher.fullName} (${teacher.channelName})`;
     const text = [
-      `${isResubmit ? 'Resubmitted' : 'New'} MCQCast Educator Registration Request`,
+      `${isResubmit ? 'Resubmitted' : 'New'} MCQCast Educator Registration Request (KYC Verified)`,
       `Name: ${teacher.fullName}`,
-      `Email: ${teacher.email}`,
+      `Email: ${teacher.email} (${teacher.emailVerified ? 'OTP Verified' : 'Unverified'})`,
       `Phone: ${teacher.phone}`,
+      `Aadhaar KYC (Masked): ${maskedAadhaar}`,
+      teacher.aadhaarName ? `Name on Aadhaar: ${teacher.aadhaarName}` : '',
       `Channel / Coaching: ${teacher.channelName}`,
       `Subject: ${teacher.subject}`,
       teacher.bio ? `Bio: ${teacher.bio}` : '',
@@ -896,13 +957,15 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       'Please review and approve/reject this teacher in Super Admin -> MCQCast Ops -> Teacher Requests.',
     ].filter(Boolean).join('\n');
     const html = `
-      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#0f172a">
-        <h2 style="margin:0 0 12px;color:#0b1736">${isResubmit ? 'Resubmitted' : 'New'} MCQCast Teacher Approval Request</h2>
-        <p style="margin:0 0 12px;color:#475569">An educator has registered on <strong>MCQCast (Powered by ELTNOY Technology)</strong> and is awaiting Super Admin approval.</p>
+      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:580px;color:#0f172a">
+        <h2 style="margin:0 0 12px;color:#0b1736">${isResubmit ? 'Resubmitted' : 'New Verified'} MCQCast Teacher Request</h2>
+        <p style="margin:0 0 12px;color:#475569">An educator has completed Email OTP &amp; Masked Aadhaar KYC onboarding on <strong>MCQCast (Powered by ELTNOY Technology)</strong> and is awaiting Super Admin approval.</p>
         <table style="width:100%;border-collapse:collapse;font-size:14px">
           <tr><td style="padding:6px 0;color:#64748b"><strong>Name</strong></td><td style="padding:6px 0">${escapeHtml(teacher.fullName)}</td></tr>
-          <tr><td style="padding:6px 0;color:#64748b"><strong>Email</strong></td><td style="padding:6px 0">${escapeHtml(teacher.email)}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Email</strong></td><td style="padding:6px 0">${escapeHtml(teacher.email)} ${teacher.emailVerified ? '<span style="background:#dcfce7;color:#166534;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">OTP Verified</span>' : ''}</td></tr>
           <tr><td style="padding:6px 0;color:#64748b"><strong>Phone</strong></td><td style="padding:6px 0">${escapeHtml(teacher.phone)}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Aadhaar KYC</strong></td><td style="padding:6px 0;font-family:monospace;font-weight:700">${escapeHtml(maskedAadhaar)}</td></tr>
+          ${teacher.aadhaarName ? `<tr><td style="padding:6px 0;color:#64748b"><strong>Name on Aadhaar</strong></td><td style="padding:6px 0">${escapeHtml(teacher.aadhaarName)}</td></tr>` : ''}
           <tr><td style="padding:6px 0;color:#64748b"><strong>Channel / Coaching</strong></td><td style="padding:6px 0">${escapeHtml(teacher.channelName)}</td></tr>
           <tr><td style="padding:6px 0;color:#64748b"><strong>Primary Subject</strong></td><td style="padding:6px 0">${escapeHtml(teacher.subject)}</td></tr>
           ${teacher.bio ? `<tr><td style="padding:6px 0;color:#64748b"><strong>Bio</strong></td><td style="padding:6px 0">${escapeHtml(teacher.bio)}</td></tr>` : ''}
@@ -914,11 +977,11 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const adminResult = await sendMcqCastEmail({ to: adminEmails, subject, text, html });
     await sendMcqCastEmail({
       to: [teacher.email],
-      subject: `MCQCast Registration Received — Pending Admin Approval`,
-      text: `Hi ${teacher.fullName},\n\nYour MCQCast Educator account (${teacher.channelName}) has been registered and your approval request has been emailed to the ELTNOY Super Admin team.\n\nYou can sign in anytime at MCQCast to check your approval status and prepare your MCQs. Once approved, you can Go Live with 3 FREE 30-min classes.\n\nPowered by ELTNOY Technology`,
+      subject: `MCQCast Educator Application Received — Pending Admin Approval`,
+      text: `Hi ${teacher.fullName},\n\nYour MCQCast Educator application (${teacher.channelName}) with verified email and masked Aadhaar KYC (${maskedAadhaar}) has been submitted to the ELTNOY Super Admin team.\n\nYou can sign in anytime at MCQCast to check your approval status and prepare your MCQs. Once approved, you can Go Live with 3 FREE 30-min classes.\n\nPowered by ELTNOY Technology`,
       html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#0f172a">
         <h2 style="color:#0b1736">Welcome to MCQCast, ${escapeHtml(teacher.fullName)}!</h2>
-        <p>Your educator registration for <strong>${escapeHtml(teacher.channelName)}</strong> has been received and sent to the <strong>ELTNOY Super Admin</strong> team for approval.</p>
+        <p>Your educator onboarding for <strong>${escapeHtml(teacher.channelName)}</strong> (Email OTP Verified &middot; Aadhaar KYC <code>${escapeHtml(maskedAadhaar)}</code>) has been forwarded to the <strong>ELTNOY Super Admin</strong> team for approval.</p>
         <p>You can log in right now to your Teacher Dashboard, upload MCQs, and set up your Channel Page. Once Admin approves your request, you will receive an email and can Go Live immediately with <strong>3 FREE 30-minute classes</strong>.</p>
         <p style="color:#64748b;font-size:12px">MCQCast &middot; Powered by ELTNOY Technology</p>
       </div>`,
@@ -931,6 +994,92 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.set('Cache-Control', 'no-store').json({ teacher });
   }));
 
+  router.post('/public/mcq-studio/teacher/email-otp/send', writeLimiter, asyncRoute(async (request, response) => {
+    const data = parseBody(teacherOtpSendSchema, request);
+    const existing = await database.query('SELECT id FROM mcq_studio_teachers WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
+    if (existing.rows[0]) {
+      throw new HttpError(409, 'An educator account with this email already exists. Please sign in instead.', 'EMAIL_EXISTS');
+    }
+    const recent = await database.query(
+      `SELECT created_at FROM mcq_studio_teacher_email_otps WHERE LOWER(email) = $1 ORDER BY created_at DESC LIMIT 1`,
+      [data.email],
+    );
+    if (recent.rows[0]?.created_at) {
+      const ageMs = Date.now() - new Date(String(recent.rows[0].created_at)).getTime();
+      if (ageMs < 30_000) {
+        throw new HttpError(429, 'Please wait 30 seconds before requesting another OTP.', 'OTP_COOLDOWN');
+      }
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const otpHash = hashTeacherToken(`${data.email}:${otp}`);
+    const otpId = `mcqo-${randomUUID().slice(0, 12)}`;
+    const expiresAt = new Date(Date.now() + MCQ_OTP_TTL_MS);
+    await database.query(
+      `INSERT INTO mcq_studio_teacher_email_otps (id, email, otp_hash, expires_at)
+       VALUES ($1,$2,$3,$4)`,
+      [otpId, data.email, otpHash, expiresAt],
+    );
+
+    const greetingName = data.fullName ? ` ${data.fullName}` : '';
+    const mailRes = await sendMcqCastEmail({
+      to: [data.email],
+      subject: `${otp} is your MCQCast Educator Verification OTP`,
+      text: `Hi${greetingName},\n\nYour 6-digit MCQCast Email Verification OTP is: ${otp}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n\nMCQCast · Powered by ELTNOY Technology`,
+      html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;color:#0f172a;padding:8px">
+        <h2 style="margin:0 0 8px;color:#0b1942">MCQCast Email Verification</h2>
+        <p style="margin:0 0 16px;color:#475569;font-size:14px">Hi${escapeHtml(greetingName)}, use the 6-digit verification code below to confirm your educator email address:</p>
+        <div style="background:#f4f3fb;border:1px solid #ddd6fe;border-radius:14px;padding:18px;text-align:center;font-size:30px;font-weight:900;letter-spacing:10px;color:#0b1942;font-family:monospace">${otp}</div>
+        <p style="margin:14px 0 0;color:#64748b;font-size:12px">Valid for 10 minutes. Never share this OTP with anyone.<br/>MCQCast &middot; Powered by ELTNOY Technology</p>
+      </div>`,
+    });
+    if (!mailRes.sent) {
+      throw new HttpError(503, 'Could not deliver OTP email right now. Please verify your email address or try again shortly.', 'OTP_DELIVERY_FAILED');
+    }
+    response.json({
+      ok: true,
+      expiresInSeconds: Math.round(MCQ_OTP_TTL_MS / 1000),
+      message: `6-digit verification OTP sent to ${data.email}. Check your inbox or spam folder.`,
+    });
+  }));
+
+  router.post('/public/mcq-studio/teacher/email-otp/verify', writeLimiter, asyncRoute(async (request, response) => {
+    const data = parseBody(teacherOtpVerifySchema, request);
+    const { rows } = await database.query(
+      `SELECT * FROM mcq_studio_teacher_email_otps
+        WHERE LOWER(email) = $1 AND verified_at IS NULL AND expires_at > NOW()
+        ORDER BY created_at DESC LIMIT 1`,
+      [data.email],
+    );
+    const row = rows[0];
+    if (!row) {
+      throw new HttpError(400, 'OTP expired or not found. Please request a new 6-digit OTP.', 'OTP_EXPIRED');
+    }
+    const attempts = Number(row.attempts ?? 0);
+    if (attempts >= 5) {
+      throw new HttpError(429, 'Too many invalid attempts. Please request a fresh OTP.', 'OTP_MAX_ATTEMPTS');
+    }
+    const expectedHash = hashTeacherToken(`${data.email}:${data.otp}`);
+    if (expectedHash !== String(row.otp_hash)) {
+      await database.query('UPDATE mcq_studio_teacher_email_otps SET attempts = attempts + 1 WHERE id = $1', [String(row.id)]);
+      throw new HttpError(400, 'Incorrect 6-digit OTP. Please check your email and try again.', 'OTP_INVALID');
+    }
+    const verificationToken = newTeacherToken();
+    const verificationTokenHash = hashTeacherToken(verificationToken);
+    await database.query(
+      `UPDATE mcq_studio_teacher_email_otps
+          SET verified_at = NOW(), verification_token_hash = $2
+        WHERE id = $1`,
+      [String(row.id), verificationTokenHash],
+    );
+    response.json({
+      ok: true,
+      verified: true,
+      verificationToken,
+      message: 'Email verified successfully!',
+    });
+  }));
+
   router.post('/public/mcq-studio/teacher/register', writeLimiter, asyncRoute(async (request, response) => {
     const data = parseBody(teacherRegisterSchema, request);
     const existing = await database.query('SELECT id FROM mcq_studio_teachers WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
@@ -938,13 +1087,52 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       throw new HttpError(409, 'An educator account with this email already exists. Please sign in instead.', 'EMAIL_EXISTS');
     }
 
+    const emailTokenHash = hashTeacherToken(data.emailVerificationToken);
+    const otpCheck = await database.query(
+      `SELECT id FROM mcq_studio_teacher_email_otps
+        WHERE LOWER(email) = $1
+          AND verification_token_hash = $2
+          AND verified_at IS NOT NULL
+          AND verified_at > NOW() - INTERVAL '30 minutes'
+        LIMIT 1`,
+      [data.email, emailTokenHash],
+    );
+    if (!otpCheck.rows[0]) {
+      throw new HttpError(400, 'Email OTP verification expired or invalid. Please re-verify your email.', 'EMAIL_NOT_VERIFIED');
+    }
+
+    const aadhaarDigits = data.aadhaarNumber.replace(/\D/g, '');
+    const aadhaarLast4 = aadhaarDigits.slice(-4);
+    const aadhaarHash = hashAadhaarDigits(aadhaarDigits);
+    const dupAadhaar = await database.query(
+      `SELECT id FROM mcq_studio_teachers WHERE aadhaar_hash = $1 LIMIT 1`,
+      [aadhaarHash],
+    );
+    if (dupAadhaar.rows[0]) {
+      throw new HttpError(409, 'An educator account is already registered with this Aadhaar number.', 'AADHAAR_EXISTS');
+    }
+
     const teacherId = `mcqt-${randomUUID().slice(0, 12)}`;
     const passwordHash = await bcrypt.hash(data.password, 10);
     const inserted = await database.query(
-      `INSERT INTO mcq_studio_teachers (id, email, password_hash, full_name, phone, channel_name, subject, bio, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending_approval')
+      `INSERT INTO mcq_studio_teachers (
+         id, email, password_hash, full_name, phone, channel_name, subject, bio,
+         email_verified, email_verified_at, aadhaar_last4, aadhaar_hash, aadhaar_name, kyc_consent_at, status
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,true,NOW(),$9,$10,$11,NOW(),'pending_approval')
        RETURNING *`,
-      [teacherId, data.email, passwordHash, data.fullName, data.phone, data.channelName, data.subject, data.bio],
+      [
+        teacherId,
+        data.email,
+        passwordHash,
+        data.fullName,
+        data.phone,
+        data.channelName,
+        data.subject,
+        data.bio,
+        aadhaarLast4,
+        aadhaarHash,
+        data.aadhaarName,
+      ],
     );
     const teacher = mapTeacherRow(inserted.rows[0]);
 
@@ -1018,7 +1206,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
               status = 'pending_approval', admin_note = '', updated_at = NOW()
         WHERE id = $1
         RETURNING *`,
-      [current.id, data.fullName, data.phone, data.channelName, data.subject, data.bio],
+      [current.id, data.fullName || current.fullName, data.phone, data.channelName, data.subject, data.bio],
     );
     const teacher = mapTeacherRow(updated.rows[0]);
     const emailNotified = await notifyAdminOfTeacherRequest(teacher, true);

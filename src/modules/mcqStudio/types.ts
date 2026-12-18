@@ -244,6 +244,10 @@ export interface McqTeacherAccount {
   channelName: string;
   subject: string;
   bio: string;
+  emailVerified: boolean;
+  emailVerifiedAt: string | null;
+  aadhaarLast4: string;
+  aadhaarName: string;
   status: 'pending_approval' | 'approved' | 'rejected';
   adminNote: string;
   approvedAt: string | null;

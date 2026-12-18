@@ -237,6 +237,12 @@ CREATE TABLE IF NOT EXISTS mcq_studio_teachers (
   channel_name text NOT NULL,
   subject text NOT NULL DEFAULT 'General',
   bio text NOT NULL DEFAULT '',
+  email_verified boolean NOT NULL DEFAULT false,
+  email_verified_at timestamptz,
+  aadhaar_last4 text NOT NULL DEFAULT '',
+  aadhaar_hash text NOT NULL DEFAULT '',
+  aadhaar_name text NOT NULL DEFAULT '',
+  kyc_consent_at timestamptz,
   status text NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('pending_approval', 'approved', 'rejected')),
   admin_note text NOT NULL DEFAULT '',
   approved_at timestamptz,
@@ -244,8 +250,39 @@ CREATE TABLE IF NOT EXISTS mcq_studio_teachers (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT false;
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS aadhaar_last4 text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS aadhaar_hash text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS aadhaar_name text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_teachers
+  ADD COLUMN IF NOT EXISTS kyc_consent_at timestamptz;
+
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_teachers_status
   ON mcq_studio_teachers (status, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_teachers_aadhaar_hash
+  ON mcq_studio_teachers (aadhaar_hash)
+  WHERE aadhaar_hash <> '';
+
+CREATE TABLE IF NOT EXISTS mcq_studio_teacher_email_otps (
+  id text PRIMARY KEY,
+  email text NOT NULL,
+  otp_hash text NOT NULL,
+  attempts integer NOT NULL DEFAULT 0,
+  expires_at timestamptz NOT NULL,
+  verified_at timestamptz,
+  verification_token_hash text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_teacher_email_otps_email
+  ON mcq_studio_teacher_email_otps (email, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS mcq_studio_teacher_sessions (
   token_hash text PRIMARY KEY,

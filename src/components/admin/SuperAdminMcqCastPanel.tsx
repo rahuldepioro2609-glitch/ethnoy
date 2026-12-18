@@ -366,7 +366,20 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
                       <p className="inline-flex items-center gap-1 font-medium text-slate-800">
                         <Mail className="h-3 w-3 text-slate-400" /> {t.email}
                       </p>
-                      {t.phone && <p className="text-[11px] text-slate-500">{t.phone}</p>}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        {t.emailVerified && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                            <CheckCircle2 className="h-2.5 w-2.5" /> Email OTP Verified
+                          </span>
+                        )}
+                        {t.phone && <span className="text-[11px] text-slate-500">{t.phone}</span>}
+                      </div>
+                      {t.aadhaarLast4 && (
+                        <p className="mt-1 font-mono text-[10.5px] font-semibold text-indigo-800">
+                          Aadhaar KYC: XXXX XXXX {t.aadhaarLast4}
+                          {t.aadhaarName ? ` · ${t.aadhaarName}` : ''}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 max-w-[240px]">
                       <p className="font-semibold text-slate-800">{t.subject || 'General'}</p>

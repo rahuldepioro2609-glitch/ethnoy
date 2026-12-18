@@ -353,8 +353,9 @@ BEGIN
     ('live_meet_schedules',                  'SELECT, INSERT',         ARRAY['title', 'meeting_date', 'meeting_time', 'status', 'updated_at']),
     -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
     ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
-    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 13 tables).
-    ('mcq_studio_teachers',                  'SELECT, INSERT',         ARRAY['full_name', 'phone', 'channel_name', 'subject', 'bio', 'status', 'admin_note', 'approved_at', 'updated_at']),
+    -- ELTNOY MCQCast Studio (mcqStudioMigration.sql, 14 tables).
+    ('mcq_studio_teachers',                  'SELECT, INSERT',         ARRAY['full_name', 'phone', 'channel_name', 'subject', 'bio', 'aadhaar_last4', 'aadhaar_hash', 'aadhaar_name', 'kyc_consent_at', 'status', 'admin_note', 'approved_at', 'updated_at']),
+    ('mcq_studio_teacher_email_otps',        'SELECT, INSERT',         ARRAY['attempts', 'verified_at', 'verification_token_hash']),
     ('mcq_studio_teacher_sessions',          'SELECT, INSERT',         ARRAY['revoked_at']),
     ('mcq_studio_wallets',                   'SELECT, INSERT',         ARRAY['free_trials_remaining', 'credits_minutes', 'credits_seconds', 'earnings_paise', 'paid_out_paise', 'storage_quota_bytes', 'storage_used_bytes', 'total_sessions_completed', 'updated_at']),
     ('mcq_studio_sessions',                  'SELECT, INSERT',         ARRAY['status', 'is_free_trial', 'max_duration_minutes', 'current_question_index', 'revealed_option_index', 'show_explanation', 'theme_key', 'ticker_text', 'timer_seconds', 'started_at', 'ended_at', 'updated_at']),
