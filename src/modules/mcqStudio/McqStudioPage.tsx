@@ -269,7 +269,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   onNavigate,
   loggedInUser,
 }) => {
-  const [tab, setTab] = useState<StudioTab>(initialChannelHandle ? 'channel-view' : 'explore');
+  const [tab, setTab] = useState<StudioTab>(
+    initialChannelHandle ? 'channel-view' : loggedInUser ? 'dashboard' : 'auth',
+  );
   const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
   const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -532,7 +534,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     setMyChannel(null);
     setPayoutSummary(null);
     setMyRecordings([]);
-    setTab('explore');
+    setTab('auth');
     notify('ok', 'Logged out from MCQCast Teacher Dashboard.');
   };
 
@@ -702,10 +704,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     if (!teacherAuthChecked || initialChannelHandle) return;
     const params = new URLSearchParams(window.location.search);
     if (params.get('session') || params.get('test') || params.get('channel')) return;
-    if (teacherAccount && tab === 'explore') {
+    if (isSignedIn && (tab === 'auth' || tab === 'explore')) {
       setTab('dashboard');
     }
-  }, [teacherAuthChecked, teacherAccount, initialChannelHandle]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [teacherAuthChecked, isSignedIn, initialChannelHandle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle initial deep links (/mcq-studio/channel/:handle or ?session= / ?test=)
   useEffect(() => {
@@ -1284,59 +1286,69 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setTab('recharge')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
-            >
-              <Clock className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{balanceLabel}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('recharge')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#5B21B6] cursor-pointer"
-            >
-              <Wallet className="h-3.5 w-3.5" /> Recharge ₹199
-            </button>
             {isSignedIn ? (
-              <div className="flex items-center gap-1.5">
+              <>
                 <button
                   type="button"
-                  onClick={() => setTab('dashboard')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-[#231059] hover:bg-purple-100 cursor-pointer"
+                  onClick={() => setTab('recharge')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 cursor-pointer"
                 >
-                  <LayoutDashboard className="h-3.5 w-3.5 text-[#6D28D9]" />
-                  <span className="max-w-[120px] truncate">{activeUserName}</span>
-                  {teacherAccount && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                        teacherAccount.status === 'approved'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : teacherAccount.status === 'rejected'
-                            ? 'bg-rose-100 text-rose-700'
-                            : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {teacherAccount.status === 'approved'
-                        ? 'Approved'
-                        : teacherAccount.status === 'rejected'
-                          ? 'Action Needed'
-                          : 'Pending'}
-                    </span>
-                  )}
+                  <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>{balanceLabel}</span>
                 </button>
-                {teacherAccount && (
+                <button
+                  type="button"
+                  onClick={() => setTab('recharge')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#6D28D9] px-3.5 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#5B21B6] cursor-pointer"
+                >
+                  <Wallet className="h-3.5 w-3.5" /> Recharge ₹199
+                </button>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleTeacherLogout()}
-                    title="Logout"
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                    onClick={() => setTab('dashboard')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-[#231059] hover:bg-purple-100 cursor-pointer"
                   >
-                    <LogOut className="h-3.5 w-3.5" />
+                    <LayoutDashboard className="h-3.5 w-3.5 text-[#6D28D9]" />
+                    <span className="max-w-[120px] truncate">{activeUserName}</span>
+                    {teacherAccount && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                          teacherAccount.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : teacherAccount.status === 'rejected'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {teacherAccount.status === 'approved'
+                          ? 'Approved'
+                          : teacherAccount.status === 'rejected'
+                            ? 'Action Needed'
+                            : 'Pending'}
+                      </span>
+                    )}
                   </button>
-                )}
-              </div>
+                  {teacherAccount && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTeacherLogout()}
+                      title="Logout"
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : tab === 'auth' ? (
+              <button
+                type="button"
+                onClick={() => setTab('explore')}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <Radio className="h-3.5 w-3.5 text-[#6D28D9]" /> Public Channels
+              </button>
             ) : (
               <div className="flex items-center gap-1.5">
                 <button
@@ -1375,77 +1387,85 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
       {/* ================= SHELL: LEFT DARK NAVY SIDEBAR + WORKSPACE ================= */}
       <div className="flex flex-1 flex-col lg:flex-row">
-        {/* Left Sidebar (matches mockup) */}
-        <aside className="flex shrink-0 flex-col justify-between bg-[#101233] text-slate-200 lg:w-60">
-          <div className="p-3">
-            <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
-              {navItems.map((item) => {
-                const isActive =
-                  tab === item.id ||
-                  (item.id === 'explore' && (tab === 'viewer' || tab === 'channel-view' || tab === 'test'));
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleNavClick(item)}
-                    className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
-                      isActive
-                        ? 'bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-white shadow-sm'
-                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Bottom Sidebar Pack Promo + Powered by ELTNOY */}
-          <div className="hidden space-y-3 border-t border-white/10 p-3.5 lg:block">
-            <div className="rounded-2xl border border-emerald-400/25 bg-white/5 p-3">
-              <p className="text-[11px] font-bold text-emerald-300">₹199 = 1,08,000 sec</p>
-              <p className="mt-0.5 text-xs font-black text-white">30 Hours Live Teaching</p>
-              <p className="mt-1 text-[10px] text-slate-300">
-                + {MCQ_FREE_TRIAL_VIDEOS} Free Videos ({MCQ_FREE_TRIAL_MINUTES} min each)
-              </p>
-              <button
-                type="button"
-                onClick={() => setTab('recharge')}
-                className="mt-2.5 w-full rounded-xl bg-[#6D28D9] py-1.5 text-[11px] font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
-              >
-                Recharge Now
-              </button>
+        {/* Left Sidebar (only shown after teacher signs in) */}
+        {isSignedIn && (
+          <aside className="flex shrink-0 flex-col justify-between bg-[#101233] text-slate-200 lg:w-60">
+            <div className="p-3">
+              <nav className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:gap-1 lg:overflow-visible lg:pb-0">
+                {navItems.map((item) => {
+                  const isActive =
+                    tab === item.id ||
+                    (item.id === 'explore' && (tab === 'viewer' || tab === 'channel-view' || tab === 'test'));
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNavClick(item)}
+                      className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                        isActive
+                          ? 'bg-gradient-to-r from-[#6D28D9] to-[#7C3AED] text-white shadow-sm'
+                          : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                      }`}
+                    >
+                      {item.icon}
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
-            <p className="text-center text-[10px] font-semibold text-slate-400">
-              Powered by <span className="text-emerald-300">ELTNOY Technology</span>
-            </p>
-          </div>
-        </aside>
+
+            {/* Bottom Sidebar Pack Promo + Powered by ELTNOY */}
+            <div className="hidden space-y-3 border-t border-white/10 p-3.5 lg:block">
+              <div className="rounded-2xl border border-emerald-400/25 bg-white/5 p-3">
+                <p className="text-[11px] font-bold text-emerald-300">₹199 = 1,08,000 sec</p>
+                <p className="mt-0.5 text-xs font-black text-white">30 Hours Live Teaching</p>
+                <p className="mt-1 text-[10px] text-slate-300">
+                  + {MCQ_FREE_TRIAL_VIDEOS} Free Videos ({MCQ_FREE_TRIAL_MINUTES} min each)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setTab('recharge')}
+                  className="mt-2.5 w-full rounded-xl bg-[#6D28D9] py-1.5 text-[11px] font-extrabold text-white hover:bg-[#5B21B6] cursor-pointer"
+                >
+                  Recharge Now
+                </button>
+              </div>
+              <p className="text-center text-[10px] font-semibold text-slate-400">
+                Powered by <span className="text-emerald-300">ELTNOY Technology</span>
+              </p>
+            </div>
+          </aside>
+        )}
 
         {/* Main Content Area */}
         <div className="flex flex-1 flex-col">
           {/* Website Ads Monetization Banner (Explicitly Excluded from Recording) */}
-          <div className="border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 font-black text-[#1B0C47]">
-                  <Sparkles className="h-3.5 w-3.5 text-[#6D28D9]" />
-                  ELTNOY TECHNOLOGY
-                </span>
-                <span className="rounded-md border border-purple-300 bg-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#6D28D9]">
-                  Advertisement
-                </span>
-                <span className="text-[11px] font-medium text-slate-600">
-                  Launch your Coaching Channel on <strong>MCQCast</strong> — 3 Free 30-min classes, ₹199 for 30 hrs!
-                </span>
+          {tab !== 'auth' && (
+            <div className="border-b border-purple-200/80 bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 px-4 py-2 sm:px-6">
+              <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 font-black text-[#1B0C47]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#6D28D9]" />
+                    ELTNOY TECHNOLOGY
+                  </span>
+                  <span className="rounded-md border border-purple-300 bg-white px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#6D28D9]">
+                    Advertisement
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-600">
+                    Launch your Coaching Channel on <strong>MCQCast</strong> — 3 Free 30-min classes, ₹199 for 30 hrs!
+                  </span>
+                </div>
+                <span className="text-[10.5px] font-semibold text-slate-500">Excluded from recording</span>
               </div>
-              <span className="text-[10.5px] font-semibold text-slate-500">Excluded from recording</span>
             </div>
-          </div>
+          )}
 
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6">
+          <main
+            className={`mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6 ${
+              tab === 'auth' ? 'flex items-center py-8 sm:py-12' : 'py-5'
+            }`}
+          >
             {/* ================= 0A. TEACHER LOGIN & REGISTRATION ================= */}
             {tab === 'auth' && (
               <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-12">
