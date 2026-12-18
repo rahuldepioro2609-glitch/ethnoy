@@ -268,6 +268,8 @@ export async function sendRegistrationPdfEmail(
     return { status: 'failed', reason: 'Invalid email egress configuration.' };
   }
 
+  const escapeHtml = (value: string) =>
+    value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const companyName = (payload.companyName || DEFAULT_COMPANY_NAME).trim();
   const companyEmail = (payload.companyEmail || from || DEFAULT_COMPANY_EMAIL).trim();
   const safeAppNo = payload.applicationNumber.replace(/[^A-Za-z0-9._-]/g, '_');
@@ -296,13 +298,13 @@ export async function sendRegistrationPdfEmail(
     ].join('\n'),
     html: `<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto;color:#1e293b;">
       <div style="background:#29195c;color:#ffffff;padding:18px 22px;border-radius:10px 10px 0 0;">
-        <div style="font-size:18px;font-weight:700;">${companyName}</div>
-        <div style="font-size:12px;color:#d8ccf8;margin-top:2px;">${companyEmail}</div>
+        <div style="font-size:18px;font-weight:700;">${escapeHtml(companyName)}</div>
+        <div style="font-size:12px;color:#d8ccf8;margin-top:2px;">${escapeHtml(companyEmail)}</div>
       </div>
       <div style="border:1px solid #e2e8f0;border-top:0;padding:20px 22px;border-radius:0 0 10px 10px;">
-        <p style="margin-top:0;">Dear <strong>${payload.candidateName.replace(/[<>&]/g, '')}</strong>,</p>
-        <p>Your registration for <strong>${payload.examName.replace(/[<>&]/g, '')} (${payload.examCode})</strong> has been submitted successfully.</p>
-        <p><strong>Application Number:</strong> ${payload.applicationNumber}<br/><strong>${feeLine}</strong></p>
+        <p style="margin-top:0;">Dear <strong>${escapeHtml(payload.candidateName)}</strong>,</p>
+        <p>Your registration for <strong>${escapeHtml(payload.examName)} (${escapeHtml(payload.examCode)})</strong> has been submitted successfully.</p>
+        <p><strong>Application Number:</strong> ${escapeHtml(payload.applicationNumber)}<br/><strong>${escapeHtml(feeLine)}</strong></p>
         <p style="font-size:13px;color:#475569;">Please find your official watermarked PDF registration confirmation attached to this email.</p>
       </div>
     </div>`,
@@ -926,7 +928,7 @@ export async function sendMembershipRenewalReminderEmail(
   payload: MembershipRenewalEmailPayload,
 ): Promise<{ status: 'sent' | 'not_configured' | 'failed'; reason?: string }> {
   const env = process.env;
-  const from = env.RESEND_FROM?.trim() || 'onboarding@resend.dev';
+  const from = env.RESEND_FROM_EMAIL?.trim() || env.RESEND_FROM?.trim();
   const apiKey = readResendApiKey(env);
   if (!from || !apiKey) {
     return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
@@ -1007,6 +1009,7 @@ export interface GenericReceiptPdfPayload {
     | 'Donation Receipt'
     | 'Membership Confirmation'
     | 'Live E-Class Enrollment'
+    | 'Fee Receipt'
     | 'Launch Submission Request'
     | 'Launch Approval Confirmation'
     | 'Hospital Billing Invoice';
@@ -1127,7 +1130,7 @@ export async function sendReceiptEmail(
     return { status: 'not_configured', reason: 'Recipient email address is missing.' };
   }
   const env = process.env;
-  const from = env.RESEND_FROM?.trim() || 'onboarding@resend.dev';
+  const from = env.RESEND_FROM_EMAIL?.trim() || env.RESEND_FROM?.trim();
   const apiKey = readResendApiKey(env);
   if (!from || !apiKey) {
     return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };
@@ -1226,7 +1229,7 @@ export async function sendSuperAdminDigestEmail(
   payload: SuperAdminDigestEmailPayload,
 ): Promise<{ status: 'sent' | 'not_configured' | 'failed'; reason?: string }> {
   const env = process.env;
-  const from = env.RESEND_FROM?.trim() || 'onboarding@resend.dev';
+  const from = env.RESEND_FROM_EMAIL?.trim() || env.RESEND_FROM?.trim();
   const apiKey = readResendApiKey(env);
   if (!from || !apiKey) {
     return { status: 'not_configured', reason: 'Email delivery is not configured on this server.' };

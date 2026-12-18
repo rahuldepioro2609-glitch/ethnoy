@@ -95,9 +95,68 @@ export const OFFICIAL_RECORDING_CREDIT_PACKS = {
 type CreditPackId = keyof typeof OFFICIAL_RECORDING_CREDIT_PACKS;
 const VALID_PACK_IDS = Object.keys(OFFICIAL_RECORDING_CREDIT_PACKS) as [CreditPackId, ...CreditPackId[]];
 
+class ErpLmsRouteError extends Error {
+  status: number;
+  extras?: Record<string, unknown>;
+
+  constructor(status: number, message: string, extras?: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.extras = extras;
+  }
+}
+
+function isSafeHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isSafeObsRtmpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw.trim());
+    return (
+      parsed.protocol === 'rtmp:' ||
+      parsed.protocol === 'rtmps:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'https:'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function measureDataUrlBytes(dataUrl: string): number {
+  const trimmed = dataUrl.trim();
+  if (!trimmed) return 0;
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return Buffer.byteLength(trimmed, 'utf8');
+  const header = trimmed.slice(0, commaIdx).toLowerCase();
+  const payload = trimmed.slice(commaIdx + 1);
+  if (header.includes(';base64')) {
+    const clean = payload.replace(/\s+/g, '');
+    const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
+    return Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
+  }
+  try {
+    return Buffer.byteLength(decodeURIComponent(payload), 'utf8');
+  } catch {
+    return Buffer.byteLength(payload, 'utf8');
+  }
+}
+
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next: NextFunction) => {
-    handler(request, response).catch(next);
+    handler(request, response).catch((error) => {
+      if (error instanceof ErpLmsRouteError) {
+        response.status(error.status).json({ error: error.message, ...(error.extras ?? {}) });
+        return;
+      }
+      next(error);
+    });
   };
 }
 
@@ -305,6 +364,7 @@ const updateEClassSettingsSchema = z.object({
 }).strict();
 
 const rechargePackSchema = z.object({
+  instituteId: z.string().trim().min(1, 'Institute ID is required.').max(80),
   packId: z.enum(VALID_PACK_IDS),
 }).strict();
 
@@ -324,6 +384,9 @@ const publicEnrollSchema = z.object({
 
 export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
   const router = express.Router();
+  const txPool: TransactionalPool = typeof (database as Partial<TransactionalPool>).connect === 'function'
+    ? (database as TransactionalPool)
+    : pool;
 
   const publicEnrollLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -552,7 +615,7 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       : new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
     const pdfBuffer = generateReceiptPdf({
-      receiptType: 'Live E-Class Enrollment',
+      receiptType: 'Fee Receipt',
       referenceCode: refCode,
       organizationName: meta.instituteName || user.name || 'School Campus',
       organizationRegNo: meta.centerCode || undefined,
@@ -652,9 +715,22 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     response.json({ settings: mapEClassSettings(rows[0]) });
   }));
 
-  router.post('/center/live-eclass/credits/recharge', ...CENTER_ONLY, requireCenterPermission('storage:purchase'), asyncRoute(async (request, response) => {
-    const user = (request as AuthenticatedRequest).user!;
-    const meta = await resolveInstituteMeta(database, user.id);
+  router.post('/center/live-eclass/credits/recharge', requireAuth, requireRoles('official'), requireSuperAdmin, asyncRoute(async (request, response) => {
+    const adminUser = (request as AuthenticatedRequest).user!;
+    const parsed = rechargePackSchema.safeParse(request.body);
+    if (!parsed.success) {
+      response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid ELTNOY Recording Credit pack.' });
+      return;
+    }
+
+    const targetInstituteId = parsed.data.instituteId;
+    const targetUserRes = await database.query('SELECT id FROM users WHERE id = $1 LIMIT 1', [targetInstituteId]);
+    if (!targetUserRes.rows[0]) {
+      response.status(404).json({ error: 'Target institute not found.' });
+      return;
+    }
+
+    const meta = await resolveInstituteMeta(database, targetInstituteId);
     if (!ALLOWED_EDU_ORG_TYPES.has(meta.orgTypeCode)) {
       response.status(403).json({
         error: 'Recording credits are available exclusively for Schools (ET-001), Colleges (ET-004), and Academies (ET-005).',
@@ -663,37 +739,38 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       return;
     }
 
-    const parsed = rechargePackSchema.safeParse(request.body);
-    if (!parsed.success) {
-      response.status(400).json({ error: 'Invalid ELTNOY Recording Credit pack.' });
-      return;
-    }
-
-    await ensureEClassSettingsRow(database, user.id, meta);
     const pack = OFFICIAL_RECORDING_CREDIT_PACKS[parsed.data.packId];
-
-    const updatedRes = await database.query(
-      `UPDATE institute_eclass_settings
-          SET recording_credits = recording_credits + $2,
-              updated_by = $1,
-              updated_at = now()
-        WHERE institute_id = $1
-        RETURNING *`,
-      [user.id, pack.credits],
-    );
-
-    const txnRes = await database.query(
-      `INSERT INTO institute_eclass_credit_ledger
-         (id, institute_id, txn_type, credits_delta, amount_inr, note, created_by)
-       VALUES ($1, $2, 'recharge', $3, $4, $5, $2)
-       RETURNING *`,
-      [randomUUID(), user.id, pack.credits, pack.priceInr, `ELTNOY ${pack.label} (${pack.credits} Recording Credits)`],
-    );
-
-    response.status(201).json({
-      settings: mapEClassSettings(updatedRes.rows[0]),
-      transaction: mapCreditTxn(txnRes.rows[0]),
-    });
+    const client = await txPool.connect();
+    try {
+      await client.query('BEGIN');
+      await ensureEClassSettingsRow(client, targetInstituteId, meta);
+      const updatedRes = await client.query(
+        `UPDATE institute_eclass_settings
+            SET recording_credits = recording_credits + $2,
+                updated_by = $3,
+                updated_at = now()
+          WHERE institute_id = $1
+          RETURNING *`,
+        [targetInstituteId, pack.credits, adminUser.id],
+      );
+      const txnRes = await client.query(
+        `INSERT INTO institute_eclass_credit_ledger
+           (id, institute_id, txn_type, credits_delta, amount_inr, note, created_by)
+         VALUES ($1, $2, 'recharge', $3, $4, $5, $6)
+         RETURNING *`,
+        [randomUUID(), targetInstituteId, pack.credits, pack.priceInr, `ELTNOY ${pack.label} (${pack.credits} Recording Credits)`, adminUser.id],
+      );
+      await client.query('COMMIT');
+      response.status(201).json({
+        settings: mapEClassSettings(updatedRes.rows[0]),
+        transaction: mapCreditTxn(txnRes.rows[0]),
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }));
 
   router.post('/center/live-eclass/sessions', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
@@ -713,58 +790,67 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       return;
     }
 
-    const settingsRow = await ensureEClassSettingsRow(database, user.id, meta);
     const d = parsed.data;
-
-    let updatedSettingsRow = settingsRow;
-    if (d.recorded) {
-      const deducted = await database.query(
-        `UPDATE institute_eclass_settings
-            SET recording_credits = recording_credits - 1,
-                updated_by = $1,
-                updated_at = now()
-          WHERE institute_id = $1
-            AND recording_credits >= 1
-          RETURNING *`,
-        [user.id],
-      );
-      if (!deducted.rows[0]) {
-        response.status(400).json({
-          error: 'Insufficient ELTNOY Recording Credits. Recharge credits first or uncheck recording.',
-          code: 'INSUFFICIENT_RECORDING_CREDITS',
-        });
-        return;
+    const client = await txPool.connect();
+    try {
+      await client.query('BEGIN');
+      const settingsRow = await ensureEClassSettingsRow(client, user.id, meta);
+      let updatedSettingsRow = settingsRow;
+      if (d.recorded) {
+        const deducted = await client.query(
+          `UPDATE institute_eclass_settings
+              SET recording_credits = recording_credits - 1,
+                  updated_by = $1,
+                  updated_at = now()
+            WHERE institute_id = $1
+              AND recording_credits >= 1
+            RETURNING *`,
+          [user.id],
+        );
+        if (!deducted.rows[0]) {
+          throw new ErpLmsRouteError(
+            400,
+            'Insufficient ELTNOY Recording Credits. Recharge credits first or uncheck recording.',
+            { code: 'INSUFFICIENT_RECORDING_CREDITS' },
+          );
+        }
+        updatedSettingsRow = deducted.rows[0];
       }
-      updatedSettingsRow = deducted.rows[0];
-    }
 
-    const sessionId = randomUUID();
-    const instructor = String(updatedSettingsRow.instructor_name || 'Lead Faculty');
-    const sessionRes = await database.query(
-      `INSERT INTO institute_eclass_sessions
-         (id, institute_id, title, instructor, schedule_label, recorded, status, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, 'live', $2)
-       RETURNING *`,
-      [sessionId, user.id, d.title, instructor, d.scheduleLabel || 'Live Now', d.recorded],
-    );
-
-    let transaction: ReturnType<typeof mapCreditTxn> | null = null;
-    if (d.recorded) {
-      const txnRes = await database.query(
-        `INSERT INTO institute_eclass_credit_ledger
-           (id, institute_id, txn_type, credits_delta, note, session_id, created_by)
-         VALUES ($1, $2, 'usage', -1, $3, $4, $2)
+      const sessionId = randomUUID();
+      const instructor = String(updatedSettingsRow.instructor_name || 'Lead Faculty');
+      const sessionRes = await client.query(
+        `INSERT INTO institute_eclass_sessions
+           (id, institute_id, title, instructor, schedule_label, recorded, status, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, 'live', $2)
          RETURNING *`,
-        [randomUUID(), user.id, `Cloud Recording: ${d.title}`, sessionId],
+        [sessionId, user.id, d.title, instructor, d.scheduleLabel || 'Live Now', d.recorded],
       );
-      transaction = mapCreditTxn(txnRes.rows[0]);
-    }
 
-    response.status(201).json({
-      session: mapEClassSession(sessionRes.rows[0]),
-      settings: mapEClassSettings(updatedSettingsRow),
-      transaction,
-    });
+      let transaction: ReturnType<typeof mapCreditTxn> | null = null;
+      if (d.recorded) {
+        const txnRes = await client.query(
+          `INSERT INTO institute_eclass_credit_ledger
+             (id, institute_id, txn_type, credits_delta, note, session_id, created_by)
+           VALUES ($1, $2, 'usage', -1, $3, $4, $2)
+           RETURNING *`,
+          [randomUUID(), user.id, `Cloud Recording: ${d.title}`, sessionId],
+        );
+        transaction = mapCreditTxn(txnRes.rows[0]);
+      }
+
+      await client.query('COMMIT');
+      response.status(201).json({
+        session: mapEClassSession(sessionRes.rows[0]),
+        settings: mapEClassSettings(updatedSettingsRow),
+        transaction,
+      });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }));
 
   router.post('/center/live-eclass/sessions/:id/end', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
@@ -1107,14 +1193,59 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     return { draft: {}, hub: normalizeLmsHub(legacyDraft.instituteLmsHub) };
   }
 
-  async function saveInstituteLmsHub(instituteId: string, _draft: Record<string, unknown>, hub: InstituteLmsHubState): Promise<void> {
+  async function mutateInstituteLmsHubKey<
+    K extends 'liveClasses' | 'recordedVideos' | 'pdfMaterials' | 'tests',
+    R,
+  >(
+    instituteId: string,
+    key: K,
+    mutator: (hub: InstituteLmsHubState) => { nextValue: InstituteLmsHubState[K]; result: R },
+  ): Promise<{ hub: InstituteLmsHubState; result: R }> {
     await ensureLmsHubTable();
-    await database.query(
-      `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
-       VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (institute_id) DO UPDATE SET state_json = EXCLUDED.state_json, updated_at = now()`,
-      [instituteId, JSON.stringify(hub)],
-    );
+    const client = await txPool.connect();
+    try {
+      await client.query('BEGIN');
+      let locked = await client.query(
+        'SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 FOR UPDATE',
+        [instituteId],
+      );
+      if (!locked.rows[0]) {
+        const legacyRes = await client
+          .query('SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1', [instituteId])
+          .catch(() => ({ rows: [] as Row[] }));
+        const legacyDraft = (legacyRes.rows[0]?.draft_json && typeof legacyRes.rows[0].draft_json === 'object'
+          ? (legacyRes.rows[0].draft_json as Record<string, unknown>)
+          : {}) as Record<string, unknown>;
+        const seedHub = normalizeLmsHub(legacyDraft.instituteLmsHub);
+        await client.query(
+          `INSERT INTO institute_lms_hub (institute_id, state_json, updated_at)
+           VALUES ($1, $2::jsonb, now())
+           ON CONFLICT (institute_id) DO NOTHING`,
+          [instituteId, JSON.stringify(seedHub)],
+        );
+        locked = await client.query(
+          'SELECT state_json FROM institute_lms_hub WHERE institute_id = $1 FOR UPDATE',
+          [instituteId],
+        );
+      }
+      const hub = normalizeLmsHub(locked.rows[0]?.state_json);
+      const { nextValue, result } = mutator(hub);
+      const updated = await client.query(
+        `UPDATE institute_lms_hub
+            SET state_json = jsonb_set(COALESCE(state_json, '{}'::jsonb), ARRAY[$2]::text[], $3::jsonb, true),
+                updated_at = now()
+          WHERE institute_id = $1
+          RETURNING state_json`,
+        [instituteId, key, JSON.stringify(nextValue)],
+      );
+      await client.query('COMMIT');
+      return { hub: normalizeLmsHub(updated.rows[0]?.state_json), result };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   const lmsLiveClassSchema = z.object({
@@ -1277,14 +1408,31 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       response.status(400).json({ error: 'Please provide an OBS RTMP Server URL or Playback URL.' });
       return;
     }
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
+    if (d.youtubeLiveUrl && !isSafeHttpUrl(d.youtubeLiveUrl)) {
+      response.status(400).json({ error: 'YouTube Live URL must be a valid http(s) URL.' });
+      return;
+    }
+    if (d.zoomJoinUrl && !isSafeHttpUrl(d.zoomJoinUrl)) {
+      response.status(400).json({ error: 'Zoom Join URL must be a valid http(s) URL.' });
+      return;
+    }
+    if (d.obsPlaybackUrl && !isSafeHttpUrl(d.obsPlaybackUrl)) {
+      response.status(400).json({ error: 'OBS Playback URL must be a valid http(s) URL.' });
+      return;
+    }
+    if (d.obsRtmpUrl && !isSafeObsRtmpUrl(d.obsRtmpUrl)) {
+      response.status(400).json({ error: 'OBS RTMP URL must use rtmp(s) or http(s).' });
+      return;
+    }
     const item: LmsHubLiveClass = {
       id: randomUUID(),
       ...d,
       createdAt: new Date().toISOString(),
     };
-    hub.liveClasses = [item, ...hub.liveClasses];
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    const { hub } = await mutateInstituteLmsHubKey(instituteId, 'liveClasses', (currentHub) => ({
+      nextValue: [item, ...currentHub.liveClasses],
+      result: item,
+    }));
     response.status(201).json({ liveClass: item, storage: computeStorageSummary(hub) });
   }));
 
@@ -1296,23 +1444,25 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       response.status(400).json({ error: 'Status must be scheduled, live, or completed.' });
       return;
     }
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    const idx = hub.liveClasses.findIndex((c) => c.id === id);
-    if (idx === -1) {
-      response.status(404).json({ error: 'Live class not found.' });
-      return;
-    }
-    hub.liveClasses[idx] = { ...hub.liveClasses[idx], status: status as 'scheduled' | 'live' | 'completed' };
-    await saveInstituteLmsHub(instituteId, draft, hub);
-    response.json({ liveClass: hub.liveClasses[idx] });
+    const { result: updatedItem } = await mutateInstituteLmsHubKey(instituteId, 'liveClasses', (currentHub) => {
+      const idx = currentHub.liveClasses.findIndex((c) => c.id === id);
+      if (idx === -1) {
+        throw new ErpLmsRouteError(404, 'Live class not found.');
+      }
+      const nextList = [...currentHub.liveClasses];
+      nextList[idx] = { ...nextList[idx], status: status as 'scheduled' | 'live' | 'completed' };
+      return { nextValue: nextList, result: nextList[idx] };
+    });
+    response.json({ liveClass: updatedItem });
   }));
 
   router.delete('/center/lms-hub/live-classes/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    hub.liveClasses = hub.liveClasses.filter((c) => c.id !== id);
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    await mutateInstituteLmsHubKey(instituteId, 'liveClasses', (currentHub) => ({
+      nextValue: currentHub.liveClasses.filter((c) => c.id !== id),
+      result: true,
+    }));
     response.json({ deleted: true });
   }));
 
@@ -1324,20 +1474,18 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       return;
     }
     const d = parsed.data;
-    if (d.sourceType === 'youtube_unlisted' && !d.youtubeUrl) {
-      response.status(400).json({ error: 'Please paste a YouTube Unlisted video link.' });
-      return;
+    if (d.sourceType === 'youtube_unlisted') {
+      if (!d.youtubeUrl) {
+        response.status(400).json({ error: 'Please paste a YouTube Unlisted video link.' });
+        return;
+      }
+      if (!isSafeHttpUrl(d.youtubeUrl)) {
+        response.status(400).json({ error: 'YouTube Unlisted link must be a valid http(s) URL.' });
+        return;
+      }
     }
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    const storageBefore = computeStorageSummary(hub);
-    const countedBytes = d.sourceType === 'server_upload' ? Math.max(1, Math.round(d.sizeBytes || 0)) : 0;
-    if (d.sourceType === 'server_upload' && storageBefore.usedBytes + countedBytes > storageBefore.totalQuotaBytes) {
-      response.status(400).json({
-        error: '50 GB free server storage quota exceeded. Please purchase an extra storage plan or use YouTube Unlisted video link.',
-        storage: storageBefore,
-      });
-      return;
-    }
+    const actualDataBytes = d.sourceType === 'server_upload' && d.fileDataUrl ? measureDataUrlBytes(d.fileDataUrl) : 0;
+    const countedBytes = d.sourceType === 'server_upload' ? Math.max(1, Math.round(d.sizeBytes || 0), actualDataBytes) : 0;
     const item: LmsHubRecordedVideo = {
       id: randomUUID(),
       title: d.title,
@@ -1352,17 +1500,27 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       fileDataUrl: d.sourceType === 'server_upload' && d.fileDataUrl ? d.fileDataUrl : undefined,
       createdAt: new Date().toISOString(),
     };
-    hub.recordedVideos = [item, ...hub.recordedVideos];
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    const { hub } = await mutateInstituteLmsHubKey(instituteId, 'recordedVideos', (currentHub) => {
+      const storageBefore = computeStorageSummary(currentHub);
+      if (d.sourceType === 'server_upload' && storageBefore.usedBytes + countedBytes > storageBefore.totalQuotaBytes) {
+        throw new ErpLmsRouteError(
+          400,
+          '50 GB free server storage quota exceeded. Please purchase an extra storage plan or use YouTube Unlisted video link.',
+          { storage: storageBefore },
+        );
+      }
+      return { nextValue: [item, ...currentHub.recordedVideos], result: item };
+    });
     response.status(201).json({ recordedVideo: item, storage: computeStorageSummary(hub) });
   }));
 
   router.delete('/center/lms-hub/recorded-videos/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    hub.recordedVideos = hub.recordedVideos.filter((v) => v.id !== id);
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    const { hub } = await mutateInstituteLmsHubKey(instituteId, 'recordedVideos', (currentHub) => ({
+      nextValue: currentHub.recordedVideos.filter((v) => v.id !== id),
+      result: true,
+    }));
     response.json({ deleted: true, storage: computeStorageSummary(hub) });
   }));
 
@@ -1374,16 +1532,8 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       return;
     }
     const d = parsed.data;
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    const storageBefore = computeStorageSummary(hub);
-    const countedBytes = Math.max(1, Math.round(d.sizeBytes));
-    if (storageBefore.usedBytes + countedBytes > storageBefore.totalQuotaBytes) {
-      response.status(400).json({
-        error: 'Server storage quota exceeded (Videos + PDFs share the 50 GB limit). Please purchase extra cloud storage.',
-        storage: storageBefore,
-      });
-      return;
-    }
+    const actualDataBytes = d.fileDataUrl ? measureDataUrlBytes(d.fileDataUrl) : 0;
+    const countedBytes = Math.max(1, Math.round(d.sizeBytes), actualDataBytes);
     const item: LmsHubPdfMaterial = {
       id: randomUUID(),
       title: d.title,
@@ -1395,17 +1545,27 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       fileDataUrl: d.fileDataUrl || undefined,
       createdAt: new Date().toISOString(),
     };
-    hub.pdfMaterials = [item, ...hub.pdfMaterials];
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    const { hub } = await mutateInstituteLmsHubKey(instituteId, 'pdfMaterials', (currentHub) => {
+      const storageBefore = computeStorageSummary(currentHub);
+      if (storageBefore.usedBytes + countedBytes > storageBefore.totalQuotaBytes) {
+        throw new ErpLmsRouteError(
+          400,
+          'Server storage quota exceeded (Videos + PDFs share the 50 GB limit). Please purchase extra cloud storage.',
+          { storage: storageBefore },
+        );
+      }
+      return { nextValue: [item, ...currentHub.pdfMaterials], result: item };
+    });
     response.status(201).json({ pdfMaterial: item, storage: computeStorageSummary(hub) });
   }));
 
   router.delete('/center/lms-hub/pdf-materials/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    hub.pdfMaterials = hub.pdfMaterials.filter((p) => p.id !== id);
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    const { hub } = await mutateInstituteLmsHubKey(instituteId, 'pdfMaterials', (currentHub) => ({
+      nextValue: currentHub.pdfMaterials.filter((p) => p.id !== id),
+      result: true,
+    }));
     response.json({ deleted: true, storage: computeStorageSummary(hub) });
   }));
 
@@ -1430,10 +1590,6 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     decision: z.enum(['approve', 'reject', 'refund']),
     reason: z.string().trim().min(4).max(500),
   }).strict();
-
-  const txPool = (typeof (database as Partial<TransactionalPool>).connect === 'function'
-    ? (database as TransactionalPool)
-    : pool);
 
   router.post('/center/lms-hub/storage/purchase', ...CENTER_ONLY, requireCenterPermission('storage:purchase'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
@@ -1602,9 +1758,10 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
       createdAt: nowIso,
       updatedAt: nowIso,
     };
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    hub.tests = [item, ...hub.tests];
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    await mutateInstituteLmsHubKey(instituteId, 'tests', (currentHub) => ({
+      nextValue: [item, ...currentHub.tests],
+      result: item,
+    }));
     response.status(201).json({ test: item });
   }));
 
@@ -1612,28 +1769,30 @@ export function createErpLmsRouter(database: ErpLmsQueryClient = pool): Router {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
     const body = (request.body ?? {}) as Record<string, unknown>;
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    const idx = hub.tests.findIndex((t) => t.id === id);
-    if (idx === -1) {
-      response.status(404).json({ error: 'Test not found.' });
-      return;
-    }
-    const nextStatus = body.status === 'draft' || body.status === 'published' ? body.status : hub.tests[idx].status;
-    hub.tests[idx] = {
-      ...hub.tests[idx],
-      status: nextStatus,
-      updatedAt: new Date().toISOString(),
-    };
-    await saveInstituteLmsHub(instituteId, draft, hub);
-    response.json({ test: hub.tests[idx] });
+    const { result: updatedTest } = await mutateInstituteLmsHubKey(instituteId, 'tests', (currentHub) => {
+      const idx = currentHub.tests.findIndex((t) => t.id === id);
+      if (idx === -1) {
+        throw new ErpLmsRouteError(404, 'Test not found.');
+      }
+      const nextStatus = body.status === 'draft' || body.status === 'published' ? body.status : currentHub.tests[idx].status;
+      const nextList = [...currentHub.tests];
+      nextList[idx] = {
+        ...nextList[idx],
+        status: nextStatus,
+        updatedAt: new Date().toISOString(),
+      };
+      return { nextValue: nextList, result: nextList[idx] };
+    });
+    response.json({ test: updatedTest });
   }));
 
   router.delete('/center/lms-hub/tests/:id', ...CENTER_ONLY, requireCenterPermission('lms:write'), asyncRoute(async (request, response) => {
     const instituteId = (request as AuthenticatedRequest).user!.id;
     const id = String(request.params.id || '');
-    const { draft, hub } = await loadInstituteLmsHub(instituteId);
-    hub.tests = hub.tests.filter((t) => t.id !== id);
-    await saveInstituteLmsHub(instituteId, draft, hub);
+    await mutateInstituteLmsHubKey(instituteId, 'tests', (currentHub) => ({
+      nextValue: currentHub.tests.filter((t) => t.id !== id),
+      result: true,
+    }));
     response.json({ deleted: true });
   }));
 

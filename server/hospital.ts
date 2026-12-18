@@ -10,6 +10,42 @@ type Row = Record<string, unknown>;
 
 export interface HospitalQueryClient {
   query(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
+  connect?: () => Promise<{
+    query(text: string, values?: unknown[]): Promise<{ rows: Row[] }>;
+    release(): void;
+  }>;
+}
+
+class HospitalRouteError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code?: string,
+  ) {
+    super(message);
+    this.name = 'HospitalRouteError';
+  }
+}
+
+async function runInTransaction<T>(
+  database: HospitalQueryClient,
+  fn: (client: { query(text: string, values?: unknown[]): Promise<{ rows: Row[] }> }) => Promise<T>,
+): Promise<T> {
+  if (typeof database.connect !== 'function') {
+    return fn(database);
+  }
+  const client = await database.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 const CENTER_ONLY = [requireAuth, requireRoles('center')] as const;
@@ -17,7 +53,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next: NextFunction) => {
-    handler(request, response).catch(next);
+    handler(request, response).catch((error: unknown) => {
+      if (error instanceof HospitalRouteError) {
+        response.status(error.status).json(error.code ? { error: error.message, code: error.code } : { error: error.message });
+        return;
+      }
+      next(error);
+    });
   };
 }
 
@@ -809,21 +851,7 @@ export function createHospitalRouter(database: HospitalQueryClient = pool): Rout
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid ward update.' });
       return;
     }
-    const existingRes = await database.query(
-      `SELECT total_beds, occupied_beds FROM hospital_wards WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1`,
-      [wardId, instituteId],
-    );
-    if (!existingRes.rows[0]) {
-      response.status(404).json({ error: 'Ward not found.' });
-      return;
-    }
     const d = parsed.data;
-    const nextTotal = d.totalBeds ?? Number(existingRes.rows[0].total_beds);
-    const nextOccupied = d.occupiedBeds ?? Number(existingRes.rows[0].occupied_beds);
-    if (nextOccupied > nextTotal) {
-      response.status(400).json({ error: 'Occupied beds cannot exceed total beds.' });
-      return;
-    }
     const sets: string[] = [];
     const params: unknown[] = [];
     if (d.wardName !== undefined) { params.push(d.wardName); sets.push(`ward_name = $${params.length}`); }
@@ -838,14 +866,33 @@ export function createHospitalRouter(database: HospitalQueryClient = pool): Rout
     }
     sets.push('updated_at = now()');
     params.push(wardId, instituteId);
-    const { rows } = await database.query(
-      `UPDATE hospital_wards
-          SET ${sets.join(', ')}
-        WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL
-        RETURNING id, ward_name, ward_type, total_beds, occupied_beds, notes, created_at`,
-      params,
-    );
-    response.json({ ward: mapWard(rows[0]) });
+
+    const updatedRow = await runInTransaction(database, async (client) => {
+      const existingRes = await client.query(
+        `SELECT total_beds, occupied_beds FROM hospital_wards WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL FOR UPDATE`,
+        [wardId, instituteId],
+      );
+      if (!existingRes.rows[0]) {
+        throw new HospitalRouteError(404, 'Ward not found.');
+      }
+      const nextTotal = d.totalBeds ?? Number(existingRes.rows[0].total_beds);
+      const nextOccupied = d.occupiedBeds ?? Number(existingRes.rows[0].occupied_beds);
+      if (nextOccupied > nextTotal) {
+        throw new HospitalRouteError(400, 'Occupied beds cannot exceed total beds.');
+      }
+      const { rows } = await client.query(
+        `UPDATE hospital_wards
+            SET ${sets.join(', ')}
+          WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL
+          RETURNING id, ward_name, ward_type, total_beds, occupied_beds, notes, created_at`,
+        params,
+      );
+      if (!rows[0]) {
+        throw new HospitalRouteError(404, 'Ward not found.');
+      }
+      return rows[0];
+    });
+    response.json({ ward: mapWard(updatedRow) });
   }));
 
   // ── Patients ──────────────────────────────────────────────────────────────
@@ -1293,77 +1340,82 @@ export function createHospitalRouter(database: HospitalQueryClient = pool): Rout
       return;
     }
     const d = parsed.data;
-    let patientId = d.patientId;
-    if (patientId) {
-      const pCheck = await database.query(
-        'SELECT id FROM hospital_patients WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
-        [patientId, instituteId],
-      );
-      if (!pCheck.rows[0]) {
-        response.status(404).json({ error: 'Selected patient was not found.' });
-        return;
-      }
-    } else {
-      patientId = randomUUID();
-      await database.query(
-        `INSERT INTO hospital_patients (id, institute_id, patient_code, full_name, age, gender, phone)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [patientId, instituteId, generateHospitalCode('P'), d.patientName!, d.age!, d.gender!, d.phone],
-      );
-    }
 
-    if (d.doctorId) {
-      const dCheck = await database.query(
-        'SELECT id FROM hospital_doctors WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
-        [d.doctorId, instituteId],
-      );
-      if (!dCheck.rows[0]) {
-        response.status(404).json({ error: 'Selected doctor was not found.' });
-        return;
-      }
-    }
-
-    if (d.wardId) {
-      const wCheck = await database.query(
-        'SELECT id, total_beds, occupied_beds FROM hospital_wards WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
-        [d.wardId, instituteId],
-      );
-      if (!wCheck.rows[0]) {
-        response.status(404).json({ error: 'Selected ward was not found.' });
-        return;
-      }
-      const totalBeds = Number(wCheck.rows[0].total_beds ?? 0);
-      const occupiedBeds = Number(wCheck.rows[0].occupied_beds ?? 0);
-      if (occupiedBeds < totalBeds) {
-        await database.query(
-          'UPDATE hospital_wards SET occupied_beds = occupied_beds + 1, updated_at = now() WHERE id = $1 AND institute_id = $2',
-          [d.wardId, instituteId],
+    const createdRow = await runInTransaction(database, async (client) => {
+      let patientId = d.patientId;
+      if (patientId) {
+        const pCheck = await client.query(
+          'SELECT id FROM hospital_patients WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+          [patientId, instituteId],
+        );
+        if (!pCheck.rows[0]) {
+          throw new HospitalRouteError(404, 'Selected patient was not found.');
+        }
+      } else {
+        patientId = randomUUID();
+        await client.query(
+          `INSERT INTO hospital_patients (id, institute_id, patient_code, full_name, age, gender, phone)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [patientId, instituteId, generateHospitalCode('P'), d.patientName!, d.age!, d.gender!, d.phone],
         );
       }
-    }
 
-    const admissionId = randomUUID();
-    await database.query(
-      `INSERT INTO hospital_admissions
-         (id, institute_id, admission_code, patient_id, doctor_id, ward_id, bed_number, diagnosis, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Admitted')`,
-      [admissionId, instituteId, generateHospitalCode('ADM'), patientId, d.doctorId ?? null, d.wardId ?? null, d.bedNumber, d.diagnosis],
-    );
+      if (d.doctorId) {
+        const dCheck = await client.query(
+          'SELECT id FROM hospital_doctors WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+          [d.doctorId, instituteId],
+        );
+        if (!dCheck.rows[0]) {
+          throw new HospitalRouteError(404, 'Selected doctor was not found.');
+        }
+      }
 
-    const { rows } = await database.query(
-      `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
-              a.admitted_at, a.discharged_at, a.discharge_summary,
-              p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
-              d.full_name AS doctor_name, w.ward_name
-         FROM hospital_admissions a
-         JOIN hospital_patients p ON p.id = a.patient_id
-         LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
-         LEFT JOIN hospital_wards w ON w.id = a.ward_id
-        WHERE a.id = $1 AND a.institute_id = $2
-        LIMIT 1`,
-      [admissionId, instituteId],
-    );
-    response.status(201).json({ admission: mapAdmission(rows[0]) });
+      if (d.wardId) {
+        const wCheck = await client.query(
+          'SELECT id, total_beds, occupied_beds FROM hospital_wards WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL FOR UPDATE',
+          [d.wardId, instituteId],
+        );
+        if (!wCheck.rows[0]) {
+          throw new HospitalRouteError(404, 'Selected ward was not found.');
+        }
+        const totalBeds = Number(wCheck.rows[0].total_beds ?? 0);
+        const occupiedBeds = Number(wCheck.rows[0].occupied_beds ?? 0);
+        if (occupiedBeds >= totalBeds) {
+          throw new HospitalRouteError(409, 'Selected ward has no available beds.', 'WARD_FULL');
+        }
+        const incRes = await client.query(
+          'UPDATE hospital_wards SET occupied_beds = occupied_beds + 1, updated_at = now() WHERE id = $1 AND institute_id = $2 AND occupied_beds < total_beds RETURNING id',
+          [d.wardId, instituteId],
+        );
+        if (!incRes.rows[0]) {
+          throw new HospitalRouteError(409, 'Selected ward has no available beds.', 'WARD_FULL');
+        }
+      }
+
+      const admissionId = randomUUID();
+      await client.query(
+        `INSERT INTO hospital_admissions
+           (id, institute_id, admission_code, patient_id, doctor_id, ward_id, bed_number, diagnosis, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'Admitted')`,
+        [admissionId, instituteId, generateHospitalCode('ADM'), patientId, d.doctorId ?? null, d.wardId ?? null, d.bedNumber, d.diagnosis],
+      );
+
+      const { rows } = await client.query(
+        `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
+                a.admitted_at, a.discharged_at, a.discharge_summary,
+                p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
+                d.full_name AS doctor_name, w.ward_name
+           FROM hospital_admissions a
+           JOIN hospital_patients p ON p.id = a.patient_id
+           LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
+           LEFT JOIN hospital_wards w ON w.id = a.ward_id
+          WHERE a.id = $1 AND a.institute_id = $2
+          LIMIT 1`,
+        [admissionId, instituteId],
+      );
+      return rows[0];
+    });
+    response.status(201).json({ admission: mapAdmission(createdRow) });
   }));
 
   router.patch('/center/hospital/admissions/:id', ...CENTER_ONLY, requireCenterPermission('erp:write'), asyncRoute(async (request, response) => {
@@ -1379,17 +1431,6 @@ export function createHospitalRouter(database: HospitalQueryClient = pool): Rout
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid admission update.' });
       return;
     }
-    const prevRes = await database.query(
-      'SELECT status, ward_id FROM hospital_admissions WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
-      [admissionId, instituteId],
-    );
-    if (!prevRes.rows[0]) {
-      response.status(404).json({ error: 'Admission record not found.' });
-      return;
-    }
-    const prevStatus = String(prevRes.rows[0].status ?? 'Admitted');
-    const prevWardId = prevRes.rows[0].ward_id ? String(prevRes.rows[0].ward_id) : null;
-
     const d = parsed.data;
     const sets: string[] = [];
     const params: unknown[] = [];
@@ -1410,32 +1451,110 @@ export function createHospitalRouter(database: HospitalQueryClient = pool): Rout
     }
     sets.push('updated_at = now()');
     params.push(admissionId, instituteId);
-    await database.query(
-      `UPDATE hospital_admissions SET ${sets.join(', ')} WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL`,
-      params,
-    );
 
-    if (prevStatus === 'Admitted' && prevWardId && (d.status === 'Discharged' || d.removed === true)) {
-      await database.query(
-        'UPDATE hospital_wards SET occupied_beds = GREATEST(0, occupied_beds - 1), updated_at = now() WHERE id = $1 AND institute_id = $2',
-        [prevWardId, instituteId],
+    const updatedRow = await runInTransaction(database, async (client) => {
+      const prevRes = await client.query(
+        'SELECT status, ward_id FROM hospital_admissions WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL FOR UPDATE',
+        [admissionId, instituteId],
       );
-    }
+      if (!prevRes.rows[0]) {
+        throw new HospitalRouteError(404, 'Admission record not found.');
+      }
+      const prevStatus = String(prevRes.rows[0].status ?? 'Admitted');
+      const prevWardId = prevRes.rows[0].ward_id ? String(prevRes.rows[0].ward_id) : null;
 
-    const { rows } = await database.query(
-      `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
-              a.admitted_at, a.discharged_at, a.discharge_summary,
-              p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
-              d.full_name AS doctor_name, w.ward_name
-         FROM hospital_admissions a
-         JOIN hospital_patients p ON p.id = a.patient_id
-         LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
-         LEFT JOIN hospital_wards w ON w.id = a.ward_id
-        WHERE a.id = $1 AND a.institute_id = $2
-        LIMIT 1`,
-      [admissionId, instituteId],
-    );
-    response.json({ admission: rows[0] ? mapAdmission(rows[0]) : null });
+      if (d.doctorId) {
+        const dCheck = await client.query(
+          'SELECT id FROM hospital_doctors WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL LIMIT 1',
+          [d.doctorId, instituteId],
+        );
+        if (!dCheck.rows[0]) {
+          throw new HospitalRouteError(404, 'Selected doctor was not found.');
+        }
+      }
+
+      const wasOccupying = prevStatus === 'Admitted';
+      const nextStatus = d.status ?? prevStatus;
+      const nextWardId = d.wardId !== undefined ? d.wardId : prevWardId;
+      const willOccupy = d.removed !== true && nextStatus === 'Admitted';
+      const shouldDecrementPrev = Boolean(wasOccupying && prevWardId && (!willOccupy || nextWardId !== prevWardId));
+      const shouldIncrementNext = Boolean(willOccupy && nextWardId && (!wasOccupying || nextWardId !== prevWardId));
+
+      // Lock affected wards in deterministic order to avoid deadlocks on ward transfers.
+      const wardsToLock = Array.from(
+        new Set([
+          ...(shouldDecrementPrev && prevWardId ? [prevWardId] : []),
+          ...(d.wardId ? [d.wardId] : []),
+          ...(shouldIncrementNext && nextWardId ? [nextWardId] : []),
+        ]),
+      ).sort();
+
+      const lockedWards = new Map<string, { totalBeds: number; occupiedBeds: number }>();
+      for (const wid of wardsToLock) {
+        const wRes = await client.query(
+          'SELECT id, total_beds, occupied_beds FROM hospital_wards WHERE id = $1 AND institute_id = $2 AND removed_at IS NULL FOR UPDATE',
+          [wid, instituteId],
+        );
+        if (!wRes.rows[0]) {
+          if (wid === d.wardId || (shouldIncrementNext && wid === nextWardId)) {
+            throw new HospitalRouteError(404, 'Selected ward was not found.');
+          }
+          continue;
+        }
+        lockedWards.set(wid, {
+          totalBeds: Number(wRes.rows[0].total_beds ?? 0),
+          occupiedBeds: Number(wRes.rows[0].occupied_beds ?? 0),
+        });
+      }
+
+      if (shouldIncrementNext && nextWardId) {
+        const targetWard = lockedWards.get(nextWardId);
+        if (!targetWard) {
+          throw new HospitalRouteError(404, 'Selected ward was not found.');
+        }
+        if (targetWard.occupiedBeds >= targetWard.totalBeds) {
+          throw new HospitalRouteError(409, 'Selected ward has no available beds.', 'WARD_FULL');
+        }
+      }
+
+      await client.query(
+        `UPDATE hospital_admissions SET ${sets.join(', ')} WHERE id = $${params.length - 1} AND institute_id = $${params.length} AND removed_at IS NULL`,
+        params,
+      );
+
+      if (shouldDecrementPrev && prevWardId && lockedWards.has(prevWardId)) {
+        await client.query(
+          'UPDATE hospital_wards SET occupied_beds = GREATEST(0, occupied_beds - 1), updated_at = now() WHERE id = $1 AND institute_id = $2',
+          [prevWardId, instituteId],
+        );
+      }
+
+      if (shouldIncrementNext && nextWardId) {
+        const incRes = await client.query(
+          'UPDATE hospital_wards SET occupied_beds = occupied_beds + 1, updated_at = now() WHERE id = $1 AND institute_id = $2 AND occupied_beds < total_beds RETURNING id',
+          [nextWardId, instituteId],
+        );
+        if (!incRes.rows[0]) {
+          throw new HospitalRouteError(409, 'Selected ward has no available beds.', 'WARD_FULL');
+        }
+      }
+
+      const { rows } = await client.query(
+        `SELECT a.id, a.admission_code, a.patient_id, a.doctor_id, a.ward_id, a.bed_number, a.diagnosis, a.status,
+                a.admitted_at, a.discharged_at, a.discharge_summary,
+                p.full_name AS patient_name, p.patient_code, p.age AS patient_age, p.gender AS patient_gender,
+                d.full_name AS doctor_name, w.ward_name
+           FROM hospital_admissions a
+           JOIN hospital_patients p ON p.id = a.patient_id
+           LEFT JOIN hospital_doctors d ON d.id = a.doctor_id
+           LEFT JOIN hospital_wards w ON w.id = a.ward_id
+          WHERE a.id = $1 AND a.institute_id = $2
+          LIMIT 1`,
+        [admissionId, instituteId],
+      );
+      return rows[0] ?? null;
+    });
+    response.json({ admission: updatedRow ? mapAdmission(updatedRow) : null });
   }));
 
   // ── Phase 2: Pharmacy Inventory ───────────────────────────────────────────

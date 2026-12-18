@@ -271,6 +271,13 @@ export function createFormFeeCouponsRouter(database: CouponPool = pool as unknow
       ? new Date(Date.now() + data.expiresInDays * 24 * 60 * 60 * 1000).toISOString()
       : null;
     const examCode = data.examCode ? data.examCode.toUpperCase() : '';
+    if (examCode.startsWith('SUB:')) {
+      response.status(400).json({
+        error: 'The SUB: prefix is reserved for Institute Subscription coupons and cannot be used for exam form-fee coupons.',
+        code: 'RESERVED_EXAM_CODE_PREFIX',
+      });
+      return;
+    }
 
     const client = await database.connect();
     try {
@@ -320,7 +327,7 @@ export function createFormFeeCouponsRouter(database: CouponPool = pool as unknow
   // Super Admin: revoke an active unused coupon
   router.post('/admin/coupons/:id/revoke', ...SUPER_ADMIN, route(async (request, response) => {
     const id = String(request.params.id ?? '');
-    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       response.status(404).json({ error: 'Coupon not found.', code: 'NOT_FOUND' });
       return;
     }

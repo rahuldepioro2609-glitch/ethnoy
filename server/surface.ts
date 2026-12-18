@@ -825,7 +825,7 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('GET', '/api/center/erp-lms/fees/:id/receipt-pdf'),
   institution('GET', '/api/center/live-eclass'),
   institution('PUT', '/api/center/live-eclass/settings'),
-  institution('POST', '/api/center/live-eclass/credits/recharge'),
+  superAdmin('POST', '/api/center/live-eclass/credits/recharge'),
   institution('POST', '/api/center/live-eclass/sessions'),
   institution('POST', '/api/center/live-eclass/sessions/:id/end'),
   entry('GET', '/api/public/live-eclass/catalog', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
