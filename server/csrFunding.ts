@@ -3,6 +3,7 @@
 // (private to the Organisation & Super Admin; works immediately on existing PostgreSQL grants).
 import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { auditActor, recordAuditEvent, runAuditedTransaction } from './audit.js';
@@ -28,6 +29,8 @@ export interface CsrFundingPool extends QueryClient {
 
 const CENTER = [requireAuth, requireRoles('center')] as const;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EDITABLE_CSR_STATUSES = new Set<CsrApplicationStatus>(['draft', 'changes_requested']);
 
 const budgetItemSchema = z.object({
   id: z.string().trim().min(1).max(60),
@@ -138,38 +141,43 @@ function asyncRoute(handler: (request: Request, response: Response) => Promise<v
   };
 }
 
-async function loadInstituteCsrApps(db: QueryClient, instituteId: string): Promise<{
-  draftJson: Record<string, unknown>;
-  applications: CsrFundingApplicationRecord[];
-}> {
+async function loadInstituteCsrApps(
+  db: QueryClient,
+  instituteId: string,
+  lockForUpdate = false,
+): Promise<{ applications: CsrFundingApplicationRecord[] }> {
   const { rows } = await db.query(
-    `SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
+    `SELECT draft_json->'csrFundingApplications' AS apps
+     FROM website_content
+     WHERE institute_id = $1
+     LIMIT 1${lockForUpdate ? ' FOR UPDATE' : ''}`,
     [instituteId],
   );
-  const draftJson = rows[0]?.draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
-    ? { ...(rows[0].draft_json as Record<string, unknown>) }
-    : {};
-  const rawList = Array.isArray(draftJson.csrFundingApplications) ? draftJson.csrFundingApplications : [];
+  const rawList = Array.isArray(rows[0]?.apps) ? rows[0].apps : [];
   const applications = rawList.filter((item): item is CsrFundingApplicationRecord =>
     Boolean(item && typeof item === 'object' && typeof (item as CsrFundingApplicationRecord).id === 'string'),
   );
-  return { draftJson, applications };
+  return { applications };
 }
 
 async function saveInstituteCsrApps(
   db: QueryClient,
   instituteId: string,
-  draftJson: Record<string, unknown>,
   applications: CsrFundingApplicationRecord[],
 ): Promise<void> {
-  const merged = { ...draftJson, csrFundingApplications: applications.slice(0, 30) };
+  const payload = JSON.stringify(applications.slice(0, 30));
   await db.query(
     `INSERT INTO website_content (institute_id, draft_json, updated_at)
-     VALUES ($1, $2::jsonb, NOW())
+     VALUES ($1, jsonb_build_object('csrFundingApplications', $2::jsonb), NOW())
      ON CONFLICT (institute_id) DO UPDATE SET
-       draft_json = EXCLUDED.draft_json,
+       draft_json = jsonb_set(
+         COALESCE(website_content.draft_json, '{}'::jsonb),
+         '{csrFundingApplications}',
+         $2::jsonb,
+         true
+       ),
        updated_at = NOW()`,
-    [instituteId, JSON.stringify(merged)],
+    [instituteId, payload],
   );
 }
 
@@ -225,6 +233,14 @@ function buildCsrPdfBuffer(app: CsrFundingApplicationRecord): Buffer {
 export function createCsrFundingRouter(database: CsrFundingPool = pool): Router {
   const router = express.Router();
 
+  const csrPdfLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many CSR PDF requests. Please try again in a few minutes.' },
+  });
+
   // 1. Organisation lists its CSR Funding applications
   router.get('/center/csr-funding/applications', ...CENTER, requireCenterPermission('csr:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
@@ -257,39 +273,44 @@ export function createCsrFundingRouter(database: CsrFundingPool = pool): Router 
       }
     }
 
-    const { draftJson, applications } = await loadInstituteCsrApps(database, user.id);
     const nowIso = new Date().toISOString();
     const budget = computeCsrBudgetSummary(data.budgetItems, data.ownContributionInr);
-    const existingIdx = id ? applications.findIndex((a) => a.id === id) : -1;
-    const existing = existingIdx >= 0 ? applications[existingIdx] : null;
-
-    const appId = existing?.id ?? randomUUID();
     const year = new Date().getUTCFullYear();
-    const refCode = existing?.referenceCode || `CSR-${year}-${appId.slice(0, 6).toUpperCase()}`;
-    const nextStatus: CsrApplicationStatus = submit
-      ? 'submitted'
-      : (existing?.status === 'changes_requested' ? 'changes_requested' : 'draft');
 
-    const record: CsrFundingApplicationRecord = {
-      id: appId,
-      referenceCode: refCode,
-      status: nextStatus,
-      currentStep,
-      data: data as CsrFundingFormData,
-      totalBudgetInr: budget.totalBudgetInr,
-      csrRequestedInr: budget.csrRequestedInr,
-      adminNote: existing?.adminNote ?? '',
-      createdAt: existing?.createdAt ?? nowIso,
-      updatedAt: nowIso,
-      submittedAt: submit ? nowIso : (existing?.submittedAt ?? null),
-    };
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { applications } = await loadInstituteCsrApps(client, user.id, true);
+      const existingIdx = id ? applications.findIndex((a) => a.id === id) : -1;
+      const existing = existingIdx >= 0 ? applications[existingIdx] : null;
 
-    const nextList = existingIdx >= 0
-      ? applications.map((item, idx) => (idx === existingIdx ? record : item))
-      : [record, ...applications];
+      if (existing && !EDITABLE_CSR_STATUSES.has(existing.status)) {
+        return { conflict: true as const, currentStatus: existing.status };
+      }
 
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteCsrApps(client, user.id, draftJson, nextList);
+      const appId = existing?.id ?? randomUUID();
+      const refCode = existing?.referenceCode || `CSR-${year}-${appId.slice(0, 6).toUpperCase()}`;
+      const nextStatus: CsrApplicationStatus = submit
+        ? 'submitted'
+        : (existing?.status === 'changes_requested' ? 'changes_requested' : 'draft');
+
+      const record: CsrFundingApplicationRecord = {
+        id: appId,
+        referenceCode: refCode,
+        status: nextStatus,
+        currentStep,
+        data: data as CsrFundingFormData,
+        totalBudgetInr: budget.totalBudgetInr,
+        csrRequestedInr: budget.csrRequestedInr,
+        adminNote: existing?.adminNote ?? '',
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+        submittedAt: submit ? nowIso : (existing?.submittedAt ?? null),
+      };
+
+      const nextList = existingIdx >= 0
+        ? applications.map((item, idx) => (idx === existingIdx ? record : item))
+        : [record, ...applications];
+
+      await saveInstituteCsrApps(client, user.id, nextList);
       await recordAuditEvent(client, {
         action: 'csr_funding.application_saved',
         actor: auditActor(request),
@@ -301,13 +322,25 @@ export function createCsrFundingRouter(database: CsrFundingPool = pool): Router 
           csr_requested_inr: budget.csrRequestedInr,
         },
       });
+
+      return { conflict: false as const, isUpdate: Boolean(existing), record, applications: nextList };
     });
 
-    response.status(existing ? 200 : 201).json({ application: record, applications: nextList });
+    if (txResult.conflict) {
+      response.status(409).json({
+        error: `Cannot modify CSR application in "${txResult.currentStatus.replace(/_/g, ' ')}" status.`,
+      });
+      return;
+    }
+
+    response.status(txResult.isUpdate ? 200 : 201).json({
+      application: txResult.record,
+      applications: txResult.applications,
+    });
   }));
 
   // 3. Organisation generates & downloads real A4 CSR File PDF
-  router.post('/center/csr-funding/applications/:id/pdf', ...CENTER, requireCenterPermission('csr:write'), asyncRoute(async (request, response) => {
+  router.post('/center/csr-funding/applications/:id/pdf', ...CENTER, requireCenterPermission('csr:write'), csrPdfLimiter, asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const appId = String(request.params.id || '').trim();
     const { applications } = await loadInstituteCsrApps(database, user.id);
@@ -357,26 +390,29 @@ export function createCsrFundingRouter(database: CsrFundingPool = pool): Router 
   router.post('/admin/csr-funding/:instituteId/:appId/status', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId || '').trim();
     const appId = String(request.params.appId || '').trim();
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
     const parsed = adminStatusSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid status update.' });
       return;
     }
-    const { draftJson, applications } = await loadInstituteCsrApps(database, instituteId);
-    const idx = applications.findIndex((a) => a.id === appId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'CSR application not found.' });
-      return;
-    }
-    const updated: CsrFundingApplicationRecord = {
-      ...applications[idx],
-      status: parsed.data.status,
-      adminNote: parsed.data.note ?? applications[idx].adminNote,
-      updatedAt: new Date().toISOString(),
-    };
-    const nextList = applications.map((item, i) => (i === idx ? updated : item));
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteCsrApps(client, instituteId, draftJson, nextList);
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { applications } = await loadInstituteCsrApps(client, instituteId, true);
+      const idx = applications.findIndex((a) => a.id === appId);
+      if (idx < 0) {
+        return { notFound: true as const };
+      }
+      const updated: CsrFundingApplicationRecord = {
+        ...applications[idx],
+        status: parsed.data.status,
+        adminNote: parsed.data.note ?? applications[idx].adminNote,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = applications.map((item, i) => (i === idx ? updated : item));
+      await saveInstituteCsrApps(client, instituteId, nextList);
       await recordAuditEvent(client, {
         action: 'csr_funding.status_updated',
         actor: auditActor(request),
@@ -388,8 +424,13 @@ export function createCsrFundingRouter(database: CsrFundingPool = pool): Router 
           note: updated.adminNote,
         },
       });
+      return { notFound: false as const, updated };
     });
-    response.status(200).json({ application: updated });
+    if (txResult.notFound) {
+      response.status(404).json({ error: 'CSR application not found.' });
+      return;
+    }
+    response.status(200).json({ application: txResult.updated });
   }));
 
   return router;

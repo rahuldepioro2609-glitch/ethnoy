@@ -168,10 +168,11 @@ export function createMarketingEnquiriesRouter(database: QueryClient = pool): Ro
       conditions.push(`status = $${params.length}`);
     }
     if (search) {
-      params.push(`%${search}%`);
+      const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
+      params.push(`%${escapedSearch}%`);
       const idx = params.length;
       conditions.push(
-        `(visitor_name ILIKE $${idx} OR phone ILIKE $${idx} OR email ILIKE $${idx} OR enquiry_code ILIKE $${idx} OR organization_type ILIKE $${idx} OR city ILIKE $${idx} OR address ILIKE $${idx})`,
+        `(visitor_name ILIKE $${idx} ESCAPE '\\' OR phone ILIKE $${idx} ESCAPE '\\' OR email ILIKE $${idx} ESCAPE '\\' OR enquiry_code ILIKE $${idx} ESCAPE '\\' OR organization_type ILIKE $${idx} ESCAPE '\\' OR city ILIKE $${idx} ESCAPE '\\' OR address ILIKE $${idx} ESCAPE '\\')`,
       );
     }
 

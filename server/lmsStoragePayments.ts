@@ -128,10 +128,27 @@ function getRazorpayBaseUrl(): string {
   return `${['https', '://'].join('')}${host}/v1`;
 }
 
+const RAZORPAY_FETCH_TIMEOUT_MS = 15_000;
+
+async function fetchRazorpayWithTimeout(url: string, init: RequestInit): Promise<globalThis.Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RAZORPAY_FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new StoragePaymentError(504, 'GATEWAY_TIMEOUT', 'Payment gateway request timed out. Please try again.');
+    }
+    throw new StoragePaymentError(502, 'GATEWAY_NETWORK_ERROR', 'Unable to reach Razorpay payment gateway.');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export const defaultRazorpayStorageAdapter: StoragePaymentGatewayAdapter = {
   async createOrder({ amountPaise, currency, receipt, notes, keyId, keySecret }) {
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-    const response = await fetch(`${getRazorpayBaseUrl()}/orders`, {
+    const response = await fetchRazorpayWithTimeout(`${getRazorpayBaseUrl()}/orders`, {
       method: 'POST',
       headers: {
         Authorization: authHeader,
@@ -157,7 +174,7 @@ export const defaultRazorpayStorageAdapter: StoragePaymentGatewayAdapter = {
 
   async fetchPayment({ paymentId, keyId, keySecret }) {
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`;
-    const response = await fetch(`${getRazorpayBaseUrl()}/payments/${encodeURIComponent(paymentId)}`, {
+    const response = await fetchRazorpayWithTimeout(`${getRazorpayBaseUrl()}/payments/${encodeURIComponent(paymentId)}`, {
       method: 'GET',
       headers: { Authorization: authHeader },
     });
@@ -572,7 +589,11 @@ export async function verifyAndFulfillRazorpayStorageOrder(
     throw new StoragePaymentError(400, 'PAYMENT_ORDER_MISMATCH', 'Payment does not belong to the specified gateway order.');
   }
 
-  return runInTx(dbPool, async (client) => {
+  type VerifyTxOutcome =
+    | { ok: true; result: FulfillStorageOrderOutput }
+    | { ok: false; error: StoragePaymentError };
+
+  const outcome = await runInTx<VerifyTxOutcome>(dbPool, async (client) => {
     const locked = await client.query(
       'SELECT * FROM institute_lms_storage_orders WHERE id = $1 FOR UPDATE',
       [input.orderId],
@@ -594,7 +615,7 @@ export async function verifyAndFulfillRazorpayStorageOrder(
         throw new StoragePaymentError(409, 'ORDER_ALREADY_FULFILLED_WITH_OTHER_PAYMENT', 'This order was already fulfilled with a different payment.');
       }
       const hubBytes = await applyPurchasedBytesDeltaInTx(client, existing.instituteId, 0);
-      return { order: existing, alreadyFulfilled: true, purchasedBytes: hubBytes };
+      return { ok: true, result: { order: existing, alreadyFulfilled: true, purchasedBytes: hubBytes } };
     }
 
     if (existing.status === 'refunded' || existing.status === 'failed') {
@@ -602,6 +623,11 @@ export async function verifyAndFulfillRazorpayStorageOrder(
     }
 
     if (gatewayPayment.status !== 'captured') {
+      const notCapturedError = new StoragePaymentError(
+        409,
+        'PAYMENT_NOT_CAPTURED',
+        `Payment is in "${gatewayPayment.status}" state. Storage is only granted after captured payment verification.`,
+      );
       if (gatewayPayment.status === 'failed') {
         await client.query(
           `UPDATE institute_lms_storage_orders
@@ -624,12 +650,10 @@ export async function verifyAndFulfillRazorpayStorageOrder(
             reason_text: 'gateway_payment_failed',
           },
         });
+        // Return (don't throw) inside runInTx so the failed status & audit event commit before throwing to caller.
+        return { ok: false, error: notCapturedError };
       }
-      throw new StoragePaymentError(
-        409,
-        'PAYMENT_NOT_CAPTURED',
-        `Payment is in "${gatewayPayment.status}" state. Storage is only granted after captured payment verification.`,
-      );
+      throw notCapturedError;
     }
 
     if (
@@ -657,7 +681,11 @@ export async function verifyAndFulfillRazorpayStorageOrder(
           reason_text: 'amount_or_currency_mismatch',
         },
       });
-      throw new StoragePaymentError(400, 'PAYMENT_AMOUNT_OR_CURRENCY_MISMATCH', 'Verified payment amount or currency does not match the storage plan.');
+      // Return (don't throw) inside runInTx so the failed status & audit event commit before throwing to caller.
+      return {
+        ok: false,
+        error: new StoragePaymentError(400, 'PAYMENT_AMOUNT_OR_CURRENCY_MISMATCH', 'Verified payment amount or currency does not match the storage plan.'),
+      };
     }
 
     const dupPayment = await client.query(
@@ -736,11 +764,19 @@ export async function verifyAndFulfillRazorpayStorageOrder(
     });
 
     return {
-      order: fulfilledOrder,
-      alreadyFulfilled: false,
-      purchasedBytes: nextPurchasedBytes,
+      ok: true,
+      result: {
+        order: fulfilledOrder,
+        alreadyFulfilled: false,
+        purchasedBytes: nextPurchasedBytes,
+      },
     };
   });
+
+  if (!outcome.ok) {
+    throw outcome.error;
+  }
+  return outcome.result;
 }
 
 export interface ProcessStorageWebhookInput {
