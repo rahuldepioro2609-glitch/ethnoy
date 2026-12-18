@@ -279,7 +279,15 @@ function asyncRoute(handler: (request: Request, response: Response) => Promise<v
         return;
       }
       if (typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505') {
-        response.status(409).json({ error: 'This channel handle is already taken. Choose another.', code: 'HANDLE_TAKEN' });
+        const pgErr = error as { constraint?: string; detail?: string };
+        const info = `${pgErr.constraint ?? ''} ${pgErr.detail ?? ''}`.toLowerCase();
+        if (info.includes('email')) {
+          response.status(409).json({ error: 'An account with this email already exists. Please sign in instead.', code: 'EMAIL_EXISTS' });
+        } else if (info.includes('aadhaar')) {
+          response.status(409).json({ error: 'An educator account is already registered with this Aadhaar number.', code: 'AADHAAR_EXISTS' });
+        } else {
+          response.status(409).json({ error: 'This channel handle is already taken. Choose another.', code: 'HANDLE_TAKEN' });
+        }
         return;
       }
       if (isSchemaMissing(error)) {
@@ -1147,7 +1155,12 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
       </div>`,
     });
     if (!mailRes.sent) {
-      throw new HttpError(503, 'Could not deliver OTP email right now. Please verify your email address or try again shortly.', 'OTP_DELIVERY_FAILED');
+      console.error('[mcqcast:otp] email delivery failed:', mailRes.reason);
+      throw new HttpError(
+        503,
+        `Could not deliver OTP email right now (${mailRes.reason || 'mail_error'}). Please verify your email address or try again shortly.`,
+        'OTP_DELIVERY_FAILED',
+      );
     }
     response.json({
       ok: true,
@@ -2099,13 +2112,13 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         [tsTeacherId, academyShareCreditedPaise],
       );
       await database.query(
-        `INSERT INTO mcq_studio_student_test_ledger (id, student_id, test_series_id, teacher_id, is_free_test, academy_share_paise)
+        `INSERT INTO mcq_studio_student_test_ledger (id, student_id, test_series_id, teacher_id, is_free_trial, academy_share_paise)
          VALUES ($1,$2,$3,$4,false,$5)`,
         [`mcql-${randomUUID().slice(0, 12)}`, mcqStudent.id, id, tsTeacherId, academyShareCreditedPaise],
       );
     } else if (mcqStudent && tsTeacherId) {
       await database.query(
-        `INSERT INTO mcq_studio_student_test_ledger (id, student_id, test_series_id, teacher_id, is_free_test, academy_share_paise)
+        `INSERT INTO mcq_studio_student_test_ledger (id, student_id, test_series_id, teacher_id, is_free_trial, academy_share_paise)
          VALUES ($1,$2,$3,$4,true,0)`,
         [`mcql-${randomUUID().slice(0, 12)}`, mcqStudent.id, id, tsTeacherId],
       );
