@@ -476,6 +476,24 @@ async function ensureSchema(db: QueryClient): Promise<void> {
         CREATE INDEX IF NOT EXISTS idx_demo_trial_slot_blocks_date ON demo_trial_slot_blocks (slot_date);
       `);
     }
+
+    const schedCheck = await db.query<{ t: string | null }>(`SELECT to_regclass('public.live_meet_schedules') AS t`);
+    if (!schedCheck.rows[0]?.t) {
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS live_meet_schedules (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          meeting_date TEXT NOT NULL,
+          meeting_time TEXT NOT NULL,
+          room_code TEXT NOT NULL UNIQUE,
+          host_name TEXT NOT NULL DEFAULT 'ELTNOY Host',
+          status TEXT NOT NULL DEFAULT 'Scheduled',
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS idx_live_meet_schedules_created ON live_meet_schedules (created_at DESC);
+      `);
+    }
   })().catch((err) => {
     schemaPromise = null;
     throw err;
@@ -1886,7 +1904,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
   }));
 
   // -------------------------------------------------------------------------
-  // 8. Real-Time Live Meet WebRTC Signaling & Room Chat (HTTP REST)
+  // 8. Real-Time Live Meet WebRTC Signaling, TURN ICE Config, Moderation & Persistent Schedules
   // -------------------------------------------------------------------------
   interface LiveMeetPeerRecord {
     peerId: string;
@@ -1909,6 +1927,12 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     createdAt: number;
   }
 
+  interface LiveMeetModerationCommand {
+    id: string;
+    type: 'mute' | 'kick';
+    fromName: string;
+  }
+
   interface LiveMeetChatRecord {
     id: string;
     sender: string;
@@ -1920,6 +1944,9 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
   interface LiveMeetRoomState {
     peers: Map<string, LiveMeetPeerRecord>;
     signals: Map<string, LiveMeetSignalRecord[]>;
+    commands: Map<string, LiveMeetModerationCommand[]>;
+    kickedPeers: Set<string>;
+    locked: boolean;
     messages: LiveMeetChatRecord[];
     updatedAt: number;
   }
@@ -1928,6 +1955,49 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
   const MAX_SIGNALS_PER_PEER = 200;
   const MAX_CHAT_MESSAGES = 100;
   const liveMeetRooms = new Map<string, LiveMeetRoomState>();
+
+  function buildLiveMeetIceConfig(): { iceServers: Array<{ urls: string | string[]; username?: string; credential?: string }>; hasTurn: boolean } {
+    const servers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun3.l.google.com:19302' },
+      { urls: 'stun:stun4.l.google.com:19302' },
+    ];
+    let hasTurn = false;
+    const rawJson = process.env.LIVE_MEET_ICE_SERVERS_JSON?.trim();
+    if (rawJson) {
+      try {
+        const parsed = JSON.parse(rawJson);
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (item && (typeof item.urls === 'string' || Array.isArray(item.urls))) {
+              servers.push(item);
+              const urlList = Array.isArray(item.urls) ? item.urls : [item.urls];
+              if (urlList.some((u: unknown) => typeof u === 'string' && /^turns?:/i.test(u))) hasTurn = true;
+            }
+          }
+        }
+      } catch {
+        // ignore malformed JSON
+      }
+    }
+    const turnUrlsRaw = process.env.LIVE_MEET_TURN_URLS?.trim();
+    if (turnUrlsRaw) {
+      const urls = turnUrlsRaw.split(',').map((s) => s.trim()).filter(Boolean);
+      if (urls.length > 0) {
+        const username = process.env.LIVE_MEET_TURN_USERNAME?.trim();
+        const credential = process.env.LIVE_MEET_TURN_CREDENTIAL?.trim();
+        servers.push({
+          urls,
+          ...(username ? { username } : {}),
+          ...(credential ? { credential } : {}),
+        });
+        hasTurn = true;
+      }
+    }
+    return { iceServers: servers, hasTurn };
+  }
 
   function normalizeRoomCode(raw: string): string | null {
     const clean = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
@@ -1941,6 +2011,9 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       room = {
         peers: new Map(),
         signals: new Map(),
+        commands: new Map(),
+        kickedPeers: new Set(),
+        locked: false,
         messages: [],
         updatedAt: Date.now(),
       };
@@ -1955,6 +2028,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       if (peer.lastSeen < cutoff) {
         room.peers.delete(pid);
         room.signals.delete(pid);
+        room.commands.delete(pid);
       }
     }
     if (room.peers.size === 0 && Date.now() - room.updatedAt > 5 * 60_000) {
@@ -1991,6 +2065,90 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     message: { error: 'Too many Live Meet signaling requests. Please wait a moment.' },
   });
 
+  // 8a. TURN / STUN ICE server configuration for strict corporate & mobile NAT reliability
+  router.get('/public/live-meet/ice-config', liveMeetRtcLimiter, (_req, res) => {
+    res.json(buildLiveMeetIceConfig());
+  });
+
+  // 8b. Persistent Scheduled Meetings (PostgreSQL)
+  router.get('/public/live-meet/schedules', publicDemoLimiter, asyncRoute(async (_req, res) => {
+    await ensureSchema(database);
+    const { rows } = await database.query(
+      `SELECT id, title, meeting_date, meeting_time, room_code, host_name, status, created_at
+         FROM live_meet_schedules
+        WHERE status <> 'Cancelled'
+        ORDER BY created_at DESC
+        LIMIT 50`,
+    );
+    res.json({
+      schedules: rows.map((r) => ({
+        id: String(r.id),
+        title: String(r.title),
+        date: String(r.meeting_date),
+        time: String(r.meeting_time),
+        code: String(r.room_code),
+        hostName: String(r.host_name || 'ELTNOY Host'),
+        status: String(r.status || 'Scheduled'),
+      })),
+    });
+  }));
+
+  router.post('/public/live-meet/schedules', publicDemoLimiter, asyncRoute(async (req, res) => {
+    await ensureSchema(database);
+    const parsed = z.object({
+      title: z.string().trim().min(2, 'Meeting title is required.').max(160),
+      date: z.string().trim().min(4).max(32),
+      time: z.string().trim().min(2).max(32),
+      hostName: z.string().trim().max(120).optional().default('ELTNOY Host'),
+      code: z.string().trim().max(64).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid meeting schedule.' });
+      return;
+    }
+    const id = randomUUID();
+    const roomCode = normalizeRoomCode(parsed.data.code || '') || `ELT-${randomInt(1000, 9999)}`;
+    const { rows } = await database.query(
+      `INSERT INTO live_meet_schedules (id, title, meeting_date, meeting_time, room_code, host_name, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'Scheduled')
+       RETURNING id, title, meeting_date, meeting_time, room_code, host_name, status`,
+      [id, parsed.data.title, parsed.data.date, parsed.data.time, roomCode, parsed.data.hostName],
+    );
+    const r = rows[0];
+    res.status(201).json({
+      ok: true,
+      schedule: {
+        id: String(r.id),
+        title: String(r.title),
+        date: String(r.meeting_date),
+        time: String(r.meeting_time),
+        code: String(r.room_code),
+        hostName: String(r.host_name),
+        status: String(r.status),
+      },
+    });
+  }));
+
+  router.patch('/public/live-meet/schedules/:id', publicDemoLimiter, asyncRoute(async (req, res) => {
+    await ensureSchema(database);
+    const parsed = z.object({
+      status: z.enum(['Scheduled', 'LIVE', 'Ended', 'Cancelled']),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid schedule status.' });
+      return;
+    }
+    const { rows } = await database.query(
+      `UPDATE live_meet_schedules SET status = $2, updated_at = now() WHERE id = $1 RETURNING id, status`,
+      [req.params.id, parsed.data.status],
+    );
+    if (!rows[0]) {
+      res.status(404).json({ error: 'Scheduled meeting not found.' });
+      return;
+    }
+    res.json({ ok: true, id: String(rows[0].id), status: String(rows[0].status) });
+  }));
+
   router.post('/public/live-meet/rooms/:roomCode/join', liveMeetRtcLimiter, (req, res) => {
     const roomCode = normalizeRoomCode(req.params.roomCode);
     if (!roomCode) {
@@ -2014,7 +2172,15 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
     const room = getOrCreateLiveRoom(roomCode);
     pruneRoomPeers(roomCode, room);
+    if (room.locked && parsed.data.role !== 'host') {
+      res.status(403).json({
+        code: 'ROOM_LOCKED',
+        error: 'Yeh Live Meet room abhi Host ne lock kar rakha hai. Host se room unlock karne ko kahein.',
+      });
+      return;
+    }
     const now = Date.now();
+    room.kickedPeers.delete(parsed.data.peerId);
     room.peers.set(parsed.data.peerId, {
       ...parsed.data,
       lastSeen: now,
@@ -2022,11 +2188,15 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     if (!room.signals.has(parsed.data.peerId)) {
       room.signals.set(parsed.data.peerId, []);
     }
+    if (!room.commands.has(parsed.data.peerId)) {
+      room.commands.set(parsed.data.peerId, []);
+    }
     room.updatedAt = now;
 
     res.json({
       ok: true,
       roomCode,
+      locked: room.locked,
       peers: serializeRoomPeers(room),
       messages: room.messages,
     });
@@ -2041,9 +2211,31 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     }
 
     const room = getOrCreateLiveRoom(roomCode);
+    if (room.kickedPeers.has(peerId)) {
+      const queuedCommands = room.commands.get(peerId) ?? [];
+      room.commands.delete(peerId);
+      res.json({
+        ok: true,
+        kicked: true,
+        locked: room.locked,
+        peers: [],
+        signals: [],
+        messages: [],
+        commands: queuedCommands,
+      });
+      return;
+    }
+
     const now = Date.now();
     const existing = room.peers.get(peerId);
     const roleParam = String(req.query.role || '') === 'host' ? 'host' : 'participant';
+    if (!existing && room.locked && roleParam !== 'host') {
+      res.status(403).json({
+        code: 'ROOM_LOCKED',
+        error: 'This Live Meet room is locked by the Host.',
+      });
+      return;
+    }
     const nameParam = String(req.query.name || '').trim().slice(0, 120) || existing?.name || 'Participant';
     const roleLabelParam = String(req.query.roleLabel || '').trim().slice(0, 120) || existing?.roleLabel || 'Participant';
 
@@ -2063,6 +2255,8 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
     const queuedSignals = room.signals.get(peerId) ?? [];
     room.signals.set(peerId, []);
+    const queuedCommands = room.commands.get(peerId) ?? [];
+    room.commands.set(peerId, []);
 
     const sinceTs = Number(req.query.since || 0) || 0;
     const newMessages = sinceTs > 0
@@ -2071,10 +2265,92 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
 
     res.json({
       ok: true,
+      locked: room.locked,
       peers: serializeRoomPeers(room),
       signals: queuedSignals,
       messages: newMessages,
+      commands: queuedCommands,
     });
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/moderate', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const parsed = z.object({
+      hostPeerId: z.string().trim().min(4).max(120),
+      action: z.enum(['mute', 'mute_all', 'kick', 'lock', 'unlock']),
+      targetPeerId: z.string().trim().min(4).max(120).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid moderation payload.' });
+      return;
+    }
+
+    const room = getOrCreateLiveRoom(roomCode);
+    const hostPeer = room.peers.get(parsed.data.hostPeerId);
+    if (!hostPeer || hostPeer.role !== 'host') {
+      res.status(403).json({ error: 'Only an active Host can moderate this room.' });
+      return;
+    }
+
+    const fromName = hostPeer.name || 'Host';
+    if (parsed.data.action === 'lock') {
+      room.locked = true;
+      room.updatedAt = Date.now();
+      res.json({ ok: true, locked: true });
+      return;
+    }
+    if (parsed.data.action === 'unlock') {
+      room.locked = false;
+      room.updatedAt = Date.now();
+      res.json({ ok: true, locked: false });
+      return;
+    }
+    if (parsed.data.action === 'mute_all') {
+      let affected = 0;
+      for (const [pid, peer] of room.peers.entries()) {
+        if (pid === parsed.data.hostPeerId || peer.role === 'host') continue;
+        const q = room.commands.get(pid) ?? [];
+        q.push({ id: randomUUID(), type: 'mute', fromName });
+        room.commands.set(pid, q);
+        peer.micOn = false;
+        affected += 1;
+      }
+      room.updatedAt = Date.now();
+      res.json({ ok: true, affected });
+      return;
+    }
+    const targetId = parsed.data.targetPeerId;
+    if (!targetId || targetId === parsed.data.hostPeerId) {
+      res.status(400).json({ error: 'Select a valid participant to moderate.' });
+      return;
+    }
+    if (parsed.data.action === 'mute') {
+      const target = room.peers.get(targetId);
+      if (target) {
+        const q = room.commands.get(targetId) ?? [];
+        q.push({ id: randomUUID(), type: 'mute', fromName });
+        room.commands.set(targetId, q);
+        target.micOn = false;
+      }
+      res.json({ ok: true });
+      return;
+    }
+    if (parsed.data.action === 'kick') {
+      room.kickedPeers.add(targetId);
+      room.peers.delete(targetId);
+      room.signals.delete(targetId);
+      const q = room.commands.get(targetId) ?? [];
+      q.push({ id: randomUUID(), type: 'kick', fromName });
+      room.commands.set(targetId, q);
+      room.updatedAt = Date.now();
+      res.json({ ok: true, peers: serializeRoomPeers(room) });
+      return;
+    }
+    res.json({ ok: true });
   });
 
   router.post('/public/live-meet/rooms/:roomCode/signal', liveMeetRtcLimiter, (req, res) => {
@@ -2160,6 +2436,7 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
       if (room) {
         room.peers.delete(peerId);
         room.signals.delete(peerId);
+        room.commands.delete(peerId);
         if (room.peers.size === 0) {
           liveMeetRooms.delete(roomCode);
         }

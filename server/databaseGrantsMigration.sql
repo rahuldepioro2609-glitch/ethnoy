@@ -349,6 +349,8 @@ BEGIN
     -- Live Demo Availability Schedule & Admin Notification Settings (demoAvailabilityMigration.sql, 2 tables).
     ('demo_trial_availability_settings',     'SELECT, INSERT',         ARRAY['admin_notify_email', 'instant_demo_enabled', 'max_bookings_per_slot', 'disabled_weekdays', 'updated_by', 'updated_at']),
     ('demo_trial_slot_blocks',               'SELECT, INSERT',         ARRAY['is_blocked', 'note', 'updated_by', 'updated_at']),
+    -- Persistent Live Meet Scheduled Meetings (liveMeetSchedulesMigration.sql).
+    ('live_meet_schedules',                  'SELECT, INSERT',         ARRAY['title', 'meeting_date', 'meeting_time', 'status', 'updated_at']),
     -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
     ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.

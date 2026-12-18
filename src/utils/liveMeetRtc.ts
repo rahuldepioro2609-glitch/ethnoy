@@ -32,6 +32,14 @@ interface SignalEnvelope {
   payload: unknown;
 }
 
+interface ModerationCommand {
+  id: string;
+  type: 'mute' | 'kick';
+  fromName: string;
+}
+
+export type LiveMeetModerationAction = 'mute' | 'mute_all' | 'kick' | 'lock' | 'unlock';
+
 interface UseLiveMeetRoomParams {
   enabled: boolean;
   roomCode: string;
@@ -44,17 +52,18 @@ interface UseLiveMeetRoomParams {
   camOn: boolean;
   screenSharing: boolean;
   handRaised: boolean;
+  onHostMute?: (fromName: string) => void;
+  onHostKick?: (fromName: string) => void;
+  onRoomLocked?: (message: string) => void;
 }
 
-const RTC_CONFIG: RTCConfiguration = {
-  iceServers: [
-    { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
-    { urls: 'stun:stun4.l.google.com:19302' },
-  ],
-};
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
+];
 
 function makePeerId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -86,9 +95,13 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     camOn,
     screenSharing,
     handRaised,
+    onHostMute,
+    onHostKick,
+    onRoomLocked,
   } = params;
 
   const peerIdRef = useRef<string>(makePeerId());
+  const rtcConfigRef = useRef<RTCConfiguration>({ iceServers: DEFAULT_ICE_SERVERS });
   const peersMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const peerRolesRef = useRef<Map<string, 'host' | 'participant'>>(new Map());
@@ -100,14 +113,18 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const screenStreamRef = useRef<MediaStream | null>(screenStream);
   const statusRef = useRef({ micOn, camOn, screenSharing, handRaised, name, role, roleLabel });
+  const callbacksRef = useRef({ onHostMute, onHostKick, onRoomLocked });
 
   localStreamRef.current = localStream;
   screenStreamRef.current = screenStream;
   statusRef.current = { micOn, camOn, screenSharing, handRaised, name, role, roleLabel };
+  callbacksRef.current = { onHostMute, onHostKick, onRoomLocked };
 
   const [remotePeers, setRemotePeers] = useState<LiveMeetRemotePeer[]>([]);
   const [chatMessages, setChatMessages] = useState<LiveMeetChatMessage[]>([]);
   const [roomConnected, setRoomConnected] = useState(false);
+  const [roomLocked, setRoomLocked] = useState(false);
+  const [hasTurn, setHasTurn] = useState(false);
 
   const normalizedRoom = (roomCode || '').trim().toUpperCase();
 
@@ -215,7 +232,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       }
       if (existing) closePeerConnection(remotePeerId);
 
-      const pc = new RTCPeerConnection(RTC_CONFIG);
+      const pc = new RTCPeerConnection(rtcConfigRef.current);
       peersMapRef.current.set(remotePeerId, pc);
 
       const remoteStream = new MediaStream();
@@ -300,7 +317,7 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     }
   }, [enabled, normalizedRoom, localStream, screenStream, micOn, camOn, screenSharing, syncTracksToPeerConnection, createOfferForPeer]);
 
-  // Join room & poll signaling loop
+  // Join room & poll signaling loop (loads TURN ICE config first)
   useEffect(() => {
     if (!enabled || !normalizedRoom) {
       for (const id of Array.from(peersMapRef.current.keys())) {
@@ -309,12 +326,12 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       setRemotePeers([]);
       setChatMessages([]);
       setRoomConnected(false);
+      setRoomLocked(false);
       return;
     }
 
     let cancelled = false;
     let pollInFlight = false;
-    // Generate a fresh peerId for every room join/switch so remote peers never reuse stale PCs
     const myPeerId = makePeerId();
     peerIdRef.current = myPeerId;
     lastChatTsRef.current = 0;
@@ -394,14 +411,12 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       const others = serverPeers.filter((p) => p.peerId !== myPeerId);
       const activeIds = new Set(others.map((p) => p.peerId));
 
-      // Clean up peers who left
       for (const existingId of Array.from(peersMapRef.current.keys())) {
         if (!activeIds.has(existingId)) {
           closePeerConnection(existingId);
         }
       }
 
-      // Establish connections with new peers (and recover one-sided failed PCs without deadlock)
       for (const peer of others) {
         peerRolesRef.current.set(peer.peerId, peer.role);
         const existingPc = peersMapRef.current.get(peer.peerId);
@@ -423,7 +438,23 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
       );
     };
 
+    const loadIceConfig = async () => {
+      try {
+        const res = await fetch('/api/public/live-meet/ice-config', { credentials: 'same-origin' });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { iceServers?: RTCIceServer[]; hasTurn?: boolean };
+        if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+          rtcConfigRef.current = { iceServers: data.iceServers };
+          setHasTurn(Boolean(data.hasTurn));
+        }
+      } catch {
+        // fall back to default Google STUN servers
+      }
+    };
+
     const joinRoom = async () => {
+      await loadIceConfig();
+      if (cancelled) return;
       try {
         const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/join`, {
           method: 'POST',
@@ -440,12 +471,23 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
             handRaised: statusRef.current.handRaised,
           }),
         });
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as {
+        if (cancelled) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          code?: string;
+          error?: string;
+          locked?: boolean;
           peers?: LiveMeetPeerInfo[];
           messages?: LiveMeetChatMessage[];
         };
+        if (res.status === 403 && data.code === 'ROOM_LOCKED') {
+          setRoomLocked(true);
+          setRoomConnected(false);
+          callbacksRef.current.onRoomLocked?.(data.error || 'This Live Meet room is locked by the Host.');
+          return;
+        }
+        if (!res.ok) return;
         setRoomConnected(true);
+        setRoomLocked(Boolean(data.locked));
         if (Array.isArray(data.peers)) reconcilePeers(data.peers);
         if (Array.isArray(data.messages) && data.messages.length > 0) {
           setChatMessages(data.messages);
@@ -477,13 +519,43 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
           `/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/poll?${qs.toString()}`,
           { credentials: 'same-origin' },
         );
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as {
+        if (cancelled) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          code?: string;
+          error?: string;
+          kicked?: boolean;
+          locked?: boolean;
           peers?: LiveMeetPeerInfo[];
           signals?: SignalEnvelope[];
           messages?: LiveMeetChatMessage[];
+          commands?: ModerationCommand[];
         };
+        if (res.status === 403 && data.code === 'ROOM_LOCKED') {
+          setRoomLocked(true);
+          setRoomConnected(false);
+          callbacksRef.current.onRoomLocked?.(data.error || 'This Live Meet room is locked by the Host.');
+          return;
+        }
+        if (!res.ok) return;
+        if (data.kicked || data.commands?.some((c) => c.type === 'kick')) {
+          const kickCmd = data.commands?.find((c) => c.type === 'kick');
+          for (const id of Array.from(peersMapRef.current.keys())) {
+            closePeerConnection(id);
+          }
+          setRemotePeers([]);
+          setRoomConnected(false);
+          callbacksRef.current.onHostKick?.(kickCmd?.fromName || 'Host');
+          return;
+        }
         setRoomConnected(true);
+        if (typeof data.locked === 'boolean') setRoomLocked(data.locked);
+        if (Array.isArray(data.commands)) {
+          for (const cmd of data.commands) {
+            if (cmd.type === 'mute') {
+              callbacksRef.current.onHostMute?.(cmd.fromName || 'Host');
+            }
+          }
+        }
         if (Array.isArray(data.peers)) reconcilePeers(data.peers);
         if (Array.isArray(data.signals) && data.signals.length > 0) {
           await handleSignals(data.signals);
@@ -565,11 +637,43 @@ export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
     [normalizedRoom],
   );
 
+  const moderateRoom = useCallback(
+    async (action: LiveMeetModerationAction, targetPeerId?: string): Promise<boolean> => {
+      if (!normalizedRoom || statusRef.current.role !== 'host') return false;
+      try {
+        const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/moderate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            hostPeerId: peerIdRef.current,
+            action,
+            ...(targetPeerId ? { targetPeerId } : {}),
+          }),
+        });
+        if (!res.ok) return false;
+        const data = (await res.json().catch(() => ({}))) as { locked?: boolean };
+        if (typeof data.locked === 'boolean') setRoomLocked(data.locked);
+        if (action === 'kick' && targetPeerId) {
+          closePeerConnection(targetPeerId);
+          setRemotePeers((prev) => prev.filter((p) => p.peerId !== targetPeerId));
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [normalizedRoom, closePeerConnection],
+  );
+
   return {
     peerId: peerIdRef.current,
     remotePeers,
     chatMessages,
     roomConnected,
+    roomLocked,
+    hasTurn,
     sendRoomChat,
+    moderateRoom,
   };
 }

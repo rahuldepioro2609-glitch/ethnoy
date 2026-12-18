@@ -72,6 +72,7 @@ export const MIGRATION_FILES = [
   'schoolDomainV2Migration.sql',
   'demoTrialsMigration.sql',
   'demoAvailabilityMigration.sql',
+  'liveMeetSchedulesMigration.sql',
   'orgPasswordResetMigration.sql',
   'platformStaffIdCardsMigration.sql',
   'databaseGrantsMigration.sql',

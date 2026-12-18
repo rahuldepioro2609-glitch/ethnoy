@@ -1029,11 +1029,16 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/send-doc', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/followups', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/demo-trials/live-host/:ticketNumber/complete', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
-  // Live Meet WebRTC real-time signaling & room chat (server/demoTrials.ts).
+  // Live Meet WebRTC real-time signaling, TURN ICE config, moderation, schedules & room chat (server/demoTrials.ts).
+  entry('GET', '/api/public/live-meet/ice-config', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('GET', '/api/public/live-meet/schedules', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/live-meet/schedules', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('PATCH', '/api/public/live-meet/schedules/:id', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/live-meet/rooms/:roomCode/join', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('GET', '/api/public/live-meet/rooms/:roomCode/poll', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/live-meet/rooms/:roomCode/signal', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/live-meet/rooms/:roomCode/chat', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  entry('POST', '/api/public/live-meet/rooms/:roomCode/moderate', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/live-meet/rooms/:roomCode/leave', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   superAdmin('GET', '/api/admin/demo-trials'),
   superAdmin('GET', '/api/admin/demo-trials/availability'),

@@ -28,6 +28,7 @@ import {
   Info,
   KeyRound,
   LayoutGrid,
+  Link2,
   Loader2,
   Lock,
   LogIn,
@@ -41,20 +42,27 @@ import {
   Pause,
   Phone,
   Pin,
+  PinOff,
   Play,
   PlusCircle,
   Radio,
   RefreshCw,
   Search,
   Send,
+  Settings,
+  Share2,
   ShieldCheck,
   Sparkles,
   Square,
   Star,
+  SwitchCamera,
   Ticket,
+  Trash2,
+  Unlock,
   User,
   UserCheck,
   Users,
+  UserX,
   Video,
   VideoOff,
   Volume2,
@@ -245,11 +253,33 @@ function playMeetTone(freq = 660, durationMs = 110): void {
   }
 }
 
+function renderChatText(text: string): React.ReactNode {
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\/[^\s]+$/.test(part)) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#13429A] underline hover:text-blue-800 break-all font-semibold"
+        >
+          {part}
+        </a>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 const RemoteVideoTile: React.FC<{
   peer: LiveMeetRemotePeer;
   compact?: boolean;
   highlight?: boolean;
-}> = ({ peer, compact = false, highlight = false }) => {
+  pinned?: boolean;
+  onTogglePin?: () => void;
+}> = ({ peer, compact = false, highlight = false, pinned = false, onTogglePin }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -370,7 +400,7 @@ const RemoteVideoTile: React.FC<{
       )}
 
       <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
-        <div className="bg-black/70 backdrop-blur-xs text-white px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 max-w-full truncate">
+        <div className="bg-black/70 backdrop-blur-xs text-white px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 min-w-0 truncate">
           <span className={`w-4 h-4 rounded-full shrink-0 ${peer.micOn ? 'bg-emerald-500' : 'bg-red-600'} flex items-center justify-center`}>
             {peer.micOn ? <Mic className="w-2.5 h-2.5 text-white" /> : <MicOff className="w-2.5 h-2.5 text-white" />}
           </span>
@@ -378,6 +408,19 @@ const RemoteVideoTile: React.FC<{
             {peer.name} {peer.role === 'host' ? '(Host)' : ''}
           </span>
         </div>
+        {onTogglePin && (
+          <button
+            type="button"
+            onClick={onTogglePin}
+            title={pinned ? 'Unpin speaker' : 'Pin speaker to spotlight'}
+            aria-label={pinned ? 'Unpin speaker' : 'Pin speaker to spotlight'}
+            className={`shrink-0 p-1.5 rounded-full transition shadow ${
+              pinned ? 'bg-amber-400 text-[#0B224B]' : 'bg-black/65 hover:bg-black/85 text-white'
+            }`}
+          >
+            {pinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -435,13 +478,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [orgJoinCodeModal, setOrgJoinCodeModal] = useState(false);
   const [orgJoinCodeInput, setOrgJoinCodeInput] = useState('');
   const [orgActionBanner, setOrgActionBanner] = useState('');
-  const [orgScheduledMeetings, setOrgScheduledMeetings] = useState([
-    { id: 'm1', title: 'ELTNOY ERP v3.0 Product Demo', date: '16 Dec 2026', time: '04:00 PM', code: 'ELT-DEMO-2026', status: 'LIVE' },
-    { id: 'm2', title: 'Eltnoy Employees Weekly Sync', date: '17 Dec 2026', time: '05:00 PM', code: 'ELT-EMP-2026', status: 'Scheduled' },
-    { id: 'm3', title: 'Trainee Technical Orientation', date: '18 Dec 2026', time: '11:00 AM', code: 'ELT-TRN-2026', status: 'Scheduled' },
-  ]);
+  const [orgScheduledMeetings, setOrgScheduledMeetings] = useState<
+    Array<{ id: string; title: string; date: string; time: string; code: string; status: string; hostName?: string }>
+  >([]);
+  const [schedulesLoading, setSchedulesLoading] = useState(false);
+  const [scheduleSaving, setScheduleSaving] = useState(false);
   const [newSchedTitle, setNewSchedTitle] = useState('');
-  const [newSchedDate, setNewSchedDate] = useState('2026-12-18');
+  const [newSchedDate, setNewSchedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newSchedTime, setNewSchedTime] = useState('11:00');
 
   // Host Demo CRM & Docs state
@@ -478,6 +521,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [sessionRecordings, setSessionRecordings] = useState<SessionRecordingItem[]>([]);
   const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(null);
   const [screenStreamState, setScreenStreamState] = useState<MediaStream | null>(null);
+  const [pinnedPeerId, setPinnedPeerId] = useState<string | null>(null);
+  const [participantNotice, setParticipantNotice] = useState('');
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedAudioDeviceId, setSelectedAudioDeviceId] = useState('');
+  const [selectedVideoDeviceId, setSelectedVideoDeviceId] = useState('');
+  const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('user');
+  const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -516,7 +567,10 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     remotePeers,
     chatMessages: liveChatMessages,
     roomConnected,
+    roomLocked,
+    hasTurn,
     sendRoomChat,
+    moderateRoom,
   } = useLiveMeetRoom({
     enabled: view !== 'gateway' && activeRoomCode.length > 0,
     roomCode: activeRoomCode,
@@ -529,6 +583,26 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     camOn,
     screenSharing,
     handRaised,
+    onHostMute: (fromName) => {
+      setMicOn(false);
+      setParticipantNotice(`Host (${fromName}) ne aapka microphone mute kar diya hai.`);
+    },
+    onHostKick: (fromName) => {
+      setMicOn(false);
+      setCamOn(false);
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach((t) => t.stop());
+        screenStreamRef.current = null;
+      }
+      setScreenStreamState(null);
+      setScreenSharing(false);
+      setActiveDemoSession(null);
+      setParticipantNotice(`Host (${fromName}) ne aapko is meeting se remove kar diya hai.`);
+      setView('gateway');
+    },
+    onRoomLocked: (message) => {
+      setParticipantNotice(message || 'Yeh meeting room host dwara lock kar diya gaya hai.');
+    },
   });
 
   const chatMessages = useMemo(() => {
@@ -877,8 +951,19 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       return;
     }
 
+    const videoConstraint: boolean | MediaTrackConstraints = camOn
+      ? selectedVideoDeviceId
+        ? { deviceId: { exact: selectedVideoDeviceId } }
+        : { facingMode: cameraFacingMode }
+      : false;
+    const audioConstraint: boolean | MediaTrackConstraints = micOn
+      ? selectedAudioDeviceId
+        ? { deviceId: { exact: selectedAudioDeviceId } }
+        : true
+      : false;
+
     navigator.mediaDevices
-      .getUserMedia({ video: camOn ? { facingMode: 'user' } : false, audio: micOn })
+      .getUserMedia({ video: videoConstraint, audio: audioConstraint })
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -891,10 +976,21 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
         if (prevStream && prevStream !== stream) {
           prevStream.getTracks().forEach((t) => t.stop());
         }
+        if (navigator.mediaDevices?.enumerateDevices) {
+          void navigator.mediaDevices.enumerateDevices().then((devices) => {
+            setAudioDevices(devices.filter((d) => d.kind === 'audioinput'));
+            setVideoDevices(devices.filter((d) => d.kind === 'videoinput'));
+          }).catch(() => {});
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
         const domName = err instanceof DOMException ? err.name : '';
+        if (domName === 'OverconstrainedError' && (selectedVideoDeviceId || selectedAudioDeviceId)) {
+          setSelectedVideoDeviceId('');
+          setSelectedAudioDeviceId('');
+          return;
+        }
         // If camera failed while mic is also requested, fall back to audio-only instead of killing the mic
         if (camOn && micOn && (domName === 'NotFoundError' || domName === 'DevicesNotFoundError' || domName === 'OverconstrainedError' || domName === 'NotReadableError')) {
           setMediaError('Camera is unavailable on this device — continuing with microphone audio only.');
@@ -915,7 +1011,55 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     return () => {
       cancelled = true;
     };
-  }, [camOn, micOn, view]);
+  }, [camOn, micOn, view, selectedAudioDeviceId, selectedVideoDeviceId, cameraFacingMode]);
+
+  // Enumerate connected microphones & cameras and keep list updated on hot-plug
+  useEffect(() => {
+    if (view === 'gateway' || typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    const loadDevices = () => {
+      void navigator.mediaDevices.enumerateDevices().then((devices) => {
+        setAudioDevices(devices.filter((d) => d.kind === 'audioinput'));
+        setVideoDevices(devices.filter((d) => d.kind === 'videoinput'));
+      }).catch(() => {});
+    };
+    loadDevices();
+    navigator.mediaDevices.addEventListener?.('devicechange', loadDevices);
+    return () => {
+      navigator.mediaDevices.removeEventListener?.('devicechange', loadDevices);
+    };
+  }, [view]);
+
+  // Clear pinned speaker if that peer leaves the room
+  useEffect(() => {
+    if (pinnedPeerId && !remotePeers.some((p) => p.peerId === pinnedPeerId)) {
+      setPinnedPeerId(null);
+    }
+  }, [pinnedPeerId, remotePeers]);
+
+  // Load persistent scheduled meetings from PostgreSQL when Host Console opens
+  const fetchOrgSchedules = useCallback(async () => {
+    setSchedulesLoading(true);
+    try {
+      const res = await fetch('/api/public/live-meet/schedules');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        schedules?: Array<{ id: string; title: string; date: string; time: string; code: string; status: string; hostName?: string }>;
+      };
+      if (Array.isArray(data.schedules)) {
+        setOrgScheduledMeetings(data.schedules);
+      }
+    } catch {
+      // Keep existing list on transient network error
+    } finally {
+      setSchedulesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view === 'org-room') {
+      void fetchOrgSchedules();
+    }
+  }, [view, fetchOrgSchedules]);
 
   // Re-attach local camera stream whenever <video ref={localVideoRef}> remounts (e.g. after stopping screen share or switching sidebar tabs)
   useEffect(() => {
@@ -1151,15 +1295,23 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     void sendRoomChat(text);
   };
 
+  const buildInviteUrl = useCallback((overrideCode?: string) => {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    const code = (overrideCode || activeRoomCode || 'ELT-MEET-2026').trim().toUpperCase();
+    const matchingDemo = !overrideCode && selectedHostTicket && selectedHostTicket.meetRoomCode?.trim().toUpperCase() === code
+      ? selectedHostTicket
+      : null;
+    return matchingDemo
+      ? `${origin}/live-meet?demoMobile=${encodeURIComponent(matchingDemo.mobileLoginId)}&ticket=${encodeURIComponent(matchingDemo.ticketNumber)}&pin=${encodeURIComponent(matchingDemo.demoPin)}`
+      : `${origin}/live-meet?room=${encodeURIComponent(code)}`;
+  }, [activeRoomCode, selectedHostTicket]);
+
   const copyInviteLink = useCallback(async () => {
     try {
-      const origin = window.location.origin;
+      const inviteUrl = buildInviteUrl();
       const matchingDemo = selectedHostTicket && selectedHostTicket.meetRoomCode?.trim().toUpperCase() === activeRoomCode
         ? selectedHostTicket
         : null;
-      const inviteUrl = matchingDemo
-        ? `${origin}/live-meet?demoMobile=${encodeURIComponent(matchingDemo.mobileLoginId)}&ticket=${encodeURIComponent(matchingDemo.ticketNumber)}&pin=${encodeURIComponent(matchingDemo.demoPin)}`
-        : `${origin}/live-meet?room=${encodeURIComponent(activeRoomCode)}`;
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(inviteUrl);
       }
@@ -1171,7 +1323,88 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     } catch {
       setOrgActionBanner(`Room Code: ${activeRoomCode} — share /live-meet?room=${activeRoomCode}`);
     }
-  }, [activeRoomCode, selectedHostTicket]);
+  }, [activeRoomCode, selectedHostTicket, buildInviteUrl]);
+
+  const shareOnWhatsApp = useCallback((overrideCode?: string, overrideTitle?: string, overrideSchedule?: string) => {
+    const code = (overrideCode || activeRoomCode || 'ELT-MEET-2026').trim().toUpperCase();
+    const inviteUrl = buildInviteUrl(overrideCode);
+    const lines = [
+      overrideTitle ? `*${overrideTitle}*` : '*ELTNOY Technology Live Meet*',
+      ...(overrideSchedule ? [`Schedule: ${overrideSchedule}`] : []),
+      `Room Code: *${code}*`,
+      `Join Live: ${inviteUrl}`,
+    ];
+    window.open(`https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`, '_blank', 'noopener,noreferrer');
+  }, [activeRoomCode, buildInviteUrl]);
+
+  const flipCamera = useCallback(() => {
+    setSelectedVideoDeviceId('');
+    setCameraFacingMode((prev) => (prev === 'user' ? 'environment' : 'user'));
+    if (!camOn) setCamOn(true);
+  }, [camOn]);
+
+  const togglePinPeer = useCallback((peerId: string) => {
+    setPinnedPeerId((prev) => (prev === peerId ? null : peerId));
+  }, []);
+
+  const orderedHostPeers = useMemo(() => {
+    if (!pinnedPeerId) return remotePeers;
+    const pinned = remotePeers.find((p) => p.peerId === pinnedPeerId);
+    if (!pinned) return remotePeers;
+    return [pinned, ...remotePeers.filter((p) => p.peerId !== pinnedPeerId)];
+  }, [remotePeers, pinnedPeerId]);
+
+  const handleCreateSchedule = useCallback(async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newSchedTitle.trim();
+    if (!title || scheduleSaving) return;
+    setScheduleSaving(true);
+    try {
+      const res = await fetch('/api/public/live-meet/schedules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          date: newSchedDate,
+          time: newSchedTime,
+          hostName: orgSessionUser.name,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        schedule?: { id: string; title: string; date: string; time: string; code: string; status: string; hostName?: string };
+      };
+      if (!res.ok || !data.schedule) {
+        setOrgActionBanner(data.error || 'Schedule save karne me problem aayi.');
+        return;
+      }
+      setOrgScheduledMeetings((prev) => [data.schedule!, ...prev]);
+      setNewSchedTitle('');
+      setOrgActionBanner(`Meeting DB me save ho gayi! Shareable Room Code: ${data.schedule.code}`);
+      setOrgSidebarTab('meetings');
+    } catch {
+      setOrgActionBanner('Network error: schedule save nahi ho paya.');
+    } finally {
+      setScheduleSaving(false);
+    }
+  }, [newSchedTitle, newSchedDate, newSchedTime, orgSessionUser.name, scheduleSaving]);
+
+  const handleCancelSchedule = useCallback(async (id: string, title: string) => {
+    try {
+      const res = await fetch(`/api/public/live-meet/schedules/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'Cancelled' }),
+      });
+      if (res.ok) {
+        setOrgScheduledMeetings((prev) => prev.filter((item) => item.id !== id));
+        setOrgActionBanner(`Scheduled meeting '${title}' cancel kar di gayi hai.`);
+      }
+    } catch {
+      setOrgActionBanner('Schedule cancel karne me network error aaya.');
+    }
+  }, []);
 
   const stopRecording = useCallback(() => {
     const rec = mediaRecorderRef.current;
@@ -1390,7 +1623,35 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             })}
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const nextAction = roomLocked ? 'unlock' : 'lock';
+                const ok = await moderateRoom(nextAction);
+                if (ok) {
+                  setOrgActionBanner(nextAction === 'lock' ? `Room ${activeRoomCode} LOCK ho gaya — ab naye participants join nahi kar payenge.` : `Room ${activeRoomCode} UNLOCK ho gaya — ab participants join kar sakte hain.`);
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-extrabold transition ${
+                roomLocked
+                  ? 'bg-amber-500/25 hover:bg-amber-500/35 border-amber-400/60 text-amber-200'
+                  : 'bg-white/10 hover:bg-white/20 border-white/20 text-slate-100'
+              }`}
+              title={roomLocked ? 'Unlock room for new participants' : 'Lock room so no new participants can join'}
+            >
+              {roomLocked ? <Lock className="w-3.5 h-3.5 text-amber-300" /> : <Unlock className="w-3.5 h-3.5" />}
+              <span className="hidden md:inline">{roomLocked ? 'LOCKED' : 'Lock Room'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => shareOnWhatsApp()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-green-600/25 hover:bg-green-600/40 border border-green-400/40 text-green-200 text-xs font-extrabold transition"
+              title="Share meeting link on WhatsApp"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">WhatsApp</span>
+            </button>
             <button
               type="button"
               onClick={() => void copyInviteLink()}
@@ -1482,16 +1743,27 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
           <main className={`${orgShowRightPanel ? 'lg:col-span-6' : 'lg:col-span-10'} flex flex-col gap-3`}>
             {orgSidebarTab === 'live' ? (
-              <div className={`grid grid-cols-1 ${remotePeers.length > 0 && !screenSharing ? 'md:grid-cols-2' : 'md:grid-cols-12'} gap-3 flex-1`}>
-                {remotePeers.length > 0 && !screenSharing && (
+              <div className={`grid grid-cols-1 ${orderedHostPeers.length > 0 && !screenSharing ? 'md:grid-cols-2' : 'md:grid-cols-12'} gap-3 flex-1`}>
+                {orderedHostPeers.length > 0 && !screenSharing && (
                   <div className="flex flex-col gap-2.5 min-h-[340px]">
                     <div className="flex-1 grid grid-cols-1 gap-2.5">
-                      <RemoteVideoTile peer={remotePeers[0]} highlight />
+                      <RemoteVideoTile
+                        peer={orderedHostPeers[0]}
+                        highlight
+                        pinned={pinnedPeerId === orderedHostPeers[0].peerId}
+                        onTogglePin={() => togglePinPeer(orderedHostPeers[0].peerId)}
+                      />
                     </div>
-                    {remotePeers.length > 1 && (
+                    {orderedHostPeers.length > 1 && (
                       <div className="grid grid-cols-2 gap-2">
-                        {remotePeers.slice(1).map((peer) => (
-                          <RemoteVideoTile key={peer.peerId} peer={peer} compact />
+                        {orderedHostPeers.slice(1).map((peer) => (
+                          <RemoteVideoTile
+                            key={peer.peerId}
+                            peer={peer}
+                            compact
+                            pinned={pinnedPeerId === peer.peerId}
+                            onTogglePin={() => togglePinPeer(peer.peerId)}
+                          />
                         ))}
                       </div>
                     )}
@@ -1545,11 +1817,17 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   </div>
                 </div>
 
-                {(remotePeers.length === 0 || screenSharing) && (
+                {(orderedHostPeers.length === 0 || screenSharing) && (
                   <div className="md:col-span-4 flex flex-col gap-2.5">
-                    {remotePeers.length > 0 ? (
-                      remotePeers.map((peer) => (
-                        <RemoteVideoTile key={peer.peerId} peer={peer} compact />
+                    {orderedHostPeers.length > 0 ? (
+                      orderedHostPeers.map((peer) => (
+                        <RemoteVideoTile
+                          key={peer.peerId}
+                          peer={peer}
+                          compact
+                          pinned={pinnedPeerId === peer.peerId}
+                          onTogglePin={() => togglePinPeer(peer.peerId)}
+                        />
                       ))
                     ) : (
                       <div className="flex-1 rounded-2xl border border-dashed border-sky-400/40 bg-[#0D2146]/80 p-5 flex flex-col items-center justify-center text-center gap-2">
@@ -1583,18 +1861,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   <Calendar className="w-5 h-5 text-[#13429A]" /> Schedule a New ELTNOY Live Meet
                 </h3>
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newSchedTitle.trim()) return;
-                    const code = `ELT-${Math.floor(1000 + Math.random() * 9000)}`;
-                    setOrgScheduledMeetings((prev) => [
-                      ...prev,
-                      { id: `m-${Date.now()}`, title: newSchedTitle.trim(), date: newSchedDate, time: newSchedTime, code, status: 'Scheduled' },
-                    ]);
-                    setNewSchedTitle('');
-                    setOrgActionBanner(`Meeting scheduled! Shareable Room Code: ${code}`);
-                    setOrgSidebarTab('meetings');
-                  }}
+                  onSubmit={(e) => void handleCreateSchedule(e)}
                   className="grid sm:grid-cols-3 gap-3"
                 >
                   <input
@@ -1619,9 +1886,11 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-[#13429A] hover:bg-[#0D3278] text-white text-sm font-extrabold px-4 py-2.5"
+                    disabled={scheduleSaving}
+                    className="rounded-xl bg-[#13429A] hover:bg-[#0D3278] disabled:opacity-60 text-white text-sm font-extrabold px-4 py-2.5 inline-flex items-center justify-center gap-1.5"
                   >
-                    Create Schedule
+                    {scheduleSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                    {scheduleSaving ? 'Saving...' : 'Create Schedule'}
                   </button>
                 </form>
               </div>
@@ -1761,6 +2030,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 </div>
                 <div className="rounded-xl border border-slate-200 p-4 text-xs space-y-1.5">
                   <p><strong>Signaling Status:</strong> {roomConnected ? 'Connected (Live WebRTC)' : 'Connecting...'}</p>
+                  <p>
+                    <strong>ICE / Network Relay:</strong>{' '}
+                    <span className={hasTurn ? 'text-emerald-700 font-extrabold' : 'text-amber-700 font-bold'}>
+                      {hasTurn ? 'TURN Relay Active (Firewall/NAT Traversal)' : 'STUN Direct (Configure LIVE_MEET_TURN_URLS for TURN relay)'}
+                    </span>
+                  </p>
+                  <p><strong>Room Security:</strong> {roomLocked ? 'Locked (New Joins Blocked)' : 'Open'}</p>
                   <p><strong>Total Unique Attendees:</strong> {attendanceLog.length}</p>
                   <p><strong>Saved Recordings:</strong> {sessionRecordings.length}</p>
                   {selectedHostTicket && (
@@ -1781,6 +2057,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   </button>
                 </div>
                 <div className="space-y-2.5">
+                  {schedulesLoading && orgScheduledMeetings.length === 0 && (
+                    <p className="text-xs text-slate-500 flex items-center gap-2 py-4">
+                      <Loader2 className="w-4 h-4 animate-spin" /> Loading scheduled meetings...
+                    </p>
+                  )}
+                  {!schedulesLoading && orgScheduledMeetings.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+                      No scheduled meetings yet. Use the <strong>Schedule Meet</strong> tab to create one.
+                    </div>
+                  )}
                   {orgScheduledMeetings.map((m) => (
                     <div key={m.id} className="rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -1789,18 +2075,89 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                           {m.date} • {m.time} • Code: <span className="font-mono font-bold text-[#13429A]">{m.code}</span>
                         </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOrgMeetingCode(m.code);
-                          setOrgSidebarTab('live');
-                        }}
-                        className="px-3.5 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
-                      >
-                        {m.status === 'LIVE' ? 'Join Live' : 'Open Room'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => shareOnWhatsApp(m.code, m.title, `${m.date} at ${m.time}`)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                          title="Share on WhatsApp"
+                        >
+                          <Share2 className="w-3.5 h-3.5" /> WhatsApp
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrgMeetingCode(m.code);
+                            setOrgSidebarTab('live');
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[#13429A] hover:bg-[#0D3278] text-white text-xs font-extrabold"
+                        >
+                          {m.status === 'LIVE' ? 'Join Live' : 'Open Room'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCancelSchedule(m.id, m.title)}
+                          className="p-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50"
+                          title="Cancel scheduled meeting"
+                          aria-label="Cancel scheduled meeting"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {deviceMenuOpen && (
+              <div className="rounded-2xl bg-[#0D2044] border border-sky-400/40 px-4 py-3 grid sm:grid-cols-3 gap-2.5 items-end text-xs shadow-lg">
+                <div>
+                  <label className="block text-[10px] font-bold text-sky-200 mb-1">Microphone</label>
+                  <select
+                    value={selectedAudioDeviceId}
+                    onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
+                    className="w-full rounded-lg bg-[#081530] border border-white/20 text-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Default Microphone</option>
+                    {audioDevices.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Microphone ${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-sky-200 mb-1">Camera</label>
+                  <select
+                    value={selectedVideoDeviceId}
+                    onChange={(e) => setSelectedVideoDeviceId(e.target.value)}
+                    className="w-full rounded-lg bg-[#081530] border border-white/20 text-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">Default Camera ({cameraFacingMode === 'user' ? 'Front' : 'Back'})</option>
+                    {videoDevices.map((d, idx) => (
+                      <option key={d.deviceId || idx} value={d.deviceId}>
+                        {d.label || `Camera ${idx + 1}`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={flipCamera}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 text-xs font-extrabold"
+                  >
+                    <SwitchCamera className="w-3.5 h-3.5" /> Flip Camera
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeviceMenuOpen(false)}
+                    className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200"
+                    aria-label="Close device settings"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
             )}
@@ -1837,6 +2194,26 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 >
                   {camOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
                   <span>{camOn ? 'Stop Video' : 'Start Video'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={flipCamera}
+                  className="flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold bg-[#19356A] text-slate-100 hover:bg-[#22478C] transition"
+                  title="Switch Front / Back Camera"
+                >
+                  <SwitchCamera className="w-4 h-4" />
+                  <span>Flip Cam</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeviceMenuOpen((v) => !v)}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    deviceMenuOpen ? 'bg-sky-600 text-white' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                  }`}
+                  title="Select Microphone & Camera"
+                >
+                  <Settings className="w-4 h-4" />
+                  <span>Devices</span>
                 </button>
                 <button
                   type="button"
@@ -2197,11 +2574,26 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               ) : (
                 <>
                   <div className="bg-white text-[#0B224B] rounded-2xl p-3.5 shadow-md flex flex-col gap-2.5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <h4 className="text-sm font-black">Participants ({orgRoster.length})</h4>
-                      <button type="button" onClick={() => setOrgShowRightPanel(false)} className="text-slate-400 hover:text-slate-700">
-                        <X className="w-4 h-4" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {remotePeers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await moderateRoom('mute_all');
+                              if (ok) setOrgActionBanner('Sabhi participants ko mute kar diya gaya hai.');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-extrabold"
+                            title="Mute all participants"
+                          >
+                            <MicOff className="w-3 h-3" /> Mute All
+                          </button>
+                        )}
+                        <button type="button" onClick={() => setOrgShowRightPanel(false)} className="text-slate-400 hover:text-slate-700">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -2245,9 +2637,37 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                               <p className="text-[10px] text-slate-500 truncate">{p.role}</p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
                             {p.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-slate-400" />}
                             {p.cam ? <Video className="w-3.5 h-3.5 text-[#13429A]" /> : <VideoOff className="w-3.5 h-3.5 text-slate-400" />}
+                            {p.id !== 'self-host' && !p.isHost && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const ok = await moderateRoom('mute', p.id);
+                                    if (ok) setOrgActionBanner(`${p.name} ko mute kar diya gaya hai.`);
+                                  }}
+                                  className="p-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-700"
+                                  title={`Mute ${p.name}`}
+                                  aria-label={`Mute ${p.name}`}
+                                >
+                                  <MicOff className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const ok = await moderateRoom('kick', p.id);
+                                    if (ok) setOrgActionBanner(`${p.name} ko meeting se remove kar diya gaya hai.`);
+                                  }}
+                                  className="p-1 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700"
+                                  title={`Remove ${p.name}`}
+                                  aria-label={`Remove ${p.name}`}
+                                >
+                                  <UserX className="w-3 h-3" />
+                                </button>
+                              </>
+                            )}
                           </div>
                         </div>
                       ))}
@@ -2265,9 +2685,32 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                           <p className="font-extrabold text-[#0B224B]">
                             {msg.sender} <span className="text-[10px] font-medium text-slate-400">{msg.time}</span>
                           </p>
-                          <p className="text-slate-700 leading-snug">{msg.text}</p>
+                          <p className="text-slate-700 leading-snug break-words">{renderChatText(msg.text)}</p>
                         </div>
                       ))}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 mb-2">
+                      <button
+                        type="button"
+                        onClick={() => void sendRoomChat(`Join Live Meet: ${buildInviteUrl()}`)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#13429A] text-[10px] font-extrabold"
+                      >
+                        <Link2 className="w-3 h-3" /> Join Link
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void sendRoomChat(`Book Your Free ELTNOY Demo: ${window.location.origin}/book-demo`)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 text-[10px] font-extrabold"
+                      >
+                        <Link2 className="w-3 h-3" /> Book Demo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void sendRoomChat(`ELTNOY ERP & LMS Pricing: ${window.location.origin}/pricing`)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[10px] font-extrabold"
+                      >
+                        <Link2 className="w-3 h-3" /> Pricing
+                      </button>
                     </div>
                     <div className="flex items-center gap-1.5 mb-2">
                       {QUICK_REACTIONS.map((emoji) => (
@@ -2287,7 +2730,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                         type="text"
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
-                        placeholder="Type a message..."
+                        placeholder="Type a message or paste URL..."
                         className="flex-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs focus:outline-none focus:border-[#13429A]"
                       />
                       <button
@@ -2420,7 +2863,11 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   // =========================================================================
   if (view === 'participant-room') {
     const pRole = participantSession.role;
-    const primaryRemotePeer = remotePeers.find((p) => p.role === 'host') ?? remotePeers[0] ?? null;
+    const primaryRemotePeer =
+      (pinnedPeerId ? remotePeers.find((p) => p.peerId === pinnedPeerId) : null)
+      ?? remotePeers.find((p) => p.role === 'host')
+      ?? remotePeers[0]
+      ?? null;
     const extraRemotePeers = primaryRemotePeer
       ? remotePeers.filter((p) => p.peerId !== primaryRemotePeer.peerId)
       : [];
@@ -2487,6 +2934,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
             </div>
 
+            {participantNotice && (
+              <div className="rounded-xl bg-amber-500/20 border border-amber-400/60 px-3 py-2 text-xs font-bold text-amber-100 flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0 text-amber-300" /> {participantNotice}</span>
+                <button type="button" onClick={() => setParticipantNotice('')} className="hover:text-white" aria-label="Dismiss notice">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
             {mediaError && (
               <div className="rounded-xl bg-rose-900/95 border border-rose-400/50 px-3 py-2 text-xs font-bold text-rose-100 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 shrink-0" /> {mediaError}</span>
@@ -2497,7 +2952,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
               {primaryRemotePeer ? (
-                <RemoteVideoTile peer={primaryRemotePeer} highlight />
+                <RemoteVideoTile
+                  peer={primaryRemotePeer}
+                  highlight
+                  pinned={pinnedPeerId === primaryRemotePeer.peerId}
+                  onTogglePin={() => togglePinPeer(primaryRemotePeer.peerId)}
+                />
               ) : (
                 <div className="relative rounded-xl overflow-hidden border-2 border-dashed border-sky-400/40 bg-gradient-to-br from-[#122D63] to-[#0A1A3A] min-h-[250px] flex flex-col items-center justify-center p-6 text-center text-white">
                   <div className="grid h-20 w-20 place-items-center rounded-full bg-[#1D63D8] border-4 border-sky-300/60 text-2xl font-black shadow-lg animate-pulse">
@@ -2541,7 +3001,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             {extraRemotePeers.length > 0 && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {extraRemotePeers.map((peer) => (
-                  <RemoteVideoTile key={peer.peerId} peer={peer} compact />
+                  <RemoteVideoTile
+                    key={peer.peerId}
+                    peer={peer}
+                    compact
+                    pinned={pinnedPeerId === peer.peerId}
+                    onTogglePin={() => togglePinPeer(peer.peerId)}
+                  />
                 ))}
               </div>
             )}
@@ -2657,7 +3123,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                     {chatMessages.map((msg) => (
                       <div key={msg.id} className="text-[11px]">
                         <p className="font-extrabold text-[#0B224B]">{msg.sender}</p>
-                        <p className="text-slate-600">{msg.text}</p>
+                        <p className="text-slate-600 break-words">{renderChatText(msg.text)}</p>
                       </div>
                     ))}
                   </div>
@@ -2692,7 +3158,58 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           )}
         </div>
 
-        <footer className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 pb-4">
+        <footer className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 pb-4 space-y-2">
+          {deviceMenuOpen && (
+            <div className="rounded-2xl bg-[#0B224B] border border-sky-400/40 px-4 py-3 grid sm:grid-cols-3 gap-2.5 items-end text-xs shadow-xl text-white">
+              <div>
+                <label className="block text-[10px] font-bold text-sky-200 mb-1">Microphone</label>
+                <select
+                  value={selectedAudioDeviceId}
+                  onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
+                  className="w-full rounded-lg bg-[#081530] border border-white/20 text-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Default Microphone</option>
+                  {audioDevices.map((d, idx) => (
+                    <option key={d.deviceId || idx} value={d.deviceId}>
+                      {d.label || `Microphone ${idx + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-sky-200 mb-1">Camera</label>
+                <select
+                  value={selectedVideoDeviceId}
+                  onChange={(e) => setSelectedVideoDeviceId(e.target.value)}
+                  className="w-full rounded-lg bg-[#081530] border border-white/20 text-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">Default Camera ({cameraFacingMode === 'user' ? 'Front' : 'Back'})</option>
+                  {videoDevices.map((d, idx) => (
+                    <option key={d.deviceId || idx} value={d.deviceId}>
+                      {d.label || `Camera ${idx + 1}`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={flipCamera}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 text-xs font-extrabold"
+                >
+                  <SwitchCamera className="w-3.5 h-3.5" /> Flip Camera
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDeviceMenuOpen(false)}
+                  className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200"
+                  aria-label="Close device settings"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
           <div className="bg-gradient-to-r from-[#0B224B] via-[#133A85] to-[#0B224B] rounded-full px-4 py-2.5 flex flex-wrap items-center justify-center gap-2.5 shadow-xl border border-white/15">
             <button
               type="button"
@@ -2713,6 +3230,24 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             >
               {camOn ? <Video className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
               {camOn ? 'Stop Video' : 'Start Video'}
+            </button>
+            <button
+              type="button"
+              onClick={flipCamera}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
+              title="Switch Front / Back Camera"
+            >
+              <SwitchCamera className="w-4 h-4" /> Flip
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeviceMenuOpen((v) => !v)}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-extrabold transition ${
+                deviceMenuOpen ? 'bg-sky-500 text-white' : 'bg-white/15 text-white hover:bg-white/25'
+              }`}
+              title="Select Microphone & Camera"
+            >
+              <Settings className="w-4 h-4" /> Devices
             </button>
             <button
               type="button"
