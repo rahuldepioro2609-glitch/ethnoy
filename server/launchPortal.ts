@@ -5,6 +5,7 @@
 // - Works immediately on least-privilege PostgreSQL grants (zero CREATE TABLE).
 import { randomUUID } from 'node:crypto';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { auditActor, recordAuditEvent, runAuditedTransaction } from './audit.js';
@@ -34,6 +35,13 @@ export interface LaunchPortalPool extends QueryClient {
 const CENTER = [requireAuth, requireRoles('center')] as const;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 const SETTINGS_SENTINEL_ID = '__launch_portal_settings__';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+
+function sanitizeRequestHost(request: Request): string {
+  const raw = String(request.get('host') || '').trim().split(',')[0].trim();
+  return SAFE_HOST_RE.test(raw) ? raw : 'eltnoy.com';
+}
 
 const applicantFieldSchema = z.object({
   id: z.string().trim().min(1).max(64),
@@ -190,8 +198,8 @@ async function readPlatformUpiConfig(db: QueryClient): Promise<{ upiId: string; 
     // ignore
   }
   return {
-    upiId: String(process.env.ELTNOY_UPI_ID || '8816876007@jio').trim(),
-    upiPayeeName: String(process.env.ELTNOY_UPI_PAYEE_NAME || 'ELTNOY').trim(),
+    upiId: String(process.env.ELTNOY_UPI_ID || '').trim(),
+    upiPayeeName: String(process.env.ELTNOY_UPI_PAYEE_NAME || '').trim(),
   };
 }
 
@@ -253,55 +261,101 @@ async function resolveOrgPublicWebsite(
   }
 }
 
-async function loadInstituteLaunches(db: QueryClient, instituteId: string): Promise<{
-  draftJson: Record<string, unknown>;
+async function loadInstituteLaunches(
+  db: QueryClient,
+  instituteId: string,
+  lockForUpdate = false,
+): Promise<{
   items: LaunchPortalRecord[];
+  applications: unknown[];
 }> {
   const { rows } = await db.query(
-    `SELECT draft_json FROM website_content WHERE institute_id = $1 LIMIT 1`,
+    `SELECT draft_json->'launchPortals' AS launches,
+            draft_json->'launchPortalApplications' AS apps
+     FROM website_content
+     WHERE institute_id = $1
+     LIMIT 1${lockForUpdate ? ' FOR UPDATE' : ''}`,
     [instituteId],
   );
-  const draftJson = rows[0]?.draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
-    ? { ...(rows[0].draft_json as Record<string, unknown>) }
-    : {};
-  const rawList = Array.isArray(draftJson.launchPortals) ? draftJson.launchPortals : [];
+  const rawList = Array.isArray(rows[0]?.launches) ? rows[0].launches : [];
   const items = rawList.filter((item): item is LaunchPortalRecord =>
     Boolean(item && typeof item === 'object' && typeof (item as LaunchPortalRecord).id === 'string'),
   );
-  return { draftJson, items };
+  const applications = Array.isArray(rows[0]?.apps) ? (rows[0].apps as unknown[]) : [];
+  return { items, applications };
 }
 
 async function saveInstituteLaunches(
   db: QueryClient,
   instituteId: string,
-  draftJson: Record<string, unknown>,
   items: LaunchPortalRecord[],
 ): Promise<void> {
-  const merged = { ...draftJson, launchPortals: items.slice(0, 60) };
+  const payload = JSON.stringify(items.slice(0, 60));
   await db.query(
     `INSERT INTO website_content (institute_id, draft_json, updated_at)
-     VALUES ($1, $2::jsonb, NOW())
+     VALUES ($1, jsonb_build_object('launchPortals', $2::jsonb), NOW())
      ON CONFLICT (institute_id) DO UPDATE SET
-       draft_json = EXCLUDED.draft_json,
+       draft_json = jsonb_set(
+         COALESCE(website_content.draft_json, '{}'::jsonb),
+         '{launchPortals}',
+         $2::jsonb,
+         true
+       ),
        updated_at = NOW()`,
-    [instituteId, JSON.stringify(merged)],
+    [instituteId, payload],
+  );
+}
+
+async function saveInstituteLaunchApplications(
+  db: QueryClient,
+  instituteId: string,
+  applications: unknown[],
+): Promise<void> {
+  const payload = JSON.stringify(applications.slice(0, 5000));
+  await db.query(
+    `INSERT INTO website_content (institute_id, draft_json, updated_at)
+     VALUES ($1, jsonb_build_object('launchPortalApplications', $2::jsonb), NOW())
+     ON CONFLICT (institute_id) DO UPDATE SET
+       draft_json = jsonb_set(
+         COALESCE(website_content.draft_json, '{}'::jsonb),
+         '{launchPortalApplications}',
+         $2::jsonb,
+         true
+       ),
+       updated_at = NOW()`,
+    [instituteId, payload],
   );
 }
 
 export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Router {
   const router = express.Router();
 
+  const launchPdfLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many PDF generation requests. Please try again in a few minutes.' },
+  });
+
+  const publicApplyLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many application submissions from this network. Please try again shortly.' },
+  });
+
   // 1. Organisation fetches its launches + resolved public website + AI PDF fee settings
   router.get('/center/launch-portal/items', ...CENTER, requireCenterPermission('launch_portal:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
-    const host = String(request.get('host') || 'eltnoy.com').trim();
-    const [{ draftJson, items }, orgInfo, aiPdfFeeInr, upiCfg] = await Promise.all([
+    const host = sanitizeRequestHost(request);
+    const [{ items, applications: rawApps }, orgInfo, aiPdfFeeInr, upiCfg] = await Promise.all([
       loadInstituteLaunches(database, user.id),
       resolveOrgPublicWebsite(database, user.id, host),
       readAiPdfFeeInr(database),
       readPlatformUpiConfig(database),
     ]);
-    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
     const applicationCounts: Record<string, number> = {};
     for (const app of rawApps) {
       if (app && typeof app === 'object' && typeof (app as { itemId?: unknown }).itemId === 'string') {
@@ -353,79 +407,77 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       }
     }
 
-    const [{ draftJson, items }, aiPdfFeeInr] = await Promise.all([
-      loadInstituteLaunches(database, user.id),
-      readAiPdfFeeInr(database),
-    ]);
-
+    const aiPdfFeeInr = await readAiPdfFeeInr(database);
     const nowIso = new Date().toISOString();
-    const existingIdx = id ? items.findIndex((x) => x.id === id) : -1;
-    const existing = existingIdx >= 0 ? items[existingIdx] : null;
-    const itemId = existing?.id ?? randomUUID();
     const year = new Date().getUTCFullYear();
     const prefix = data.kind === 'scholarship' ? 'SCH' : 'JOB';
-    const refCode = existing?.referenceCode || `${prefix}-${year}-${itemId.slice(0, 6).toUpperCase()}`;
 
-    let nextStatus: LaunchStatus;
-    if (submit) {
-      nextStatus = 'pending_approval';
-    } else if (existing?.status === 'approved') {
-      nextStatus = 'approved';
-    } else if (existing?.status === 'changes_requested') {
-      nextStatus = 'changes_requested';
-    } else {
-      nextStatus = 'draft';
-    }
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, user.id, true);
+      const existingIdx = id ? items.findIndex((x) => x.id === id) : -1;
+      const existing = existingIdx >= 0 ? items[existingIdx] : null;
+      const itemId = existing?.id ?? randomUUID();
+      const refCode = existing?.referenceCode || `${prefix}-${year}-${itemId.slice(0, 6).toUpperCase()}`;
 
-    // Prevent organisations from self-increasing approved formQuota without Super Admin permission
-    const lockedFormData: LaunchPortalFormData = {
-      ...(data as LaunchPortalFormData),
-      billing: existing?.status === 'approved' && !submit
-        ? {
-            serviceMode: data.billing?.serviceMode ?? existing.data?.billing?.serviceMode ?? 'online_form_only',
-            formQuantity: Math.max(1, Number(existing.data?.billing?.formQuantity) || 1000),
-            offlineQuestionsCount: data.billing?.offlineQuestionsCount ?? existing.data?.billing?.offlineQuestionsCount ?? 0,
-            offlinePagesPerPaper: data.billing?.offlinePagesPerPaper ?? existing.data?.billing?.offlinePagesPerPaper ?? 0,
-            includePdfNotification: data.billing?.includePdfNotification ?? existing.data?.billing?.includePdfNotification ?? false,
-            includeGuidanceAssistant: data.billing?.includeGuidanceAssistant ?? existing.data?.billing?.includeGuidanceAssistant ?? false,
-            orderPaymentUtr: data.billing?.orderPaymentUtr ?? existing.data?.billing?.orderPaymentUtr ?? '',
-            orderPaymentReceiptName: data.billing?.orderPaymentReceiptName ?? existing.data?.billing?.orderPaymentReceiptName ?? '',
-            orderPaymentReceiptDataUrl: data.billing?.orderPaymentReceiptDataUrl ?? existing.data?.billing?.orderPaymentReceiptDataUrl ?? '',
-          }
-        : data.billing,
-    };
+      let nextStatus: LaunchStatus;
+      if (submit) {
+        nextStatus = 'pending_approval';
+      } else if (existing?.status === 'approved') {
+        nextStatus = 'approved';
+      } else if (existing?.status === 'changes_requested') {
+        nextStatus = 'changes_requested';
+      } else {
+        nextStatus = 'draft';
+      }
 
-    const record: LaunchPortalRecord = {
-      id: itemId,
-      referenceCode: refCode,
-      kind: data.kind,
-      status: nextStatus,
-      data: lockedFormData,
-      adminRemarks: submit ? '' : (existing?.adminRemarks ?? ''),
-      reviewedBy: existing?.reviewedBy ?? null,
-      reviewedAt: existing?.reviewedAt ?? null,
-      allowPdfDownload: existing?.allowPdfDownload ?? false,
-      quotaRequest: existing?.quotaRequest ?? null,
-      pdfPayment: existing?.pdfPayment ?? {
-        unlocked: aiPdfFeeInr === 0,
-        amountInr: aiPdfFeeInr,
-        method: aiPdfFeeInr === 0 ? 'free_override' : 'none',
-        orderId: '',
-        paymentId: '',
-        utrNumber: '',
-        paidAt: aiPdfFeeInr === 0 ? nowIso : null,
-      },
-      createdAt: existing?.createdAt ?? nowIso,
-      updatedAt: nowIso,
-      submittedAt: submit ? nowIso : (existing?.submittedAt ?? null),
-    };
+      // Prevent organisations from self-increasing approved formQuota without Super Admin permission
+      const lockedFormData: LaunchPortalFormData = {
+        ...(data as LaunchPortalFormData),
+        billing: existing?.status === 'approved' && !submit
+          ? {
+              serviceMode: data.billing?.serviceMode ?? existing.data?.billing?.serviceMode ?? 'online_form_only',
+              formQuantity: Math.max(1, Number(existing.data?.billing?.formQuantity) || 1000),
+              offlineQuestionsCount: data.billing?.offlineQuestionsCount ?? existing.data?.billing?.offlineQuestionsCount ?? 0,
+              offlinePagesPerPaper: data.billing?.offlinePagesPerPaper ?? existing.data?.billing?.offlinePagesPerPaper ?? 0,
+              includePdfNotification: data.billing?.includePdfNotification ?? existing.data?.billing?.includePdfNotification ?? false,
+              includeGuidanceAssistant: data.billing?.includeGuidanceAssistant ?? existing.data?.billing?.includeGuidanceAssistant ?? false,
+              orderPaymentUtr: data.billing?.orderPaymentUtr ?? existing.data?.billing?.orderPaymentUtr ?? '',
+              orderPaymentReceiptName: data.billing?.orderPaymentReceiptName ?? existing.data?.billing?.orderPaymentReceiptName ?? '',
+              orderPaymentReceiptDataUrl: data.billing?.orderPaymentReceiptDataUrl ?? existing.data?.billing?.orderPaymentReceiptDataUrl ?? '',
+            }
+          : data.billing,
+      };
 
-    const nextList = existingIdx >= 0
-      ? items.map((x, idx) => (idx === existingIdx ? record : x))
-      : [record, ...items];
+      const record: LaunchPortalRecord = {
+        id: itemId,
+        referenceCode: refCode,
+        kind: data.kind,
+        status: nextStatus,
+        data: lockedFormData,
+        adminRemarks: submit ? '' : (existing?.adminRemarks ?? ''),
+        reviewedBy: existing?.reviewedBy ?? null,
+        reviewedAt: existing?.reviewedAt ?? null,
+        allowPdfDownload: existing?.allowPdfDownload ?? false,
+        quotaRequest: existing?.quotaRequest ?? null,
+        pdfPayment: existing?.pdfPayment ?? {
+          unlocked: aiPdfFeeInr === 0,
+          amountInr: aiPdfFeeInr,
+          method: aiPdfFeeInr === 0 ? 'free_override' : 'none',
+          orderId: '',
+          paymentId: '',
+          utrNumber: '',
+          paidAt: aiPdfFeeInr === 0 ? nowIso : null,
+        },
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+        submittedAt: submit ? nowIso : (existing?.submittedAt ?? null),
+      };
 
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      const nextList = existingIdx >= 0
+        ? items.map((x, idx) => (idx === existingIdx ? record : x))
+        : [record, ...items];
+
+      await saveInstituteLaunches(client, user.id, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.item_saved',
         actor: auditActor(request),
@@ -438,11 +490,13 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           title: resolveLaunchTitle(data as LaunchPortalFormData),
         },
       });
+      return { isUpdate: Boolean(existing), record, nextList, refCode, lockedFormData };
     });
 
+    const { isUpdate, record, nextList, refCode, lockedFormData } = txResult;
     let emailStatus = 'skipped';
     if (submit) {
-      const host = String(request.get('host') || 'eltnoy.com').trim();
+      const host = sanitizeRequestHost(request);
       const orgInfo = await resolveOrgPublicWebsite(database, user.id, host);
       const targetEmail = (orgInfo.orgEmail || lockedFormData.helplineEmail || '').trim();
       if (targetEmail && targetEmail.includes('@')) {
@@ -481,7 +535,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       }
     }
 
-    response.status(existing ? 200 : 201).json({ item: record, items: nextList, emailStatus });
+    response.status(isUpdate ? 200 : 201).json({ item: record, items: nextList, emailStatus });
   }));
 
   // 3. Organisation saves Post-Approval Test / Selection Columns (only when Super Admin approved)
@@ -494,25 +548,24 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       return;
     }
 
-    const { draftJson, items } = await loadInstituteLaunches(database, user.id);
-    const idx = items.findIndex((x) => x.id === itemId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'Launch record not found.' });
-      return;
-    }
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, user.id, true);
+      const idx = items.findIndex((x) => x.id === itemId);
+      if (idx < 0) {
+        return { notFound: true as const };
+      }
 
-    const updated: LaunchPortalRecord = {
-      ...items[idx],
-      data: {
-        ...items[idx].data,
-        testColumns: parsed.data.testColumns,
-      },
-      updatedAt: new Date().toISOString(),
-    };
-    const nextList = items.map((x, i) => (i === idx ? updated : x));
+      const updated: LaunchPortalRecord = {
+        ...items[idx],
+        data: {
+          ...items[idx].data,
+          testColumns: parsed.data.testColumns,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      const nextList = items.map((x, i) => (i === idx ? updated : x));
 
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      await saveInstituteLaunches(client, user.id, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.test_columns_updated',
         actor: auditActor(request),
@@ -523,9 +576,14 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           columns_count: parsed.data.testColumns.length,
         },
       });
+      return { notFound: false as const, updated, nextList };
     });
 
-    response.status(200).json({ item: updated, items: nextList });
+    if (txResult.notFound) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    response.status(200).json({ item: txResult.updated, items: txResult.nextList });
   }));
 
   // 4. Verify UPI UTR to unlock Paid AI Notification PDF
@@ -538,40 +596,34 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       return;
     }
 
-    const [{ draftJson, items }, aiPdfFeeInr] = await Promise.all([
-      loadInstituteLaunches(database, user.id),
-      readAiPdfFeeInr(database),
-    ]);
-    const idx = items.findIndex((x) => x.id === itemId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'Launch record not found.' });
-      return;
-    }
-    if (items[idx].status !== 'approved') {
-      response.status(403).json({
-        error: 'Project Report / Official Prospectus download unlocks only after Super Admin approves this launch.',
-      });
-      return;
-    }
+    const aiPdfFeeInr = await readAiPdfFeeInr(database);
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, user.id, true);
+      const idx = items.findIndex((x) => x.id === itemId);
+      if (idx < 0) {
+        return { status: 404 as const };
+      }
+      if (items[idx].status !== 'approved') {
+        return { status: 403 as const };
+      }
 
-    const nowIso = new Date().toISOString();
-    const updated: LaunchPortalRecord = {
-      ...items[idx],
-      pdfPayment: {
-        unlocked: true,
-        amountInr: aiPdfFeeInr,
-        method: 'upi_utr',
-        orderId: '',
-        paymentId: '',
-        utrNumber: parsed.data.utrNumber,
-        paidAt: nowIso,
-      },
-      updatedAt: nowIso,
-    };
-    const nextList = items.map((x, i) => (i === idx ? updated : x));
+      const nowIso = new Date().toISOString();
+      const updated: LaunchPortalRecord = {
+        ...items[idx],
+        pdfPayment: {
+          unlocked: true,
+          amountInr: aiPdfFeeInr,
+          method: 'upi_utr',
+          orderId: '',
+          paymentId: '',
+          utrNumber: parsed.data.utrNumber,
+          paidAt: nowIso,
+        },
+        updatedAt: nowIso,
+      };
+      const nextList = items.map((x, i) => (i === idx ? updated : x));
 
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+      await saveInstituteLaunches(client, user.id, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.pdf_unlocked',
         actor: auditActor(request),
@@ -583,16 +635,27 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           amount_inr: aiPdfFeeInr,
         },
       });
+      return { status: 200 as const, updated, nextList };
     });
 
-    response.status(200).json({ item: updated, items: nextList });
+    if (txResult.status === 404) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    if (txResult.status === 403) {
+      response.status(403).json({
+        error: 'Project Report / Official Prospectus download unlocks only after Super Admin approves this launch.',
+      });
+      return;
+    }
+    response.status(200).json({ item: txResult.updated, items: txResult.nextList });
   }));
 
   // 5. Generate & download AI-Formatted Official Notification PDF (with auto Website Link)
-  router.post('/center/launch-portal/items/:id/pdf', ...CENTER, requireCenterPermission('launch_portal:write'), asyncRoute(async (request, response) => {
+  router.post('/center/launch-portal/items/:id/pdf', ...CENTER, requireCenterPermission('launch_portal:write'), launchPdfLimiter, asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
-    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const host = sanitizeRequestHost(request);
     const [{ items }, orgInfo, aiPdfFeeInr] = await Promise.all([
       loadInstituteLaunches(database, user.id),
       resolveOrgPublicWebsite(database, user.id, host),
@@ -632,7 +695,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
 
   // 6. Super Admin lists all Scholarship & Job Launch requests across all organisations
   router.get('/admin/launch-portal/items', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
-    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const host = sanitizeRequestHost(request);
     const [res, aiPdfFeeInr] = await Promise.all([
       database.query(
         `SELECT u.id AS institute_id, u.display_name, u.contact_email,
@@ -696,39 +759,42 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const authUser = (request as AuthenticatedRequest).user!;
     const instituteId = String(request.params.instituteId || '').trim();
     const itemId = String(request.params.itemId || '').trim();
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
     const parsed = adminDecisionSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid decision payload.' });
       return;
     }
 
-    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
-    const idx = items.findIndex((x) => x.id === itemId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'Launch record not found.' });
-      return;
-    }
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, instituteId, true);
+      const idx = items.findIndex((x) => x.id === itemId);
+      if (idx < 0) {
+        return { notFound: true as const };
+      }
 
-    const nowIso = new Date().toISOString();
-    const nextAllowPdfDownload =
-      typeof parsed.data.allowPdfDownload === 'boolean'
-        ? parsed.data.allowPdfDownload
-        : parsed.data.status === 'approved'
-          ? (items[idx].allowPdfDownload ?? true)
-          : false;
-    const updated: LaunchPortalRecord = {
-      ...items[idx],
-      status: parsed.data.status,
-      allowPdfDownload: nextAllowPdfDownload,
-      adminRemarks: parsed.data.remarks,
-      reviewedBy: authUser.loginId || authUser.id,
-      reviewedAt: nowIso,
-      updatedAt: nowIso,
-    };
-    const nextList = items.map((x, i) => (i === idx ? updated : x));
+      const nowIso = new Date().toISOString();
+      const nextAllowPdfDownload =
+        typeof parsed.data.allowPdfDownload === 'boolean'
+          ? parsed.data.allowPdfDownload
+          : parsed.data.status === 'approved'
+            ? (items[idx].allowPdfDownload ?? true)
+            : false;
+      const updated: LaunchPortalRecord = {
+        ...items[idx],
+        status: parsed.data.status,
+        allowPdfDownload: nextAllowPdfDownload,
+        adminRemarks: parsed.data.remarks,
+        reviewedBy: authUser.loginId || authUser.id,
+        reviewedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const nextList = items.map((x, i) => (i === idx ? updated : x));
 
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, instituteId, draftJson, nextList);
+      await saveInstituteLaunches(client, instituteId, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.decision_recorded',
         actor: auditActor(request),
@@ -742,11 +808,18 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           remarks: parsed.data.remarks,
         },
       });
+      return { notFound: false as const, updated, nextAllowPdfDownload };
     });
+
+    if (txResult.notFound) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    const { updated, nextAllowPdfDownload } = txResult;
 
     let emailStatus = 'skipped';
     if (parsed.data.status === 'approved') {
-      const host = String(request.get('host') || 'eltnoy.com').trim();
+      const host = sanitizeRequestHost(request);
       const orgInfo = await resolveOrgPublicWebsite(database, instituteId, host);
       const targetEmail = (orgInfo.orgEmail || updated.data.helplineEmail || '').trim();
       if (targetEmail && targetEmail.includes('@')) {
@@ -791,26 +864,30 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const authUser = (request as AuthenticatedRequest).user!;
     const instituteId = String(request.params.instituteId || '').trim();
     const itemId = String(request.params.itemId || '').trim();
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
     const parsed = adminDownloadAccessSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid download access payload.' });
       return;
     }
-    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
-    const idx = items.findIndex((x) => x.id === itemId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'Launch record not found.' });
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    const updated: LaunchPortalRecord = {
-      ...items[idx],
-      allowPdfDownload: parsed.data.allowPdfDownload,
-      updatedAt: nowIso,
-    };
-    const nextList = items.map((x, i) => (i === idx ? updated : x));
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, instituteId, draftJson, nextList);
+
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, instituteId, true);
+      const idx = items.findIndex((x) => x.id === itemId);
+      if (idx < 0) {
+        return { notFound: true as const };
+      }
+      const nowIso = new Date().toISOString();
+      const updated: LaunchPortalRecord = {
+        ...items[idx],
+        allowPdfDownload: parsed.data.allowPdfDownload,
+        updatedAt: nowIso,
+      };
+      const nextList = items.map((x, i) => (i === idx ? updated : x));
+      await saveInstituteLaunches(client, instituteId, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.download_access_updated',
         actor: auditActor(request),
@@ -822,8 +899,14 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           updated_by: authUser.loginId || authUser.id,
         },
       });
+      return { notFound: false as const, updated };
     });
-    response.status(200).json({ item: updated });
+
+    if (txResult.notFound) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    response.status(200).json({ item: txResult.updated });
   }));
 
   // 8. Super Admin updates AI PDF Fee (Rs. 0 to Rs. 50,000)
@@ -846,10 +929,12 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       response.status(400).json({ error: 'Invalid website slug.' });
       return;
     }
-    const host = String(request.get('host') || 'eltnoy.com').trim();
+    const host = sanitizeRequestHost(request);
     const { rows } = await database.query(
       `SELECT w.institute_id, w.slug, w.custom_domain, w.custom_domain_status,
-              u.display_name, wc.draft_json
+              u.display_name,
+              wc.draft_json->'launchPortals' AS launches,
+              wc.draft_json->'launchPortalApplications' AS apps
          FROM institute_websites w
          JOIN users u ON u.id = w.institute_id
          LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
@@ -865,11 +950,8 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const row = rows[0];
     const orgName = String(row.display_name || 'Organisation').trim();
     const websiteUrl = buildOrgWebsiteUrl(row.custom_domain, row.custom_domain_status, row.slug, host);
-    const draftJson = row.draft_json && typeof row.draft_json === 'object' && !Array.isArray(row.draft_json)
-      ? (row.draft_json as Record<string, unknown>)
-      : {};
-    const rawList = Array.isArray(draftJson.launchPortals) ? draftJson.launchPortals : [];
-    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
+    const rawList = Array.isArray(row.launches) ? row.launches : [];
+    const rawApps = Array.isArray(row.apps) ? row.apps : [];
     const appCountMap: Record<string, number> = {};
     for (const a of rawApps) {
       if (a && typeof a === 'object' && typeof (a as { itemId?: unknown }).itemId === 'string') {
@@ -882,6 +964,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       .map((item) => {
         const formQuotaLimit = Math.max(1, Number(item.data?.billing?.formQuantity) || 1000);
         const applicationsCount = appCountMap[item.id] || 0;
+        const { billing: _privateBilling, ...publicData } = item.data;
         return {
           id: item.id,
           kind: item.kind,
@@ -891,7 +974,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           applicationsCount,
           formQuotaLimit,
           quotaReached: applicationsCount >= formQuotaLimit,
-          data: item.data,
+          data: publicData,
         };
       });
 
@@ -917,7 +1000,7 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     answers: z.record(z.string().max(120), z.string().max(1_600_000)).default({}),
   }).strict();
 
-  router.post('/public/sites/:username/launch-portal/:itemId/apply', asyncRoute(async (request, response) => {
+  router.post('/public/sites/:username/launch-portal/:itemId/apply', publicApplyLimiter, asyncRoute(async (request, response) => {
     const username = String(request.params.username || '').trim().toLowerCase();
     const itemId = String(request.params.itemId || '').trim();
     const parsed = publicApplySchema.safeParse(request.body ?? {});
@@ -950,10 +1033,9 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const canonicalOtrNumber = String(otrRows[0].student_code || otrRows[0].login_id || parsed.data.otrRegistrationNumber).trim();
 
     const { rows } = await database.query(
-      `SELECT w.institute_id, u.display_name, wc.draft_json
+      `SELECT w.institute_id, u.display_name
          FROM institute_websites w
          JOIN users u ON u.id = w.institute_id
-         LEFT JOIN website_content wc ON wc.institute_id = w.institute_id
         WHERE LOWER(w.slug) = LOWER($1)
           AND w.status = 'active'
         LIMIT 1`,
@@ -965,76 +1047,93 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     }
     const instituteId = String(rows[0].institute_id);
     const orgName = String(rows[0].display_name || 'Organisation').trim();
-    const draftJson = rows[0].draft_json && typeof rows[0].draft_json === 'object' && !Array.isArray(rows[0].draft_json)
-      ? { ...(rows[0].draft_json as Record<string, unknown>) }
-      : {};
-    const launches = Array.isArray(draftJson.launchPortals) ? (draftJson.launchPortals as LaunchPortalRecord[]) : [];
-    const target = launches.find((x) => x && (x.id === itemId || x.referenceCode === itemId) && x.status === 'approved');
-    if (!target) {
+
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items: launches, applications: existingApps } = await loadInstituteLaunches(client, instituteId, true);
+      const target = launches.find((x) => x && (x.id === itemId || x.referenceCode === itemId) && x.status === 'approved');
+      if (!target) {
+        return { status: 404 as const };
+      }
+
+      const duplicate = existingApps.some(
+        (a) =>
+          a &&
+          typeof a === 'object' &&
+          (a as { itemId?: unknown }).itemId === target.id &&
+          (a as { candidateUserId?: unknown }).candidateUserId === candidateUserId,
+      );
+      if (duplicate) {
+        return { status: 409 as const };
+      }
+
+      const currentCount = existingApps.filter(
+        (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
+      ).length;
+      const formQuotaLimit = Math.max(1, Number(target.data?.billing?.formQuantity) || 1000);
+      if (currentCount >= formQuotaLimit) {
+        return { status: 403 as const, currentCount, formQuotaLimit };
+      }
+
+      const nowIso = new Date().toISOString();
+      const prefix = target.kind === 'scholarship' ? 'APP-SCH' : 'APP-JOB';
+      const applicationCode = `${prefix}-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
+      const applicationRecord = {
+        id: randomUUID(),
+        applicationCode,
+        otrRegistrationNumber: canonicalOtrNumber,
+        candidateUserId,
+        itemId: target.id,
+        referenceCode: target.referenceCode,
+        kind: target.kind,
+        title: resolveLaunchTitle(target.data),
+        applicantName: parsed.data.applicantName,
+        mobile: parsed.data.mobile,
+        email: parsed.data.email,
+        selectedPost: parsed.data.selectedPost,
+        answers: parsed.data.answers,
+        documentCheckStatus: 'pending',
+        documentCheckRemarks: '',
+        documentCheckedAt: null,
+        documentCheckedBy: null,
+        submittedAt: nowIso,
+      };
+
+      await saveInstituteLaunchApplications(client, instituteId, [applicationRecord, ...existingApps]);
+      return {
+        status: 201 as const,
+        applicationRecord,
+        applicationsCount: currentCount + 1,
+        formQuotaLimit,
+      };
+    });
+
+    if (txResult.status === 404) {
       response.status(404).json({ error: 'This application form is not active or has not been approved yet.' });
       return;
     }
-
-    const existingApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
-    const currentCount = existingApps.filter(
-      (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
-    ).length;
-    const formQuotaLimit = Math.max(1, Number(target.data?.billing?.formQuantity) || 1000);
-    if (currentCount >= formQuotaLimit) {
+    if (txResult.status === 409) {
+      response.status(409).json({
+        error: 'An application with this OTR Registration Number has already been submitted for this form.',
+      });
+      return;
+    }
+    if (txResult.status === 403) {
       response.status(403).json({
-        error: `Form limit reached (${currentCount}/${formQuotaLimit}). This form is now locked. Organisation must request Super Admin permission to unlock additional forms.`,
+        error: `Form limit reached (${txResult.currentCount}/${txResult.formQuotaLimit}). This form is now locked. Organisation must request Super Admin permission to unlock additional forms.`,
         quotaReached: true,
-        applicationsCount: currentCount,
-        formQuotaLimit,
+        applicationsCount: txResult.currentCount,
+        formQuotaLimit: txResult.formQuotaLimit,
       });
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const prefix = target.kind === 'scholarship' ? 'APP-SCH' : 'APP-JOB';
-    const applicationCode = `${prefix}-${new Date().getFullYear()}-${randomUUID().slice(0, 6).toUpperCase()}`;
-    const applicationRecord = {
-      id: randomUUID(),
-      applicationCode,
-      otrRegistrationNumber: canonicalOtrNumber,
-      candidateUserId,
-      itemId: target.id,
-      referenceCode: target.referenceCode,
-      kind: target.kind,
-      title: resolveLaunchTitle(target.data),
-      applicantName: parsed.data.applicantName,
-      mobile: parsed.data.mobile,
-      email: parsed.data.email,
-      selectedPost: parsed.data.selectedPost,
-      answers: parsed.data.answers,
-      documentCheckStatus: 'pending',
-      documentCheckRemarks: '',
-      documentCheckedAt: null,
-      documentCheckedBy: null,
-      submittedAt: nowIso,
-    };
-
-    const merged = {
-      ...draftJson,
-      launchPortalApplications: [applicationRecord, ...existingApps].slice(0, 5000),
-    };
-
-    await database.query(
-      `INSERT INTO website_content (institute_id, draft_json, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (institute_id) DO UPDATE SET
-         draft_json = EXCLUDED.draft_json,
-         updated_at = NOW()`,
-      [instituteId, JSON.stringify(merged)],
-    );
-
     response.status(201).json({
       application: {
-        ...applicationRecord,
+        ...txResult.applicationRecord,
         organisationName: orgName,
       },
-      applicationsCount: currentCount + 1,
-      formQuotaLimit,
+      applicationsCount: txResult.applicationsCount,
+      formQuotaLimit: txResult.formQuotaLimit,
     });
   }));
 
@@ -1053,30 +1152,29 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid quota request.' });
       return;
     }
-    const { draftJson, items } = await loadInstituteLaunches(database, user.id);
-    const idx = items.findIndex((x) => x.id === itemId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'Launch record not found.' });
-      return;
-    }
-    if (items[idx].status !== 'approved') {
-      response.status(403).json({ error: 'Quota extension requests are only allowed for approved launches.' });
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    const updated: LaunchPortalRecord = {
-      ...items[idx],
-      quotaRequest: {
-        requestedExtraForms: parsed.data.requestedExtraForms,
-        utrNumber: parsed.data.utrNumber,
-        note: parsed.data.note,
-        requestedAt: nowIso,
-      },
-      updatedAt: nowIso,
-    };
-    const nextList = items.map((x, i) => (i === idx ? updated : x));
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, user.id, draftJson, nextList);
+
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, user.id, true);
+      const idx = items.findIndex((x) => x.id === itemId);
+      if (idx < 0) {
+        return { status: 404 as const };
+      }
+      if (items[idx].status !== 'approved') {
+        return { status: 403 as const };
+      }
+      const nowIso = new Date().toISOString();
+      const updated: LaunchPortalRecord = {
+        ...items[idx],
+        quotaRequest: {
+          requestedExtraForms: parsed.data.requestedExtraForms,
+          utrNumber: parsed.data.utrNumber,
+          note: parsed.data.note,
+          requestedAt: nowIso,
+        },
+        updatedAt: nowIso,
+      };
+      const nextList = items.map((x, i) => (i === idx ? updated : x));
+      await saveInstituteLaunches(client, user.id, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.item_saved',
         actor: auditActor(request),
@@ -1089,8 +1187,18 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           title: `+${parsed.data.requestedExtraForms} forms requested`,
         },
       });
+      return { status: 200 as const, updated, nextList };
     });
-    response.status(200).json({ item: updated, items: nextList });
+
+    if (txResult.status === 404) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    if (txResult.status === 403) {
+      response.status(403).json({ error: 'Quota extension requests are only allowed for approved launches.' });
+      return;
+    }
+    response.status(200).json({ item: txResult.updated, items: txResult.nextList });
   }));
 
   // 12. Super Admin grants permission to extend form quota (unlocks locked form automatically)
@@ -1103,46 +1211,50 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const authUser = (request as AuthenticatedRequest).user!;
     const instituteId = String(request.params.instituteId || '').trim();
     const itemId = String(request.params.itemId || '').trim();
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
     const parsed = approveQuotaSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid quota increment.' });
       return;
     }
-    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
-    const idx = items.findIndex((x) => x.id === itemId);
-    if (idx < 0) {
-      response.status(404).json({ error: 'Launch record not found.' });
-      return;
-    }
-    const cur = items[idx];
-    const curQty = Math.max(1, Number(cur.data?.billing?.formQuantity) || 1000);
-    const nextQty = curQty + parsed.data.addForms;
-    const nowIso = new Date().toISOString();
-    const updated: LaunchPortalRecord = {
-      ...cur,
-      data: {
-        ...cur.data,
-        billing: {
-          serviceMode: cur.data.billing?.serviceMode ?? 'online_form_only',
-          formQuantity: nextQty,
-          offlineQuestionsCount: cur.data.billing?.offlineQuestionsCount ?? 0,
-          offlinePagesPerPaper: cur.data.billing?.offlinePagesPerPaper ?? 0,
-          includePdfNotification: cur.data.billing?.includePdfNotification ?? false,
-          includeGuidanceAssistant: cur.data.billing?.includeGuidanceAssistant ?? false,
-          orderPaymentUtr: cur.data.billing?.orderPaymentUtr ?? '',
-          orderPaymentReceiptName: cur.data.billing?.orderPaymentReceiptName ?? '',
-          orderPaymentReceiptDataUrl: cur.data.billing?.orderPaymentReceiptDataUrl ?? '',
+
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { items } = await loadInstituteLaunches(client, instituteId, true);
+      const idx = items.findIndex((x) => x.id === itemId);
+      if (idx < 0) {
+        return { notFound: true as const };
+      }
+      const cur = items[idx];
+      const curQty = Math.max(1, Number(cur.data?.billing?.formQuantity) || 1000);
+      const nextQty = curQty + parsed.data.addForms;
+      const nowIso = new Date().toISOString();
+      const updated: LaunchPortalRecord = {
+        ...cur,
+        data: {
+          ...cur.data,
+          billing: {
+            serviceMode: cur.data.billing?.serviceMode ?? 'online_form_only',
+            formQuantity: nextQty,
+            offlineQuestionsCount: cur.data.billing?.offlineQuestionsCount ?? 0,
+            offlinePagesPerPaper: cur.data.billing?.offlinePagesPerPaper ?? 0,
+            includePdfNotification: cur.data.billing?.includePdfNotification ?? false,
+            includeGuidanceAssistant: cur.data.billing?.includeGuidanceAssistant ?? false,
+            orderPaymentUtr: cur.data.billing?.orderPaymentUtr ?? '',
+            orderPaymentReceiptName: cur.data.billing?.orderPaymentReceiptName ?? '',
+            orderPaymentReceiptDataUrl: cur.data.billing?.orderPaymentReceiptDataUrl ?? '',
+          },
         },
-      },
-      quotaRequest: null,
-      adminRemarks: parsed.data.remarks || cur.adminRemarks,
-      reviewedBy: authUser.loginId || authUser.id,
-      reviewedAt: nowIso,
-      updatedAt: nowIso,
-    };
-    const nextList = items.map((x, i) => (i === idx ? updated : x));
-    await runAuditedTransaction(database, async (client) => {
-      await saveInstituteLaunches(client, instituteId, draftJson, nextList);
+        quotaRequest: null,
+        adminRemarks: parsed.data.remarks || cur.adminRemarks,
+        reviewedBy: authUser.loginId || authUser.id,
+        reviewedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const nextList = items.map((x, i) => (i === idx ? updated : x));
+      await saveInstituteLaunches(client, instituteId, nextList);
       await recordAuditEvent(client, {
         action: 'launch_portal.decision_recorded',
         actor: auditActor(request),
@@ -1155,8 +1267,14 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
           remarks: `Extended quota by +${parsed.data.addForms} (new limit: ${nextQty})`,
         },
       });
+      return { notFound: false as const, updated, nextQty };
     });
-    response.status(200).json({ item: updated, newFormQuotaLimit: nextQty });
+
+    if (txResult.notFound) {
+      response.status(404).json({ error: 'Launch record not found.' });
+      return;
+    }
+    response.status(200).json({ item: txResult.updated, newFormQuotaLimit: txResult.nextQty });
   }));
 
   const uploadCheckSchema = z.object({
@@ -1168,13 +1286,12 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
   router.get('/center/launch-portal/items/:id/applications', ...CENTER, requireCenterPermission('launch_portal:read'), asyncRoute(async (request, response) => {
     const user = (request as AuthenticatedRequest).user!;
     const itemId = String(request.params.id || '').trim();
-    const { draftJson, items } = await loadInstituteLaunches(database, user.id);
+    const { items, applications: rawApps } = await loadInstituteLaunches(database, user.id);
     const target = items.find((x) => x.id === itemId);
     if (!target) {
       response.status(404).json({ error: 'Launch record not found.' });
       return;
     }
-    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
     const applications = rawApps.filter(
       (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
     );
@@ -1194,55 +1311,57 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid upload check payload.' });
       return;
     }
-    const { draftJson } = await loadInstituteLaunches(database, user.id);
-    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
-    let updatedApp: Record<string, unknown> | null = null;
-    const nowIso = new Date().toISOString();
-    const nextApps = rawApps.map((app) => {
-      if (
-        app &&
-        typeof app === 'object' &&
-        (app as { id?: unknown }).id === appId &&
-        (app as { itemId?: unknown }).itemId === itemId
-      ) {
-        updatedApp = {
-          ...(app as Record<string, unknown>),
-          documentCheckStatus: parsed.data.status,
-          documentCheckRemarks: parsed.data.remarks,
-          documentCheckedAt: nowIso,
-          documentCheckedBy: user.loginId || user.id,
-        };
-        return updatedApp;
+
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { applications: rawApps } = await loadInstituteLaunches(client, user.id, true);
+      let updatedApp: Record<string, unknown> | null = null;
+      const nowIso = new Date().toISOString();
+      const nextApps = rawApps.map((app) => {
+        if (
+          app &&
+          typeof app === 'object' &&
+          (app as { id?: unknown }).id === appId &&
+          (app as { itemId?: unknown }).itemId === itemId
+        ) {
+          updatedApp = {
+            ...(app as Record<string, unknown>),
+            documentCheckStatus: parsed.data.status,
+            documentCheckRemarks: parsed.data.remarks,
+            documentCheckedAt: nowIso,
+            documentCheckedBy: user.loginId || user.id,
+          };
+          return updatedApp;
+        }
+        return app;
+      });
+      if (!updatedApp) {
+        return { notFound: true as const };
       }
-      return app;
+      await saveInstituteLaunchApplications(client, user.id, nextApps);
+      return { notFound: false as const, updatedApp };
     });
-    if (!updatedApp) {
+
+    if (txResult.notFound) {
       response.status(404).json({ error: 'Application not found.' });
       return;
     }
-    const merged = { ...draftJson, launchPortalApplications: nextApps };
-    await database.query(
-      `INSERT INTO website_content (institute_id, draft_json, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (institute_id) DO UPDATE SET
-         draft_json = EXCLUDED.draft_json,
-         updated_at = NOW()`,
-      [user.id, JSON.stringify(merged)],
-    );
-    response.status(200).json({ application: updatedApp });
+    response.status(200).json({ application: txResult.updatedApp });
   }));
 
   // 15. Super Admin fetches submitted applications & uploaded documents for Cross-Check
   router.get('/admin/launch-portal/:instituteId/:itemId/applications', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId || '').trim();
     const itemId = String(request.params.itemId || '').trim();
-    const { draftJson, items } = await loadInstituteLaunches(database, instituteId);
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
+    const { items, applications: rawApps } = await loadInstituteLaunches(database, instituteId);
     const target = items.find((x) => x.id === itemId);
     if (!target) {
       response.status(404).json({ error: 'Launch record not found.' });
       return;
     }
-    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
     const applications = rawApps.filter(
       (a) => a && typeof a === 'object' && (a as { itemId?: unknown }).itemId === target.id,
     );
@@ -1258,47 +1377,50 @@ export function createLaunchPortalRouter(database: LaunchPortalPool = pool): Rou
     const instituteId = String(request.params.instituteId || '').trim();
     const itemId = String(request.params.itemId || '').trim();
     const appId = String(request.params.appId || '').trim();
+    if (!UUID_RE.test(instituteId)) {
+      response.status(400).json({ error: 'Invalid institute ID.' });
+      return;
+    }
     const parsed = uploadCheckSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid upload check payload.' });
       return;
     }
-    const { draftJson } = await loadInstituteLaunches(database, instituteId);
-    const rawApps = Array.isArray(draftJson.launchPortalApplications) ? draftJson.launchPortalApplications : [];
-    let updatedApp: Record<string, unknown> | null = null;
-    const nowIso = new Date().toISOString();
-    const nextApps = rawApps.map((app) => {
-      if (
-        app &&
-        typeof app === 'object' &&
-        (app as { id?: unknown }).id === appId &&
-        (app as { itemId?: unknown }).itemId === itemId
-      ) {
-        updatedApp = {
-          ...(app as Record<string, unknown>),
-          documentCheckStatus: parsed.data.status,
-          documentCheckRemarks: parsed.data.remarks,
-          documentCheckedAt: nowIso,
-          documentCheckedBy: authUser.loginId || authUser.id,
-        };
-        return updatedApp;
+
+    const txResult = await runAuditedTransaction(database, async (client) => {
+      const { applications: rawApps } = await loadInstituteLaunches(client, instituteId, true);
+      let updatedApp: Record<string, unknown> | null = null;
+      const nowIso = new Date().toISOString();
+      const nextApps = rawApps.map((app) => {
+        if (
+          app &&
+          typeof app === 'object' &&
+          (app as { id?: unknown }).id === appId &&
+          (app as { itemId?: unknown }).itemId === itemId
+        ) {
+          updatedApp = {
+            ...(app as Record<string, unknown>),
+            documentCheckStatus: parsed.data.status,
+            documentCheckRemarks: parsed.data.remarks,
+            documentCheckedAt: nowIso,
+            documentCheckedBy: authUser.loginId || authUser.id,
+          };
+          return updatedApp;
+        }
+        return app;
+      });
+      if (!updatedApp) {
+        return { notFound: true as const };
       }
-      return app;
+      await saveInstituteLaunchApplications(client, instituteId, nextApps);
+      return { notFound: false as const, updatedApp };
     });
-    if (!updatedApp) {
+
+    if (txResult.notFound) {
       response.status(404).json({ error: 'Application not found.' });
       return;
     }
-    const merged = { ...draftJson, launchPortalApplications: nextApps };
-    await database.query(
-      `INSERT INTO website_content (institute_id, draft_json, updated_at)
-       VALUES ($1, $2::jsonb, NOW())
-       ON CONFLICT (institute_id) DO UPDATE SET
-         draft_json = EXCLUDED.draft_json,
-         updated_at = NOW()`,
-      [instituteId, JSON.stringify(merged)],
-    );
-    response.status(200).json({ application: updatedApp });
+    response.status(200).json({ application: txResult.updatedApp });
   }));
 
   return router;
