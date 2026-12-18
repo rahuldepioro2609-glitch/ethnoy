@@ -7,11 +7,15 @@ import {
   Briefcase,
   Building2,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Clock,
   Code2,
+  Copy,
+  Download,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -29,6 +33,7 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Maximize2,
   MessageSquare,
   Mic,
   MicOff,
@@ -44,6 +49,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
+  Square,
   Star,
   Ticket,
   User,
@@ -197,11 +203,54 @@ function defaultNextFollowupInput(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T11:00`;
 }
 
+const QUICK_REACTIONS = ['👍', '👏', '❤️', '🎉'] as const;
+
+interface AttendanceLogEntry {
+  peerId: string;
+  name: string;
+  roleLabel: string;
+  joinedAt: string;
+  leftAt: string | null;
+  status: 'In Room' | 'Left';
+}
+
+interface SessionRecordingItem {
+  id: string;
+  title: string;
+  roomCode: string;
+  createdAt: string;
+  durationSeconds: number;
+  url: string;
+  sizeKb: number;
+}
+
+function playMeetTone(freq = 660, durationMs = 110): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationMs / 1000);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + durationMs / 1000 + 0.02);
+    window.setTimeout(() => { void ctx.close().catch(() => {}); }, durationMs + 80);
+  } catch {
+    // ignore if browser audio context is blocked
+  }
+}
+
 const RemoteVideoTile: React.FC<{
   peer: LiveMeetRemotePeer;
   compact?: boolean;
   highlight?: boolean;
 }> = ({ peer, compact = false, highlight = false }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
@@ -227,8 +276,19 @@ const RemoteVideoTile: React.FC<{
     && (peer.camOn || peer.screenSharing),
   );
 
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen().catch(() => {});
+    } else if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen().catch(() => {});
+    }
+  };
+
   return (
     <div
+      ref={containerRef}
       className={`relative rounded-xl overflow-hidden bg-gradient-to-br from-[#122D63] to-[#0A1A3A] flex flex-col items-center justify-center text-center text-white ${
         highlight ? 'border-2 border-emerald-400/80 min-h-[250px]' : compact ? 'border border-white/20 min-h-[116px]' : 'border-2 border-white/20 min-h-[250px]'
       }`}
@@ -241,6 +301,18 @@ const RemoteVideoTile: React.FC<{
           peer.screenSharing ? 'object-contain bg-black' : 'object-cover'
         } ${hasLiveVideo ? 'block' : 'opacity-0 pointer-events-none absolute inset-0'}`}
       />
+
+      {hasLiveVideo && (
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          title="Toggle Fullscreen"
+          aria-label="Toggle Fullscreen"
+          className="absolute top-2.5 left-2.5 z-10 p-1.5 rounded-lg bg-black/60 hover:bg-black/80 text-white transition"
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+        </button>
+      )}
 
       {!hasLiveVideo && (
         <div className={compact ? 'p-3' : 'p-6'}>
@@ -394,8 +466,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [remainingSeconds, setRemainingSeconds] = useState(1720);
 
-  // Chat messages & WebRTC media state
+  // Chat messages, room sharing, notifications, attendance & recording state
   const [chatInput, setChatInput] = useState('');
+  const [participantRoomCode, setParticipantRoomCode] = useState('ELT-MEET-2026');
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [attendanceLog, setAttendanceLog] = useState<AttendanceLogEntry[]>([]);
+  const [peakParticipants, setPeakParticipants] = useState(1);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [sessionRecordings, setSessionRecordings] = useState<SessionRecordingItem[]>([]);
   const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(null);
   const [screenStreamState, setScreenStreamState] = useState<MediaStream | null>(null);
 
@@ -404,6 +484,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const screenVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const urlRoomSpecifiedRef = useRef(false);
+  const prevChatCountRef = useRef(0);
+  const prevPeerIdsRef = useRef<Set<string>>(new Set());
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingStartedAtRef = useRef<number>(0);
+  const recordingsCleanupRef = useRef<SessionRecordingItem[]>([]);
+  recordingsCleanupRef.current = sessionRecordings;
 
   const activeRoleConfig = useMemo(
     () => ELTNOY_MEET_ROLES.find((r) => r.id === selectedRole) ?? ELTNOY_MEET_ROLES[0],
@@ -420,10 +507,10 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       return (orgMeetingCode || 'ELT-MEET-2026').trim().toUpperCase();
     }
     if (view === 'participant-room') {
-      return (activeDemoSession?.meetRoomCode || 'ELT-MEET-2026').trim().toUpperCase();
+      return (activeDemoSession?.meetRoomCode || participantRoomCode || 'ELT-MEET-2026').trim().toUpperCase();
     }
     return '';
-  }, [view, orgMeetingCode, activeDemoSession]);
+  }, [view, orgMeetingCode, activeDemoSession, participantRoomCode]);
 
   const {
     remotePeers,
@@ -456,7 +543,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     ];
   }, [liveChatMessages, activeRoomCode]);
 
-  // Auto-launch Host Console (?hostMode=1&ticket=...&room=...) or prefill Demo Account login (?demoMobile=...&ticket=...&pin=...)
+  // Auto-launch Host Console (?hostMode=1&ticket=...&room=...) or prefill Demo Account / Room login
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -486,6 +573,12 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
         }
         return;
       }
+      if (room) {
+        setParticipantRoomCode(room.toUpperCase());
+        if (!demoMobile && !ticket) {
+          setParticipantHelpNote(`Invited to Live Room ${room.toUpperCase()}. Select your role and login to join.`);
+        }
+      }
       if (demoMobile || ticket) {
         setSelectedRole('demo');
         if (demoMobile) setParticipantIdInput(demoMobile);
@@ -497,6 +590,102 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     } catch {
       // ignore URL parsing errors
     }
+  }, []);
+
+  // Track unread chat messages & play subtle tone on new incoming chat
+  const isChatVisible = (view === 'org-room' && orgShowRightPanel && orgRightPanelTab === 'participants')
+    || (view === 'participant-room' && participantSidebarOpen && participantChatOpen);
+
+  useEffect(() => {
+    if (isChatVisible || view === 'gateway') {
+      setUnreadChatCount(0);
+    }
+  }, [isChatVisible, view]);
+
+  useEffect(() => {
+    if (view === 'gateway') {
+      prevChatCountRef.current = 0;
+      return;
+    }
+    const nextCount = liveChatMessages.length;
+    if (nextCount > prevChatCountRef.current) {
+      const added = nextCount - prevChatCountRef.current;
+      if (!isChatVisible) {
+        setUnreadChatCount((c) => c + added);
+      }
+      playMeetTone(780, 90);
+    }
+    prevChatCountRef.current = nextCount;
+  }, [liveChatMessages.length, isChatVisible, view]);
+
+  // Track live attendance log, peak concurrent count, and play join chime when a new peer enters
+  useEffect(() => {
+    if (view === 'gateway') {
+      prevPeerIdsRef.current = new Set();
+      return;
+    }
+    const nowStr = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const currentIds = new Set(remotePeers.map((p) => p.peerId));
+    let hasNewJoin = false;
+    for (const id of currentIds) {
+      if (!prevPeerIdsRef.current.has(id)) { hasNewJoin = true; break; }
+    }
+    if (hasNewJoin) {
+      playMeetTone(520, 100);
+      window.setTimeout(() => playMeetTone(700, 130), 110);
+    }
+    prevPeerIdsRef.current = currentIds;
+    setPeakParticipants((prev) => Math.max(prev, 1 + remotePeers.length));
+
+    setAttendanceLog((prev) => {
+      const map = new Map<string, AttendanceLogEntry>(prev.map((e) => [e.peerId, e]));
+      if (view === 'org-room' && !map.has('self-host')) {
+        map.set('self-host', {
+          peerId: 'self-host',
+          name: orgSessionUser.name,
+          roleLabel: orgSessionUser.designation,
+          joinedAt: nowStr,
+          leftAt: null,
+          status: 'In Room',
+        });
+      }
+      for (const peer of remotePeers) {
+        const existing = map.get(peer.peerId);
+        if (!existing) {
+          map.set(peer.peerId, {
+            peerId: peer.peerId,
+            name: peer.name,
+            roleLabel: peer.roleLabel || (peer.role === 'host' ? 'Co-Host' : 'Participant'),
+            joinedAt: nowStr,
+            leftAt: null,
+            status: 'In Room',
+          });
+        } else if (existing.status !== 'In Room') {
+          map.set(peer.peerId, { ...existing, status: 'In Room', leftAt: null });
+        }
+      }
+      for (const [id, entry] of map.entries()) {
+        if (id !== 'self-host' && !currentIds.has(id) && entry.status === 'In Room') {
+          map.set(id, { ...entry, status: 'Left', leftAt: nowStr });
+        }
+      }
+      return Array.from(map.values());
+    });
+  }, [remotePeers, view, orgSessionUser.name, orgSessionUser.designation]);
+
+  // Recording timer + cleanup object URLs on unmount
+  useEffect(() => {
+    if (!isRecording) return;
+    const id = window.setInterval(() => setRecordingSeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [isRecording]);
+
+  useEffect(() => {
+    return () => {
+      for (const rec of recordingsCleanupRef.current) {
+        URL.revokeObjectURL(rec.url);
+      }
+    };
   }, []);
 
   const loadHostDemoTickets = useCallback(async (query?: string) => {
@@ -962,13 +1151,138 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     void sendRoomChat(text);
   };
 
+  const copyInviteLink = useCallback(async () => {
+    try {
+      const origin = window.location.origin;
+      const matchingDemo = selectedHostTicket && selectedHostTicket.meetRoomCode?.trim().toUpperCase() === activeRoomCode
+        ? selectedHostTicket
+        : null;
+      const inviteUrl = matchingDemo
+        ? `${origin}/live-meet?demoMobile=${encodeURIComponent(matchingDemo.mobileLoginId)}&ticket=${encodeURIComponent(matchingDemo.ticketNumber)}&pin=${encodeURIComponent(matchingDemo.demoPin)}`
+        : `${origin}/live-meet?room=${encodeURIComponent(activeRoomCode)}`;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(inviteUrl);
+      }
+      setCopiedInvite(true);
+      setOrgActionBanner(matchingDemo
+        ? `Copied Demo Join Link for ${matchingDemo.fullName} (${matchingDemo.ticketNumber}). Paste on WhatsApp or Email!`
+        : `Copied Live Room Invite Link (${activeRoomCode}). Share with participants to join directly!`);
+      window.setTimeout(() => setCopiedInvite(false), 2500);
+    } catch {
+      setOrgActionBanner(`Room Code: ${activeRoomCode} — share /live-meet?room=${activeRoomCode}`);
+    }
+  }, [activeRoomCode, selectedHostTicket]);
+
+  const stopRecording = useCallback(() => {
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    mediaRecorderRef.current = null;
+    setIsRecording(false);
+  }, []);
+
+  const toggleRecording = useCallback(() => {
+    if (isRecording) {
+      stopRecording();
+      return;
+    }
+    if (typeof window === 'undefined' || typeof MediaRecorder === 'undefined') {
+      setMediaError('In-browser recording is not supported in this browser.');
+      return;
+    }
+    const tracks: MediaStreamTrack[] = [];
+    const screenVideo = screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
+    const camVideo = localStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live');
+    const micAudio = localStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live');
+    if (screenVideo) tracks.push(screenVideo);
+    else if (camVideo) tracks.push(camVideo);
+    if (micAudio) tracks.push(micAudio);
+
+    if (tracks.length === 0) {
+      setMediaError('Turn on Camera, Mic, or Share Screen first before starting a recording.');
+      return;
+    }
+    try {
+      const combined = new MediaStream(tracks);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : MediaRecorder.isTypeSupported('video/webm')
+          ? 'video/webm'
+          : '';
+      const recorder = mimeType ? new MediaRecorder(combined, { mimeType }) : new MediaRecorder(combined);
+      recordedChunksRef.current = [];
+      recordingStartedAtRef.current = Date.now();
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const chunks = recordedChunksRef.current;
+        recordedChunksRef.current = [];
+        if (chunks.length === 0) return;
+        const blob = new Blob(chunks, { type: mimeType || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const dur = Math.max(1, Math.round((Date.now() - recordingStartedAtRef.current) / 1000));
+        const item: SessionRecordingItem = {
+          id: `rec-${Date.now()}`,
+          title: selectedHostTicket ? `${selectedHostTicket.orgName} Demo (${selectedHostTicket.ticketNumber})` : `ELTNOY Live Meet (${activeRoomCode})`,
+          roomCode: activeRoomCode,
+          createdAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+          durationSeconds: dur,
+          url,
+          sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+        };
+        setSessionRecordings((prev) => [item, ...prev]);
+        setOrgActionBanner(`Recording saved (${formatDuration(dur)}) — open the Recordings tab to play or download.`);
+      };
+      recorder.start(1000);
+      mediaRecorderRef.current = recorder;
+      setRecordingSeconds(0);
+      setIsRecording(true);
+      setMediaError('');
+    } catch (err) {
+      setMediaError(err instanceof Error ? err.message : 'Unable to start meeting recording.');
+    }
+  }, [isRecording, stopRecording, activeRoomCode, selectedHostTicket]);
+
+  const exportAttendanceCsv = useCallback(() => {
+    const header = ['Name', 'Role', 'Joined At', 'Left At', 'Status', 'Room Code'];
+    const rows = attendanceLog.map((e) => [
+      `"${e.name.replace(/"/g, '""')}"`,
+      `"${e.roleLabel.replace(/"/g, '""')}"`,
+      e.joinedAt,
+      e.leftAt ?? '-',
+      e.status,
+      activeRoomCode,
+    ].join(','));
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `eltnoy-attendance-${activeRoomCode.toLowerCase()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setOrgActionBanner(`Attendance CSV exported (${attendanceLog.length} entries).`);
+  }, [attendanceLog, activeRoomCode]);
+
   const handleLeaveMeeting = () => {
+    stopRecording();
     setCamOn(false);
     setMicOn(false);
     stopScreenShare();
     setMediaError('');
     setHandRaised(false);
     setElapsedSeconds(0);
+    setUnreadChatCount(0);
+    setAttendanceLog([]);
+    setPeakParticipants(1);
     setActiveDemoSession(null);
     setView('gateway');
   };
@@ -1076,7 +1390,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
             })}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void copyInviteLink()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-extrabold transition"
+              title="Copy shareable join link"
+            >
+              {copiedInvite ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{copiedInvite ? 'Copied!' : 'Copy Invite'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setOrgActionBanner(`Room Code: ${activeRoomCode} • Logged in as ${orgSessionUser.orgId}`)}
@@ -1179,7 +1502,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   {screenSharing ? (
                     <video ref={screenVideoRef} autoPlay muted playsInline className="w-full h-full object-contain bg-black" />
                   ) : camOn ? (
-                    <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
+                    <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover -scale-x-100" />
                   ) : (
                     <div className="text-center p-6">
                       <div className="mx-auto grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-[#1E6CE0] to-[#0B2A6B] border-4 border-sky-300/50 text-3xl font-black text-white shadow-xl">
@@ -1238,7 +1561,15 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                           Room <span className="font-mono font-black text-amber-300">{activeRoomCode}</span> is live.
                           Jaise hi visitor join karega, unka live video &amp; audio yahan automatically dikhne lagega.
                         </p>
-                        <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-1 text-[10px] font-bold text-emerald-200">
+                        <button
+                          type="button"
+                          onClick={() => void copyInviteLink()}
+                          className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#13429A] text-white px-3.5 py-1.5 text-xs font-extrabold shadow transition"
+                        >
+                          {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedInvite ? 'Join Link Copied!' : 'Copy Join Link'}
+                        </button>
+                        <span className="mt-0.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-1 text-[10px] font-bold text-emerald-200">
                           <Wifi className="w-3 h-3" /> {roomConnected ? 'Signaling Connected' : 'Connecting Room...'}
                         </span>
                       </div>
@@ -1294,10 +1625,153 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   </button>
                 </form>
               </div>
+            ) : orgSidebarTab === 'recordings' ? (
+              <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-lg font-black flex items-center gap-2">
+                    <Play className="w-5 h-5 text-pink-600" /> Session Recordings ({sessionRecordings.length})
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={toggleRecording}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold text-white ${isRecording ? 'bg-red-600 animate-pulse' : 'bg-pink-600 hover:bg-pink-700'}`}
+                    >
+                      {isRecording ? <Square className="w-3.5 h-3.5 fill-white" /> : <Circle className="w-3.5 h-3.5 fill-white" />}
+                      {isRecording ? `Stop REC (${formatDuration(recordingSeconds)})` : 'Start Recording'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrgSidebarTab('live')}
+                      className="px-3 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
+                    >
+                      Back to Live Room
+                    </button>
+                  </div>
+                </div>
+                {sessionRecordings.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-600 space-y-1">
+                    <p className="font-extrabold text-[#0B224B]">No recordings saved in this session yet.</p>
+                    <p>Turn on Camera, Mic, or Share Screen and click <strong>Record</strong> to save a downloadable WebM clip.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {sessionRecordings.map((rec) => (
+                      <div key={rec.id} className="rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-black text-[#0B224B]">{rec.title}</p>
+                            <p className="text-xs text-slate-500">
+                              Saved at {rec.createdAt} · Duration {formatDuration(rec.durationSeconds)} · {rec.sizeKb} KB
+                            </p>
+                          </div>
+                          <a
+                            href={rec.url}
+                            download={`eltnoy-meet-${rec.roomCode.toLowerCase()}-${rec.id}.webm`}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download .webm
+                          </a>
+                        </div>
+                        <video src={rec.url} controls className="w-full max-h-56 rounded-lg bg-black" />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : orgSidebarTab === 'attendance' ? (
+              <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-lg font-black flex items-center gap-2">
+                    <UserCheck className="w-5 h-5 text-[#13429A]" /> Live Attendance Log ({attendanceLog.length})
+                  </h3>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={attendanceLog.length === 0}
+                      onClick={exportAttendanceCsv}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Export CSV
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOrgSidebarTab('live')}
+                      className="px-3 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
+                    >
+                      Back to Live Room
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-slate-600 font-extrabold border-b border-slate-200">
+                      <tr>
+                        <th className="px-3 py-2">Participant</th>
+                        <th className="px-3 py-2">Role</th>
+                        <th className="px-3 py-2">Joined</th>
+                        <th className="px-3 py-2">Left</th>
+                        <th className="px-3 py-2">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {attendanceLog.map((entry) => (
+                        <tr key={entry.peerId}>
+                          <td className="px-3 py-2 font-extrabold text-[#0B224B]">{entry.name}</td>
+                          <td className="px-3 py-2 text-slate-600">{entry.roleLabel}</td>
+                          <td className="px-3 py-2 font-mono">{entry.joinedAt}</td>
+                          <td className="px-3 py-2 font-mono">{entry.leftAt ?? '—'}</td>
+                          <td className="px-3 py-2">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${entry.status === 'In Room' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
+                              {entry.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ) : orgSidebarTab === 'reports' ? (
+              <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-lg font-black flex items-center gap-2">
+                    <BarChart3 className="w-5 h-5 text-emerald-600" /> Live Session Report — {activeRoomCode}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setOrgSidebarTab('live')}
+                    className="px-3 py-1.5 rounded-lg bg-[#13429A] text-white text-xs font-extrabold"
+                  >
+                    Back to Live Room
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    { label: 'Live Duration', value: formatDuration(elapsedSeconds), tone: 'bg-blue-50 text-[#13429A]' },
+                    { label: 'Active Now', value: String(orgRoster.length), tone: 'bg-emerald-50 text-emerald-700' },
+                    { label: 'Peak Joined', value: String(peakParticipants), tone: 'bg-indigo-50 text-indigo-700' },
+                    { label: 'Chat Messages', value: String(liveChatMessages.length), tone: 'bg-purple-50 text-purple-700' },
+                  ].map((stat) => (
+                    <div key={stat.label} className={`rounded-xl p-3.5 ${stat.tone}`}>
+                      <p className="text-[11px] font-bold opacity-80">{stat.label}</p>
+                      <p className="text-xl font-black mt-1 font-mono">{stat.value}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-xl border border-slate-200 p-4 text-xs space-y-1.5">
+                  <p><strong>Signaling Status:</strong> {roomConnected ? 'Connected (Live WebRTC)' : 'Connecting...'}</p>
+                  <p><strong>Total Unique Attendees:</strong> {attendanceLog.length}</p>
+                  <p><strong>Saved Recordings:</strong> {sessionRecordings.length}</p>
+                  {selectedHostTicket && (
+                    <p><strong>Active Demo Ticket:</strong> {selectedHostTicket.ticketNumber} — {selectedHostTicket.fullName} ({selectedHostTicket.demoStatus})</p>
+                  )}
+                </div>
+              </div>
             ) : (
               <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-black capitalize">{orgSidebarTab} — ELTNOY Technology</h3>
+                  <h3 className="text-lg font-black">My Meetings — ELTNOY Technology</h3>
                   <button
                     type="button"
                     onClick={() => setOrgSidebarTab('live')}
@@ -1376,6 +1850,16 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 </button>
                 <button
                   type="button"
+                  onClick={toggleRecording}
+                  className={`flex flex-col items-center px-3 py-1.5 rounded-xl text-[10px] font-bold transition ${
+                    isRecording ? 'bg-rose-600 text-white animate-pulse' : 'bg-[#19356A] text-slate-100 hover:bg-[#22478C]'
+                  }`}
+                >
+                  {isRecording ? <Square className="w-4 h-4 fill-white" /> : <Circle className="w-4 h-4 text-rose-400 fill-rose-400" />}
+                  <span>{isRecording ? formatDuration(recordingSeconds) : 'Record'}</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setOrgShowRightPanel(true);
                     setOrgRightPanelTab('demo-crm');
@@ -1418,13 +1902,18 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 <button
                   type="button"
                   onClick={() => setOrgRightPanelTab('participants')}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
+                  className={`relative flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-black transition ${
                     orgRightPanelTab === 'participants'
                       ? 'bg-[#13429A] text-white shadow'
                       : 'text-slate-300 hover:bg-white/10'
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" /> Participants &amp; Chat
+                  {unreadChatCount > 0 && orgRightPanelTab !== 'participants' && (
+                    <span className="ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none">
+                      {unreadChatCount}
+                    </span>
+                  )}
                 </button>
               </div>
 
@@ -1780,6 +2269,19 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                         </div>
                       ))}
                     </div>
+                    <div className="flex items-center gap-1.5 mb-2">
+                      {QUICK_REACTIONS.map((emoji) => (
+                        <button
+                          key={emoji}
+                          type="button"
+                          onClick={() => void sendRoomChat(emoji)}
+                          className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-sm transition"
+                          title={`Send ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
                     <form onSubmit={handleSendChat} className="flex items-center gap-1.5">
                       <input
                         type="text"
@@ -2012,7 +2514,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 {screenSharing ? (
                   <video ref={screenVideoRef} autoPlay muted playsInline className="w-full h-full object-contain bg-black" />
                 ) : camOn ? (
-                  <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover" />
+                  <video ref={localVideoRef} autoPlay muted playsInline className="w-full h-full object-cover -scale-x-100" />
                 ) : (
                   <div className="p-6">
                     <div className="mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-600 border-4 border-emerald-300/50 text-2xl font-black shadow-lg">
@@ -2159,6 +2661,19 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                       </div>
                     ))}
                   </div>
+                  <div className="flex items-center gap-1.5 mb-2">
+                    {QUICK_REACTIONS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => void sendRoomChat(emoji)}
+                        className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-blue-100 text-sm transition"
+                        title={`Send ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
                   <form onSubmit={handleSendChat} className="flex gap-1.5">
                     <input
                       type="text"
@@ -2221,9 +2736,14 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                 setParticipantSidebarOpen(true);
                 setParticipantChatOpen((v) => !v);
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
+              className="relative inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
             >
               <MessageSquare className="w-4 h-4" /> Chat
+              {unreadChatCount > 0 && !participantChatOpen && (
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black leading-none">
+                  {unreadChatCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
