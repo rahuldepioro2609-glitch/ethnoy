@@ -50,9 +50,10 @@ function sendValidationError(response: Response, error: z.ZodError): void {
 async function readETestState(
   client: { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }> },
   instituteId: string,
+  options?: { forUpdate?: boolean },
 ): Promise<NgoETestPortalState> {
   const { rows } = await client.query(
-    `SELECT draft_json -> 'ngoETestPortal' AS raw FROM website_content WHERE institute_id = $1 LIMIT 1`,
+    `SELECT draft_json -> 'ngoETestPortal' AS raw FROM website_content WHERE institute_id = $1 LIMIT 1${options?.forUpdate ? ' FOR UPDATE' : ''}`,
     [instituteId],
   );
   return normalizeNgoETestState(rows[0]?.raw);
@@ -104,7 +105,10 @@ async function resolvePublicNgoByUsername(username: string): Promise<{
 }
 
 function csvCell(value: unknown): string {
-  const text = String(value ?? '');
+  let text = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
   if (/[",\n\r]/.test(text)) {
     return `"${text.replace(/"/g, '""')}"`;
   }
@@ -222,7 +226,7 @@ export function createNgoETestRouter(): express.Router {
     }
 
     const created = await runAuditedTransaction(pool, async (client) => {
-      const state = await readETestState(client, user.id);
+      const state = await readETestState(client, user.id, { forUpdate: true });
       if (state.exams.length >= 60) {
         throw Object.assign(new Error('Maximum 60 E-Tests per NGO reached.'), { status: 400 });
       }
@@ -286,7 +290,7 @@ export function createNgoETestRouter(): express.Router {
     const patch = parsed.data;
 
     const updated = await runAuditedTransaction(pool, async (client) => {
-      const state = await readETestState(client, user.id);
+      const state = await readETestState(client, user.id, { forUpdate: true });
       const idx = state.exams.findIndex((e) => e.id === examId);
       if (idx === -1) return null;
       const current = state.exams[idx];
@@ -358,7 +362,7 @@ export function createNgoETestRouter(): express.Router {
     const examId = String(request.params.examId);
 
     const deleted = await runAuditedTransaction(pool, async (client) => {
-      const state = await readETestState(client, user.id);
+      const state = await readETestState(client, user.id, { forUpdate: true });
       const idx = state.exams.findIndex((e) => e.id === examId);
       if (idx === -1) return null;
       const [removed] = state.exams.splice(idx, 1);
@@ -553,7 +557,7 @@ export function createNgoETestRouter(): express.Router {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const state = await readETestState(client, ngo.instituteId);
+      const state = await readETestState(client, ngo.instituteId, { forUpdate: true });
       const exam = state.exams.find((e) => e.examCode.toUpperCase() === code.toUpperCase() && e.status === 'live');
       if (!exam || exam.questions.length === 0) {
         await client.query('ROLLBACK');
@@ -611,7 +615,9 @@ export function createNgoETestRouter(): express.Router {
         candidateName: input.candidateName.trim(),
         candidateEmail: emailLower,
         candidatePhone: input.candidatePhone.trim(),
-        startedAt: input.startedAt,
+        startedAt: serverSession
+          ? serverSession.startedAtIso
+          : (Number.isFinite(Date.parse(input.startedAt)) ? new Date(Date.parse(input.startedAt)).toISOString() : nowIso),
         submittedAt: nowIso,
         durationSeconds,
         totalQuestions: scored.totalQuestions,

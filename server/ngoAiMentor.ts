@@ -1,6 +1,7 @@
 // Live Gemini AI Mentor backend route for NGO Paid Report Generation & Public/NGO Chat (server/ngoAiMentor.ts)
 // Uses GEMINI_API_KEY from server environment (e.g. /etc/eltnoy/.env.production) via egress proxy with safe fallback.
 import express, { type Request, type Response, type NextFunction, type Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth, requireRoles, type AuthenticatedRequest } from './auth.js';
 import { parseEgressAddress, postThroughEgressWithResponse } from './egressTransport.js';
 
@@ -91,6 +92,14 @@ async function callGeminiGenerateContent(params: {
 }
 
 const CENTER = [requireAuth, requireRoles('center')];
+
+const aiMentorAdminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: { error: 'Too many AI Mentor requests. Please wait a few minutes and try again.' },
+});
 
 const asyncRoute =
   (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) =>
@@ -220,6 +229,7 @@ export function createNgoAiMentorRouter(): Router {
   router.post(
     '/ngo/admin/ai-mentor/generate',
     ...CENTER,
+    aiMentorAdminLimiter,
     asyncRoute(async (request, response) => {
       const authUser = (request as AuthenticatedRequest).user!;
       const body = (request.body ?? {}) as Record<string, unknown>;
@@ -299,6 +309,7 @@ export function createNgoAiMentorRouter(): Router {
   router.post(
     '/ngo/admin/ai-mentor/chat',
     ...CENTER,
+    aiMentorAdminLimiter,
     asyncRoute(async (request, response) => {
       const authUser = (request as AuthenticatedRequest).user!;
       const body = (request.body ?? {}) as Record<string, unknown>;

@@ -169,7 +169,18 @@ async function isRazorpayPaymentAlreadyConsumed(
       [instituteId, clean],
     ).catch(() => ({ rows: [] })),
     database.query(
-      `SELECT 1 FROM ngo_memberships WHERE institute_id = $1 AND utr_number = $2 LIMIT 1`,
+      `SELECT 1 FROM ngo_memberships
+        WHERE institute_id = $1
+          AND (
+            utr_number = $2
+            OR EXISTS (
+              SELECT 1
+                FROM jsonb_array_elements(COALESCE(application_data->'renewals', '[]'::jsonb)) AS r
+               WHERE r->>'utrNumber' = $2
+            )
+            OR COALESCE(application_data->'usedPaymentRefs', '[]'::jsonb) ? $2
+          )
+        LIMIT 1`,
       [instituteId, clean],
     ).catch(() => ({ rows: [] })),
     database.query(
@@ -1437,6 +1448,16 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     const normalizedUtr = normalizeUtr(utrNumber);
     const normalizedPan = donorPan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
     const cleanCampaignId = campaignId && UUID_RE.test(campaignId) ? campaignId : null;
+    if (cleanCampaignId) {
+      const campCheck = await database.query(
+        `SELECT id FROM ngo_crowdfunding_campaigns WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+        [cleanCampaignId, institute.instituteId],
+      );
+      if (!campCheck.rows[0]) {
+        response.status(400).json({ error: 'Selected fundraising campaign was not found for this organization.' });
+        return;
+      }
+    }
     const amountPaise = Math.round(amountInr * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) {
       response.status(400).json({ error: 'Invalid donation amount.' });
@@ -3294,7 +3315,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const data = parsed.data;
     let instituteId: string | null = null;
-    let organizationName = 'Grow India Education and Social Welfare Foundation';
+    let organizationName = 'Organization';
     if (data.instituteUsername) {
       const inst = await resolveLiveInstituteBySlug(database, data.instituteUsername);
       if (!inst) {
@@ -4208,6 +4229,16 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     } = parsed.data;
     const normalizedPan = donorPan.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
     const cleanCampaignId = campaignId && UUID_RE.test(campaignId) ? campaignId : null;
+    if (cleanCampaignId) {
+      const campCheck = await database.query(
+        `SELECT id FROM ngo_crowdfunding_campaigns WHERE id = $1 AND institute_id = $2 LIMIT 1`,
+        [cleanCampaignId, institute.instituteId],
+      );
+      if (!campCheck.rows[0]) {
+        response.status(400).json({ error: 'Selected fundraising campaign was not found for this organization.' });
+        return;
+      }
+    }
     const amountPaise = Math.round(amountInr * 100);
     if (!Number.isSafeInteger(amountPaise) || amountPaise < 100) {
       response.status(400).json({ error: 'Minimum payment amount is ₹1 (100 paise).' });
@@ -5018,7 +5049,7 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const staffId = randomUUID();
     const staffCode = generateUniqueCode('STF');
-    const passwordHash = await bcrypt.hash(d.password, 10);
+    const passwordHash = await bcrypt.hash(d.password, 12);
     const { rows } = await database.query(
       `INSERT INTO ngo_staff_members (
          id, staff_code, institute_id, username, full_name, email, mobile,
@@ -5047,7 +5078,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     let instituteFilterId: string | null = null;
     if (siteSlug) {
       const inst = await resolveLiveInstituteBySlug(database, siteSlug);
-      if (inst) instituteFilterId = inst.instituteId;
+      if (!inst) {
+        response.status(404).json({ error: 'Organization website not found.' });
+        return;
+      }
+      instituteFilterId = inst.instituteId;
     }
     const { rows } = await database.query(
       `SELECT s.*, u.display_name AS institute_name, iw.slug AS institute_slug
@@ -6171,9 +6206,20 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
       ? existingRow.application_data
       : {}) as Record<string, unknown>;
     const prevRenewals = Array.isArray(existingAppData.renewals) ? existingAppData.renewals : [];
+    const prevUsedRefs = Array.isArray(existingAppData.usedPaymentRefs)
+      ? existingAppData.usedPaymentRefs.map((x) => String(x || '').trim()).filter(Boolean)
+      : [];
+    const existingUtr = existingRow.utr_number ? String(existingRow.utr_number).trim() : '';
+    const nextUtr = (payload.utrNumber || '').trim();
+    const usedPaymentRefs = Array.from(new Set([
+      ...prevUsedRefs,
+      ...(existingUtr ? [existingUtr] : []),
+      ...(nextUtr ? [nextUtr] : []),
+    ]));
     const nextAppData = {
       ...existingAppData,
       paymentMode: payload.paymentMode || existingAppData.paymentMode || (validity.category.feeInr === 0 ? 'Free' : 'UPI / Online'),
+      usedPaymentRefs,
       renewals: [
         ...prevRenewals,
         {
@@ -7108,14 +7154,15 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const { row } = lookup;
     const orgMeta = await resolveInstituteOrgMeta(institute.instituteId, institute.instituteName).catch(() => null);
+    const isAnonymous = String(row.donor_type) === 'Anonymous Donation';
     const rawPan = String(row.donor_pan || '');
-    const maskedPan = rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan;
+    const maskedPan = isAnonymous ? '' : (rawPan.length >= 6 ? `${rawPan.slice(0, 2)}****${rawPan.slice(-4)}` : rawPan);
     response.set('Cache-Control', 'no-store').json({
       receipt: {
         id: String(row.id),
         referenceNumber: String(row.donation_code),
         utrNumber: String(row.razorpay_payment_id || row.utr_number || ''),
-        donorName: String(row.donor_type) === 'Anonymous Donation' ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
+        donorName: isAnonymous ? 'Well-Wisher (Anonymous)' : String(row.donor_name),
         donorPanMasked: maskedPan,
         donorAddress: '',
         donorType: String(row.donor_type || 'Individual'),
@@ -7628,7 +7675,11 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     let instituteFilterId: string | null = null;
     if (siteSlug) {
       const inst = await resolveLiveInstituteBySlug(database, siteSlug);
-      if (inst) instituteFilterId = inst.instituteId;
+      if (!inst) {
+        response.status(404).json({ error: 'Organization website not found.' });
+        return;
+      }
+      instituteFilterId = inst.instituteId;
     }
     const { rows } = await database.query(
       `SELECT id, staff_code, full_name, email, status, institute_id
@@ -7812,6 +7863,10 @@ export function createNgoPortalRouter(options: NgoPortalRouterOptions = {}): exp
     }
     const rec = verifyNgoPasswordResetOtp('scholarship', parsed.data.resetId, parsed.data.otpCode, response);
     if (!rec) return;
+    if (rec.instituteId && rec.instituteId !== institute.instituteId) {
+      response.status(403).json({ error: 'Reset session does not match this organization.' });
+      return;
+    }
     const newHash = await bcrypt.hash(parsed.data.newPassword, 12);
     const { rows } = await database.query(
       `SELECT public.reset_candidate_password_hash($1, $2) AS updated`,
