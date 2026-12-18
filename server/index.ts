@@ -97,6 +97,7 @@ import { createSuperAdminInstituteHubRouter } from './superAdminInstituteHub.js'
 import { createMarketingEnquiriesRouter } from './marketingEnquiries.js';
 import { createDemoTrialsRouter } from './demoTrials.js';
 import { createErpLmsRouter } from './erpLms.js';
+import { createMcqStudioRouter } from './mcqStudio.js';
 import { createSchoolMobileAppRouter } from './schoolMobileApp.js';
 import { createHospitalRouter } from './hospital.js';
 import { createDocUtilityRouter } from './docUtility.js';
@@ -4406,6 +4407,7 @@ app.get('/api/public/staff-verify/:staffId', asyncRoute(async (request, response
 }));
 // Unified School (ET-001) & Academy (ET-005) ERP + LMS persistence.
 app.use('/api', createErpLmsRouter());
+app.use('/api', createMcqStudioRouter());
 // Classplus-style School Mobile App API (Student, Parent, Teacher, School Admin).
 app.use('/api', createSchoolMobileAppRouter());
 // Hospital Management System (ET-003) API.

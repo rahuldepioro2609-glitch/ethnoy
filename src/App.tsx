@@ -27,6 +27,7 @@ const PricingPage = lazy(() => import('./components/PricingPage').then((m) => ({
 const StaffVerifyPage = lazy(() => import('./components/StaffVerifyPage').then((m) => ({ default: m.StaffVerifyPage })));
 const EltnoyLiveMeetPortal = lazy(() => import('./components/EltnoyLiveMeetPortal').then((m) => ({ default: m.EltnoyLiveMeetPortal })));
 const EltnoyLiveEClassPortal = lazy(() => import('./components/EltnoyLiveEClassPortal').then((m) => ({ default: m.EltnoyLiveEClassPortal })));
+const McqStudioPage = lazy(() => import('./modules/mcqStudio/McqStudioPage').then((m) => ({ default: m.McqStudioPage })));
 const PublicDocUtilityPage = lazy(() => import('./components/PublicDocUtilityPage').then((m) => ({ default: m.PublicDocUtilityPage })));
 const RoleDashboard = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleDashboard })));
 const RoleLoginPage = lazy(() => import('./components/RolePortal').then((m) => ({ default: m.RoleLoginPage })));
@@ -765,6 +766,18 @@ export default function App() {
     );
   }
 
+  if (/^\/mcq-studio\/?$/.test(pathname)) {
+    return (
+      <Suspense fallback={RouteLoadingFallback}>
+        <McqStudioPage
+          onHome={() => navigate('/', { replace: true })}
+          onLogin={() => navigate('/login/candidate')}
+          loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
+        />
+      </Suspense>
+    );
+  }
+
   if (/^\/utility\/?$/.test(pathname)) {
     const initialTool = new URLSearchParams(window.location.search).get('tool') ?? undefined;
     return (
@@ -966,6 +979,7 @@ export default function App() {
         onRequestDemo={() => navigate('/visitor-enquiry')}
         onOpenLiveMeet={() => navigate('/live-meet')}
         onOpenLiveEClass={() => navigate('/live-eclass')}
+        onOpenMcqStudio={() => navigate('/mcq-studio')}
         onOpenUtility={(tool) => navigate(tool ? `/utility?tool=${encodeURIComponent(tool)}` : '/utility')}
         instituteReturn={activeRemoteSession}
         examinations={publishedExams}

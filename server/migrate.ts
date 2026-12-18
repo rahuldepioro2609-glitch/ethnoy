@@ -75,6 +75,7 @@ export const MIGRATION_FILES = [
   'liveMeetSchedulesMigration.sql',
   'orgPasswordResetMigration.sql',
   'platformStaffIdCardsMigration.sql',
+  'mcqStudioMigration.sql',
   'databaseGrantsMigration.sql',
 ] as const;
 

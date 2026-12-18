@@ -830,6 +830,23 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/live-eclass/sessions/:id/end'),
   entry('GET', '/api/public/live-eclass/catalog', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/live-eclass/enroll', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
+  // Isolated MCQ Live Studio module (server/mcqStudio.ts).
+  entry('GET', '/api/public/mcq-studio/plans', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/public/mcq-studio/sessions', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/public/mcq-studio/sessions/:id', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/public/mcq-studio/sessions/:id/stream', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/mcq-studio/wallet', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('GET', '/api/mcq-studio/my-sessions', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('GET', '/api/mcq-studio/sessions/:id/teacher', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/sessions', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('PUT', '/api/mcq-studio/sessions/:id/questions', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/sessions/:id/start', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/sessions/:id/control', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/sessions/:id/end', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/sessions/:id/notes', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/recharge', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('GET', '/api/mcq-studio/test-series/:id', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/test-series/:id/attempt', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
   // Institute Dashboard Stats & LMS Hub + Server-Verified Storage Purchase Lifecycle (server/erpLms.ts).
   institution('GET', '/api/center/dashboard-stats'),
   institution('GET', '/api/center/lms-hub'),
@@ -1381,10 +1398,10 @@ export const SPA_FALLBACK_ROUTE = Object.freeze({ method: 'GET' as const, path: 
 
 /** Client routes that may receive the SPA shell on each surface (exact, after normalisation). */
 export const SPA_SHELL_PATHS: Readonly<Record<Surface, readonly string[]>> = Object.freeze({
-  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
-  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility']),
+  marketing: Object.freeze(['/', '/login', '/visitor-enquiry', '/live-meet', '/live-eclass', '/mcq-studio', '/demo-rating', '/ngo/etest', '/utility', '/pricing', '/verify-staff', '/staff-id', '/products/ngo-erp', '/products/school-erp', '/products/lms', '/products/live-meet', '/products/online-exam']),
+  exam: Object.freeze(['/', '/login', '/login/candidate', '/dashboard/candidate', '/sign-out/student', '/ngo/volunteer', '/ngo/staff', '/ngo/etest', '/utility', '/mcq-studio']),
   // /sign-out/institute: the Institute sign-out confirmation linked from the public site's Institute pill.
-  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility']),
+  institution: Object.freeze(['/', '/login', '/login/center', '/dashboard/center', '/sign-out/institute', '/utility', '/mcq-studio']),
   admin: Object.freeze(['/', '/login/official', '/dashboard/official', '/login/platform-staff', '/dashboard/platform-staff']),
 });
 

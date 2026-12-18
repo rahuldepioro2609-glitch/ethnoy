@@ -353,6 +353,13 @@ BEGIN
     ('live_meet_schedules',                  'SELECT, INSERT',         ARRAY['title', 'meeting_date', 'meeting_time', 'status', 'updated_at']),
     -- Platform Staff ID Card Profiles (platformStaffIdCardsMigration.sql).
     ('platform_staff_profiles',              'SELECT, INSERT',         ARRAY['designation', 'contact_email', 'contact_phone', 'joining_date', 'photo_data_url', 'updated_at']),
+    -- ELTNOY MCQ Live Studio (mcqStudioMigration.sql, 6 tables).
+    ('mcq_studio_wallets',                   'SELECT, INSERT',         ARRAY['free_trials_remaining', 'credits_minutes', 'total_sessions_completed', 'updated_at']),
+    ('mcq_studio_sessions',                  'SELECT, INSERT',         ARRAY['status', 'is_free_trial', 'max_duration_minutes', 'current_question_index', 'revealed_option_index', 'show_explanation', 'started_at', 'ended_at', 'updated_at']),
+    ('mcq_studio_questions',                 'SELECT, INSERT',         ARRAY['is_active']),
+    ('mcq_studio_test_series',               'SELECT, INSERT',         ARRAY['question_count', 'price_paise', 'is_published']),
+    ('mcq_studio_notes',                     'SELECT, INSERT',         NULL),
+    ('mcq_studio_recharge_orders',           'SELECT, INSERT',         NULL),
     -- Legacy Render tables absent from current source. Preserve them without granting the app access.
     ('answer_key_objection_windows',        '',                       NULL),
     ('answer_key_objections',               '',                       NULL),

@@ -46,6 +46,7 @@ interface StickyNavbarProps {
   onOpenUtility?: (tool?: DocUtilityConversionKind) => void;
   onOpenLiveMeet?: () => void;
   onOpenLiveEClass?: () => void;
+  onOpenMcqStudio?: () => void;
   instituteReturn?: { name: string; role?: 'center' | 'candidate'; href: string; signOutHref: string } | null;
   examinations: ExamItem[];
   activeNavTab: string;
@@ -71,6 +72,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
   onOpenUtility,
   onOpenLiveMeet,
   onOpenLiveEClass,
+  onOpenMcqStudio,
   instituteReturn,
   activeNavTab,
   setActiveNavTab,
@@ -166,6 +168,15 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
             >
               <GraduationCap className="h-3.5 w-3.5" />
               <span>Live E-Class</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenMcqStudio?.()}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>MCQ Studio</span>
             </button>
 
             {/* Client Login Dropdown (placed neatly in the Brand Row below the top bar) */}
@@ -390,6 +401,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                     { label: 'LMS (Learning Management)', desc: 'Courses, live classes, VOD & AI assistant', action: () => (onNavigate ? onNavigate('/products/lms') : scrollToSection('eltnoy-solutions')) },
                     { label: 'ELTNOY Live Meet', desc: 'Interactive MCQ teaching, webinars & meetings', action: () => (onNavigate ? onNavigate('/products/live-meet') : onOpenLiveMeet?.()) },
                     { label: 'Live E-Class Portal', desc: 'Virtual classrooms & scheduled batches', action: () => (onOpenLiveEClass ? onOpenLiveEClass() : scrollToSection('eltnoy-solutions')) },
+                    { label: 'MCQ Live Studio', desc: 'Teach live MCQs, auto test series & PDF notes', action: () => (onOpenMcqStudio ? onOpenMcqStudio() : scrollToSection('eltnoy-solutions')) },
                     { label: 'Online Exam Suite', desc: 'CBT & OMR tests, admit cards, ranks & analytics', action: () => (onNavigate ? onNavigate('/products/online-exam') : scrollToSection('eltnoy-solutions')) },
                   ].map((item) => (
                     <button
@@ -582,6 +594,20 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
                         <p className="text-[10px] text-emerald-700">Interactive Classrooms</p>
                       </div>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveDropdown(null);
+                        onOpenMcqStudio?.();
+                      }}
+                      className="col-span-2 flex items-center gap-2 rounded-xl border border-purple-100 bg-purple-50/70 px-3 py-2 text-left hover:bg-purple-100/70 cursor-pointer"
+                    >
+                      <Sparkles className="h-4 w-4 text-[#5B21B6] shrink-0" />
+                      <div>
+                        <p className="text-xs font-extrabold text-[#1E1048]">MCQ Live Studio</p>
+                        <p className="text-[10px] text-purple-700">Zero video storage · YouTube Live · Auto Test Series</p>
+                      </div>
+                    </button>
                   </div>
                   <div className="grid grid-cols-2 gap-1 p-2">
                     {DOC_UTILITY_TOOL_META.slice(0, 6).map((tool) => (
@@ -684,6 +710,7 @@ export const StickyNavbar: React.FC<StickyNavbarProps> = ({
               { label: 'Partner With Us', onClick: () => { setActiveNavTab('Partner'); scrollToSection('eltnoy-partners'); } },
               { label: 'Live Meet', onClick: () => onOpenLiveMeet?.() },
               { label: 'Live E-Class', onClick: () => onOpenLiveEClass?.() },
+              { label: 'MCQ Studio', onClick: () => onOpenMcqStudio?.() },
               { label: 'Utility Tools', onClick: () => onOpenUtility?.() },
               { label: 'Careers', onClick: () => scrollToSection('eltnoy-careers') },
               { label: 'Contact Us', onClick: () => scrollToSection('footer-contact') },
