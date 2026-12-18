@@ -766,12 +766,15 @@ export default function App() {
     );
   }
 
-  if (/^\/mcq-studio\/?$/.test(pathname)) {
+  const mcqStudioMatch = pathname.match(/^\/mcq-studio(?:\/channel\/([a-z0-9-]+))?\/?$/i);
+  if (mcqStudioMatch) {
     return (
       <Suspense fallback={RouteLoadingFallback}>
         <McqStudioPage
+          initialChannelHandle={mcqStudioMatch[1] ? decodeURIComponent(mcqStudioMatch[1]).toLowerCase() : undefined}
           onHome={() => navigate('/', { replace: true })}
           onLogin={() => navigate('/login/candidate')}
+          onNavigate={navigate}
           loggedInUser={loggedInUser ? { name: loggedInUser.name, role: loggedInUser.accountRole, id: loggedInUser.id } : null}
         />
       </Suspense>

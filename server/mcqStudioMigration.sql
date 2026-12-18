@@ -1,14 +1,32 @@
--- ELTNOY MCQ Live Studio (Additive & Idempotent)
--- Standalone-ready module: zero server-side video hosting; YouTube Live embed + local recording + auto test series + notes marketplace.
+-- ELTNOY MCQCast Studio (Additive & Idempotent)
+-- Standalone-ready module (MCQCast · Powered by ELTNOY Technology):
+-- 3x30 min free trial, ₹199 = 108,000 sec (30 hrs) recharge, YouTube Live embed,
+-- Facebook-style Teacher Channel Page with Student Subscribe/Follow,
+-- local recording (with optional compressed cloud storage add-on),
+-- auto test series + PDF notes marketplace (10% platform commission, ₹1,000 min payout).
 
 CREATE TABLE IF NOT EXISTS mcq_studio_wallets (
   user_id text PRIMARY KEY,
   free_trials_remaining integer NOT NULL DEFAULT 3 CHECK (free_trials_remaining >= 0),
   free_trial_minutes integer NOT NULL DEFAULT 30 CHECK (free_trial_minutes > 0),
   credits_minutes integer NOT NULL DEFAULT 0 CHECK (credits_minutes >= 0),
+  credits_seconds integer NOT NULL DEFAULT 0 CHECK (credits_seconds >= 0),
+  earnings_paise integer NOT NULL DEFAULT 0 CHECK (earnings_paise >= 0),
+  paid_out_paise integer NOT NULL DEFAULT 0 CHECK (paid_out_paise >= 0),
   total_sessions_completed integer NOT NULL DEFAULT 0,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE mcq_studio_wallets
+  ADD COLUMN IF NOT EXISTS credits_seconds integer NOT NULL DEFAULT 0 CHECK (credits_seconds >= 0);
+ALTER TABLE mcq_studio_wallets
+  ADD COLUMN IF NOT EXISTS earnings_paise integer NOT NULL DEFAULT 0 CHECK (earnings_paise >= 0);
+ALTER TABLE mcq_studio_wallets
+  ADD COLUMN IF NOT EXISTS paid_out_paise integer NOT NULL DEFAULT 0 CHECK (paid_out_paise >= 0);
+
+UPDATE mcq_studio_wallets
+   SET credits_seconds = credits_minutes * 60
+ WHERE credits_seconds = 0 AND credits_minutes > 0;
 
 CREATE TABLE IF NOT EXISTS mcq_studio_sessions (
   id text PRIMARY KEY,
@@ -19,6 +37,9 @@ CREATE TABLE IF NOT EXISTS mcq_studio_sessions (
   description text NOT NULL DEFAULT '',
   youtube_url text,
   youtube_video_id text,
+  theme_key text NOT NULL DEFAULT 'emerald',
+  ticker_text text NOT NULL DEFAULT '',
+  timer_seconds integer NOT NULL DEFAULT 30,
   status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'live', 'ended')),
   current_question_index integer NOT NULL DEFAULT 0,
   revealed_option_index integer,
@@ -30,6 +51,13 @@ CREATE TABLE IF NOT EXISTS mcq_studio_sessions (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS theme_key text NOT NULL DEFAULT 'emerald';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS ticker_text text NOT NULL DEFAULT '';
+ALTER TABLE mcq_studio_sessions
+  ADD COLUMN IF NOT EXISTS timer_seconds integer NOT NULL DEFAULT 30;
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_sessions_status
   ON mcq_studio_sessions (status, updated_at DESC);
@@ -61,10 +89,13 @@ CREATE TABLE IF NOT EXISTS mcq_studio_test_series (
   subject text NOT NULL DEFAULT 'General',
   question_count integer NOT NULL DEFAULT 0,
   price_paise integer NOT NULL DEFAULT 0 CHECK (price_paise >= 0),
-  platform_commission_percent integer NOT NULL DEFAULT 15 CHECK (platform_commission_percent BETWEEN 0 AND 100),
+  platform_commission_percent integer NOT NULL DEFAULT 10 CHECK (platform_commission_percent BETWEEN 0 AND 100),
   is_published boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE mcq_studio_test_series
+  ALTER COLUMN platform_commission_percent SET DEFAULT 10;
 
 CREATE TABLE IF NOT EXISTS mcq_studio_notes (
   id text PRIMARY KEY,
@@ -74,9 +105,12 @@ CREATE TABLE IF NOT EXISTS mcq_studio_notes (
   description text NOT NULL DEFAULT '',
   file_url text NOT NULL,
   price_paise integer NOT NULL DEFAULT 0 CHECK (price_paise >= 0),
-  platform_commission_percent integer NOT NULL DEFAULT 15 CHECK (platform_commission_percent BETWEEN 0 AND 100),
+  platform_commission_percent integer NOT NULL DEFAULT 10 CHECK (platform_commission_percent BETWEEN 0 AND 100),
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE mcq_studio_notes
+  ALTER COLUMN platform_commission_percent SET DEFAULT 10;
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_notes_session
   ON mcq_studio_notes (session_id, created_at DESC);
@@ -93,3 +127,55 @@ CREATE TABLE IF NOT EXISTS mcq_studio_recharge_orders (
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Facebook-style Teacher Channel Pages
+CREATE TABLE IF NOT EXISTS mcq_studio_channels (
+  user_id text PRIMARY KEY,
+  handle text NOT NULL UNIQUE,
+  channel_name text NOT NULL,
+  tagline text NOT NULL DEFAULT '',
+  bio text NOT NULL DEFAULT '',
+  youtube_channel_url text,
+  youtube_live_url text,
+  youtube_live_video_id text,
+  banner_tagline text NOT NULL DEFAULT '',
+  accent_color text NOT NULL DEFAULT '#0F172A',
+  is_public boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_channels_public
+  ON mcq_studio_channels (is_public, updated_at DESC);
+
+-- Student Subscribe / Follow (soft status toggle; no DELETE grant needed)
+CREATE TABLE IF NOT EXISTS mcq_studio_channel_followers (
+  channel_user_id text NOT NULL REFERENCES mcq_studio_channels(user_id) ON DELETE CASCADE,
+  follower_user_id text NOT NULL,
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'unfollowed')),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (channel_user_id, follower_user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_followers_channel
+  ON mcq_studio_channel_followers (channel_user_id, status);
+
+-- Teacher Earnings Payout Requests (Minimum ₹1,000 = 100,000 paise)
+CREATE TABLE IF NOT EXISTS mcq_studio_payout_requests (
+  id text PRIMARY KEY,
+  teacher_id text NOT NULL,
+  amount_paise integer NOT NULL CHECK (amount_paise >= 100000),
+  payout_method text NOT NULL DEFAULT 'upi' CHECK (payout_method IN ('upi', 'bank')),
+  upi_id text,
+  bank_account_holder text,
+  bank_account_number text,
+  bank_ifsc text,
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'paid', 'rejected')),
+  admin_note text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_payouts_teacher
+  ON mcq_studio_payout_requests (teacher_id, created_at DESC);

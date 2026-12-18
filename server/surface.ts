@@ -830,11 +830,13 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   institution('POST', '/api/center/live-eclass/sessions/:id/end'),
   entry('GET', '/api/public/live-eclass/catalog', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
   entry('POST', '/api/public/live-eclass/enroll', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: DENY, admin: DENY })),
-  // Isolated MCQ Live Studio module (server/mcqStudio.ts).
+  // Isolated MCQCast / MCQ Live Studio module (server/mcqStudio.ts).
   entry('GET', '/api/public/mcq-studio/plans', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/public/mcq-studio/sessions', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/public/mcq-studio/sessions/:id', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/public/mcq-studio/sessions/:id/stream', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/public/mcq-studio/channels', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
+  entry('GET', '/api/public/mcq-studio/channels/:handle', 'public_content', Object.freeze({ marketing: allow('anonymous'), exam: allow('anonymous'), institution: allow('anonymous'), admin: DENY })),
   entry('GET', '/api/mcq-studio/wallet', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
   entry('GET', '/api/mcq-studio/my-sessions', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
   entry('GET', '/api/mcq-studio/sessions/:id/teacher', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
@@ -847,6 +849,12 @@ export const ROUTE_POLICY: readonly RoutePolicyEntry[] = Object.freeze([
   entry('POST', '/api/mcq-studio/recharge', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
   entry('GET', '/api/mcq-studio/test-series/:id', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
   entry('POST', '/api/mcq-studio/test-series/:id/attempt', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('GET', '/api/mcq-studio/channel', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('PUT', '/api/mcq-studio/channel', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('GET', '/api/mcq-studio/following', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/channels/:handle/follow', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('GET', '/api/mcq-studio/payouts', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
+  entry('POST', '/api/mcq-studio/payouts', 'auth', Object.freeze({ marketing: DENY, exam: allow('candidate'), institution: allow('center'), admin: DENY }), { authenticationVariesBySurface: true }),
   // Institute Dashboard Stats & LMS Hub + Server-Verified Storage Purchase Lifecycle (server/erpLms.ts).
   institution('GET', '/api/center/dashboard-stats'),
   institution('GET', '/api/center/lms-hub'),
@@ -1520,6 +1528,7 @@ export function decideRequest(surface: unknown, method: unknown, target: unknown
   if (
     SPA_SHELL_PATHS[surface].some((allowed) => allowed.toLowerCase() === shellPath.toLowerCase())
     || (surface === 'marketing' && /^\/i\/[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/i.test(shellPath))
+    || (surface !== 'admin' && /^\/mcq-studio\/channel\/[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/i.test(shellPath))
   ) {
     return { outcome: 'allow', status: 200, category: 'spa_shell', auth: 'anonymous' };
   }

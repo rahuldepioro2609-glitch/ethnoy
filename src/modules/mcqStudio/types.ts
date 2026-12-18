@@ -1,3 +1,61 @@
+export type McqThemeKey = 'midnight' | 'classroom' | 'emerald' | 'gradient';
+
+export interface McqThemePreset {
+  key: McqThemeKey;
+  label: string;
+  stageClass: string;
+  questionTextClass: string;
+  optionClass: string;
+  optionActiveClass: string;
+  swatchClass: string;
+}
+
+export const MCQ_THEMES: readonly McqThemePreset[] = [
+  {
+    key: 'emerald',
+    label: 'Emerald',
+    stageClass: 'bg-gradient-to-br from-[#06281E] via-[#0A4D38] to-[#06281E] text-white',
+    questionTextClass: 'text-white',
+    optionClass: 'border-emerald-300/30 bg-white/10 text-white hover:bg-white/15',
+    optionActiveClass: 'border-emerald-300 bg-gradient-to-r from-emerald-600 to-emerald-500 text-white shadow-lg',
+    swatchClass: 'bg-gradient-to-br from-[#064E3B] to-[#10B981]',
+  },
+  {
+    key: 'midnight',
+    label: 'Midnight Navy',
+    stageClass: 'bg-gradient-to-br from-[#081229] via-[#102042] to-[#081229] text-white',
+    questionTextClass: 'text-white',
+    optionClass: 'border-slate-500/40 bg-white/10 text-white hover:bg-white/15',
+    optionActiveClass: 'border-emerald-400 bg-emerald-600 text-white shadow-lg',
+    swatchClass: 'bg-gradient-to-br from-[#0B1736] to-[#1E3A8A]',
+  },
+  {
+    key: 'classroom',
+    label: 'Classroom White',
+    stageClass: 'bg-gradient-to-br from-white via-slate-50 to-indigo-50/40 text-slate-900',
+    questionTextClass: 'text-slate-900',
+    optionClass: 'border-slate-300 bg-white text-slate-900 hover:border-indigo-400',
+    optionActiveClass: 'border-emerald-600 bg-emerald-600 text-white shadow-md',
+    swatchClass: 'bg-gradient-to-br from-white to-slate-200 border border-slate-300',
+  },
+  {
+    key: 'gradient',
+    label: 'Gradient',
+    stageClass: 'bg-gradient-to-br from-[#311068] via-[#5B21B6] to-[#1E1B4B] text-white',
+    questionTextClass: 'text-white',
+    optionClass: 'border-purple-300/35 bg-white/10 text-white hover:bg-white/15',
+    optionActiveClass: 'border-emerald-300 bg-emerald-500 text-white shadow-lg',
+    swatchClass: 'bg-gradient-to-br from-[#6D28D9] via-[#A855F7] to-[#EC4899]',
+  },
+];
+
+export const MCQ_PLATFORM_COMMISSION_PERCENT = 10;
+export const MCQ_MIN_PAYOUT_INR = 1000;
+export const MCQ_MIN_PAYOUT_PAISE = 100_000;
+export const MCQ_FREE_TRIAL_VIDEOS = 3;
+export const MCQ_FREE_TRIAL_MINUTES = 30;
+export const MCQ_FREE_TRIAL_SECONDS = 3 * 30 * 60; // 5,400 sec
+
 export interface McqQuestionInput {
   questionText: string;
   options: string[];
@@ -46,6 +104,9 @@ export interface McqSessionSummary {
   description: string;
   youtubeUrl: string | null;
   youtubeVideoId: string | null;
+  themeKey: McqThemeKey;
+  tickerText: string;
+  timerSeconds: number;
   status: 'draft' | 'live' | 'ended';
   currentQuestionIndex: number;
   revealedOptionIndex: number | null;
@@ -71,7 +132,44 @@ export interface McqWallet {
   freeTrialsRemaining: number;
   freeTrialMinutes: number;
   creditsMinutes: number;
+  creditsSeconds: number;
+  earningsPaise: number;
+  paidOutPaise: number;
   totalSessionsCompleted: number;
+}
+
+export interface McqChannelProfile {
+  userId: string;
+  handle: string;
+  channelName: string;
+  tagline: string;
+  bio: string;
+  youtubeChannelUrl: string | null;
+  youtubeLiveUrl: string | null;
+  youtubeLiveVideoId: string | null;
+  bannerTagline: string;
+  accentColor: string;
+  isPublic: boolean;
+  followerCount: number;
+  isFollowing?: boolean;
+  sessionCount?: number;
+  liveSessionId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McqPayoutRequest {
+  id: string;
+  teacherId: string;
+  amountPaise: number;
+  payoutMethod: 'upi' | 'bank';
+  upiId: string | null;
+  bankAccountHolder: string | null;
+  bankAccountNumber: string | null;
+  bankIfsc: string | null;
+  status: 'pending' | 'approved' | 'paid' | 'rejected';
+  adminNote: string;
+  createdAt: string;
 }
 
 export interface McqRechargePack {
@@ -79,15 +177,16 @@ export interface McqRechargePack {
   label: string;
   hours: number;
   minutes: number;
+  seconds: number;
   amountPaise: number;
   amountInr: number;
   highlight?: boolean;
 }
 
 export const MCQ_RECHARGE_PACKS: readonly McqRechargePack[] = [
-  { code: 'PACK_199_30H', label: 'Starter Pack', hours: 30, minutes: 1800, amountPaise: 19900, amountInr: 199 },
-  { code: 'PACK_299_60H', label: 'Educator Pro', hours: 60, minutes: 3600, amountPaise: 29900, amountInr: 299, highlight: true },
-  { code: 'PACK_499_120H', label: 'Academy Pack', hours: 120, minutes: 7200, amountPaise: 49900, amountInr: 499 },
+  { code: 'PACK_199_30H', label: 'Starter Pack', hours: 30, minutes: 1800, seconds: 108_000, amountPaise: 19900, amountInr: 199, highlight: true },
+  { code: 'PACK_299_60H', label: 'Educator Pro', hours: 60, minutes: 3600, seconds: 216_000, amountPaise: 29900, amountInr: 299 },
+  { code: 'PACK_499_120H', label: 'Academy Pack', hours: 120, minutes: 7200, seconds: 432_000, amountPaise: 49900, amountInr: 499 },
 ];
 
 export interface McqAttemptResult {

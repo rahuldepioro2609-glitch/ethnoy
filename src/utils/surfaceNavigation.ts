@@ -84,7 +84,8 @@ export function requiredSurfaceForPath(pathname: string): PortalSurface | null {
   if (/^\/live-meet\/?$/.test(pathname)) return 'marketing';
   // ELTNOY Live E-Class portal (Academy & School Only — Monthly/Yearly fees + Recording Credits).
   if (/^\/live-eclass\/?$/.test(pathname)) return 'marketing';
-  if (/^\/mcq-studio\/?$/.test(pathname)) return 'marketing';
+  // MCQCast works on marketing (public), exam (student/educator), and institution (center) surfaces.
+  if (/^\/mcq-studio(?:\/channel\/[^/]+)?\/?$/i.test(pathname)) return null;
   // Post-demo company rating page (emailed after live demo completion).
   if (/^\/demo-rating\/?$/.test(pathname)) return 'marketing';
   // Dedicated Pricing page.
