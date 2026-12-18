@@ -4,12 +4,15 @@ import {
   Clock,
   HardDrive,
   IndianRupee,
+  Mail,
   RefreshCw,
+  UserCheck,
   Video,
   Wallet,
   XCircle,
   Radio,
 } from 'lucide-react';
+import type { McqTeacherAccount } from '../../modules/mcqStudio/types';
 
 interface AdminRechargeOrder {
   id: string;
@@ -61,7 +64,10 @@ interface McqCastOpsOverview {
     sessionsCount: number;
     recordingsCount: number;
     totalStorageBytes: number;
+    pendingTeachersCount?: number;
+    approvedTeachersCount?: number;
   };
+  teachers?: McqTeacherAccount[];
   recharges: AdminRechargeOrder[];
   storageOrders: AdminStorageOrder[];
   payouts: AdminPayoutRequest[];
@@ -83,8 +89,9 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [subTab, setSubTab] = useState<'recharges' | 'storage' | 'payouts'>('recharges');
+  const [subTab, setSubTab] = useState<'teachers' | 'recharges' | 'storage' | 'payouts'>('teachers');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [teacherNotes, setTeacherNotes] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -104,6 +111,33 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const decideTeacher = async (id: string, decision: 'approved' | 'rejected') => {
+    setBusyId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      const adminNote = (teacherNotes[id] ?? '').trim();
+      const res = await fetch(`/api/admin/mcq-studio/teachers/${id}/decision`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ decision, adminNote }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error || 'Action failed');
+      setNotice(
+        decision === 'approved'
+          ? 'Teacher approved! Channel published and approval email sent to teacher.'
+          : 'Teacher request rejected and notification email sent to teacher.',
+      );
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const decideRecharge = async (id: string, decision: 'approved' | 'rejected') => {
     setBusyId(id);
@@ -171,6 +205,7 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
     }
   };
 
+  const pendingTeachers = (data?.teachers ?? []).filter((t) => t.status === 'pending_approval').length;
   const pendingRecharges = (data?.recharges ?? []).filter((r) => r.status === 'pending_verification').length;
   const pendingStorage = (data?.storageOrders ?? []).filter((r) => r.status === 'pending_verification').length;
   const pendingPayouts = (data?.payouts ?? []).filter((p) => p.status === 'pending' || p.status === 'approved').length;
@@ -185,7 +220,7 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
           <div>
             <h2 className="text-lg font-extrabold text-slate-900">MCQCast Ops & Approvals</h2>
             <p className="text-xs text-slate-500">
-              Approve live-hours recharges (₹199 = 108,000 sec), cloud video storage packs, and ₹1,000+ teacher payouts.
+              Approve teacher onboarding requests (email-notified), live-hours recharges (₹199 = 108,000 sec), cloud video storage packs, and ₹1,000+ payouts.
             </p>
           </div>
         </div>
@@ -212,7 +247,17 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
       )}
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <div className="rounded-2xl border border-purple-200 bg-purple-50/60 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-purple-900">
+            <span>Teacher Requests</span>
+            <UserCheck className="h-4 w-4 text-purple-600" />
+          </div>
+          <p className="mt-1 text-2xl font-extrabold text-purple-950">{pendingTeachers}</p>
+          <p className="text-[11px] text-purple-700">
+            {data?.stats.approvedTeachersCount ?? 0} approved teachers
+          </p>
+        </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>Public Channels</span>
@@ -253,6 +298,15 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
+          onClick={() => setSubTab('teachers')}
+          className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+            subTab === 'teachers' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          Teacher Requests ({pendingTeachers} pending)
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab('recharges')}
           className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
             subTab === 'recharges' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -282,6 +336,98 @@ export const SuperAdminMcqCastPanel: React.FC = () => {
 
       {/* Table Area */}
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {subTab === 'teachers' && (
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+              <tr>
+                <th className="px-4 py-3">Teacher &amp; Channel</th>
+                <th className="px-4 py-3">Email &amp; Phone</th>
+                <th className="px-4 py-3">Subject &amp; Bio</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Admin Note</th>
+                <th className="px-4 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(data?.teachers ?? []).length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                    No MCQCast teacher registrations yet.
+                  </td>
+                </tr>
+              ) : (
+                (data?.teachers ?? []).map((t) => (
+                  <tr key={t.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-3">
+                      <p className="font-bold text-slate-900">{t.fullName}</p>
+                      <p className="text-[11px] font-semibold text-purple-700">{t.channelName}</p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="inline-flex items-center gap-1 font-medium text-slate-800">
+                        <Mail className="h-3 w-3 text-slate-400" /> {t.email}
+                      </p>
+                      {t.phone && <p className="text-[11px] text-slate-500">{t.phone}</p>}
+                    </td>
+                    <td className="px-4 py-3 max-w-[240px]">
+                      <p className="font-semibold text-slate-800">{t.subject || 'General'}</p>
+                      {t.bio && <p className="line-clamp-2 text-[11px] text-slate-500">{t.bio}</p>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          t.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : t.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {t.status === 'pending_approval' ? (
+                        <input
+                          value={teacherNotes[t.id] ?? t.adminNote ?? ''}
+                          onChange={(e) => setTeacherNotes((prev) => ({ ...prev, [t.id]: e.target.value }))}
+                          placeholder="Optional note emailed to teacher"
+                          className="w-44 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px]"
+                        />
+                      ) : (
+                        <span className="text-[11px] text-slate-500">{t.adminNote || '—'}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex gap-1.5">
+                        {t.status !== 'approved' && (
+                          <button
+                            type="button"
+                            disabled={busyId === t.id}
+                            onClick={() => void decideTeacher(t.id, 'approved')}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                          </button>
+                        )}
+                        {t.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            disabled={busyId === t.id}
+                            onClick={() => void decideTeacher(t.id, 'rejected')}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" /> Reject
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        )}
+
         {subTab === 'recharges' && (
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">

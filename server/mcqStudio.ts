@@ -7,14 +7,16 @@
 // - Local MediaRecorder support (zero server video hosting) + optional compressed cloud add-on
 // - Auto Test Series generation on session end + PDF Notes marketplace (10% commission, ₹1,000 min payout)
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
+import bcrypt from 'bcryptjs';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
+import { authenticateRequest, requireAuth, requireRoles, requireSuperAdmin, type AuthenticatedRequest } from './auth.js';
 import { pool } from './db.js';
+import { parseEgressAddress, postThroughEgress } from './egressTransport.js';
 import {
   MCQ_FREE_TRIAL_MINUTES,
   MCQ_FREE_TRIAL_SECONDS,
@@ -24,8 +26,113 @@ import {
   MCQ_PLATFORM_COMMISSION_PERCENT,
   MCQ_RECHARGE_PACKS,
   MCQ_STORAGE_PACKS,
+  type McqTeacherAccount,
   type McqThemeKey,
 } from '../src/modules/mcqStudio/types.js';
+
+interface McqAuthRequest extends AuthenticatedRequest {
+  mcqTeacher?: McqTeacherAccount;
+}
+
+const MCQ_TEACHER_COOKIE = 'mcq_teacher_session';
+const MCQ_TEACHER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const RESEND_EMAILS_URL = new URL('https://api.resend.com/emails');
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+}
+
+function hashTeacherToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function newTeacherToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function setTeacherCookie(response: Response, token: string): void {
+  response.cookie(MCQ_TEACHER_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: MCQ_TEACHER_TTL_MS,
+  });
+}
+
+function clearTeacherCookie(response: Response): void {
+  response.clearCookie(MCQ_TEACHER_COOKIE, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+  });
+}
+
+function getTeacherCookieToken(request: Request): string | undefined {
+  return request.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${MCQ_TEACHER_COOKIE}=`))
+    ?.slice(MCQ_TEACHER_COOKIE.length + 1);
+}
+
+function slugifyHandle(raw: string): string {
+  const base = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  return base.length >= 3 ? base : `educator-${randomBytes(3).toString('hex')}`;
+}
+
+async function sendMcqCastEmail(payload: {
+  to: string[];
+  subject: string;
+  text: string;
+  html: string;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const recipients = Array.from(new Set(payload.to.map((e) => e.trim().toLowerCase()).filter((e) => /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(e))));
+  if (recipients.length === 0) return { sent: false, reason: 'no_recipients' };
+  const from = (process.env.RESEND_FROM_EMAIL ?? '').trim();
+  if (!from) return { sent: false, reason: 'missing_from_email' };
+  let apiKey = (process.env.RESEND_API_KEY ?? '').trim();
+  const keyFile = (process.env.RESEND_API_KEY_FILE ?? '').trim();
+  if (!apiKey && keyFile) {
+    try {
+      apiKey = (await fs.readFile(keyFile, 'utf8')).trim();
+    } catch {
+      return { sent: false, reason: 'missing_api_key_file' };
+    }
+  }
+  if (!apiKey) return { sent: false, reason: 'missing_api_key' };
+
+  const egressSetting = (process.env.RESEND_EGRESS_ADDRESS ?? '').trim();
+  const egress = egressSetting ? parseEgressAddress(egressSetting) : null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const headers = {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    };
+    const body = JSON.stringify({
+      from,
+      to: recipients,
+      subject: payload.subject,
+      text: payload.text,
+      html: payload.html,
+    });
+    const status = egress
+      ? await postThroughEgress(egress, RESEND_EMAILS_URL, headers, body, controller.signal)
+      : (await fetch(RESEND_EMAILS_URL, { method: 'POST', headers, body, signal: controller.signal })).status;
+    return status >= 200 && status <= 299 ? { sent: true } : { sent: false, reason: `http_${status}` };
+  } catch {
+    return { sent: false, reason: 'delivery_error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 type Row = Record<string, unknown>;
 export interface McqQueryClient {
@@ -371,6 +478,50 @@ const adminPayoutDecisionSchema = z.object({
   adminNote: z.string().trim().max(300).optional().default(''),
 }).strict();
 
+const teacherRegisterSchema = z.object({
+  fullName: z.string().trim().min(2, 'Enter your full name').max(120),
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  phone: z.string().trim().min(7, 'Enter a valid mobile number').max(24),
+  channelName: z.string().trim().min(2, 'Enter your coaching or channel name').max(120),
+  subject: z.string().trim().min(2).max(80).optional().default('General'),
+  bio: z.string().trim().max(800).optional().default(''),
+  password: z.string().min(8, 'Password must be at least 8 characters').max(72),
+}).strict();
+
+const teacherLoginSchema = z.object({
+  email: z.string().trim().toLowerCase().email('Enter a valid email address').max(180),
+  password: z.string().min(1, 'Password is required').max(72),
+}).strict();
+
+const teacherResubmitSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: z.string().trim().min(7).max(24),
+  channelName: z.string().trim().min(2).max(120),
+  subject: z.string().trim().min(2).max(80).optional().default('General'),
+  bio: z.string().trim().max(800).optional().default(''),
+}).strict();
+
+const adminTeacherDecisionSchema = z.object({
+  decision: z.enum(['approved', 'rejected']),
+  adminNote: z.string().trim().max(300).optional().default(''),
+}).strict();
+
+function mapTeacherRow(row: Row): McqTeacherAccount {
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    fullName: String(row.full_name),
+    phone: String(row.phone ?? ''),
+    channelName: String(row.channel_name),
+    subject: String(row.subject ?? 'General'),
+    bio: String(row.bio ?? ''),
+    status: String(row.status) as 'pending_approval' | 'approved' | 'rejected',
+    adminNote: String(row.admin_note ?? ''),
+    approvedAt: iso(row.approved_at),
+    createdAt: iso(row.created_at) ?? '',
+  };
+}
+
 const publicLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 120,
@@ -663,10 +814,226 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   }));
 
   // -------------------------------------------------------------------------
-  // AUTHENTICATED ROUTES (Any registered Student or Institute user)
+  // STANDALONE MCQCAST TEACHER AUTH & ADMIN APPROVAL REQUEST (WITH EMAIL)
   // -------------------------------------------------------------------------
 
-  router.get('/mcq-studio/wallet', requireAuth, asyncRoute(async (request, response) => {
+  async function resolveAdminEmails(): Promise<string[]> {
+    const out: string[] = [];
+    for (const raw of [process.env.MCQCAST_ADMIN_EMAIL, process.env.ADMIN_ALERT_EMAIL, process.env.RESEND_FROM_EMAIL]) {
+      if (raw && raw.includes('@')) out.push(raw.trim());
+    }
+    try {
+      const { rows } = await database.query(
+        `SELECT contact_email FROM users WHERE is_super_admin = true AND contact_email IS NOT NULL LIMIT 10`,
+      );
+      for (const r of rows) {
+        if (r.contact_email) out.push(String(r.contact_email).trim());
+      }
+    } catch {
+      // Ignore if users table lookup fails in isolated test DBs
+    }
+    return Array.from(new Set(out.map((e) => e.toLowerCase())));
+  }
+
+  async function loadTeacherFromCookie(request: Request): Promise<McqTeacherAccount | null> {
+    const token = getTeacherCookieToken(request);
+    if (!token || token.length < 32 || token.length > 128) return null;
+    const tokenHash = hashTeacherToken(token);
+    try {
+      const { rows } = await database.query(
+        `SELECT t.*
+           FROM mcq_studio_teacher_sessions s
+           JOIN mcq_studio_teachers t ON t.id = s.teacher_id
+          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > NOW()
+          LIMIT 1`,
+        [tokenHash],
+      );
+      return rows[0] ? mapTeacherRow(rows[0]) : null;
+    } catch (err) {
+      if (isSchemaMissing(err)) return null;
+      throw err;
+    }
+  }
+
+  const requireMcqAuth: RequestHandler = async (request, response, next) => {
+    try {
+      const teacher = await loadTeacherFromCookie(request);
+      if (teacher) {
+        const req = request as McqAuthRequest;
+        req.mcqTeacher = teacher;
+        req.user = {
+          id: teacher.id,
+          loginId: teacher.email,
+          name: teacher.fullName,
+          role: 'candidate',
+          isSuperAdmin: false,
+        };
+        next();
+        return;
+      }
+      if (await authenticateRequest(request as AuthenticatedRequest, response, 'session')) {
+        next();
+      }
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  async function notifyAdminOfTeacherRequest(teacher: McqTeacherAccount, isResubmit = false): Promise<boolean> {
+    const adminEmails = await resolveAdminEmails();
+    const subject = isResubmit
+      ? `MCQCast Teacher Re-Approval Request: ${teacher.fullName} (${teacher.channelName})`
+      : `New MCQCast Teacher Approval Request: ${teacher.fullName} (${teacher.channelName})`;
+    const text = [
+      `${isResubmit ? 'Resubmitted' : 'New'} MCQCast Educator Registration Request`,
+      `Name: ${teacher.fullName}`,
+      `Email: ${teacher.email}`,
+      `Phone: ${teacher.phone}`,
+      `Channel / Coaching: ${teacher.channelName}`,
+      `Subject: ${teacher.subject}`,
+      teacher.bio ? `Bio: ${teacher.bio}` : '',
+      '',
+      'Please review and approve/reject this teacher in Super Admin -> MCQCast Ops -> Teacher Requests.',
+    ].filter(Boolean).join('\n');
+    const html = `
+      <div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#0f172a">
+        <h2 style="margin:0 0 12px;color:#0b1736">${isResubmit ? 'Resubmitted' : 'New'} MCQCast Teacher Approval Request</h2>
+        <p style="margin:0 0 12px;color:#475569">An educator has registered on <strong>MCQCast (Powered by ELTNOY Technology)</strong> and is awaiting Super Admin approval.</p>
+        <table style="width:100%;border-collapse:collapse;font-size:14px">
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Name</strong></td><td style="padding:6px 0">${escapeHtml(teacher.fullName)}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Email</strong></td><td style="padding:6px 0">${escapeHtml(teacher.email)}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Phone</strong></td><td style="padding:6px 0">${escapeHtml(teacher.phone)}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Channel / Coaching</strong></td><td style="padding:6px 0">${escapeHtml(teacher.channelName)}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b"><strong>Primary Subject</strong></td><td style="padding:6px 0">${escapeHtml(teacher.subject)}</td></tr>
+          ${teacher.bio ? `<tr><td style="padding:6px 0;color:#64748b"><strong>Bio</strong></td><td style="padding:6px 0">${escapeHtml(teacher.bio)}</td></tr>` : ''}
+        </table>
+        <p style="margin:16px 0 0;padding:12px;background:#f0fdf4;border-radius:8px;color:#166534;font-size:13px">
+          Open <strong>Super Admin Dashboard &rarr; MCQCast Ops &rarr; Teacher Requests</strong> to Approve or Reject.
+        </p>
+      </div>`;
+    const adminResult = await sendMcqCastEmail({ to: adminEmails, subject, text, html });
+    await sendMcqCastEmail({
+      to: [teacher.email],
+      subject: `MCQCast Registration Received — Pending Admin Approval`,
+      text: `Hi ${teacher.fullName},\n\nYour MCQCast Educator account (${teacher.channelName}) has been registered and your approval request has been emailed to the ELTNOY Super Admin team.\n\nYou can sign in anytime at MCQCast to check your approval status and prepare your MCQs. Once approved, you can Go Live with 3 FREE 30-min classes.\n\nPowered by ELTNOY Technology`,
+      html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#0f172a">
+        <h2 style="color:#0b1736">Welcome to MCQCast, ${escapeHtml(teacher.fullName)}!</h2>
+        <p>Your educator registration for <strong>${escapeHtml(teacher.channelName)}</strong> has been received and sent to the <strong>ELTNOY Super Admin</strong> team for approval.</p>
+        <p>You can log in right now to your Teacher Dashboard, upload MCQs, and set up your Channel Page. Once Admin approves your request, you will receive an email and can Go Live immediately with <strong>3 FREE 30-minute classes</strong>.</p>
+        <p style="color:#64748b;font-size:12px">MCQCast &middot; Powered by ELTNOY Technology</p>
+      </div>`,
+    });
+    return adminResult.sent;
+  }
+
+  router.get('/public/mcq-studio/teacher/me', publicLimiter, asyncRoute(async (request, response) => {
+    const teacher = await loadTeacherFromCookie(request);
+    response.set('Cache-Control', 'no-store').json({ teacher });
+  }));
+
+  router.post('/public/mcq-studio/teacher/register', writeLimiter, asyncRoute(async (request, response) => {
+    const data = parseBody(teacherRegisterSchema, request);
+    const existing = await database.query('SELECT id FROM mcq_studio_teachers WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
+    if (existing.rows[0]) {
+      throw new HttpError(409, 'An educator account with this email already exists. Please sign in instead.', 'EMAIL_EXISTS');
+    }
+
+    const teacherId = `mcqt-${randomUUID().slice(0, 12)}`;
+    const passwordHash = await bcrypt.hash(data.password, 10);
+    const inserted = await database.query(
+      `INSERT INTO mcq_studio_teachers (id, email, password_hash, full_name, phone, channel_name, subject, bio, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending_approval')
+       RETURNING *`,
+      [teacherId, data.email, passwordHash, data.fullName, data.phone, data.channelName, data.subject, data.bio],
+    );
+    const teacher = mapTeacherRow(inserted.rows[0]);
+
+    await ensureWallet(teacherId);
+    // Pre-create a draft channel stub so teacher's Channel Page is ready to customize
+    const initialHandle = slugifyHandle(data.channelName);
+    await database.query(
+      `INSERT INTO mcq_studio_channels (user_id, handle, channel_name, tagline, bio, is_public)
+       VALUES ($1,$2,$3,$4,$5,false)
+       ON CONFLICT DO NOTHING`,
+      [teacherId, initialHandle, data.channelName, `${data.subject} Educator on MCQCast`, data.bio],
+    ).catch(() => undefined);
+
+    const rawToken = newTeacherToken();
+    const tokenHash = hashTeacherToken(rawToken);
+    const expiresAt = new Date(Date.now() + MCQ_TEACHER_TTL_MS);
+    await database.query(
+      `INSERT INTO mcq_studio_teacher_sessions (token_hash, teacher_id, expires_at) VALUES ($1,$2,$3)`,
+      [tokenHash, teacherId, expiresAt],
+    );
+    setTeacherCookie(response, rawToken);
+
+    const emailNotified = await notifyAdminOfTeacherRequest(teacher, false);
+    response.status(201).json({
+      teacher,
+      emailNotified,
+      message: emailNotified
+        ? 'Registration successful! Your approval request and email notification have been sent to Admin.'
+        : 'Registration successful! Your approval request has been queued for Admin review.',
+    });
+  }));
+
+  router.post('/public/mcq-studio/teacher/login', writeLimiter, asyncRoute(async (request, response) => {
+    const data = parseBody(teacherLoginSchema, request);
+    const { rows } = await database.query('SELECT * FROM mcq_studio_teachers WHERE LOWER(email) = $1 LIMIT 1', [data.email]);
+    const row = rows[0];
+    if (!row || !(await bcrypt.compare(data.password, String(row.password_hash)))) {
+      throw new HttpError(401, 'Invalid email or password.', 'INVALID_CREDENTIALS');
+    }
+    const teacher = mapTeacherRow(row);
+    const rawToken = newTeacherToken();
+    const tokenHash = hashTeacherToken(rawToken);
+    const expiresAt = new Date(Date.now() + MCQ_TEACHER_TTL_MS);
+    await database.query(
+      `INSERT INTO mcq_studio_teacher_sessions (token_hash, teacher_id, expires_at) VALUES ($1,$2,$3)`,
+      [tokenHash, teacher.id, expiresAt],
+    );
+    setTeacherCookie(response, rawToken);
+    response.json({ teacher });
+  }));
+
+  router.post('/public/mcq-studio/teacher/logout', writeLimiter, asyncRoute(async (request, response) => {
+    const token = getTeacherCookieToken(request);
+    if (token) {
+      await database.query(
+        `UPDATE mcq_studio_teacher_sessions SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL`,
+        [hashTeacherToken(token)],
+      ).catch(() => undefined);
+    }
+    clearTeacherCookie(response);
+    response.json({ ok: true });
+  }));
+
+  router.post('/public/mcq-studio/teacher/resubmit', writeLimiter, asyncRoute(async (request, response) => {
+    const current = await loadTeacherFromCookie(request);
+    if (!current) throw new HttpError(401, 'Please sign in as a teacher first.', 'UNAUTHENTICATED');
+    const data = parseBody(teacherResubmitSchema, request);
+    const updated = await database.query(
+      `UPDATE mcq_studio_teachers
+          SET full_name = $2, phone = $3, channel_name = $4, subject = $5, bio = $6,
+              status = 'pending_approval', admin_note = '', updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [current.id, data.fullName, data.phone, data.channelName, data.subject, data.bio],
+    );
+    const teacher = mapTeacherRow(updated.rows[0]);
+    const emailNotified = await notifyAdminOfTeacherRequest(teacher, true);
+    response.json({
+      teacher,
+      emailNotified,
+      message: 'Approval request re-submitted and emailed to Admin.',
+    });
+  }));
+
+  // -------------------------------------------------------------------------
+  // AUTHENTICATED ROUTES (Standalone MCQCast Teacher OR Registered Portal User)
+  // -------------------------------------------------------------------------
+
+  router.get('/mcq-studio/wallet', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
     const [ordersRes, storageOrdersRes] = await Promise.all([
@@ -695,7 +1062,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/channel', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/channel', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(`${CHANNEL_SELECT_SQL} WHERE c.user_id = $1 LIMIT 1`, [user.id]);
     response.set('Cache-Control', 'no-store').json({
@@ -703,7 +1070,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.put('/mcq-studio/channel', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/channel', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(channelUpsertSchema, request);
 
@@ -751,7 +1118,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ channel: mapChannelRow(rows[0]) });
   }));
 
-  router.get('/mcq-studio/following', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/following', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT channel_user_id FROM mcq_studio_channel_followers WHERE follower_user_id = $1 AND status = 'active'`,
@@ -762,7 +1129,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/channels/:handle/follow', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/channels/:handle/follow', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const handle = String(request.params.handle ?? '').trim().toLowerCase();
     if (!HANDLE_RE.test(handle)) throw new HttpError(404, 'Channel not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -799,7 +1166,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/payouts', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/payouts', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const wallet = await ensureWallet(user.id);
     const { rows } = await database.query(
@@ -823,7 +1190,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/payouts', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/payouts', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(payoutRequestSchema, request);
     if (data.payoutMethod === 'upi' && !(data.upiId ?? '').includes('@')) {
@@ -876,7 +1243,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/my-sessions', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/my-sessions', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `${SESSION_SELECT_SQL} WHERE s.teacher_id = $1 ORDER BY s.updated_at DESC LIMIT 50`,
@@ -887,7 +1254,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/sessions/:id/teacher', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/sessions/:id/teacher', requireMcqAuth, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -898,7 +1265,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.set('Cache-Control', 'no-store').json({ session: detail });
   }));
 
-  router.post('/mcq-studio/sessions', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(createSessionSchema, request);
     const sessionId = `mcq-${randomUUID().slice(0, 12)}`;
@@ -946,7 +1313,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ session: detail });
   }));
 
-  router.put('/mcq-studio/sessions/:id/questions', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.put('/mcq-studio/sessions/:id/questions', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -975,10 +1342,20 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: detail });
   }));
 
-  router.post('/mcq-studio/sessions/:id/start', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/start', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
+    const mcqTeacher = (request as McqAuthRequest).mcqTeacher;
+    if (mcqTeacher && mcqTeacher.status !== 'approved') {
+      throw new HttpError(
+        403,
+        mcqTeacher.status === 'rejected'
+          ? 'Your teacher approval request was rejected. Please update your details and re-submit for Admin approval.'
+          : 'Your teacher account is awaiting Super Admin approval before going live. You will receive an email once approved.',
+        'TEACHER_APPROVAL_REQUIRED',
+      );
+    }
 
     const { rows } = await database.query('SELECT * FROM mcq_studio_sessions WHERE id = $1 LIMIT 1', [id]);
     const sess = rows[0];
@@ -1037,7 +1414,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: await loadSessionDetail(id, true), wallet: await ensureWallet(user.id) });
   }));
 
-  router.post('/mcq-studio/sessions/:id/control', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/control', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -1093,7 +1470,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: await loadSessionDetail(id, true) });
   }));
 
-  router.post('/mcq-studio/sessions/:id/end', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/end', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -1167,7 +1544,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.json({ session: endedPublic, message: 'Session ended and Test Series auto-generated!' });
   }));
 
-  router.post('/mcq-studio/sessions/:id/notes', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/sessions/:id/notes', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Session not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -1191,7 +1568,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     response.status(201).json({ note: mapNoteRow(inserted.rows[0]) });
   }));
 
-  router.post('/mcq-studio/recharge', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/recharge', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(rechargeSchema, request);
     const pack = MCQ_RECHARGE_PACKS.find((p) => p.code === data.packCode);
@@ -1220,7 +1597,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/test-series/:id', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/test-series/:id', requireMcqAuth, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
 
@@ -1243,7 +1620,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.post('/mcq-studio/test-series/:id/attempt', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/test-series/:id/attempt', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Test series not found.', 'NOT_FOUND');
     const data = parseBody(attemptSchema, request);
@@ -1281,7 +1658,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   // CLOUD VIDEO STORAGE & COMPRESSED RECORDINGS
   // -------------------------------------------------------------------------
 
-  router.post('/mcq-studio/storage/order', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.post('/mcq-studio/storage/order', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const data = parseBody(storageOrderSchema, request);
     const pack = MCQ_STORAGE_PACKS.find((p) => p.code === data.packCode);
@@ -1302,7 +1679,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     });
   }));
 
-  router.get('/mcq-studio/recordings', requireAuth, asyncRoute(async (request, response) => {
+  router.get('/mcq-studio/recordings', requireMcqAuth, asyncRoute(async (request, response) => {
     const user = userOf(request);
     const { rows } = await database.query(
       `SELECT * FROM mcq_studio_recordings WHERE teacher_id = $1 AND status = 'active' ORDER BY created_at DESC LIMIT 60`,
@@ -1315,7 +1692,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
 
   router.post(
     '/mcq-studio/recordings',
-    requireAuth,
+    requireMcqAuth,
     writeLimiter,
     express.raw({ type: ['video/webm', 'video/mp4', 'application/octet-stream'], limit: '180mb' }),
     asyncRoute(async (request, response) => {
@@ -1404,7 +1781,7 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     }),
   );
 
-  router.patch('/mcq-studio/recordings/:id', requireAuth, writeLimiter, asyncRoute(async (request, response) => {
+  router.patch('/mcq-studio/recordings/:id', requireMcqAuth, writeLimiter, asyncRoute(async (request, response) => {
     const id = String(request.params.id ?? '');
     if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Recording not found.', 'NOT_FOUND');
     const user = userOf(request);
@@ -1454,31 +1831,48 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
   const superAdminGuard = [requireAuth, requireRoles('official'), requireSuperAdmin];
 
   router.get('/admin/mcq-studio/overview', ...superAdminGuard, asyncRoute(async (_request, response) => {
-    const [statsRes, rechargesRes, storageRes, payoutsRes] = await Promise.all([
+    const [statsRes, teachersRes, rechargesRes, storageRes, payoutsRes] = await Promise.all([
       database.query(`
         SELECT
+          (SELECT count(*)::int FROM mcq_studio_teachers WHERE status = 'pending_approval') AS pending_teachers_count,
+          (SELECT count(*)::int FROM mcq_studio_teachers WHERE status = 'approved') AS approved_teachers_count,
           (SELECT count(*)::int FROM mcq_studio_channels WHERE is_public = true) AS channels_count,
           (SELECT count(*)::int FROM mcq_studio_sessions) AS sessions_count,
           (SELECT count(*)::int FROM mcq_studio_recordings WHERE status = 'active') AS recordings_count,
           (SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM mcq_studio_recordings WHERE status = 'active') AS total_storage_bytes
       `),
       database.query(`
-        SELECT r.*, COALESCE(u.display_name, u.login_id, r.teacher_id) AS teacher_name, u.contact_email AS teacher_email
+        SELECT *
+          FROM mcq_studio_teachers
+         ORDER BY CASE WHEN status = 'pending_approval' THEN 0 WHEN status = 'approved' THEN 1 ELSE 2 END, created_at DESC
+         LIMIT 120
+      `),
+      database.query(`
+        SELECT r.*,
+               COALESCE(t.full_name, u.display_name, u.login_id, r.teacher_id) AS teacher_name,
+               COALESCE(t.email, u.contact_email) AS teacher_email
           FROM mcq_studio_recharge_orders r
+          LEFT JOIN mcq_studio_teachers t ON t.id = r.teacher_id
           LEFT JOIN users u ON u.id = r.teacher_id
          ORDER BY CASE WHEN r.status = 'pending_verification' THEN 0 ELSE 1 END, r.created_at DESC
          LIMIT 100
       `),
       database.query(`
-        SELECT s.*, COALESCE(u.display_name, u.login_id, s.teacher_id) AS teacher_name, u.contact_email AS teacher_email
+        SELECT s.*,
+               COALESCE(t.full_name, u.display_name, u.login_id, s.teacher_id) AS teacher_name,
+               COALESCE(t.email, u.contact_email) AS teacher_email
           FROM mcq_studio_storage_orders s
+          LEFT JOIN mcq_studio_teachers t ON t.id = s.teacher_id
           LEFT JOIN users u ON u.id = s.teacher_id
          ORDER BY CASE WHEN s.status = 'pending_verification' THEN 0 ELSE 1 END, s.created_at DESC
          LIMIT 100
       `),
       database.query(`
-        SELECT p.*, COALESCE(u.display_name, u.login_id, p.teacher_id) AS teacher_name, u.contact_email AS teacher_email
+        SELECT p.*,
+               COALESCE(t.full_name, u.display_name, u.login_id, p.teacher_id) AS teacher_name,
+               COALESCE(t.email, u.contact_email) AS teacher_email
           FROM mcq_studio_payout_requests p
+          LEFT JOIN mcq_studio_teachers t ON t.id = p.teacher_id
           LEFT JOIN users u ON u.id = p.teacher_id
          ORDER BY CASE WHEN p.status IN ('pending', 'approved') THEN 0 ELSE 1 END, p.created_at DESC
          LIMIT 100
@@ -1488,11 +1882,14 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
     const st = statsRes.rows[0] ?? {};
     response.set('Cache-Control', 'no-store').json({
       stats: {
+        pendingTeachersCount: Number(st.pending_teachers_count ?? 0),
+        approvedTeachersCount: Number(st.approved_teachers_count ?? 0),
         channelsCount: Number(st.channels_count ?? 0),
         sessionsCount: Number(st.sessions_count ?? 0),
         recordingsCount: Number(st.recordings_count ?? 0),
         totalStorageBytes: Number(st.total_storage_bytes ?? 0),
       },
+      teachers: teachersRes.rows.map(mapTeacherRow),
       recharges: rechargesRes.rows.map((r) => ({
         id: String(r.id),
         teacherId: String(r.teacher_id),
@@ -1518,6 +1915,61 @@ export function createMcqStudioRouter(database: McqQueryClient = pool as unknown
         teacherEmail: p.teacher_email ? String(p.teacher_email) : null,
       })),
     });
+  }));
+
+  router.post('/admin/mcq-studio/teachers/:id/decision', ...superAdminGuard, writeLimiter, asyncRoute(async (request, response) => {
+    const id = String(request.params.id ?? '');
+    if (!UUID_OR_ID.test(id)) throw new HttpError(404, 'Teacher request not found.', 'NOT_FOUND');
+    const { decision, adminNote } = parseBody(adminTeacherDecisionSchema, request);
+
+    const { rows } = await database.query('SELECT * FROM mcq_studio_teachers WHERE id = $1 LIMIT 1', [id]);
+    const existing = rows[0];
+    if (!existing) throw new HttpError(404, 'Teacher request not found.', 'NOT_FOUND');
+
+    const updated = await database.query(
+      `UPDATE mcq_studio_teachers
+          SET status = $2,
+              admin_note = $3,
+              approved_at = CASE WHEN $2 = 'approved' THEN NOW() ELSE approved_at END,
+              updated_at = NOW()
+        WHERE id = $1
+        RETURNING *`,
+      [id, decision, adminNote],
+    );
+    const teacher = mapTeacherRow(updated.rows[0]);
+
+    if (decision === 'approved') {
+      await database.query(
+        `UPDATE mcq_studio_channels SET is_public = true, updated_at = NOW() WHERE user_id = $1`,
+        [teacher.id],
+      ).catch(() => undefined);
+    }
+
+    const emailRes = await sendMcqCastEmail({
+      to: [teacher.email],
+      subject: decision === 'approved'
+        ? `Approved! Your MCQCast Educator Account (${teacher.channelName}) is Live`
+        : `Update on Your MCQCast Educator Request (${teacher.channelName})`,
+      text: decision === 'approved'
+        ? `Hi ${teacher.fullName},\n\nGreat news! Your MCQCast Educator account (${teacher.channelName}) has been approved by ELTNOY Super Admin.\n\nSign in at MCQCast to start teaching live with 3 FREE 30-min classes and publish your Channel Page.\n\nPowered by ELTNOY Technology`
+        : `Hi ${teacher.fullName},\n\nYour MCQCast Educator request (${teacher.channelName}) was not approved at this time.${adminNote ? `\n\nAdmin Note: ${adminNote}` : ''}\n\nYou can sign in to your MCQCast Teacher Dashboard, update your details, and re-submit for review.\n\nPowered by ELTNOY Technology`,
+      html: decision === 'approved'
+        ? `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#0f172a">
+            <h2 style="color:#059669">Your MCQCast Educator Account is Approved!</h2>
+            <p>Hi <strong>${escapeHtml(teacher.fullName)}</strong>, your channel <strong>${escapeHtml(teacher.channelName)}</strong> has been approved by ELTNOY Super Admin.</p>
+            <p>Sign in to your MCQCast Teacher Dashboard to go live with your <strong>3 FREE 30-min trial classes</strong>, embed your YouTube Live player, and sell PDF notes.</p>
+            <p style="color:#64748b;font-size:12px">MCQCast &middot; Powered by ELTNOY Technology</p>
+          </div>`
+        : `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:560px;color:#0f172a">
+            <h2 style="color:#b91c1c">Update on Your MCQCast Educator Request</h2>
+            <p>Hi <strong>${escapeHtml(teacher.fullName)}</strong>, your educator request for <strong>${escapeHtml(teacher.channelName)}</strong> was not approved right now.</p>
+            ${adminNote ? `<p style="padding:10px 12px;background:#fef2f2;border-radius:8px;color:#991b1b"><strong>Admin Note:</strong> ${escapeHtml(adminNote)}</p>` : ''}
+            <p>You can log in to your MCQCast Teacher Dashboard, update your profile details, and re-submit anytime.</p>
+            <p style="color:#64748b;font-size:12px">MCQCast &middot; Powered by ELTNOY Technology</p>
+          </div>`,
+    });
+
+    response.json({ ok: true, teacher, emailNotified: emailRes.sent });
   }));
 
   router.post('/admin/mcq-studio/recharges/:id/decision', ...superAdminGuard, writeLimiter, asyncRoute(async (request, response) => {

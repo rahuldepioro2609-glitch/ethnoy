@@ -236,6 +236,20 @@ export const MCQ_RECHARGE_PACKS: readonly McqRechargePack[] = [
   { code: 'PACK_499_120H', label: 'Academy Pack', hours: 120, minutes: 7200, seconds: 432_000, amountPaise: 49900, amountInr: 499 },
 ];
 
+export interface McqTeacherAccount {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  channelName: string;
+  subject: string;
+  bio: string;
+  status: 'pending_approval' | 'approved' | 'rejected';
+  adminNote: string;
+  approvedAt: string | null;
+  createdAt: string;
+}
+
 export interface McqAttemptResult {
   score: number;
   total: number;

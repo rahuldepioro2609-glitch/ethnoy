@@ -226,3 +226,34 @@ CREATE INDEX IF NOT EXISTS idx_mcq_studio_recordings_teacher
 
 CREATE INDEX IF NOT EXISTS idx_mcq_studio_recordings_public
   ON mcq_studio_recordings (is_public, status, created_at DESC);
+
+-- Dedicated MCQCast Teacher Accounts & Admin Approval Workflow (Phase 3)
+CREATE TABLE IF NOT EXISTS mcq_studio_teachers (
+  id text PRIMARY KEY,
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  full_name text NOT NULL,
+  phone text NOT NULL DEFAULT '',
+  channel_name text NOT NULL,
+  subject text NOT NULL DEFAULT 'General',
+  bio text NOT NULL DEFAULT '',
+  status text NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('pending_approval', 'approved', 'rejected')),
+  admin_note text NOT NULL DEFAULT '',
+  approved_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_teachers_status
+  ON mcq_studio_teachers (status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS mcq_studio_teacher_sessions (
+  token_hash text PRIMARY KEY,
+  teacher_id text NOT NULL REFERENCES mcq_studio_teachers(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_mcq_studio_teacher_sessions_teacher
+  ON mcq_studio_teacher_sessions (teacher_id, expires_at DESC);

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Bell,
@@ -20,22 +21,29 @@ import {
   Globe,
   HardDrive,
   IndianRupee,
+  LayoutDashboard,
   Layers,
   ListChecks,
   Lock,
+  LogIn,
+  LogOut,
+  Mail,
   Maximize2,
   Minimize2,
   Pause,
   Play,
   Plus,
   Radio,
+  RefreshCw,
   RotateCcw,
   Share2,
+  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
   Tv,
   Upload,
+  UserPlus,
   Users,
   Video,
   VideoOff,
@@ -63,6 +71,7 @@ import {
   type McqSessionDetail,
   type McqSessionSummary,
   type McqStorageOrder,
+  type McqTeacherAccount,
   type McqTestSeriesSummary,
   type McqThemeKey,
   type McqWallet,
@@ -77,6 +86,8 @@ interface McqStudioPageProps {
 }
 
 type StudioTab =
+  | 'dashboard'
+  | 'auth'
   | 'explore'
   | 'studio'
   | 'converter'
@@ -254,11 +265,41 @@ const McqCastLogo: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
 export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   initialChannelHandle,
   onHome,
-  onLogin,
+  onLogin: _onLogin,
   onNavigate,
   loggedInUser,
 }) => {
   const [tab, setTab] = useState<StudioTab>(initialChannelHandle ? 'channel-view' : 'explore');
+  const [teacherAccount, setTeacherAccount] = useState<McqTeacherAccount | null>(null);
+  const [teacherAuthChecked, setTeacherAuthChecked] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [regFullName, setRegFullName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regChannelName, setRegChannelName] = useState('');
+  const [regSubject, setRegSubject] = useState('General Science');
+  const [regBio, setRegBio] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [resubmitBusy, setResubmitBusy] = useState(false);
+  const [resubmitChannelName, setResubmitChannelName] = useState('');
+  const [resubmitSubject, setResubmitSubject] = useState('');
+  const [resubmitPhone, setResubmitPhone] = useState('');
+  const [resubmitBio, setResubmitBio] = useState('');
+
+  const isSignedIn = Boolean(teacherAccount || loggedInUser);
+  const activeUserName = teacherAccount?.fullName || loggedInUser?.name || '';
+
+  const openTeacherAuth = useCallback((mode: 'login' | 'register' = 'login') => {
+    setAuthMode(mode);
+    setTab('auth');
+    if (window.location.pathname !== '/mcq-studio') {
+      window.history.pushState({}, '', '/mcq-studio');
+    }
+  }, []);
+
   const [sessions, setSessions] = useState<McqSessionSummary[]>([]);
   const [testSeriesList, setTestSeriesList] = useState<McqTestSeriesSummary[]>([]);
   const [publicChannels, setPublicChannels] = useState<McqChannelProfile[]>([]);
@@ -397,6 +438,126 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     [notify],
   );
 
+  const loadTeacherMe = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ teacher: McqTeacherAccount | null }>('/api/public/mcq-studio/teacher/me');
+      setTeacherAccount(res.teacher ?? null);
+      if (res.teacher) {
+        setResubmitChannelName(res.teacher.channelName || '');
+        setResubmitSubject(res.teacher.subject || '');
+        setResubmitPhone(res.teacher.phone || '');
+        setResubmitBio(res.teacher.bio || '');
+      }
+    } catch {
+      setTeacherAccount(null);
+    } finally {
+      setTeacherAuthChecked(true);
+    }
+  }, []);
+
+  const handleTeacherLogin = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!authEmail.trim() || !authPassword) {
+      notify('err', 'Please enter your teacher email and password.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await apiRequest<{ teacher: McqTeacherAccount; message?: string }>('/api/public/mcq-studio/teacher/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: authEmail.trim(), password: authPassword }),
+      });
+      setTeacherAccount(res.teacher);
+      setResubmitChannelName(res.teacher.channelName || '');
+      setResubmitSubject(res.teacher.subject || '');
+      setResubmitPhone(res.teacher.phone || '');
+      setResubmitBio(res.teacher.bio || '');
+      setAuthPassword('');
+      setTab('dashboard');
+      notify('ok', res.message || `Welcome back, ${res.teacher.fullName}!`);
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Login failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleTeacherRegister = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!regFullName.trim() || !regEmail.trim() || !regChannelName.trim() || regPassword.length < 6) {
+      notify('err', 'Fill full name, email, channel name, and password (min 6 chars).');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const res = await apiRequest<{ teacher: McqTeacherAccount; message?: string; adminEmailSent?: boolean }>(
+        '/api/public/mcq-studio/teacher/register',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: regFullName.trim(),
+            email: regEmail.trim(),
+            phone: regPhone.trim(),
+            channelName: regChannelName.trim(),
+            subject: regSubject.trim() || 'General',
+            bio: regBio.trim(),
+            password: regPassword,
+          }),
+        },
+      );
+      setTeacherAccount(res.teacher);
+      setResubmitChannelName(res.teacher.channelName || '');
+      setResubmitSubject(res.teacher.subject || '');
+      setResubmitPhone(res.teacher.phone || '');
+      setResubmitBio(res.teacher.bio || '');
+      setRegPassword('');
+      setTab('dashboard');
+      notify('ok', res.message || 'Registration submitted! Approval email sent to ELTNOY Admin.');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Registration failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleTeacherLogout = async () => {
+    try {
+      await apiRequest('/api/public/mcq-studio/teacher/logout', { method: 'POST' });
+    } catch {
+      // ignore
+    }
+    setTeacherAccount(null);
+    setWallet(null);
+    setMySessions([]);
+    setMyChannel(null);
+    setPayoutSummary(null);
+    setMyRecordings([]);
+    setTab('explore');
+    notify('ok', 'Logged out from MCQCast Teacher Dashboard.');
+  };
+
+  const handleTeacherResubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    setResubmitBusy(true);
+    try {
+      const res = await apiRequest<{ teacher: McqTeacherAccount; message?: string }>('/api/public/mcq-studio/teacher/resubmit', {
+        method: 'POST',
+        body: JSON.stringify({
+          channelName: resubmitChannelName.trim(),
+          subject: resubmitSubject.trim(),
+          phone: resubmitPhone.trim(),
+          bio: resubmitBio.trim(),
+        }),
+      });
+      setTeacherAccount(res.teacher);
+      notify('ok', res.message || 'Approval request re-submitted and emailed to ELTNOY Admin!');
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Could not re-submit request.');
+    } finally {
+      setResubmitBusy(false);
+    }
+  };
+
   const loadCatalog = useCallback(async () => {
     try {
       const [sessRes, chRes, recRes] = await Promise.all([
@@ -416,7 +577,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   }, []);
 
   const loadAuthenticatedData = useCallback(async () => {
-    if (!loggedInUser) return;
+    if (!isSignedIn) return;
     try {
       const [wRes, mRes, chRes, fRes, pRes, rRes] = await Promise.all([
         apiRequest<{ wallet: McqWallet; orders: RechargeOrderItem[]; storageOrders?: McqStorageOrder[] }>('/api/mcq-studio/wallet'),
@@ -444,8 +605,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         setChBannerTagline(chRes.channel.bannerTagline || 'Powered by ELTNOY Technology');
         setChAccentColor(chRes.channel.accentColor || '#0F172A');
       } else {
-        setChName(loggedInUser.name || '');
-        const suggested = (loggedInUser.name || 'educator')
+        setChName(teacherAccount?.channelName || activeUserName || '');
+        const suggested = (teacherAccount?.channelName || activeUserName || 'educator')
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '')
@@ -455,7 +616,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
     } catch (err) {
       notify('err', err instanceof Error ? err.message : 'Could not load MCQCast account data.');
     }
-  }, [loggedInUser, notify]);
+  }, [activeUserName, isSignedIn, notify, teacherAccount?.channelName]);
 
   const openChannelPage = useCallback(
     async (handle: string, pushUrl = true) => {
@@ -506,9 +667,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
 
   const openTestSeries = useCallback(
     async (tsId: string) => {
-      if (!loggedInUser) {
+      if (!isSignedIn) {
         notify('err', 'Please sign in to attempt this Test Series.');
-        onLogin();
+        openTeacherAuth('login');
         return;
       }
       try {
@@ -524,16 +685,27 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
         notify('err', err instanceof Error ? err.message : 'Could not open test series.');
       }
     },
-    [loggedInUser, notify, onLogin],
+    [isSignedIn, notify, openTeacherAuth],
   );
 
   useEffect(() => {
     void loadCatalog();
-  }, [loadCatalog]);
+    void loadTeacherMe();
+  }, [loadCatalog, loadTeacherMe]);
 
   useEffect(() => {
-    if (loggedInUser) void loadAuthenticatedData();
-  }, [loggedInUser, loadAuthenticatedData]);
+    if (isSignedIn) void loadAuthenticatedData();
+  }, [isSignedIn, loadAuthenticatedData]);
+
+  // If teacher is already signed in on /mcq-studio (no deep link), land directly on Teacher Dashboard
+  useEffect(() => {
+    if (!teacherAuthChecked || initialChannelHandle) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('session') || params.get('test') || params.get('channel')) return;
+    if (teacherAccount && tab === 'explore') {
+      setTab('dashboard');
+    }
+  }, [teacherAuthChecked, teacherAccount, initialChannelHandle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Handle initial deep links (/mcq-studio/channel/:handle or ?session= / ?test=)
   useEffect(() => {
@@ -549,10 +721,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
       void openChannelPage(sharedChannel, false);
     } else if (sharedSessionId) {
       void openStudentViewer(sharedSessionId);
-    } else if (sharedTestId && loggedInUser) {
+    } else if (sharedTestId && isSignedIn) {
       void openTestSeries(sharedTestId);
     }
-  }, [initialChannelHandle, loggedInUser, openChannelPage, openStudentViewer, openTestSeries]);
+  }, [initialChannelHandle, isSignedIn, openChannelPage, openStudentViewer, openTestSeries]);
 
   // Countdown timer effect
   useEffect(() => {
@@ -698,8 +870,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   }) => {
     const target = source ?? lastRecordedBlob;
     if (!target) return;
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     setUploadingRecording(true);
@@ -732,8 +904,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleOrderStoragePack = async () => {
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     if (!storageUtrInput.trim() || storageUtrInput.trim().length < 6) {
@@ -781,8 +953,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const openTeacherSession = async (sessionId: string) => {
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     try {
@@ -826,8 +998,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleCreateSession = async () => {
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     const validQuestions = draftQuestions.filter(
@@ -942,8 +1114,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleSaveChannel = async () => {
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     setSavingChannel(true);
@@ -973,9 +1145,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleToggleFollow = async (channel: McqChannelProfile) => {
-    if (!loggedInUser) {
+    if (!isSignedIn) {
       notify('err', 'Please sign in to Subscribe / Follow this channel.');
-      onLogin();
+      openTeacherAuth('login');
       return;
     }
     try {
@@ -1002,8 +1174,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleRecharge = async () => {
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     if (!utrInput.trim() || utrInput.trim().length < 6) {
@@ -1024,8 +1196,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   };
 
   const handleRequestPayout = async () => {
-    if (!loggedInUser) {
-      onLogin();
+    if (!isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     try {
@@ -1064,6 +1236,9 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   const currentQ = activeSession?.questions[activeSession.currentQuestionIndex] ?? null;
 
   const navItems: Array<{ id: StudioTab; label: string; icon: React.ReactNode; authRequired?: boolean }> = [
+    ...(isSignedIn
+      ? [{ id: 'dashboard' as StudioTab, label: 'Teacher Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, authRequired: true }]
+      : [{ id: 'auth' as StudioTab, label: 'Teacher Login / Join', icon: <LogIn className="h-4 w-4" /> }]),
     { id: 'explore', label: 'Channels & Live', icon: <Radio className="h-4 w-4" /> },
     { id: 'studio', label: 'Teaching Studio', icon: <Tv className="h-4 w-4" />, authRequired: true },
     { id: 'converter', label: 'MCQ Converter', icon: <FileUp className="h-4 w-4" />, authRequired: true },
@@ -1074,8 +1249,8 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
   ];
 
   const handleNavClick = (item: (typeof navItems)[number]) => {
-    if (item.authRequired && !loggedInUser) {
-      onLogin();
+    if (item.authRequired && !isSignedIn) {
+      openTeacherAuth('login');
       return;
     }
     setTab(item.id);
@@ -1124,18 +1299,61 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
             >
               <Wallet className="h-3.5 w-3.5" /> Recharge ₹199
             </button>
-            {loggedInUser ? (
-              <span className="hidden rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-[#231059] sm:inline-block">
-                {loggedInUser.name}
-              </span>
+            {isSignedIn ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setTab('dashboard')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 text-xs font-bold text-[#231059] hover:bg-purple-100 cursor-pointer"
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5 text-[#6D28D9]" />
+                  <span className="max-w-[120px] truncate">{activeUserName}</span>
+                  {teacherAccount && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+                        teacherAccount.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : teacherAccount.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {teacherAccount.status === 'approved'
+                        ? 'Approved'
+                        : teacherAccount.status === 'rejected'
+                          ? 'Action Needed'
+                          : 'Pending'}
+                    </span>
+                  )}
+                </button>
+                {teacherAccount && (
+                  <button
+                    type="button"
+                    onClick={() => void handleTeacherLogout()}
+                    title="Logout"
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             ) : (
-              <button
-                type="button"
-                onClick={onLogin}
-                className="rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#162B66] cursor-pointer"
-              >
-                Sign In
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openTeacherAuth('login')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B1942] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#162B66] cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5" /> Teacher Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openTeacherAuth('register')}
+                  className="hidden items-center gap-1.5 rounded-xl border border-[#00B889] bg-emerald-50 px-3 py-2 text-xs font-extrabold text-[#0B1942] hover:bg-emerald-100 sm:inline-flex cursor-pointer"
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-[#00B889]" /> Register
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -1228,6 +1446,550 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
           </div>
 
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 sm:px-6">
+            {/* ================= 0A. TEACHER LOGIN & REGISTRATION ================= */}
+            {tab === 'auth' && (
+              <div className="mx-auto grid max-w-5xl grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Left Branding & Workflow Panel */}
+                <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-[#0B1942] via-[#26125E] to-[#0A5A46] p-6 text-white shadow-lg lg:col-span-5 sm:p-7">
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-emerald-200">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      MCQCast Teacher Portal
+                    </span>
+                    <h1 className="mt-3 text-2xl font-black tracking-tight">
+                      Teacher Login &amp; Admin-Verified Onboarding
+                    </h1>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-200">
+                      Register with your email and coaching/channel details. Your request is automatically emailed to the{' '}
+                      <strong>ELTNOY Super Admin</strong> for fast verification, and you receive an email confirmation the moment you are approved.
+                    </p>
+
+                    <ul className="mt-5 space-y-2.5 text-xs text-slate-100">
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00C896]" />
+                        <span>
+                          <strong>{MCQ_FREE_TRIAL_VIDEOS} FREE Trial Videos</strong> ({MCQ_FREE_TRIAL_MINUTES} min each) included on signup
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00C896]" />
+                        <span>
+                          <strong>₹199 Recharge = 1,08,000 seconds</strong> (30 hours live teaching)
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00C896]" />
+                        <span>
+                          <strong>Facebook-style Channel Page</strong> + YouTube Live Player + Student Subscribe
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00C896]" />
+                        <span>
+                          <strong>Auto-Compressed Cloud Storage</strong> &amp; Local Free Recording
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00C896]" />
+                        <span>
+                          <strong>Sell PDF Notes &amp; Tests</strong> ({MCQ_PLATFORM_COMMISSION_PERCENT}% ELTNOY commission, ₹{MCQ_MIN_PAYOUT_INR} min payout)
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <p className="mt-6 border-t border-white/15 pt-4 text-[11px] font-semibold text-emerald-200">
+                    Powered by ELTNOY Technology · Instant Email Notification to Admin
+                  </p>
+                </div>
+
+                {/* Right Login / Register Form */}
+                <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-7 sm:p-7">
+                  <div className="flex gap-2 rounded-2xl bg-slate-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('login')}
+                      className={`flex-1 rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
+                        authMode === 'login' ? 'bg-[#0B1942] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Teacher Login
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode('register')}
+                      className={`flex-1 rounded-xl py-2.5 text-xs font-black transition cursor-pointer ${
+                        authMode === 'register' ? 'bg-[#6D28D9] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      New Teacher Register (Admin Request)
+                    </button>
+                  </div>
+
+                  {authMode === 'login' ? (
+                    <form onSubmit={(e) => void handleTeacherLogin(e)} className="mt-6 space-y-4">
+                      <div>
+                        <h2 className="text-lg font-black text-[#0B1942]">Sign In to Your Teacher Dashboard</h2>
+                        <p className="text-xs text-slate-500">
+                          Check your Admin approval status, open Teaching Studio, manage MCQs &amp; Channel Page.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">Teacher Email *</label>
+                        <input
+                          type="email"
+                          required
+                          value={authEmail}
+                          onChange={(e) => setAuthEmail(e.target.value)}
+                          placeholder="teacher@coaching.com"
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-[#6D28D9] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">Password *</label>
+                        <input
+                          type="password"
+                          required
+                          value={authPassword}
+                          onChange={(e) => setAuthPassword(e.target.value)}
+                          placeholder="Enter your password"
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs focus:border-[#6D28D9] focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={authBusy}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B1942] py-3 text-xs font-black text-white hover:bg-[#162B66] disabled:opacity-50 cursor-pointer"
+                      >
+                        <LogIn className="h-4 w-4" />
+                        {authBusy ? 'Signing In…' : 'Login to Teacher Dashboard'}
+                      </button>
+
+                      <p className="text-center text-xs text-slate-500">
+                        New to MCQCast?{' '}
+                        <button
+                          type="button"
+                          onClick={() => setAuthMode('register')}
+                          className="font-extrabold text-[#6D28D9] hover:underline cursor-pointer"
+                        >
+                          Register &amp; Send Admin Approval Request
+                        </button>
+                      </p>
+                    </form>
+                  ) : (
+                    <form onSubmit={(e) => void handleTeacherRegister(e)} className="mt-5 space-y-3.5">
+                      <div>
+                        <h2 className="text-lg font-black text-[#0B1942]">Register as MCQCast Educator</h2>
+                        <p className="text-xs text-slate-500">
+                          Submitting creates your Teacher Dashboard and emails your request directly to the ELTNOY Super Admin.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="text-xs font-bold text-slate-700">Full Name *</label>
+                          <input
+                            required
+                            value={regFullName}
+                            onChange={(e) => setRegFullName(e.target.value)}
+                            placeholder="e.g. Dr. Rahul Sharma"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700">Email Address *</label>
+                          <input
+                            type="email"
+                            required
+                            value={regEmail}
+                            onChange={(e) => setRegEmail(e.target.value)}
+                            placeholder="teacher@example.com"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700">Coaching / Channel Name *</label>
+                          <input
+                            required
+                            value={regChannelName}
+                            onChange={(e) => setRegChannelName(e.target.value)}
+                            placeholder="e.g. The Cadet Campus"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700">Mobile / WhatsApp</label>
+                          <input
+                            value={regPhone}
+                            onChange={(e) => setRegPhone(e.target.value)}
+                            placeholder="+91 98XXXXXXXX"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700">Primary Subject</label>
+                          <input
+                            value={regSubject}
+                            onChange={(e) => setRegSubject(e.target.value)}
+                            placeholder="General Science, Maths, GK…"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs font-bold text-slate-700">Create Password * (min 6 chars)</label>
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={regPassword}
+                            onChange={(e) => setRegPassword(e.target.value)}
+                            placeholder="Minimum 6 characters"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-slate-700">Short Bio / Exam Focus</label>
+                        <textarea
+                          rows={2}
+                          value={regBio}
+                          onChange={(e) => setRegBio(e.target.value)}
+                          placeholder="Tell Admin about your coaching, target exams (SSC, MPPSC, NEET, Sainik School)…"
+                          className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs"
+                        />
+                      </div>
+
+                      <div className="flex items-start gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-2.5 text-[11px] font-medium text-[#231059]">
+                        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#6D28D9]" />
+                        <span>
+                          Your registration request will be emailed to <strong>ELTNOY Super Admin</strong> immediately. You can log in right away to prepare MCQs &amp; channel draft while awaiting approval.
+                        </span>
+                      </div>
+
+                      <button
+                        type="submit"
+                        disabled={authBusy}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#6D28D9] py-3 text-xs font-black text-white hover:bg-[#5B21B6] disabled:opacity-50 cursor-pointer"
+                      >
+                        <UserPlus className="h-4 w-4" />
+                        {authBusy ? 'Submitting Request & Sending Email…' : 'Register & Send Email Request to Admin'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ================= 0B. DEDICATED TEACHER DASHBOARD ================= */}
+            {tab === 'dashboard' && isSignedIn && (
+              <div className="space-y-6">
+                {/* Header & Approval Status Banner */}
+                <section className="rounded-3xl bg-gradient-to-r from-[#0B1942] via-[#26125E] to-[#0A5A46] p-6 text-white shadow-md">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-bold text-emerald-200">
+                        <LayoutDashboard className="h-3.5 w-3.5" />
+                        MCQCast Teacher Dashboard
+                      </span>
+                      <h1 className="mt-2 text-2xl font-black">Welcome, {activeUserName}</h1>
+                      <p className="mt-1 text-xs text-slate-200">
+                        {teacherAccount ? (
+                          <>
+                            <strong>{teacherAccount.channelName}</strong> · {teacherAccount.email} · {teacherAccount.subject || 'General'}
+                          </>
+                        ) : (
+                          <>Signed in via ELTNOY Portal · Powered by ELTNOY Technology</>
+                        )}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void loadTeacherMe();
+                          void loadAuthenticatedData();
+                          notify('ok', 'Dashboard status refreshed!');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-white/20 cursor-pointer"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" /> Refresh Status
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTab('studio')}
+                        className="rounded-xl bg-[#00C896] px-4 py-2 text-xs font-black text-[#0B1942] hover:bg-emerald-300 cursor-pointer"
+                      >
+                        Open Teaching Studio
+                      </button>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Admin Approval Status Card (for standalone teacher accounts) */}
+                {teacherAccount && teacherAccount.status === 'pending_approval' && (
+                  <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-5">
+                    <div className="flex items-start gap-3">
+                      <div className="mt-0.5 rounded-xl bg-amber-200/70 p-2 text-amber-900">
+                        <Mail className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h2 className="text-sm font-black text-amber-950">
+                          Admin Approval Pending — Email Request Sent to ELTNOY Super Admin
+                        </h2>
+                        <p className="mt-1 text-xs text-amber-900/90">
+                          Your teacher onboarding request from <strong>{teacherAccount.email}</strong> has been forwarded to the ELTNOY Admin via email.
+                          You can already build MCQ decks, set up your Channel Page, and upload notes. <strong>Go Live</strong> unlocks automatically as soon as Admin approves (you&apos;ll also get an email).
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void loadTeacherMe()}
+                      className="rounded-xl bg-amber-900 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-amber-950 cursor-pointer"
+                    >
+                      Check Approval Status
+                    </button>
+                  </div>
+                )}
+
+                {teacherAccount && teacherAccount.status === 'approved' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 px-5 py-4">
+                    <div className="flex items-center gap-3">
+                      <ShieldCheck className="h-6 w-6 text-emerald-600" />
+                      <div>
+                        <h2 className="text-sm font-black text-emerald-950">Approved Educator — Ready to Go Live!</h2>
+                        <p className="text-xs text-emerald-800">
+                          Your channel is verified by ELTNOY Super Admin. You can start live classes, broadcast on YouTube, and publish public replays.
+                        </p>
+                      </div>
+                    </div>
+                    {myChannel && (
+                      <button
+                        type="button"
+                        onClick={() => void openChannelPage(myChannel.handle)}
+                        className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-800 cursor-pointer"
+                      >
+                        View Public Channel
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {teacherAccount && teacherAccount.status === 'rejected' && (
+                  <div className="space-y-4 rounded-2xl border border-rose-300 bg-rose-50 p-5">
+                    <div className="flex items-start gap-3">
+                      <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+                      <div>
+                        <h2 className="text-sm font-black text-rose-950">Admin Requested Changes Before Approval</h2>
+                        <p className="mt-1 text-xs text-rose-800">
+                          {teacherAccount.adminNote || 'Please update your channel details below and re-submit your request.'}
+                        </p>
+                      </div>
+                    </div>
+                    <form onSubmit={(e) => void handleTeacherResubmit(e)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <input
+                        value={resubmitChannelName}
+                        onChange={(e) => setResubmitChannelName(e.target.value)}
+                        placeholder="Channel / Coaching Name"
+                        className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        value={resubmitSubject}
+                        onChange={(e) => setResubmitSubject(e.target.value)}
+                        placeholder="Primary Subject"
+                        className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        value={resubmitPhone}
+                        onChange={(e) => setResubmitPhone(e.target.value)}
+                        placeholder="Mobile / WhatsApp"
+                        className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs"
+                      />
+                      <input
+                        value={resubmitBio}
+                        onChange={(e) => setResubmitBio(e.target.value)}
+                        placeholder="Short Bio / Teaching Credentials"
+                        className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs"
+                      />
+                      <button
+                        type="submit"
+                        disabled={resubmitBusy}
+                        className="rounded-xl bg-rose-700 py-2.5 text-xs font-black text-white hover:bg-rose-800 disabled:opacity-50 sm:col-span-2 cursor-pointer"
+                      >
+                        {resubmitBusy ? 'Re-submitting & Emailing Admin…' : 'Update Profile & Re-submit to Admin'}
+                      </button>
+                    </form>
+                  </div>
+                )}
+
+                {/* 4 KPI Cards */}
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                  <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs">
+                    <p className="text-[11px] font-bold text-slate-500">Free Trial Videos</p>
+                    <p className="mt-1 text-2xl font-black text-emerald-700">
+                      {wallet ? `${wallet.freeTrialsRemaining} / ${MCQ_FREE_TRIAL_VIDEOS}` : `3 / ${MCQ_FREE_TRIAL_VIDEOS}`}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">{MCQ_FREE_TRIAL_MINUTES} min per free class</p>
+                  </div>
+                  <div className="rounded-2xl border border-purple-200 bg-white p-4 shadow-xs">
+                    <p className="text-[11px] font-bold text-slate-500">Paid Live Balance</p>
+                    <p className="mt-1 text-2xl font-black text-[#6D28D9]">
+                      {formatDurationFromSeconds(wallet?.creditsSeconds ?? 0)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {(wallet?.creditsSeconds ?? 0).toLocaleString('en-IN')} sec remaining
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-indigo-200 bg-white p-4 shadow-xs">
+                    <p className="text-[11px] font-bold text-slate-500">Cloud Video Storage</p>
+                    <p className="mt-1 text-2xl font-black text-[#0B1942]">
+                      {formatStorageBytes(wallet?.storageUsedBytes ?? 0)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Quota: {formatStorageBytes(wallet?.storageQuotaBytes ?? 0)}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-xs">
+                    <p className="text-[11px] font-bold text-slate-500">Available PDF Earnings</p>
+                    <p className="mt-1 text-2xl font-black text-amber-700">
+                      {formatInrFromPaise(payoutSummary?.availablePaise ?? 0)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">Min payout ₹{MCQ_MIN_PAYOUT_INR} · 90% share</p>
+                  </div>
+                </div>
+
+                {/* Quick Launch Studio Cards */}
+                <section>
+                  <h2 className="mb-3 text-base font-black text-[#0B1942]">Quick Studio Actions</h2>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    <button
+                      type="button"
+                      onClick={() => setTab('converter')}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-[#6D28D9] cursor-pointer"
+                    >
+                      <div className="rounded-xl bg-purple-100 p-2.5 text-[#6D28D9]">
+                        <FileUp className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-[#0B1942]">1. Create MCQ Class</p>
+                        <p className="mt-0.5 text-xs text-slate-500">Paste bulk MCQs or upload .txt/.csv to build your deck.</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab('studio')}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-500 cursor-pointer"
+                    >
+                      <div className="rounded-xl bg-emerald-100 p-2.5 text-emerald-700">
+                        <Tv className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-[#0B1942]">2. Launch Teaching Studio</p>
+                        <p className="mt-0.5 text-xs text-slate-500">Go Live on YouTube, timer, camera overlay &amp; local recording.</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab('my-channel')}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-rose-400 cursor-pointer"
+                    >
+                      <div className="rounded-xl bg-rose-100 p-2.5 text-rose-600">
+                        <Youtube className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-[#0B1942]">3. Customize Channel Page</p>
+                        <p className="mt-0.5 text-xs text-slate-500">Set your @handle, YouTube Live player &amp; cover banner.</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab('recordings')}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-400 cursor-pointer"
+                    >
+                      <div className="rounded-xl bg-indigo-100 p-2.5 text-indigo-700">
+                        <HardDrive className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-[#0B1942]">Recordings &amp; Cloud Vault</p>
+                        <p className="mt-0.5 text-xs text-slate-500">Auto-compressed replays &amp; 10GB / 50GB / 200GB storage packs.</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab('recharge')}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-[#6D28D9] cursor-pointer"
+                    >
+                      <div className="rounded-xl bg-violet-100 p-2.5 text-[#6D28D9]">
+                        <Wallet className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-[#0B1942]">Recharge ₹199 (30 Hours)</p>
+                        <p className="mt-0.5 text-xs text-slate-500">Add 1,08,000 live seconds via UPI UTR verification.</p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setTab('earnings')}
+                      className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-amber-400 cursor-pointer"
+                    >
+                      <div className="rounded-xl bg-amber-100 p-2.5 text-amber-700">
+                        <IndianRupee className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-black text-[#0B1942]">Earnings &amp; Payouts</p>
+                        <p className="mt-0.5 text-xs text-slate-500">Track PDF sales (90% yours) and withdraw at ₹{MCQ_MIN_PAYOUT_INR}+.</p>
+                      </div>
+                    </button>
+                  </div>
+                </section>
+
+                {/* My Recent Sessions */}
+                {mySessions.length > 0 && (
+                  <section className="rounded-3xl border border-slate-200 bg-white p-5">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-black text-[#0B1942]">My Recent MCQ Classes ({mySessions.length})</h2>
+                      <button
+                        type="button"
+                        onClick={() => setTab('converter')}
+                        className="text-xs font-extrabold text-[#6D28D9] hover:underline cursor-pointer"
+                      >
+                        + New Class
+                      </button>
+                    </div>
+                    <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {mySessions.slice(0, 6).map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => void openTeacherSession(s.id)}
+                          className="flex items-center justify-between gap-2 rounded-2xl border border-slate-100 bg-slate-50 p-3.5 text-left hover:border-purple-300 cursor-pointer"
+                        >
+                          <div>
+                            <p className="text-xs font-extrabold text-[#0B1942]">{s.title}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {s.subject} · {s.questionCount} MCQs
+                            </p>
+                          </div>
+                          <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-[#5B21B6]">
+                            {s.status}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
             {/* ================= 1. EXPLORE: CHANNELS, LIVE & TEST SERIES ================= */}
             {tab === 'explore' && (
               <div className="space-y-6">
@@ -1251,17 +2013,17 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() => (loggedInUser ? setTab('studio') : onLogin())}
+                        onClick={() => (isSignedIn ? setTab('dashboard') : openTeacherAuth('login'))}
                         className="rounded-xl bg-[#00C896] px-5 py-3 text-xs font-black text-[#0B1942] hover:bg-emerald-300 cursor-pointer"
                       >
-                        Open Teaching Studio
+                        {isSignedIn ? 'Open Teacher Dashboard' : 'Teacher Login'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => (loggedInUser ? setTab('my-channel') : onLogin())}
+                        onClick={() => (isSignedIn ? setTab('my-channel') : openTeacherAuth('register'))}
                         className="rounded-xl border border-white/30 bg-white/10 px-4 py-3 text-xs font-extrabold text-white hover:bg-white/20 cursor-pointer"
                       >
-                        Create Channel Page
+                        {isSignedIn ? 'My Channel Page' : 'Register as Teacher'}
                       </button>
                     </div>
                   </div>
@@ -1276,7 +2038,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     </h2>
                     <button
                       type="button"
-                      onClick={() => (loggedInUser ? setTab('my-channel') : onLogin())}
+                      onClick={() => (isSignedIn ? setTab('my-channel') : openTeacherAuth('register'))}
                       className="text-xs font-extrabold text-[#6D28D9] hover:underline cursor-pointer"
                     >
                       + Create Your Channel
@@ -1287,10 +2049,10 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <p className="text-xs font-bold text-slate-700">Be the first educator to publish a Channel Page on MCQCast!</p>
                       <button
                         type="button"
-                        onClick={() => (loggedInUser ? setTab('my-channel') : onLogin())}
+                        onClick={() => (isSignedIn ? setTab('my-channel') : openTeacherAuth('register'))}
                         className="mt-2.5 rounded-xl bg-[#0B1942] px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
                       >
-                        Create Channel Page
+                        Register &amp; Create Channel
                       </button>
                     </div>
                   ) : (
@@ -1358,7 +2120,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                       <p className="text-sm font-bold text-slate-700">No live classes yet.</p>
                       <button
                         type="button"
-                        onClick={() => (loggedInUser ? setTab('converter') : onLogin())}
+                        onClick={() => (isSignedIn ? setTab('converter') : openTeacherAuth('register'))}
                         className="mt-3 rounded-xl bg-[#6D28D9] px-4 py-2 text-xs font-extrabold text-white cursor-pointer"
                       >
                         Create First MCQ Class
@@ -3024,7 +3786,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                         Local recordings save free to your computer. Purchase optional Cloud Storage so students can replay your auto-compressed classes anytime on your Channel Page.
                       </p>
                     </div>
-                    {loggedInUser && (
+                    {isSignedIn && (
                       <label className="inline-flex items-center gap-1.5 rounded-xl bg-[#00C896] px-4 py-2.5 text-xs font-black text-[#0B1942] hover:bg-emerald-300 cursor-pointer">
                         <Upload className="h-4 w-4" />
                         {uploadingRecording ? 'Uploading…' : 'Upload .webm / .mp4 to Cloud'}
@@ -3052,7 +3814,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                     )}
                   </div>
 
-                  {loggedInUser && wallet && (
+                  {isSignedIn && wallet && (
                     <div className="mt-4 rounded-2xl bg-white/10 p-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
                         <span>
@@ -3163,7 +3925,7 @@ export const McqStudioPage: React.FC<McqStudioPageProps> = ({
                 </section>
 
                 {/* Teacher's My Cloud Recordings */}
-                {loggedInUser && (
+                {isSignedIn && (
                   <section className="rounded-3xl border border-slate-200 bg-white p-6">
                     <h2 className="text-base font-black text-[#0B1942]">My Cloud Recordings ({myRecordings.length})</h2>
                     {myRecordings.length === 0 ? (
