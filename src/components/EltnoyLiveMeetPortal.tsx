@@ -56,6 +56,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
+import { type LiveMeetRemotePeer, useLiveMeetRoom } from '../utils/liveMeetRtc';
 
 export type EltnoyLiveMeetRoleId = 'employee' | 'trainee' | 'demo';
 
@@ -196,6 +197,97 @@ function defaultNextFollowupInput(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T11:00`;
 }
 
+const RemoteVideoTile: React.FC<{
+  peer: LiveMeetRemotePeer;
+  compact?: boolean;
+  highlight?: boolean;
+}> = ({ peer, compact = false, highlight = false }) => {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    if (peer.stream) {
+      if (el.srcObject !== peer.stream) {
+        el.srcObject = peer.stream;
+      }
+      void el.play().catch(() => {});
+    } else {
+      el.srcObject = null;
+    }
+  }, [peer.stream]);
+
+  const hasLiveVideo = Boolean(
+    peer.stream
+    && peer.stream.getVideoTracks().some((t) => t.readyState === 'live')
+    && (peer.camOn || peer.screenSharing),
+  );
+
+  return (
+    <div
+      className={`relative rounded-xl overflow-hidden bg-gradient-to-br from-[#122D63] to-[#0A1A3A] flex flex-col items-center justify-center text-center text-white ${
+        highlight ? 'border-2 border-emerald-400/80 min-h-[250px]' : compact ? 'border border-white/20 min-h-[116px]' : 'border-2 border-white/20 min-h-[250px]'
+      }`}
+    >
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        className={`w-full h-full ${
+          peer.screenSharing ? 'object-contain bg-black' : 'object-cover'
+        } ${hasLiveVideo ? 'block' : 'opacity-0 pointer-events-none absolute inset-0'}`}
+      />
+
+      {!hasLiveVideo && (
+        <div className={compact ? 'p-3' : 'p-6'}>
+          <div
+            className={`mx-auto grid place-items-center rounded-full bg-gradient-to-br from-[#1D63D8] to-[#0B2A6B] border-2 border-sky-300/60 font-black text-white shadow-lg ${
+              compact ? 'h-10 w-10 text-sm' : 'h-20 w-20 text-2xl'
+            }`}
+          >
+            {(peer.name || 'U').slice(0, 2).toUpperCase()}
+          </div>
+          <p className={`${compact ? 'mt-1.5 text-xs' : 'mt-3 text-base'} font-black text-white leading-tight`}>
+            {peer.name}
+          </p>
+          <p className={`${compact ? 'text-[10px]' : 'text-xs'} text-sky-200 mt-0.5`}>
+            {peer.roleLabel || (peer.role === 'host' ? 'ELTNOY Host' : 'Participant')}
+          </p>
+          <p className="text-[10px] text-emerald-300 font-semibold mt-1">
+            {peer.connectionState === 'connected'
+              ? peer.micOn
+                ? 'Audio Live · Camera Off'
+                : 'Connected · Camera Off'
+              : 'Connecting live stream...'}
+          </p>
+        </div>
+      )}
+
+      {peer.screenSharing && (
+        <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center gap-1 shadow">
+          <MonitorUp className="w-3 h-3" /> Screen
+        </span>
+      )}
+      {peer.handRaised && !peer.screenSharing && (
+        <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-amber-400 text-[#0B224B] text-[10px] font-black flex items-center gap-1 shadow">
+          <Hand className="w-3 h-3" /> Hand
+        </span>
+      )}
+
+      <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-2">
+        <div className="bg-black/70 backdrop-blur-xs text-white px-2.5 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 max-w-full truncate">
+          <span className={`w-4 h-4 rounded-full shrink-0 ${peer.micOn ? 'bg-emerald-500' : 'bg-red-600'} flex items-center justify-center`}>
+            {peer.micOn ? <Mic className="w-2.5 h-2.5 text-white" /> : <MicOff className="w-2.5 h-2.5 text-white" />}
+          </span>
+          <span className="truncate">
+            {peer.name} {peer.role === 'host' ? '(Host)' : ''}
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHome, onEnquiry }) => {
   const [view, setView] = useState<'gateway' | 'org-room' | 'participant-room'>('gateway');
 
@@ -279,13 +371,10 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   const [elapsedSeconds, setElapsedSeconds] = useState(1845);
   const [remainingSeconds, setRemainingSeconds] = useState(1720);
 
-  // Chat messages
+  // Chat messages & WebRTC media state
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState([
-    { id: 'c1', sender: 'ELTNOY Host', time: '10:15 AM', text: 'Welcome to ELTNOY Technology Live Meet!' },
-    { id: 'c2', sender: 'Product Specialist', time: '10:17 AM', text: 'Feel free to ask any questions about NGO ERP, School ERP, or LMS.' },
-    { id: 'c3', sender: 'Onboarding Desk', time: '10:19 AM', text: 'For direct assistance call IVR 08062180615.' },
-  ]);
+  const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(null);
+  const [screenStreamState, setScreenStreamState] = useState<MediaStream | null>(null);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -301,6 +390,47 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     () => hostDemoTickets.find((t) => t.ticketNumber === selectedTicketNumber) ?? hostDemoTickets[0] ?? null,
     [hostDemoTickets, selectedTicketNumber],
   );
+
+  const activeRoomCode = useMemo(() => {
+    if (view === 'org-room') {
+      return (selectedHostTicket?.meetRoomCode || orgMeetingCode || 'ELT-MEET-2026').trim().toUpperCase();
+    }
+    if (view === 'participant-room') {
+      return (activeDemoSession?.meetRoomCode || 'ELT-MEET-2026').trim().toUpperCase();
+    }
+    return '';
+  }, [view, selectedHostTicket, orgMeetingCode, activeDemoSession]);
+
+  const {
+    remotePeers,
+    chatMessages: liveChatMessages,
+    roomConnected,
+    sendRoomChat,
+  } = useLiveMeetRoom({
+    enabled: view !== 'gateway' && activeRoomCode.length > 0,
+    roomCode: activeRoomCode,
+    name: view === 'org-room' ? orgSessionUser.name : participantSession.name,
+    role: view === 'org-room' ? 'host' : 'participant',
+    roleLabel: view === 'org-room' ? orgSessionUser.designation : participantSession.role.shortRole,
+    localStream: localStreamState,
+    screenStream: screenStreamState,
+    micOn,
+    camOn,
+    screenSharing,
+    handRaised,
+  });
+
+  const chatMessages = useMemo(() => {
+    if (liveChatMessages.length > 0) return liveChatMessages;
+    return [
+      {
+        id: 'welcome-sys',
+        sender: 'ELTNOY Live Meet',
+        time: 'LIVE',
+        text: `Connected to room ${activeRoomCode || 'ELT-MEET'}. Messages sent here are synced live with everyone in the room.`,
+      },
+    ];
+  }, [liveChatMessages, activeRoomCode]);
 
   // Auto-launch Host Console (?hostMode=1&ticket=...&room=...) or prefill Demo Account login (?demoMobile=...&ticket=...&pin=...)
   useEffect(() => {
@@ -413,6 +543,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
       screenStreamRef.current.getTracks().forEach((t) => t.stop());
       screenStreamRef.current = null;
     }
+    setScreenStreamState(null);
     if (screenVideoRef.current) {
       screenVideoRef.current.srcObject = null;
     }
@@ -431,6 +562,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       screenStreamRef.current = stream;
+      setScreenStreamState(stream);
       const [videoTrack] = stream.getVideoTracks();
       if (videoTrack) {
         videoTrack.onended = () => stopScreenShare();
@@ -470,6 +602,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
         localStreamRef.current.getTracks().forEach((t) => t.stop());
         localStreamRef.current = null;
       }
+      setLocalStreamState(null);
       if (localVideoRef.current) {
         localVideoRef.current.srcObject = null;
       }
@@ -495,6 +628,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
           return;
         }
         localStreamRef.current = stream;
+        setLocalStreamState(stream);
         setMediaError('');
         if (localVideoRef.current && camOn) {
           localVideoRef.current.srcObject = stream;
@@ -737,11 +871,8 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
     e.preventDefault();
     const text = chatInput.trim();
     if (!text) return;
-    const sender = view === 'org-room' ? `${orgSessionUser.name} (Host)` : participantSession.name;
-    const now = new Date();
-    const time = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
-    setChatMessages((prev) => [...prev, { id: `c-${Date.now()}`, sender, time, text }]);
     setChatInput('');
+    void sendRoomChat(text);
   };
 
   const handleLeaveMeeting = () => {
@@ -756,13 +887,26 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
   const orgRoster = useMemo(
     () => [
-      { name: orgSessionUser.name, role: 'Host · ELTNOY Technology', isHost: true, isSpeaker: true, mic: micOn },
-      { name: 'Product Specialist', role: 'ERP & LMS Solutions', isHost: false, isSpeaker: true, mic: false },
-      { name: 'Engineering Lead', role: 'Platform Architecture', isHost: false, isSpeaker: true, mic: false },
-      { name: 'Training Coordinator', role: 'Trainee Onboarding', isHost: false, isSpeaker: true, mic: false },
-      { name: 'Client Success Lead', role: 'Live Demo Desk', isHost: false, isSpeaker: true, mic: false },
+      {
+        id: 'self-host',
+        name: orgSessionUser.name,
+        role: 'Host · ELTNOY Technology',
+        isHost: true,
+        isSpeaker: true,
+        mic: micOn,
+        cam: camOn,
+      },
+      ...remotePeers.map((p) => ({
+        id: p.peerId,
+        name: p.name,
+        role: p.roleLabel || (p.role === 'host' ? 'Co-Host' : 'Live Participant'),
+        isHost: p.role === 'host',
+        isSpeaker: true,
+        mic: p.micOn,
+        cam: p.camOn,
+      })),
     ],
-    [orgSessionUser, micOn],
+    [orgSessionUser, micOn, camOn, remotePeers],
   );
 
   const filteredOrgRoster = useMemo(() => {
@@ -927,8 +1071,23 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
 
           <main className={`${orgShowRightPanel ? 'lg:col-span-6' : 'lg:col-span-10'} flex flex-col gap-3`}>
             {orgSidebarTab === 'live' ? (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 flex-1">
-                <div className="md:col-span-9 relative rounded-2xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#102958] via-[#0B1F44] to-[#081530] min-h-[340px] flex items-center justify-center">
+              <div className={`grid grid-cols-1 ${remotePeers.length > 0 && !screenSharing ? 'md:grid-cols-2' : 'md:grid-cols-12'} gap-3 flex-1`}>
+                {remotePeers.length > 0 && !screenSharing && (
+                  <div className="flex flex-col gap-2.5 min-h-[340px]">
+                    <div className="flex-1 grid grid-cols-1 gap-2.5">
+                      <RemoteVideoTile peer={remotePeers[0]} highlight />
+                    </div>
+                    {remotePeers.length > 1 && (
+                      <div className="grid grid-cols-2 gap-2">
+                        {remotePeers.slice(1).map((peer) => (
+                          <RemoteVideoTile key={peer.peerId} peer={peer} compact />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className={`${remotePeers.length > 0 && !screenSharing ? '' : 'md:col-span-8'} relative rounded-2xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#102958] via-[#0B1F44] to-[#081530] min-h-[340px] flex items-center justify-center`}>
                   {screenSharing ? (
                     <video ref={screenVideoRef} autoPlay muted playsInline className="w-full h-full object-contain bg-black" />
                   ) : camOn ? (
@@ -940,7 +1099,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                       </div>
                       <p className="mt-4 text-lg font-black text-white">{orgSessionUser.name}</p>
                       <p className="text-xs font-semibold text-sky-200">
-                        ELTNOY Technology · Room {selectedHostTicket?.meetRoomCode || orgMeetingCode}
+                        ELTNOY Technology · Room {activeRoomCode}
                       </p>
                       {selectedHostTicket && (
                         <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-1 text-[11px] font-bold text-emerald-200">
@@ -967,7 +1126,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                     <div className="flex items-center gap-2.5">
                       <span className={`w-2.5 h-2.5 rounded-full ${micOn ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'}`} />
                       <div>
-                        <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name}</p>
+                        <p className="text-sm font-black text-white leading-tight">{orgSessionUser.name} (You)</p>
                         <p className="text-[11px] text-slate-200">{orgSessionUser.designation}</p>
                       </div>
                     </div>
@@ -975,23 +1134,29 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                   </div>
                 </div>
 
-                <div className="md:col-span-3 grid grid-cols-2 md:grid-cols-1 gap-2.5">
-                  {orgRoster.slice(1).map((person) => (
-                    <div
-                      key={person.name}
-                      className="relative rounded-xl overflow-hidden border border-white/15 bg-gradient-to-br from-[#122D5E] to-[#0B1E42] min-h-[96px] flex flex-col items-center justify-center p-3 text-center"
-                    >
-                      <span className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-sm font-black text-sky-200">
-                        {person.name.slice(0, 1)}
-                      </span>
-                      <p className="mt-1.5 text-[11px] font-extrabold text-white leading-tight">{person.name}</p>
-                      <p className="text-[9px] text-blue-200">{person.role}</p>
-                      <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center">
-                        <MicOff className="w-3 h-3 text-white" />
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                {(remotePeers.length === 0 || screenSharing) && (
+                  <div className="md:col-span-4 flex flex-col gap-2.5">
+                    {remotePeers.length > 0 ? (
+                      remotePeers.map((peer) => (
+                        <RemoteVideoTile key={peer.peerId} peer={peer} compact />
+                      ))
+                    ) : (
+                      <div className="flex-1 rounded-2xl border border-dashed border-sky-400/40 bg-[#0D2146]/80 p-5 flex flex-col items-center justify-center text-center gap-2">
+                        <span className="w-12 h-12 rounded-full bg-sky-500/20 text-sky-300 flex items-center justify-center">
+                          <Users className="w-6 h-6 animate-pulse" />
+                        </span>
+                        <p className="text-sm font-black text-white">Waiting for Participant...</p>
+                        <p className="text-xs text-sky-200/90 leading-relaxed">
+                          Room <span className="font-mono font-black text-amber-300">{activeRoomCode}</span> is live.
+                          Jaise hi visitor join karega, unka live video &amp; audio yahan automatically dikhne lagega.
+                        </p>
+                        <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-1 text-[10px] font-bold text-emerald-200">
+                          <Wifi className="w-3 h-3" /> {roomConnected ? 'Signaling Connected' : 'Connecting Room...'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ) : orgSidebarTab === 'schedule' ? (
               <div className="bg-white text-[#0B224B] rounded-2xl p-6 space-y-4">
@@ -1659,12 +1824,11 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
   // =========================================================================
   if (view === 'participant-room') {
     const pRole = participantSession.role;
-    const panelMembers = [
-      { label: 'Product Lead', initial: 'P' },
-      { label: 'Tech Architect', initial: 'T' },
-      { label: 'Training Mentor', initial: 'M' },
-      { label: 'Support Desk', initial: 'S' },
-    ];
+    const primaryRemotePeer = remotePeers.find((p) => p.role === 'host') ?? remotePeers[0] ?? null;
+    const extraRemotePeers = primaryRemotePeer
+      ? remotePeers.filter((p) => p.peerId !== primaryRemotePeer.peerId)
+      : [];
+    const totalParticipantsCount = 1 + remotePeers.length;
 
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#EEF5FF] to-[#E6F0FC] flex flex-col">
@@ -1712,7 +1876,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
               <div className="flex flex-wrap items-center gap-3 text-xs font-bold">
                 <span className="inline-flex items-center gap-1 text-emerald-400">
-                  <Wifi className="w-3.5 h-3.5" /> Good Connection
+                  <Wifi className="w-3.5 h-3.5" /> {roomConnected ? 'Live Connected' : 'Connecting...'}
                 </span>
                 <span className="inline-flex items-center gap-1 text-amber-300 font-mono">
                   <Clock className="w-3.5 h-3.5" /> Slot Time Left: {formatDuration(remainingSeconds)}
@@ -1736,19 +1900,19 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 flex-1">
-              <div className="relative rounded-xl overflow-hidden border-2 border-white/20 bg-gradient-to-br from-[#122D63] to-[#0A1A3A] min-h-[250px] flex flex-col items-center justify-center p-6 text-center text-white">
-                <div className="grid h-20 w-20 place-items-center rounded-full bg-[#1D63D8] border-4 border-sky-300/60 text-2xl font-black shadow-lg">
-                  ET
+              {primaryRemotePeer ? (
+                <RemoteVideoTile peer={primaryRemotePeer} highlight />
+              ) : (
+                <div className="relative rounded-xl overflow-hidden border-2 border-dashed border-sky-400/40 bg-gradient-to-br from-[#122D63] to-[#0A1A3A] min-h-[250px] flex flex-col items-center justify-center p-6 text-center text-white">
+                  <div className="grid h-20 w-20 place-items-center rounded-full bg-[#1D63D8] border-4 border-sky-300/60 text-2xl font-black shadow-lg animate-pulse">
+                    ET
+                  </div>
+                  <p className="mt-3 text-base font-black">Waiting for ELTNOY Host...</p>
+                  <p className="text-xs text-sky-200 mt-1 max-w-xs">
+                    Room <span className="font-mono font-black text-amber-300">{activeRoomCode}</span> me connected hain. Jaise hi Admin Host join karenge, unka live video &amp; audio yahan start ho jayega.
+                  </p>
                 </div>
-                <p className="mt-3 text-base font-black">ELTNOY Technology Host</p>
-                <p className="text-xs text-sky-200 mt-0.5">{pRole.meetingType}</p>
-                <div className="absolute bottom-2.5 left-2.5 bg-black/70 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 flex items-center justify-center">
-                    <Mic className="w-3 h-3 text-white" />
-                  </span>
-                  ELTNOY Host (Presenter)
-                </div>
-              </div>
+              )}
 
               <div className="relative rounded-xl overflow-hidden border-2 border-sky-400/70 bg-gradient-to-br from-[#152F60] to-[#0C1C3C] min-h-[250px] flex flex-col items-center justify-center text-center text-white">
                 {screenSharing ? (
@@ -1778,22 +1942,13 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {panelMembers.map((pm) => (
-                <div
-                  key={pm.label}
-                  className="relative rounded-xl overflow-hidden border border-white/20 bg-gradient-to-br from-[#163063] to-[#0D1E40] h-28 flex flex-col items-center justify-center text-white"
-                >
-                  <span className="grid h-10 w-10 place-items-center rounded-full bg-white/15 text-sm font-black text-sky-200">
-                    {pm.initial}
-                  </span>
-                  <div className="mt-2 bg-black/50 px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1">
-                    <MicOff className="w-2.5 h-2.5 text-red-400" />
-                    {pm.label}
-                  </div>
-                </div>
-              ))}
-            </div>
+            {extraRemotePeers.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {extraRemotePeers.map((peer) => (
+                  <RemoteVideoTile key={peer.peerId} peer={peer} compact />
+                ))}
+              </div>
+            )}
           </div>
 
           {participantSidebarOpen && (
@@ -1857,17 +2012,26 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               <div className="bg-white rounded-2xl border border-blue-200 shadow-md overflow-hidden">
                 <div className="bg-gradient-to-r from-[#0B2A6B] to-[#13429A] text-white px-4 py-2.5 flex items-center gap-2">
                   <Users className="w-4 h-4 text-sky-300" />
-                  <h4 className="text-sm font-black">Participants (5)</h4>
+                  <h4 className="text-sm font-black">Participants ({totalParticipantsCount})</h4>
                 </div>
                 <div className="divide-y divide-slate-100 px-4 py-2 text-xs">
                   {[
-                    { name: 'ELTNOY Host', tag: '(Host)', mic: true },
-                    { name: 'Product Lead', tag: '', mic: false },
-                    { name: 'Tech Architect', tag: '', mic: false },
-                    { name: 'Training Mentor', tag: '', mic: false },
-                    { name: `You (${pRole.shortRole})`, tag: '', mic: micOn },
+                    ...remotePeers.map((p) => ({
+                      key: p.peerId,
+                      name: p.name,
+                      tag: p.role === 'host' ? '(Host)' : '',
+                      mic: p.micOn,
+                      cam: p.camOn,
+                    })),
+                    {
+                      key: 'self',
+                      name: `You (${pRole.shortRole})`,
+                      tag: '',
+                      mic: micOn,
+                      cam: camOn,
+                    },
                   ].map((item) => (
-                    <div key={item.name} className="py-2 flex items-center justify-between gap-2">
+                    <div key={item.key} className="py-2 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="w-6 h-6 rounded-full bg-blue-50 text-[#13429A] flex items-center justify-center shrink-0">
                           <User className="w-3.5 h-3.5" />
@@ -1878,7 +2042,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {item.mic ? <Mic className="w-3.5 h-3.5 text-emerald-600" /> : <MicOff className="w-3.5 h-3.5 text-red-500" />}
-                        <Video className="w-3.5 h-3.5 text-[#13429A]" />
+                        {item.cam ? <Video className="w-3.5 h-3.5 text-[#13429A]" /> : <VideoOff className="w-3.5 h-3.5 text-slate-400" />}
                       </div>
                     </div>
                   ))}
@@ -1955,7 +2119,7 @@ export const EltnoyLiveMeetPortal: React.FC<EltnoyLiveMeetPortalProps> = ({ onHo
               onClick={() => setParticipantSidebarOpen((v) => !v)}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold"
             >
-              <Users className="w-4 h-4" /> Participants (5)
+              <Users className="w-4 h-4" /> Participants ({totalParticipantsCount})
             </button>
             <button
               type="button"

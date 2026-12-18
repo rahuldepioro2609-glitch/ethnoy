@@ -1874,5 +1874,278 @@ export function createDemoTrialsRouter(database: QueryClient = pool): Router {
     res.json({ ok: true, emailDelivery: mailResult.status, ratingUrl });
   }));
 
+  // -------------------------------------------------------------------------
+  // 8. Real-Time Live Meet WebRTC Signaling & Room Chat (HTTP REST)
+  // -------------------------------------------------------------------------
+  interface LiveMeetPeerRecord {
+    peerId: string;
+    name: string;
+    role: 'host' | 'participant';
+    roleLabel: string;
+    micOn: boolean;
+    camOn: boolean;
+    screenSharing: boolean;
+    handRaised: boolean;
+    lastSeen: number;
+  }
+
+  interface LiveMeetSignalRecord {
+    id: string;
+    fromPeerId: string;
+    toPeerId: string;
+    type: 'offer' | 'answer' | 'ice';
+    payload: unknown;
+    createdAt: number;
+  }
+
+  interface LiveMeetChatRecord {
+    id: string;
+    sender: string;
+    time: string;
+    text: string;
+    ts: number;
+  }
+
+  interface LiveMeetRoomState {
+    peers: Map<string, LiveMeetPeerRecord>;
+    signals: Map<string, LiveMeetSignalRecord[]>;
+    messages: LiveMeetChatRecord[];
+    updatedAt: number;
+  }
+
+  const PEER_STALE_MS = 20_000;
+  const MAX_SIGNALS_PER_PEER = 200;
+  const MAX_CHAT_MESSAGES = 100;
+  const liveMeetRooms = new Map<string, LiveMeetRoomState>();
+
+  function normalizeRoomCode(raw: string): string | null {
+    const clean = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (clean.length < 3 || clean.length > 64) return null;
+    return clean;
+  }
+
+  function getOrCreateLiveRoom(roomCode: string): LiveMeetRoomState {
+    let room = liveMeetRooms.get(roomCode);
+    if (!room) {
+      room = {
+        peers: new Map(),
+        signals: new Map(),
+        messages: [],
+        updatedAt: Date.now(),
+      };
+      liveMeetRooms.set(roomCode, room);
+    }
+    return room;
+  }
+
+  function pruneRoomPeers(roomCode: string, room: LiveMeetRoomState): void {
+    const cutoff = Date.now() - PEER_STALE_MS;
+    for (const [pid, peer] of room.peers.entries()) {
+      if (peer.lastSeen < cutoff) {
+        room.peers.delete(pid);
+        room.signals.delete(pid);
+      }
+    }
+    if (room.peers.size === 0 && Date.now() - room.updatedAt > 5 * 60_000) {
+      liveMeetRooms.delete(roomCode);
+    }
+  }
+
+  function serializeRoomPeers(room: LiveMeetRoomState) {
+    return Array.from(room.peers.values()).map((p) => ({
+      peerId: p.peerId,
+      name: p.name,
+      role: p.role,
+      roleLabel: p.roleLabel,
+      micOn: p.micOn,
+      camOn: p.camOn,
+      screenSharing: p.screenSharing,
+      handRaised: p.handRaised,
+    }));
+  }
+
+  const liveMeetRtcLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 300,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many Live Meet signaling requests. Please wait a moment.' },
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/join', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Invalid Live Meet room code.' });
+      return;
+    }
+    const parsed = z.object({
+      peerId: z.string().trim().min(4).max(120),
+      name: z.string().trim().min(1).max(120),
+      role: z.enum(['host', 'participant']).default('participant'),
+      roleLabel: z.string().trim().max(120).optional().default('Participant'),
+      micOn: z.boolean().optional().default(false),
+      camOn: z.boolean().optional().default(false),
+      screenSharing: z.boolean().optional().default(false),
+      handRaised: z.boolean().optional().default(false),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid Live Meet join payload.' });
+      return;
+    }
+
+    const room = getOrCreateLiveRoom(roomCode);
+    pruneRoomPeers(roomCode, room);
+    const now = Date.now();
+    room.peers.set(parsed.data.peerId, {
+      ...parsed.data,
+      lastSeen: now,
+    });
+    if (!room.signals.has(parsed.data.peerId)) {
+      room.signals.set(parsed.data.peerId, []);
+    }
+    room.updatedAt = now;
+
+    res.json({
+      ok: true,
+      roomCode,
+      peers: serializeRoomPeers(room),
+      messages: room.messages,
+    });
+  });
+
+  router.get('/public/live-meet/rooms/:roomCode/poll', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    const peerId = String(req.query.peerId || '').trim();
+    if (!roomCode || peerId.length < 4 || peerId.length > 120) {
+      res.status(400).json({ error: 'Invalid room code or peer ID.' });
+      return;
+    }
+
+    const room = getOrCreateLiveRoom(roomCode);
+    const now = Date.now();
+    const existing = room.peers.get(peerId);
+    const roleParam = String(req.query.role || '') === 'host' ? 'host' : 'participant';
+    const nameParam = String(req.query.name || '').trim().slice(0, 120) || existing?.name || 'Participant';
+    const roleLabelParam = String(req.query.roleLabel || '').trim().slice(0, 120) || existing?.roleLabel || 'Participant';
+
+    room.peers.set(peerId, {
+      peerId,
+      name: nameParam,
+      role: existing?.role ?? roleParam,
+      roleLabel: roleLabelParam,
+      micOn: req.query.micOn === '1',
+      camOn: req.query.camOn === '1',
+      screenSharing: req.query.screenSharing === '1',
+      handRaised: req.query.handRaised === '1',
+      lastSeen: now,
+    });
+    room.updatedAt = now;
+    pruneRoomPeers(roomCode, room);
+
+    const queuedSignals = room.signals.get(peerId) ?? [];
+    room.signals.set(peerId, []);
+
+    const sinceTs = Number(req.query.since || 0) || 0;
+    const newMessages = sinceTs > 0
+      ? room.messages.filter((m) => m.ts > sinceTs)
+      : room.messages;
+
+    res.json({
+      ok: true,
+      peers: serializeRoomPeers(room),
+      signals: queuedSignals,
+      messages: newMessages,
+    });
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/signal', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const parsed = z.object({
+      fromPeerId: z.string().trim().min(4).max(120),
+      toPeerId: z.string().trim().min(4).max(120),
+      type: z.enum(['offer', 'answer', 'ice']),
+      payload: z.unknown(),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid WebRTC signal payload.' });
+      return;
+    }
+
+    const room = getOrCreateLiveRoom(roomCode);
+    const queue = room.signals.get(parsed.data.toPeerId) ?? [];
+    queue.push({
+      id: randomUUID(),
+      fromPeerId: parsed.data.fromPeerId,
+      toPeerId: parsed.data.toPeerId,
+      type: parsed.data.type,
+      payload: parsed.data.payload,
+      createdAt: Date.now(),
+    });
+    if (queue.length > MAX_SIGNALS_PER_PEER) {
+      queue.splice(0, queue.length - MAX_SIGNALS_PER_PEER);
+    }
+    room.signals.set(parsed.data.toPeerId, queue);
+    room.updatedAt = Date.now();
+    res.json({ ok: true });
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/chat', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    if (!roomCode) {
+      res.status(400).json({ error: 'Invalid room code.' });
+      return;
+    }
+    const parsed = z.object({
+      peerId: z.string().trim().min(4).max(120),
+      sender: z.string().trim().min(1).max(120),
+      text: z.string().trim().min(1).max(1000),
+    }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid chat message.' });
+      return;
+    }
+
+    const room = getOrCreateLiveRoom(roomCode);
+    const now = Date.now();
+    const message: LiveMeetChatRecord = {
+      id: randomUUID(),
+      sender: parsed.data.sender,
+      time: new Date(now).toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Kolkata',
+      }),
+      text: parsed.data.text,
+      ts: now,
+    };
+    room.messages.push(message);
+    if (room.messages.length > MAX_CHAT_MESSAGES) {
+      room.messages.splice(0, room.messages.length - MAX_CHAT_MESSAGES);
+    }
+    room.updatedAt = now;
+    res.status(201).json({ ok: true, message });
+  });
+
+  router.post('/public/live-meet/rooms/:roomCode/leave', liveMeetRtcLimiter, (req, res) => {
+    const roomCode = normalizeRoomCode(req.params.roomCode);
+    const peerId = typeof req.body?.peerId === 'string' ? req.body.peerId.trim() : '';
+    if (roomCode && peerId) {
+      const room = liveMeetRooms.get(roomCode);
+      if (room) {
+        room.peers.delete(peerId);
+        room.signals.delete(peerId);
+        if (room.peers.size === 0) {
+          liveMeetRooms.delete(roomCode);
+        }
+      }
+    }
+    res.json({ ok: true });
+  });
+
   return router;
 }

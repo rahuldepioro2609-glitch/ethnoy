@@ -1,0 +1,512 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export interface LiveMeetPeerInfo {
+  peerId: string;
+  name: string;
+  role: 'host' | 'participant';
+  roleLabel: string;
+  micOn: boolean;
+  camOn: boolean;
+  screenSharing: boolean;
+  handRaised: boolean;
+}
+
+export interface LiveMeetRemotePeer extends LiveMeetPeerInfo {
+  stream: MediaStream | null;
+  connectionState: string;
+}
+
+export interface LiveMeetChatMessage {
+  id: string;
+  sender: string;
+  time: string;
+  text: string;
+  ts?: number;
+}
+
+interface SignalEnvelope {
+  id: string;
+  fromPeerId: string;
+  toPeerId: string;
+  type: 'offer' | 'answer' | 'ice';
+  payload: unknown;
+}
+
+interface UseLiveMeetRoomParams {
+  enabled: boolean;
+  roomCode: string;
+  name: string;
+  role: 'host' | 'participant';
+  roleLabel: string;
+  localStream: MediaStream | null;
+  screenStream: MediaStream | null;
+  micOn: boolean;
+  camOn: boolean;
+  screenSharing: boolean;
+  handRaised: boolean;
+}
+
+const RTC_CONFIG: RTCConfiguration = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun3.l.google.com:19302' },
+    { urls: 'stun:stun4.l.google.com:19302' },
+  ],
+};
+
+function makePeerId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `peer-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function shouldInitiateOffer(
+  selfId: string,
+  selfRole: 'host' | 'participant',
+  remoteId: string,
+  remoteRole: 'host' | 'participant',
+): boolean {
+  if (selfRole !== remoteRole) return selfRole === 'host';
+  return selfId < remoteId;
+}
+
+export function useLiveMeetRoom(params: UseLiveMeetRoomParams) {
+  const {
+    enabled,
+    roomCode,
+    name,
+    role,
+    roleLabel,
+    localStream,
+    screenStream,
+    micOn,
+    camOn,
+    screenSharing,
+    handRaised,
+  } = params;
+
+  const peerIdRef = useRef<string>(makePeerId());
+  const peersMapRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const makingOfferRef = useRef<Set<string>>(new Set());
+  const lastChatTsRef = useRef<number>(0);
+  const localStreamRef = useRef<MediaStream | null>(localStream);
+  const screenStreamRef = useRef<MediaStream | null>(screenStream);
+  const statusRef = useRef({ micOn, camOn, screenSharing, handRaised, name, role, roleLabel });
+
+  localStreamRef.current = localStream;
+  screenStreamRef.current = screenStream;
+  statusRef.current = { micOn, camOn, screenSharing, handRaised, name, role, roleLabel };
+
+  const [remotePeers, setRemotePeers] = useState<LiveMeetRemotePeer[]>([]);
+  const [chatMessages, setChatMessages] = useState<LiveMeetChatMessage[]>([]);
+  const [roomConnected, setRoomConnected] = useState(false);
+
+  const normalizedRoom = (roomCode || '').trim().toUpperCase();
+
+  const getActiveMediaTracks = useCallback((): { audio: MediaStreamTrack | null; video: MediaStreamTrack | null } => {
+    const audio = localStreamRef.current?.getAudioTracks().find((t) => t.readyState === 'live') ?? null;
+    const screenVideo = screenStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
+    const camVideo = localStreamRef.current?.getVideoTracks().find((t) => t.readyState === 'live') ?? null;
+    return { audio, video: screenVideo || camVideo };
+  }, []);
+
+  const sendSignal = useCallback(
+    async (room: string, toPeerId: string, type: 'offer' | 'answer' | 'ice', payload: unknown) => {
+      try {
+        await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(room)}/signal`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            fromPeerId: peerIdRef.current,
+            toPeerId,
+            type,
+            payload,
+          }),
+        });
+      } catch {
+        // transient network error; next poll/renegotiation will recover
+      }
+    },
+    [],
+  );
+
+  const closePeerConnection = useCallback((remotePeerId: string) => {
+    const pc = peersMapRef.current.get(remotePeerId);
+    if (pc) {
+      try {
+        pc.onicecandidate = null;
+        pc.ontrack = null;
+        pc.onconnectionstatechange = null;
+        pc.close();
+      } catch {
+        // ignore
+      }
+      peersMapRef.current.delete(remotePeerId);
+    }
+    remoteStreamsRef.current.delete(remotePeerId);
+    pendingIceRef.current.delete(remotePeerId);
+    makingOfferRef.current.delete(remotePeerId);
+  }, []);
+
+  const syncTracksToPeerConnection = useCallback(
+    (pc: RTCPeerConnection) => {
+      const { audio, video } = getActiveMediaTracks();
+      const transceivers = pc.getTransceivers();
+
+      const ensureKind = (kind: 'audio' | 'video', track: MediaStreamTrack | null) => {
+        let tr = transceivers.find((t) => t.receiver.track?.kind === kind || t.sender.track?.kind === kind);
+        if (!tr) {
+          tr = pc.addTransceiver(kind, { direction: track ? 'sendrecv' : 'recvonly' });
+        }
+        const desiredDir: RTCRtpTransceiverDirection = track ? 'sendrecv' : 'recvonly';
+        if (tr.direction !== desiredDir) {
+          tr.direction = desiredDir;
+        }
+        if (tr.sender.track !== track) {
+          void tr.sender.replaceTrack(track).catch(() => {});
+        }
+      };
+
+      ensureKind('audio', audio);
+      ensureKind('video', video);
+    },
+    [getActiveMediaTracks],
+  );
+
+  const createOfferForPeer = useCallback(
+    async (room: string, remotePeerId: string, pc: RTCPeerConnection) => {
+      if (makingOfferRef.current.has(remotePeerId)) return;
+      makingOfferRef.current.add(remotePeerId);
+      try {
+        syncTracksToPeerConnection(pc);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        await sendSignal(room, remotePeerId, 'offer', pc.localDescription);
+      } catch {
+        // ignore transient WebRTC state errors
+      } finally {
+        makingOfferRef.current.delete(remotePeerId);
+      }
+    },
+    [sendSignal, syncTracksToPeerConnection],
+  );
+
+  const getOrCreatePeerConnection = useCallback(
+    (room: string, remotePeerId: string): RTCPeerConnection => {
+      const existing = peersMapRef.current.get(remotePeerId);
+      if (existing && existing.connectionState !== 'closed' && existing.connectionState !== 'failed') {
+        return existing;
+      }
+      if (existing) closePeerConnection(remotePeerId);
+
+      const pc = new RTCPeerConnection(RTC_CONFIG);
+      peersMapRef.current.set(remotePeerId, pc);
+
+      const remoteStream = new MediaStream();
+      remoteStreamsRef.current.set(remotePeerId, remoteStream);
+
+      syncTracksToPeerConnection(pc);
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          void sendSignal(room, remotePeerId, 'ice', event.candidate.toJSON());
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const target = remoteStreamsRef.current.get(remotePeerId) ?? new MediaStream();
+        if (event.streams && event.streams[0]) {
+          for (const t of event.streams[0].getTracks()) {
+            if (!target.getTracks().some((existingTrack) => existingTrack.id === t.id)) {
+              target.addTrack(t);
+            }
+          }
+        } else if (event.track) {
+          if (!target.getTracks().some((existingTrack) => existingTrack.id === event.track.id)) {
+            target.addTrack(event.track);
+          }
+        }
+        // Clone MediaStream reference so React re-renders the <video> element reliably
+        const freshStream = new MediaStream(target.getTracks());
+        remoteStreamsRef.current.set(remotePeerId, freshStream);
+        setRemotePeers((prev) =>
+          prev.map((p) => (p.peerId === remotePeerId ? { ...p, stream: freshStream } : p)),
+        );
+      };
+
+      pc.onconnectionstatechange = () => {
+        const state = pc.connectionState;
+        setRemotePeers((prev) =>
+          prev.map((p) => (p.peerId === remotePeerId ? { ...p, connectionState: state } : p)),
+        );
+      };
+
+      return pc;
+    },
+    [closePeerConnection, sendSignal, syncTracksToPeerConnection],
+  );
+
+  // Whenever local camera, mic, or screen share changes, push updated tracks and renegotiate
+  useEffect(() => {
+    if (!enabled || !normalizedRoom) return;
+    for (const [remotePeerId, pc] of peersMapRef.current.entries()) {
+      if (pc.connectionState === 'closed' || pc.connectionState === 'failed') continue;
+      syncTracksToPeerConnection(pc);
+      if (pc.signalingState === 'stable') {
+        void createOfferForPeer(normalizedRoom, remotePeerId, pc);
+      }
+    }
+  }, [enabled, normalizedRoom, localStream, screenStream, micOn, camOn, screenSharing, syncTracksToPeerConnection, createOfferForPeer]);
+
+  // Join room & poll signaling loop
+  useEffect(() => {
+    if (!enabled || !normalizedRoom) {
+      for (const id of Array.from(peersMapRef.current.keys())) {
+        closePeerConnection(id);
+      }
+      setRemotePeers([]);
+      setRoomConnected(false);
+      return;
+    }
+
+    let cancelled = false;
+    const myPeerId = peerIdRef.current;
+    lastChatTsRef.current = 0;
+
+    const handleSignals = async (signals: SignalEnvelope[]) => {
+      for (const sig of signals) {
+        if (cancelled) return;
+        const fromId = sig.fromPeerId;
+        if (!fromId || fromId === myPeerId) continue;
+
+        if (sig.type === 'offer') {
+          const pc = getOrCreatePeerConnection(normalizedRoom, fromId);
+          try {
+            const desc = sig.payload as RTCSessionDescriptionInit;
+            await pc.setRemoteDescription(new RTCSessionDescription(desc));
+            syncTracksToPeerConnection(pc);
+            const queued = pendingIceRef.current.get(fromId) ?? [];
+            pendingIceRef.current.delete(fromId);
+            for (const cand of queued) {
+              await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+            }
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            await sendSignal(normalizedRoom, fromId, 'answer', pc.localDescription);
+          } catch {
+            // ignore malformed/stale offer
+          }
+        } else if (sig.type === 'answer') {
+          const pc = peersMapRef.current.get(fromId);
+          if (!pc) continue;
+          try {
+            if (pc.signalingState === 'have-local-offer') {
+              const desc = sig.payload as RTCSessionDescriptionInit;
+              await pc.setRemoteDescription(new RTCSessionDescription(desc));
+              const queued = pendingIceRef.current.get(fromId) ?? [];
+              pendingIceRef.current.delete(fromId);
+              for (const cand of queued) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              }
+            }
+          } catch {
+            // ignore stale answer
+          }
+        } else if (sig.type === 'ice') {
+          const pc = peersMapRef.current.get(fromId);
+          const cand = sig.payload as RTCIceCandidateInit;
+          if (!pc || !pc.remoteDescription) {
+            const list = pendingIceRef.current.get(fromId) ?? [];
+            list.push(cand);
+            pendingIceRef.current.set(fromId, list);
+          } else {
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+        }
+      }
+    };
+
+    const reconcilePeers = (serverPeers: LiveMeetPeerInfo[]) => {
+      const others = serverPeers.filter((p) => p.peerId !== myPeerId);
+      const activeIds = new Set(others.map((p) => p.peerId));
+
+      // Clean up peers who left
+      for (const existingId of Array.from(peersMapRef.current.keys())) {
+        if (!activeIds.has(existingId)) {
+          closePeerConnection(existingId);
+        }
+      }
+
+      // Establish connections with new peers
+      for (const peer of others) {
+        const existingPc = peersMapRef.current.get(peer.peerId);
+        if (!existingPc || existingPc.connectionState === 'failed' || existingPc.connectionState === 'closed') {
+          const pc = getOrCreatePeerConnection(normalizedRoom, peer.peerId);
+          if (shouldInitiateOffer(myPeerId, statusRef.current.role, peer.peerId, peer.role)) {
+            void createOfferForPeer(normalizedRoom, peer.peerId, pc);
+          }
+        }
+      }
+
+      setRemotePeers(
+        others.map((p) => ({
+          ...p,
+          stream: remoteStreamsRef.current.get(p.peerId) ?? null,
+          connectionState: peersMapRef.current.get(p.peerId)?.connectionState ?? 'connecting',
+        })),
+      );
+    };
+
+    const joinRoom = async () => {
+      try {
+        const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            peerId: myPeerId,
+            name: statusRef.current.name,
+            role: statusRef.current.role,
+            roleLabel: statusRef.current.roleLabel,
+            micOn: statusRef.current.micOn,
+            camOn: statusRef.current.camOn,
+            screenSharing: statusRef.current.screenSharing,
+            handRaised: statusRef.current.handRaised,
+          }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          peers?: LiveMeetPeerInfo[];
+          messages?: LiveMeetChatMessage[];
+        };
+        setRoomConnected(true);
+        if (Array.isArray(data.peers)) reconcilePeers(data.peers);
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
+          setChatMessages(data.messages);
+          const maxTs = Math.max(...data.messages.map((m) => Number(m.ts ?? 0)));
+          if (maxTs > 0) lastChatTsRef.current = maxTs;
+        }
+      } catch {
+        // retry on next poll
+      }
+    };
+
+    const pollRoom = async () => {
+      if (cancelled) return;
+      try {
+        const st = statusRef.current;
+        const qs = new URLSearchParams({
+          peerId: myPeerId,
+          since: String(lastChatTsRef.current),
+          micOn: st.micOn ? '1' : '0',
+          camOn: st.camOn ? '1' : '0',
+          screenSharing: st.screenSharing ? '1' : '0',
+          handRaised: st.handRaised ? '1' : '0',
+          name: st.name,
+          role: st.role,
+          roleLabel: st.roleLabel,
+        });
+        const res = await fetch(
+          `/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/poll?${qs.toString()}`,
+          { credentials: 'same-origin' },
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          peers?: LiveMeetPeerInfo[];
+          signals?: SignalEnvelope[];
+          messages?: LiveMeetChatMessage[];
+        };
+        setRoomConnected(true);
+        if (Array.isArray(data.peers)) reconcilePeers(data.peers);
+        if (Array.isArray(data.signals) && data.signals.length > 0) {
+          await handleSignals(data.signals);
+        }
+        if (Array.isArray(data.messages) && data.messages.length > 0) {
+          setChatMessages((prev) => {
+            const seen = new Set(prev.map((m) => m.id));
+            const merged = [...prev];
+            for (const m of data.messages!) {
+              if (!seen.has(m.id)) merged.push(m);
+            }
+            return merged.slice(-100);
+          });
+          const maxTs = Math.max(...data.messages.map((m) => Number(m.ts ?? 0)));
+          if (maxTs > lastChatTsRef.current) lastChatTsRef.current = maxTs;
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    };
+
+    void joinRoom();
+    const intervalId = window.setInterval(() => {
+      void pollRoom();
+    }, 1200);
+
+    const handleBeforeUnload = () => {
+      if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+        const blob = new Blob([JSON.stringify({ peerId: myPeerId })], { type: 'application/json' });
+        navigator.sendBeacon(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/leave`, blob);
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      for (const id of Array.from(peersMapRef.current.keys())) {
+        closePeerConnection(id);
+      }
+      fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/leave`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ peerId: myPeerId }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+  }, [enabled, normalizedRoom, closePeerConnection, getOrCreatePeerConnection, createOfferForPeer, sendSignal, syncTracksToPeerConnection]);
+
+  const sendRoomChat = useCallback(
+    async (text: string) => {
+      if (!normalizedRoom || !text.trim()) return;
+      try {
+        const res = await fetch(`/api/public/live-meet/rooms/${encodeURIComponent(normalizedRoom)}/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            peerId: peerIdRef.current,
+            sender: statusRef.current.role === 'host' ? `${statusRef.current.name} (Host)` : statusRef.current.name,
+            text: text.trim(),
+          }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { message?: LiveMeetChatMessage };
+        if (data.message) {
+          const msg = data.message;
+          setChatMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          if (msg.ts && msg.ts > lastChatTsRef.current) lastChatTsRef.current = msg.ts;
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [normalizedRoom],
+  );
+
+  return {
+    peerId: peerIdRef.current,
+    remotePeers,
+    chatMessages,
+    roomConnected,
+    sendRoomChat,
+  };
+}
