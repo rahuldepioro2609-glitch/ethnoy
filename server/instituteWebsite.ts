@@ -119,6 +119,7 @@ export const WEBSITE_SQL = Object.freeze({
            WHEN $9 = 'ngo' THEN 'ET-002'
            WHEN $9 = 'hospital' THEN 'ET-003'
            WHEN $9 = 'school' THEN 'ET-001'
+           WHEN $9 = 'academy' THEN 'ET-005'
            ELSE organization_type_code
          END,
          version = version + 1, updated_at = now()
@@ -137,10 +138,18 @@ export const WEBSITE_SQL = Object.freeze({
          version = version + 1, updated_at = now()
        WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
   requestUsername: `UPDATE institute_websites SET requested_slug = $2, version = version + 1, updated_at = now() WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
-  setStatus: `UPDATE institute_websites SET status = $3, status_reason = $4, reviewed_by = COALESCE($5, reviewed_by),
+  setStatus: `UPDATE institute_websites SET status = $3,
+         publish_status = CASE
+           WHEN $3 = 'active' THEN 'published'
+           WHEN $3 = 'pending_approval' THEN 'pending_approval'
+           WHEN $3 = 'rejected' THEN 'changes_requested'
+           WHEN $3 = 'suspended' THEN 'suspended'
+           ELSE 'draft'
+         END,
+         status_reason = $4, reviewed_by = COALESCE($5, reviewed_by),
          reviewed_at = CASE WHEN $5::text IS NULL THEN reviewed_at ELSE now() END, version = version + 1, updated_at = now()
        WHERE institute_id = $1 AND status = $2 RETURNING ${WEBSITE_COLUMNS}`,
-  approve: `UPDATE institute_websites SET slug = COALESCE(requested_slug, slug), requested_slug = NULL, status = 'active', status_reason = '',
+  approve: `UPDATE institute_websites SET slug = COALESCE(requested_slug, slug), requested_slug = NULL, status = 'active', publish_status = 'published', status_reason = '',
          reviewed_by = $2, reviewed_at = now(), activated_at = COALESCE(activated_at, now()), version = version + 1, updated_at = now()
        WHERE institute_id = $1 RETURNING ${WEBSITE_COLUMNS}`,
   dropRequest: `UPDATE institute_websites SET requested_slug = NULL, status_reason = $2, reviewed_by = $3, reviewed_at = now(), version = version + 1, updated_at = now()
@@ -196,9 +205,11 @@ export const WEBSITE_SQL = Object.freeze({
          AND (application_deadline IS NULL OR application_deadline >= (now() AT TIME ZONE 'Asia/Kolkata')::date)
       ORDER BY created_at DESC LIMIT 50`,
   publicMediaList: `SELECT id, kind FROM institute_website_media WHERE institute_id = $1 AND removed_at IS NULL ORDER BY kind, created_at DESC`,
-  publicMedia: `SELECT m.storage_key, m.detected_media_type FROM institute_website_media m
+  publicMedia: `SELECT m.storage_key, m.detected_media_type, m.file_size_bytes FROM institute_website_media m
        JOIN institute_websites w ON w.institute_id = m.institute_id AND w.slug = $1 AND w.status = 'active'
-      WHERE m.id = $2 AND m.removed_at IS NULL`,
+       JOIN users u ON u.id = w.institute_id AND u.role = 'center' AND u.account_status = 'approved'
+       LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
+      WHERE m.id = $2 AND m.removed_at IS NULL AND iv.suspended_at IS NULL`,
 });
 
 function websiteView(row: Row | undefined) {
@@ -444,7 +455,18 @@ export function createInstituteWebsiteRouter(
     const data = body(customDomainRequestSchema, request);
     const user = userOf(request);
     const site = await inTransaction(database, async (client) => {
-      await own(client, user.id, true);
+      const current = await own(client, user.id, true);
+      if (String(current.custom_domain_status ?? '') === 'active') {
+        throw new HttpError(409, 'A custom domain is already active on your website. Contact ELTNOY support to change it.', 'DOMAIN_ALREADY_ACTIVE');
+      }
+      if (String(current.custom_domain_status ?? '') === 'requested') {
+        throw new HttpError(409, 'A custom domain request is already pending Super Admin verification.', 'DOMAIN_REQUEST_PENDING');
+      }
+      const { rows: taken } = await client.query(
+        `SELECT 1 FROM institute_websites WHERE institute_id <> $1 AND lower(COALESCE(custom_domain, '')) = lower($2) AND custom_domain_status IN ('requested', 'active') LIMIT 1`,
+        [user.id, data.customDomain],
+      );
+      if (taken[0]) throw new HttpError(409, 'This custom domain is already registered by another institute.', 'DOMAIN_TAKEN');
       const { rows } = await client.query(WEBSITE_SQL.requestCustomDomain, [user.id, data.customDomain, data.utrNumber]);
       await event(client, user.id, 'custom_domain_requested', 'institute', user.id, data.customDomain, `UTR: ${data.utrNumber}`);
       await audit(client, { action: 'institute_website.domain_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { custom_domain: data.customDomain, new_status: 'requested' } });
@@ -460,6 +482,9 @@ export function createInstituteWebsiteRouter(
     const site = await inTransaction(database, async (client) => {
       const current = await own(client, user.id, true);
       if (current.branding_removed) throw new HttpError(409, 'ELTNOY Technology branding is already removed on your website.', 'ALREADY_WHITE_LABEL');
+      if (String(current.branding_removal_status ?? '') === 'pending_verification') {
+        throw new HttpError(409, 'A white-label branding removal request is already pending verification.', 'BRANDING_REQUEST_PENDING');
+      }
       const { rows } = await client.query(WEBSITE_SQL.requestBrandingRemoval, [user.id, data.utrNumber, data.payerName, data.paymentDate]);
       await event(client, user.id, 'branding_removal_requested', 'institute', user.id, current.slug ? String(current.slug) : null, `Rs. 20,000 White-Label UTR: ${data.utrNumber}`);
       await audit(client, { action: 'institute_website.branding_changed', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { branding_removed: false, new_status: 'pending_verification', fee_paise: BRANDING_REMOVAL_FEE_PAISE } });
@@ -679,9 +704,27 @@ export function createInstituteWebsiteRouter(
     const site = await inTransaction(database, async (client) => {
       const { rows } = await client.query(WEBSITE_SQL.lockOwn, [id.data]);
       if (!rows[0] || !rows[0].custom_domain) throw new HttpError(404, 'No custom domain request found.', 'NOT_FOUND');
+      if (String(rows[0].custom_domain_status ?? '') !== 'requested') {
+        throw new HttpError(409, 'No pending custom domain request to decide.', 'INVALID_TRANSITION');
+      }
+      const customDomain = String(rows[0].custom_domain);
       const updated = (await client.query(WEBSITE_SQL.decideCustomDomain, [id.data, data.decision])).rows[0];
-      await event(client, id.data, data.decision === 'active' ? 'custom_domain_approved' : 'custom_domain_rejected', 'eltnoy', user.id, String(rows[0].custom_domain), data.note ?? '');
-      await audit(client, { action: 'institute_website.domain_changed', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { custom_domain: String(rows[0].custom_domain), new_status: data.decision } });
+      if (data.decision === 'active') {
+        await client.query(`UPDATE website_domains SET custom_domain = $2, updated_at = now() WHERE institute_id = $1`, [id.data, customDomain]);
+      } else {
+        await client.query(`UPDATE website_domains SET custom_domain = NULL, updated_at = now() WHERE institute_id = $1 AND lower(COALESCE(custom_domain, '')) = lower($2)`, [id.data, customDomain]);
+      }
+      await event(client, id.data, data.decision === 'active' ? 'custom_domain_approved' : 'custom_domain_rejected', 'eltnoy', user.id, customDomain, data.note ?? '');
+      await audit(client, { action: 'institute_website.domain_changed', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { custom_domain: customDomain, new_status: data.decision } });
+      await notify.user(
+        client,
+        id.data,
+        data.decision === 'active' ? 'website.custom_domain_approved' : 'website.custom_domain_rejected',
+        data.decision === 'active' ? 'Custom domain approved' : 'Custom domain request rejected',
+        (data.decision === 'active' ? `Your custom domain ${customDomain} is now active.` : `Custom domain ${customDomain} was not approved.${data.note ? ` Note: ${data.note}` : ''}`).slice(0, 500),
+        id.data,
+        'institute-website',
+      );
       return updated;
     });
     response.json({ website: websiteView(site) });
@@ -696,10 +739,22 @@ export function createInstituteWebsiteRouter(
     const site = await inTransaction(database, async (client) => {
       const { rows } = await client.query(WEBSITE_SQL.lockOwn, [id.data]);
       if (!rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+      if (String(rows[0].branding_removal_status ?? '') !== 'pending_verification') {
+        throw new HttpError(409, 'No pending white-label branding removal request to decide.', 'INVALID_TRANSITION');
+      }
       const removed = data.decision === 'approved';
       const updated = (await client.query(WEBSITE_SQL.decideBrandingRemoval, [id.data, removed, data.decision, data.note ?? ''])).rows[0];
       await event(client, id.data, removed ? 'branding_removed' : 'branding_removal_rejected', 'eltnoy', user.id, rows[0].slug ? String(rows[0].slug) : null, data.note ?? '');
       await audit(client, { action: 'institute_website.branding_changed', actor: auditActor(request), organizationId: id.data, resourceId: id.data, metadata: { branding_removed: removed, new_status: data.decision, fee_paise: BRANDING_REMOVAL_FEE_PAISE } });
+      await notify.user(
+        client,
+        id.data,
+        removed ? 'website.branding_removed' : 'website.branding_removal_rejected',
+        removed ? 'White-label branding removal approved' : 'White-label branding removal rejected',
+        (removed ? 'ELTNOY Technology branding has been removed from your website.' : `Branding removal request was not approved.${data.note ? ` Note: ${data.note}` : ''}`).slice(0, 500),
+        id.data,
+        'institute-website',
+      );
       return updated;
     });
     response.json({ website: websiteView(site) });
@@ -711,7 +766,7 @@ export function createInstituteWebsiteRouter(
     if (!id.success) throw new HttpError(404, 'Image not found.', 'NOT_FOUND');
     const { rows } = await database.query(WEBSITE_SQL.ownMedia, [mediaId, id.data]);
     if (!rows[0]) throw new HttpError(404, 'Image not found.', 'NOT_FOUND');
-    await streamStoredObject(response, String(rows[0].storage_key), String(rows[0].detected_media_type));
+    await streamSiteMedia(request, response, rows[0], streamObject);
   }));
 
   router.post('/admin/websites/:institutionId/media', ...SUPER_ADMIN, imageLimiter, route(async (request, response) => {
@@ -723,6 +778,8 @@ export function createInstituteWebsiteRouter(
     if (!policy.uploadEnabled) throw new HttpError(503, 'Media cannot be uploaded yet: private file storage is not switched on.', 'UPLOADS_DISABLED');
     if (request.headers['content-type'] !== 'application/octet-stream') throw new HttpError(415, 'Upload the file as application/octet-stream.', 'INVALID_REQUEST');
     const user = userOf(request);
+    const instCheck = await database.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [id.data]);
+    if (!instCheck.rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
     await inTransaction(database, (client) => own(client, id.data));
     const staged = await stageUpload(request, {
       maxBytes: IMAGE_MAX_BYTES,
@@ -791,9 +848,20 @@ export function createInstituteWebsiteRouter(
     const host = typeof request.query.host === 'string' ? request.query.host.trim().toLowerCase().replace(/^www\./, '') : '';
     if (!host || host.length > 150) throw new HttpError(400, 'Provide a valid host.', 'INVALID_REQUEST');
     const { rows } = await database.query(
-      `SELECT d.username, d.primary_domain, d.custom_domain, d.domain_status, d.valid_until, w.status AS website_status
-         FROM website_domains d JOIN institute_websites w ON w.institute_id = d.institute_id
-        WHERE lower(d.primary_domain) = $1 OR lower(COALESCE(d.custom_domain, '')) = $1 LIMIT 1`,
+      `SELECT d.username, d.primary_domain, CASE WHEN w.custom_domain_status = 'active' THEN COALESCE(d.custom_domain, w.custom_domain) ELSE NULL END AS custom_domain,
+              d.domain_status, d.valid_until, w.status AS website_status
+         FROM website_domains d
+         JOIN institute_websites w ON w.institute_id = d.institute_id
+         JOIN users u ON u.id = w.institute_id AND u.role = 'center' AND u.account_status = 'approved'
+         LEFT JOIN institute_verifications iv ON iv.institution_id = u.id
+        WHERE w.status = 'active'
+          AND d.domain_status = 'active'
+          AND iv.suspended_at IS NULL
+          AND (
+            lower(d.primary_domain) = $1
+            OR (w.custom_domain_status = 'active' AND (lower(COALESCE(d.custom_domain, '')) = $1 OR lower(COALESCE(w.custom_domain, '')) = $1))
+          )
+        LIMIT 1`,
       [host],
     );
     if (!rows[0] || rows[0].website_status !== 'active') { response.status(404).json({ found: false }); return; }
@@ -1072,6 +1140,10 @@ export function createInstituteWebsiteRouter(
     const data = body(publishRequestBodySchema, request);
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
+      const current = await own(client, user.id, true);
+      if (String(current.status) === 'suspended') {
+        throw new HttpError(409, 'Your website is suspended by ELTNOY. Contact support.', 'SUSPENDED');
+      }
       const snap = await loadBuilderSnapshot(client, user.id);
       const username = snap.website?.requestedUsername ?? snap.website?.username ?? snap.domain?.username;
       if (!username) throw new HttpError(409, 'Reserve a website username before submitting a publish request.', 'USERNAME_REQUIRED');
@@ -1110,22 +1182,34 @@ export function createInstituteWebsiteRouter(
     if (!Number.isInteger(versionNumber) || versionNumber < 1) throw new HttpError(400, 'Invalid version number.', 'INVALID_REQUEST');
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
-      const { rows } = await client.query(
-        `SELECT template_family, snapshot_json FROM website_versions WHERE institute_id = $1 AND version_number = $2`,
-        [user.id, versionNumber],
-      );
+      const current = await own(client, user.id, true);
+      if (String(current.status) === 'suspended') {
+        throw new HttpError(409, 'Your website is suspended by ELTNOY. Contact support.', 'SUSPENDED');
+      }
+      const [{ rows }, profileRes] = await Promise.all([
+        client.query(
+          `SELECT template_family, snapshot_json FROM website_versions WHERE institute_id = $1 AND version_number = $2`,
+          [user.id, versionNumber],
+        ),
+        client.query(PROFILE_SQL.profile, [user.id]),
+      ]);
       if (!rows[0]) throw new HttpError(404, 'Website version not found.', 'NOT_FOUND');
+      const factsName = profileRes.rows[0] ? publicFacts(profileRes.rows[0]).name : '';
+      const lockedInstituteName = String(current.title || factsName || '').trim();
+      const rawSnap = (rows[0].snapshot_json && typeof rows[0].snapshot_json === 'object' ? rows[0].snapshot_json : {}) as Record<string, unknown>;
+      const restoredDraft = lockedInstituteName ? { ...rawSnap, instituteName: lockedInstituteName } : rawSnap;
       await client.query(
         `INSERT INTO website_content (institute_id, draft_json, updated_at)
          VALUES ($1, $2::jsonb, now())
          ON CONFLICT (institute_id) DO UPDATE SET draft_json = EXCLUDED.draft_json, updated_at = now()`,
-        [user.id, JSON.stringify(rows[0].snapshot_json)],
+        [user.id, JSON.stringify(restoredDraft)],
       );
       await client.query(
         `UPDATE institute_websites SET template_family = $2, updated_at = now() WHERE institute_id = $1`,
         [user.id, String(rows[0].template_family)],
       );
       await event(client, user.id, 'version_rolled_back', 'institute', user.id, null, `Restored draft to version v${versionNumber}`);
+      await audit(client, { action: 'institute_website.updated', actor: auditActor(request), organizationId: user.id, resourceId: user.id, metadata: { changed_fields: ['version_rollback'], version_number: versionNumber } });
       return loadBuilderSnapshot(client, user.id);
     });
     response.json(snapshot);
@@ -1224,6 +1308,8 @@ export function createInstituteWebsiteRouter(
   router.get('/admin/website-builder/:instituteId', ...SUPER_ADMIN, route(async (request, response) => {
     const id = INSTITUTE_ID.safeParse(request.params.instituteId);
     if (!id.success) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
+    const instCheck = await database.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [id.data]);
+    if (!instCheck.rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
     const snapshot = await inTransaction(database, (client) => loadBuilderSnapshot(client, id.data));
     const policy = getInstitutionDocumentPolicy();
     response.set('Cache-Control', 'no-store').json({
@@ -1239,6 +1325,8 @@ export function createInstituteWebsiteRouter(
     const { publishNow, ...draftPayload } = parsed;
     const user = userOf(request);
     const snapshot = await inTransaction(database, async (client) => {
+      const instCheck = await client.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [id.data]);
+      if (!instCheck.rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
       const current = await own(client, id.data, true);
       const { rows: metaRows } = await client.query(
         `SELECT organization_type_code, live_version FROM institute_websites WHERE institute_id = $1`,
@@ -1329,6 +1417,8 @@ export function createInstituteWebsiteRouter(
     }
     const user = userOf(request);
     const result = await inTransaction(database, async (client) => {
+      const instCheck = await client.query(`SELECT 1 FROM users WHERE id = $1 AND role = 'center' LIMIT 1`, [id.data]);
+      if (!instCheck.rows[0]) throw new HttpError(404, 'Website not found.', 'NOT_FOUND');
       const current = await own(client, id.data, true);
       const slug = String(current.requested_slug ?? current.slug ?? '').trim();
       const { rows: metaRows } = await client.query(
@@ -1407,6 +1497,9 @@ export function createInstituteWebsiteRouter(
         );
         await notify.user(client, id.data, 'website.published', 'Your website is now live!', `ELTNOY published your website (v${nextVersion}) at ${slug}.eltnoy.com and /i/${slug}.`, id.data, 'institute-website-publish');
       } else if (data.action === 'suspended') {
+        if (String(current.status) !== 'active') {
+          throw new HttpError(409, 'Only a live website can be suspended.', 'INVALID_TRANSITION');
+        }
         await client.query(
           `UPDATE institute_websites SET status = 'suspended', publish_status = 'suspended', status_reason = $2, reviewed_by = $3, reviewed_at = now(), updated_at = now() WHERE institute_id = $1`,
           [id.data, reason, user.id],
@@ -1414,6 +1507,9 @@ export function createInstituteWebsiteRouter(
         await client.query(`UPDATE website_domains SET domain_status = 'suspended', updated_at = now() WHERE institute_id = $1`, [id.data]);
         await notify.user(client, id.data, 'website.suspended', 'Your website has been suspended', `Reason: ${reason}`.slice(0, 500), id.data, 'institute-website-publish');
       } else if (data.action === 'reactivated') {
+        if (String(current.status) !== 'suspended' || !current.slug) {
+          throw new HttpError(409, 'Only a suspended website with an approved username can be reactivated.', 'INVALID_TRANSITION');
+        }
         await client.query(
           `UPDATE institute_websites SET status = 'active', publish_status = 'published', status_reason = '', reviewed_by = $2, reviewed_at = now(), updated_at = now() WHERE institute_id = $1`,
           [id.data, user.id],
@@ -1529,9 +1625,9 @@ export function createInstituteWebsiteRouter(
             secondaryCtaHref: baseDraft.hero?.secondaryCtaHref || '#about',
             imageId: baseDraft.hero?.imageId || '',
           },
-          contactEmail: 'eltnoyofficial@gmail.com',
+          contactEmail: demoEmail,
           contactPhone: '08062180615',
-          address: 'Indore, Madhya Pradesh, India',
+          address: demoAddress,
           footerText: `Official ${org.name} Demo Portal · Powered by ELTNOY Technology`,
           sectionOrder: bp.sections ? bp.sections.filter((s) => s.enabled).map((s) => s.name) : baseDraft.sectionOrder,
           enabledSections: bp.sections

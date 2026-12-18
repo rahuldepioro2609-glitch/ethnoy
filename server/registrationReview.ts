@@ -14,12 +14,14 @@ type Row = Record<string, unknown>;
 const SUPER_ADMIN = [requireAuth, requireRoles('official'), requireSuperAdmin] as const;
 const CENTER = [requireAuth, requireRoles('center')] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INSTITUTE_ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 function asyncRoute(handler: (request: Request, response: Response) => Promise<void>): RequestHandler {
   return (request, response, next: NextFunction) => {
     handler(request, response).catch((error: unknown) => {
-      if (typeof error === 'object' && error !== null && String((error as { code?: string }).code) === '42P01') {
-        console.error('Registration review missing table:', (error as { message?: string }).message);
+      const code = typeof error === 'object' && error !== null ? String((error as { code?: string }).code ?? '') : '';
+      if (code === '42P01' || code === '42703') {
+        console.error('Registration review missing table/column:', (error as { message?: string }).message);
         response.status(503).json({
           error: 'Registration review database update has not been applied yet. Run the migration container first.',
           code: 'SCHEMA_NOT_INSTALLED',
@@ -50,7 +52,9 @@ export function createRegistrationReviewRouter(): express.Router {
   // SUPER ADMIN: LIST ALL INSTITUTE REGISTRATIONS WITH DOC & PAYMENT SUMMARY
   // -------------------------------------------------------------------------
   router.get('/admin/registrations', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
-    const statusFilter = typeof request.query.status === 'string' ? request.query.status.trim() : 'all';
+    const allowedStatuses = new Set(['all', 'pending', 'changes_requested', 'approved', 'rejected']);
+    const rawStatus = typeof request.query.status === 'string' ? request.query.status.trim() : 'all';
+    const statusFilter = allowedStatuses.has(rawStatus) ? rawStatus : 'all';
     const search = typeof request.query.search === 'string' && request.query.search.trim()
       ? `%${request.query.search.trim().replace(/[\\%_]/g, (m) => `\\${m}`)}%`
       : null;
@@ -132,6 +136,13 @@ export function createRegistrationReviewRouter(): express.Router {
        ) docs ON TRUE
        WHERE u.role = 'center'
          AND (
+           $2::text = 'all'
+           OR ($2::text = 'pending' AND u.account_status = 'pending' AND COALESCE(rr.review_status, '') <> 'changes_requested')
+           OR ($2::text = 'changes_requested' AND COALESCE(rr.review_status, '') = 'changes_requested')
+           OR ($2::text = 'approved' AND u.account_status = 'approved')
+           OR ($2::text = 'rejected' AND u.account_status = 'rejected')
+         )
+         AND (
            $1::text IS NULL
            OR u.display_name ILIKE $1
            OR u.login_id ILIKE $1
@@ -148,7 +159,7 @@ export function createRegistrationReviewRouter(): express.Router {
          END,
          u.created_at DESC
        LIMIT 300`,
-      [search],
+      [search, statusFilter],
     );
 
     const items = rows
@@ -205,14 +216,7 @@ export function createRegistrationReviewRouter(): express.Router {
           },
         };
       })
-      .filter((item) => {
-        if (statusFilter === 'all') return true;
-        if (statusFilter === 'pending') return item.accountStatus === 'pending' && item.reviewStatus !== 'changes_requested';
-        if (statusFilter === 'changes_requested') return item.reviewStatus === 'changes_requested';
-        if (statusFilter === 'approved') return item.accountStatus === 'approved';
-        if (statusFilter === 'rejected') return item.accountStatus === 'rejected';
-        return true;
-      });
+      ;
 
     response.set('Cache-Control', 'no-store').json({ registrations: items });
   }));
@@ -222,7 +226,7 @@ export function createRegistrationReviewRouter(): express.Router {
   // -------------------------------------------------------------------------
   router.get('/admin/registrations/:instituteId', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId ?? '').trim();
-    if (!instituteId) {
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
       response.status(404).json({ error: 'Institute not found.' });
       return;
     }
@@ -875,7 +879,7 @@ export function createRegistrationReviewRouter(): express.Router {
   router.post('/admin/registrations/:instituteId/documents/:versionId/decision', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId ?? '').trim();
     const versionId = String(request.params.versionId ?? '').trim();
-    if (!UUID_RE.test(versionId)) {
+    if (!INSTITUTE_ID_RE.test(instituteId) || !UUID_RE.test(versionId)) {
       response.status(404).json({ error: 'Document version not found.' });
       return;
     }
@@ -898,16 +902,25 @@ export function createRegistrationReviewRouter(): express.Router {
     try {
       await client.query('BEGIN');
       const { rows: verRows } = await client.query(
-        `SELECT id, document_id, institution_id, category, version_number
-           FROM institution_document_versions
-          WHERE id = $1 AND institution_id = $2
-          LIMIT 1`,
+        `SELECT v.id, v.document_id, v.institution_id, v.category, v.version_number,
+                (SELECT MAX(v2.version_number) FROM institution_document_versions v2 WHERE v2.document_id = v.document_id) AS latest_version_number
+           FROM institution_document_versions v
+          WHERE v.id = $1 AND v.institution_id = $2
+          FOR UPDATE`,
         [versionId, instituteId],
       );
       const ver = verRows[0];
       if (!ver) {
         await client.query('ROLLBACK');
         response.status(404).json({ error: 'Document version not found for this institute.' });
+        return;
+      }
+      if (Number(ver.version_number) < Number(ver.latest_version_number ?? ver.version_number)) {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: 'Cannot record a decision on a superseded document version. Review the latest uploaded version instead.',
+          code: 'SUPERSEDED_VERSION',
+        });
         return;
       }
 
@@ -918,6 +931,33 @@ export function createRegistrationReviewRouter(): express.Router {
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [reviewId, versionId, instituteId, admin.id, dbDecisionCode, dbDecision, effectiveRemarks],
       );
+
+      if (decision === 'reupload_requested') {
+        const { rows: instRows } = await client.query(
+          `SELECT account_status FROM users WHERE id = $1 AND role = 'center' FOR UPDATE`,
+          [instituteId],
+        );
+        if (instRows[0] && String(instRows[0].account_status) === 'pending') {
+          const { rows: openCycles } = await client.query(
+            `SELECT id FROM institution_submission_cycles
+              WHERE institution_id = $1 AND status = 'open'
+              LIMIT 1`,
+            [instituteId],
+          );
+          if (!openCycles[0]) {
+            const { rows: maxVer } = await client.query(
+              `SELECT COALESCE(MAX(submission_version), 0)::int + 1 AS next_v
+                 FROM institution_submission_cycles WHERE institution_id = $1`,
+              [instituteId],
+            );
+            await createSubmissionCycle(client, {
+              institutionId: instituteId,
+              submissionVersion: Number(maxVer[0]?.next_v ?? 1),
+              sourceType: 'resubmission',
+            });
+          }
+        }
+      }
 
       await client.query(
         `INSERT INTO institute_registration_activity
@@ -979,6 +1019,10 @@ export function createRegistrationReviewRouter(): express.Router {
 
   router.post('/admin/registrations/:instituteId/approve', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId ?? '').trim();
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
+      response.status(404).json({ error: 'Institute not found.' });
+      return;
+    }
     const parsed = approveSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid approval payload.' });
@@ -1001,6 +1045,11 @@ export function createRegistrationReviewRouter(): express.Router {
       if (!inst) {
         await client.query('ROLLBACK');
         response.status(404).json({ error: 'Institute not found.' });
+        return;
+      }
+      if (String(inst.account_status) === 'approved') {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Institute registration is already approved.', code: 'ALREADY_APPROVED' });
         return;
       }
 
@@ -1054,14 +1103,25 @@ export function createRegistrationReviewRouter(): express.Router {
         }
       }
 
-      if (missingChecks.length > 0 && !forceOverride) {
-        await client.query('ROLLBACK');
-        response.status(409).json({
-          error: 'Complete verification checks before approving this registration, or confirm override with remarks.',
-          code: 'VERIFICATION_INCOMPLETE',
-          missingChecks,
-        });
-        return;
+      if (missingChecks.length > 0) {
+        if (!forceOverride) {
+          await client.query('ROLLBACK');
+          response.status(409).json({
+            error: 'Complete verification checks before approving this registration, or confirm override with remarks.',
+            code: 'VERIFICATION_INCOMPLETE',
+            missingChecks,
+          });
+          return;
+        }
+        if (remarks.length < 10) {
+          await client.query('ROLLBACK');
+          response.status(400).json({
+            error: 'Provide override remarks of at least 10 characters when approving with incomplete verification checks.',
+            code: 'OVERRIDE_REMARKS_REQUIRED',
+            missingChecks,
+          });
+          return;
+        }
       }
 
       const finalRemarks = remarks || (forceOverride ? 'Approved by Super Admin with override.' : 'Registration, documents, and payment verified and approved by Super Admin.');
@@ -1159,6 +1219,10 @@ export function createRegistrationReviewRouter(): express.Router {
 
   router.post('/admin/registrations/:instituteId/reject', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId ?? '').trim();
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
+      response.status(404).json({ error: 'Institute not found.' });
+      return;
+    }
     const parsed = rejectSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid rejection payload.' });
@@ -1178,6 +1242,22 @@ export function createRegistrationReviewRouter(): express.Router {
       if (!inst) {
         await client.query('ROLLBACK');
         response.status(404).json({ error: 'Institute not found.' });
+        return;
+      }
+      if (String(inst.account_status) === 'approved') {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: 'Cannot reject an already approved institute registration. Suspend the institute instead.',
+          code: 'ALREADY_APPROVED',
+        });
+        return;
+      }
+      if (String(inst.account_status) === 'rejected') {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: 'Institute registration is already rejected.',
+          code: 'ALREADY_REJECTED',
+        });
         return;
       }
 
@@ -1267,6 +1347,10 @@ export function createRegistrationReviewRouter(): express.Router {
 
   router.post('/admin/registrations/:instituteId/request-changes', ...SUPER_ADMIN, asyncRoute(async (request, response) => {
     const instituteId = String(request.params.instituteId ?? '').trim();
+    if (!INSTITUTE_ID_RE.test(instituteId)) {
+      response.status(404).json({ error: 'Institute not found.' });
+      return;
+    }
     const parsed = requestChangesSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       response.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid request-changes payload.' });
@@ -1285,6 +1369,14 @@ export function createRegistrationReviewRouter(): express.Router {
       if (!instRows[0]) {
         await client.query('ROLLBACK');
         response.status(404).json({ error: 'Institute not found.' });
+        return;
+      }
+      if (String(instRows[0].account_status) !== 'pending') {
+        await client.query('ROLLBACK');
+        response.status(409).json({
+          error: `Cannot request registration changes when institute account is ${String(instRows[0].account_status)}.`,
+          code: 'INVALID_STATUS',
+        });
         return;
       }
 
@@ -1409,6 +1501,10 @@ export function createRegistrationReviewRouter(): express.Router {
     ]);
 
     const rev = reviewRes.rows[0];
+    if (!rev) {
+      response.status(404).json({ error: 'Institute registration record not found.' });
+      return;
+    }
     const docs = docsRes.rows.map((row) => ({
       documentId: String(row.document_id),
       versionId: String(row.version_id),
